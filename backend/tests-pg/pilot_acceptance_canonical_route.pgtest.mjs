@@ -208,6 +208,9 @@ test('POST /fretes percorre router, middlewares, controller e servico de produca
     const url = new URL(target);
     url.pathname = `/${databaseName}`;
     pool = new Pool({ connectionString: url.toString(), max: 12 });
+    // Teardown terminates remaining disposable-database backends; idle-client
+    // termination must not become an uncaughtException after assertions pass.
+    pool.on('error', () => {});
     await pool.query(`
       CREATE EXTENSION IF NOT EXISTS pgcrypto;
       CREATE TABLE empresas (
