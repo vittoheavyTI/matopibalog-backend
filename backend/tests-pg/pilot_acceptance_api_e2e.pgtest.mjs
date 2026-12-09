@@ -226,6 +226,9 @@ test('POST /fretes usa HTTP real, servico real e PostgreSQL 17 descartavel', {
     const url = new URL(target);
     url.pathname = `/${databaseName}`;
     pool = new Pool({ connectionString: url.toString(), max: 12 });
+    // Teardown terminates remaining disposable-database backends; idle-client
+    // termination must not become an uncaughtException after assertions pass.
+    pool.on('error', () => {});
     const migration = await import('node:fs/promises').then((fs) =>
       fs.readFile(new URL('../migrations/088_freight_creation_idempotency.sql', import.meta.url), 'utf8'));
     await pool.query(`
