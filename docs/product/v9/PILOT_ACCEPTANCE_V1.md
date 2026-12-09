@@ -338,3 +338,86 @@ Artefatos sanitizados do run `38996432587`: `pilot-acceptance-browser-evidence` 
 `RECOVERY_STATUS=BLOCKED_BY_RECOVERY`
 
 Nenhum APK foi distribuído, nenhum serviço foi criado e nenhuma operação de produção foi executada.
+
+# ISOLATED_INTEGRATION_FINAL_GATE
+
+## Baseline e escopo
+
+Este gate partiu de `main=845289cb55cb7575e65eb08057b44c2a99e8621f`, `PR509=92539abca568708687fea89e1de630f6d1784ee0` e `PR510_INITIAL=518e26a0ebfc6c0282610332aeb8a58d4b74e783`. A #510 permaneceu Draft, baseada em `feature/pilot-ready-v1`. Posteriormente, em 2026-12-09, as PRs #490 e #501 foram fechadas sem merge por estarem substituídas por trabalho posterior, com as branches preservadas; a PR #509 permaneceu aberta em draft.
+
+Foram tratados somente os gaps finais autorizados: integração real PA-037, rota canônica de criação, retenção segura de intenções e o guard futuro de homologação. A migration 088, regras financeiras, SEC-1, RLS e grants de produção não foram alterados.
+
+## Ambiente Supabase isolado
+
+O workflow usa runner Ubuntu efêmero e Supabase CLI oficial fixada em `2.121.0`. O projeto local não é vinculado a projeto remoto, usa PostgreSQL 17 e expõe somente os ports locais `127.0.0.1:54321` e `127.0.0.1:54322`. Auth, PostgREST, Storage, Kong e PostgreSQL são iniciados; Studio, imgproxy, Realtime, Mailpit, postgres-meta, Edge Runtime, Logflare, Vector e Supavisor são excluídos. O job tem timeout de 20 minutos e sempre executa `supabase stop --no-backup`.
+
+O harness exige habilitação explícita, URLs loopback, ports e banco exatos, usuário PostgreSQL esperado, chaves efêmeras emitidas pelo stack local e ausência dos marcadores `supabase.co`, `railway` e `production`. Os testes negativos recusam execução desabilitada, banco inesperado e endpoints remotos. Nenhum secret do repositório é usado, nenhum `supabase link`, `db push`, serviço hospedado ou recurso pago é criado.
+
+Referências verificadas para a versão escolhida: [Supabase CLI local development](https://supabase.com/docs/guides/local-development/cli-workflows), [múltiplos projetos e exclusão de serviços](https://supabase.com/docs/guides/local-development/running-multiple-local-projects), [repositório oficial da CLI](https://github.com/supabase/cli) e [requisitos Docker de self-hosting](https://supabase.com/docs/guides/self-hosting/docker). A mudança de PostgreSQL 15 para 17 de self-hosting declara que o desenvolvimento local pela CLI não é afetado: [changelog oficial](https://supabase.com/changelog/46080-self-hosted-supabase-upgrading-from-pg-15-to-17-breaking-change).
+
+## PA-037 — Auth, PostgREST, Storage e RLS
+
+O teste cria somente usuários, tenants, fretes, metadados e objetos sintéticos. Ele aplica as migrations do repositório `088`, `015` e `026` no banco local, autentica dois usuários pela API Auth oficial, consulta as tabelas pela API PostgREST oficial e exercita a Storage API oficial.
+
+| Caso | Resultado esperado no CI | Componente e limite declarado |
+| --- | --- | --- |
+| ST-001 | PASS | Storage real: leitura pública de `comprovantes/avatars/...` |
+| ST-002/003 | PASS | Storage real: URL pública privada e leitura anônima recusadas |
+| ST-004 | PASS | Storage real e PostgREST/RLS real: tenant A não lê tenant B |
+| ST-005/006 | PASS | Backend-mediated com `service_role`; acesso direto authenticated recusado. A autorização do endpoint permanece coberta pelos testes do controller |
+| ST-007/008 | PASS | Storage real: MIME recusado e tentativa de travessia sem acesso cruzado |
+| ST-009 | PASS_COMPOSED | Revalidação do endpoint nos testes backend existentes; emissão e consumo da signed URL na Storage real |
+| ST-010/011 | PASS | Storage real: expiração observada e objeto ausente tratado |
+| ST-012 | PASS | PostgreSQL + Storage reais: falha de metadata remove somente o objeto recém-enviado e preserva sentinela do tenant B |
+| ST-013/014 | PASS | Storage real: upsert mantém um objeto e cleanup usa paths sintéticos exatos |
+| ST-015 | PASS | Listagem real confirma `comprovantes` como bucket e `avatars` somente como prefixo |
+| ST-016 | PASS | Policies reais das migrations 015/026 e privacidade real dos buckets |
+
+O acesso direto aos buckets privados continua negado por desenho. A prova não cria policies de `storage.objects` para fazer o teste passar; uploads e signed URLs privados permanecem mediados pelo backend com `service_role`.
+
+## API E2E com rota canônica
+
+O novo harness carrega `routes/fretes.js` e percorre o `verifyToken`, tenant, plano, `requirePermission('freight.create')`, schema, controller, serviço canônico, notificação e resposta HTTP reais. Ele usa PostgreSQL 17 descartável e cria um banco aleatório somente depois de atestar host, port, versão, usuário, data directory, idade do servidor e inventário de bancos. O cleanup remove apenas o database validado pelo namespace do teste.
+
+O adaptador exclusivo do harness substitui a superfície Supabase usada para acesso ao PostgreSQL, o transporte de notificação e pré-carrega a permissão efetiva sintética; o middleware de permissão real continua sendo executado. O JWT é assinado localmente e permanece `SYNTHETIC_TEST_AUTH`. Não foi adicionado bypass ao código de produção.
+
+API-001 a API-014 e API-016 cobrem ausência/invalidez de autenticação, permissão, plano, tenant, unidade operacional, persistência, replay, concorrência, conflito, revogação, cliente legado, atributo derivado, notificação única e auditoria. API-015 permanece coberto nos clientes web/Flutter e no Playwright de resposta perdida. O teste revelou e corrigiu um defeito no controller: antes de resolver escopo operacional, um motorista de outro tenant podia avançar além da fronteira esperada; agora a rota retorna `cross_tenant_driver_forbidden` antes da criação.
+
+## Retenção de intenções
+
+A declaração histórica acima de que “a expiração remove registros antigos” está substituída por este gate. Expiração não é mais descarte: a mesma identidade passa a `expired_requires_reconciliation` e permanece retida. O ledger continua limitado a oito entradas; a nona falha fechada e orienta reconciliação, sem remover a mais antiga.
+
+Web e Flutter recusam ledger indisponível, corrompido ou não gravável antes de liberar uma nova identidade para o POST. A web também confirma que a referência em memória continua presente no ledger persistente. Intenções confirmadas preservam o ID do frete para retomar upload sem repetir a criação. Tenant, usuário e payload continuam isolados por hashes opacos; nenhum payload, token, documento ou dado operacional bruto é persistido.
+
+RET-011 a RET-026 foram cobertos nos testes host web e Flutter: oito pendências, nona tentativa, expiração nos três estados, falhas de storage, reinício, logout/login, outro usuário, outro tenant, payloads distintos, cleanup individual, bloqueio antes de novo POST e mensagem compreensível. A retenção não cresce indefinidamente porque novas entradas param no limite até reconciliação ou conclusão explícita.
+
+## Homologação futura
+
+O APK seguro continua apontando para `https://homologacao.invalid` com escritas bloqueadas. `HOMOLOGATION_BACKEND_VERIFIED=true` não habilita mais escrita por si só, inclusive para domínio customizado: uma implementação futura precisa atestar em runtime origem exata, identidade do backend, banco, projeto Supabase, Auth e Storage independentes e dados sintéticos. O CI recusa tentativa de build que exija escrita sem essa atestação e inspeciona o APK contra os endpoints Railway e customizado de produção.
+
+## Validação deste gate
+
+- Backend local final: 2.220 PASS, 0 FAIL, 1 SKIP explícito do Supabase isolado ausente no host Windows.
+- Web focal final: 12/12; build: PASS. Suíte completa local: 334/336 sob carga, com os dois arquivos que tiveram timeout repetidos isoladamente em 21/21; o CI Node 22 é o gate integral.
+- Playwright Chromium: 2/2, incluindo reload e reabertura após resposta perdida.
+- Flutter: `flutter analyze --no-pub` sem achados; 161/161 testes; focal 19/19.
+- Guard PA-037 local: 1/1 PASS e integração real SKIP explícito porque Docker/PostgreSQL não existem no host.
+- No HEAD anterior a este registro documental, `a319983a85729fb5ffd53d06faca533a58174491`, os checks da PR #510 foram concluídos com sucesso. Este commit é exclusivamente documental e deve ter seu próprio CI verificado no novo HEAD.
+
+## Limitações, gates e próxima ação
+
+Auth da API canônica continua sintética, declarada; a prova oficial de Auth/RLS/Storage está no job PA-037 separado. ST-009 é uma prova composta entre autorização do backend e Storage real. Não houve emulador nem aparelho físico. Recovery permanece `BLOCKED_BY_RECOVERY`.
+
+`OWNER_VISUAL_GATE=PENDING`
+
+`OWNER_MOBILE_DEVICE_GATE=PENDING`
+
+`OWNER_MIGRATION_088_GATE=PENDING`
+
+`OWNER_MERGE_GATE=PENDING`
+
+`OWNER_PRODUCTION_DEPLOY_GATE=PENDING`
+
+`OWNER_PILOT_GO_LIVE_GATE=PENDING`
+
+Próxima ação segura: após CI verde do HEAD final, o owner revisa as evidências e decide os gates humanos. Migration, merge, deploy, publicação de APK e qualquer escrita em produção permanecem bloqueados.
