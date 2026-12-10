@@ -195,7 +195,7 @@ class _AddDespesaScreenState extends State<AddDespesaScreen> {
     try {
       final connectivity = await Connectivity().checkConnectivity();
 
-      if (connectivity != ConnectivityResult.none) {
+      if (!connectivity.contains(ConnectivityResult.none)) {
         Map<String, dynamic> result;
         if (_image != null) {
           result = await ApiService.createMovementWithPhoto('despesas', fieldsStr, _image!.path);

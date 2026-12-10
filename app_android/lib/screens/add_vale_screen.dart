@@ -76,7 +76,7 @@ class _AddValeScreenState extends State<AddValeScreen> {
     try {
       final connectivity = await Connectivity().checkConnectivity();
 
-      if (connectivity != ConnectivityResult.none) {
+      if (!connectivity.contains(ConnectivityResult.none)) {
         final result = await ApiService.createMovementJson('vales', fieldsStr);
 
         if (result['ok'] == true) {
