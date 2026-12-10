@@ -34,7 +34,7 @@ void main() {
       reason: 'App deveria chegar à tela de login em instalação limpa',
     );
     expect(find.text('ENTRAR'), findsOneWidget);
-    expect(find.byType(TextFormField), findsWidgets);
+    expect(find.byType(TextField), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }
