@@ -9,7 +9,7 @@ workflows:
     environment:
       groups:
         - firebase   # fornece GOOGLE_SERVICES_JSON_BASE64 (var segura no Codemagic)
-      flutter: stable
+      flutter: 3.50.2
       java: 21
     scripts:
       - name: Remover java.home local do gradle.properties
@@ -53,7 +53,7 @@ workflows:
     environment:
       groups:
         - firebase   # fornece GOOGLE_SERVICES_JSON_BASE64 (var segura no Codemagic)
-      flutter: stable
+      flutter: 3.50.2
       java: 21
     scripts:
       - name: Remover java.home local do gradle.properties
