@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: "3.44.0"   # bate com pubspec.lock (sdks: flutter >=3.44.0, dart >=3.12.0)
+  FLUTTER_VERSION: "3.50.2"
   JAVA_VERSION: "21"          # mesmo do Codemagic
 
 jobs:
