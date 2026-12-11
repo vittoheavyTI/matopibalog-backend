@@ -62,6 +62,19 @@ padrão sem reescrever classes e sem tocar em lógica, rota ou permissão.
   aberta e recolhida, largura larga e estreita. Teste de classe não é
   evidência visual; a sidebar só é julgada junto do conjunto redesenhado.
 
+## Direção aprovada (template financeiro, adaptada)
+
+- Fundo off-white quente, cards arredondados brancos e **1–2 cards escuros
+  âncora** por tela (verde-petróleo da sidebar): Dashboard = Pendências
+  abertas; Rentabilidade = Resultado operacional.
+- **Acento único verde da marca** (não laranja do template); vermelho/âmbar
+  só como estado (SLA vencido, atenção).
+- Gráficos de barras/linha com dados reais: receitas × custos por viagem na
+  Rentabilidade; fretes/pendências no Dashboard operacional. Financeiro não
+  volta ao Dashboard operacional (permissão `finance.operational.view`).
+- Badge de variação/margem junto ao número âncora; ações rápidas visíveis
+  (Adicionar Frete, abrir Central). Sem contatos, promo ou enfeite de template.
+
 ## Próximos passos da macrofrente
 
 1. Aplicar o mesmo padrão tela a tela (Gerenciamento de Fretes, Torre de
