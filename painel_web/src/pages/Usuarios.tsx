@@ -458,6 +458,17 @@ export const Usuarios: React.FC = () => {
     ? buscados
     : buscados.filter(u => getCategoriaUsuario(u) === categoriaFiltro);
 
+  const categorias: Array<readonly [typeof categoriaFiltro, string, string]> = [
+    ['todos', 'Todos', 'Todas as pessoas da busca'],
+    ['admins', 'Empresas/Admins', 'Quem administra contas'],
+    ['vinculados', 'Motoristas vinculados', 'Motoristas de empresas'],
+    // Autônomos e Super Admins são conceitos de plataforma → só super-admin.
+    ...(currentUser?.is_super_admin
+      ? [['autonomos', 'Autônomos', 'Transportadores autônomos'], ['superadmins', 'Super Admins', 'Administração da plataforma']] as const
+      : []),
+    ...(contagem.outros > 0 ? [['outros', 'Outros', 'Sem categoria definida']] as const : []),
+  ];
+
   return (
     <div className="space-y-6 pb-20">
       <div className="flex flex-wrap justify-between items-center gap-4">
@@ -497,16 +508,7 @@ export const Usuarios: React.FC = () => {
       {/* Cards de resumo por categoria (client-side, sobre a busca): clicar
           filtra a lista — mesmo padrão das demais telas. Não altera /admin/usuarios. */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        {([
-          ['todos', 'Todos', 'Todas as pessoas da busca'],
-          ['admins', 'Empresas/Admins', 'Quem administra contas'],
-          ['vinculados', 'Motoristas vinculados', 'Motoristas de empresas'],
-          // Autônomos e Super Admins são conceitos de plataforma → só super-admin.
-          ...(currentUser?.is_super_admin
-            ? [['autonomos', 'Autônomos', 'Transportadores autônomos'], ['superadmins', 'Super Admins', 'Administração da plataforma']] as const
-            : []),
-          ...(contagem.outros > 0 ? [['outros', 'Outros', 'Sem categoria definida']] as const : []),
-        ] as ReadonlyArray<readonly [typeof categoriaFiltro, string, string]>).map(([key, label, sub]) => (
+        {categorias.map(([key, label, sub]) => (
           <ResumoCard
             key={key}
             ancora={key === 'todos'}
