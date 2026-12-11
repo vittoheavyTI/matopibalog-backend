@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
+import { ResumoCard } from '../components/ResumoCard';
 
 type Nivel = 'critico' | 'atencao' | 'ok' | 'informativo';
 type Resumo = {
@@ -278,13 +279,7 @@ const EmpresaCombobox: React.FC<{
   );
 };
 
-const Card: React.FC<{ label: string; valor: string; sub?: string; cor?: string }> = ({ label, valor, sub, cor }) => (
-  <div className="bg-white rounded-lg border border-gray-100 p-3">
-    <p className="text-[11px] text-gray-500 font-medium">{label}</p>
-    <p className={`text-xl font-bold ${cor || 'text-gray-800'}`}>{valor}</p>
-    {sub && <p className="text-[11px] text-gray-400">{sub}</p>}
-  </div>
-);
+// Card de resumo da Torre = ResumoCard compartilhado (clicável, filtra a lista).
 
 const LinhaItem: React.FC<{ item: Item }> = ({ item }) => (
   <div className="grid gap-2 border-b border-gray-100 px-3 py-3 text-xs md:grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(180px,1.2fr)] md:items-center">
@@ -365,6 +360,8 @@ export const TorreControle: React.FC = () => {
   const [motoristaId, setMotoristaId] = useState('');
   const [status, setStatus] = useState('');
   const [nivel, setNivel] = useState('');
+  // Foco dos cards sem filtro no servidor: recorta a lista já carregada.
+  const [foco, setFoco] = useState<'' | 'ocorrencias' | 'comprovacoes' | 'sem_comprovante'>('');
   const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
   const [motoristas, setMotoristas] = useState<{ id: string; nome: string }[]>([]);
   const [resumo, setResumo] = useState<Resumo | null>(null);
@@ -457,22 +454,38 @@ export const TorreControle: React.FC = () => {
     setMotoristaId('');
     setStatus('');
     setNivel('');
+    setFoco('');
   };
+
+  const itensExibidos = itens.filter((item) =>
+    foco === 'ocorrencias' ? item.ocorrencias.abertas > 0
+    : foco === 'comprovacoes' ? item.epod.pendente_real === true
+    : foco === 'sem_comprovante' ? item.epod.sem_comprovacao === true
+    : true);
 
   const cards = useMemo(() => {
     if (!resumo) return null;
     return (
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
-        <Card label="Alertas críticos" valor={String(resumo.criticos)} cor={resumo.criticos > 0 ? 'text-red-700' : 'text-gray-800'} />
-        <Card label="Precisam de atenção" valor={String(resumo.atencao)} cor={resumo.atencao > 0 ? 'text-amber-700' : 'text-gray-800'} />
-        <Card label="Sem alertas" valor={String(resumo.ok)} cor="text-green-700" />
-        <Card label="Ocorrências abertas" valor={String(resumo.ocorrencias_abertas)} />
-        <Card label="Comprovações pendentes" valor={String(resumo.epods_pendentes)} />
-        <Card label="Sem comprovante" valor={String(resumo.sem_comprovacao || 0)} />
-        <Card label="Total de viagens" valor={String(resumo.fretes_total)} sub={`${resumo.em_andamento} em andamento - ${resumo.finalizados} finalizadas`} />
+        <ResumoCard ancora label="Alertas críticos" valor={String(resumo.criticos)} acao="Ver críticos" ativo={nivel === 'critico'}
+          onClick={() => { setFoco(''); setNivel(nivel === 'critico' ? '' : 'critico'); }} />
+        <ResumoCard label="Precisam de atenção" valor={String(resumo.atencao)} cor={resumo.atencao > 0 ? 'text-amber-700' : undefined}
+          acao="Ver atenção" ativo={nivel === 'atencao'}
+          onClick={() => { setFoco(''); setNivel(nivel === 'atencao' ? '' : 'atencao'); }} />
+        <ResumoCard label="Sem alertas" valor={String(resumo.ok)} cor="text-green-700" acao="Ver sem alertas" ativo={nivel === 'ok'}
+          onClick={() => { setFoco(''); setNivel(nivel === 'ok' ? '' : 'ok'); }} />
+        <ResumoCard label="Ocorrências abertas" valor={String(resumo.ocorrencias_abertas)} acao="Ver ocorrências" ativo={foco === 'ocorrencias'}
+          onClick={() => setFoco(foco === 'ocorrencias' ? '' : 'ocorrencias')} />
+        <ResumoCard label="Comprovações pendentes" valor={String(resumo.epods_pendentes)} acao="Analisar comprovações" ativo={foco === 'comprovacoes'}
+          onClick={() => setFoco(foco === 'comprovacoes' ? '' : 'comprovacoes')} />
+        <ResumoCard label="Sem comprovante" valor={String(resumo.sem_comprovacao || 0)} acao="Ver sem comprovante" ativo={foco === 'sem_comprovante'}
+          onClick={() => setFoco(foco === 'sem_comprovante' ? '' : 'sem_comprovante')} />
+        <ResumoCard label="Total de viagens" valor={String(resumo.fretes_total)} sub={`${resumo.em_andamento} em andamento - ${resumo.finalizados} finalizadas`}
+          acao="Ver todas" ativo={!nivel && !foco}
+          onClick={() => { setNivel(''); setFoco(''); }} />
       </div>
     );
-  }, [resumo]);
+  }, [resumo, nivel, foco]);
 
   return (
     <div className="mx-auto max-w-6xl p-4">
@@ -557,13 +570,13 @@ export const TorreControle: React.FC = () => {
             <div className="hidden border-b border-gray-100 px-3 py-2 text-[11px] font-bold uppercase text-gray-500 md:grid md:grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(180px,1.2fr)]">
               <span>Viagem</span><span>Motorista</span><span>Status</span><span>Detalhe</span>
             </div>
-            {itens.length === 0 ? (
+            {itensExibidos.length === 0 ? (
               <div className="p-8 text-center">
                 <CheckCircle2 className="mx-auto mb-2 text-green-600" size={22} aria-hidden="true" />
                 <p className="text-sm text-gray-400">Nenhuma viagem encontrada para os filtros selecionados.</p>
               </div>
             ) : (
-              itens.map((item) => <LinhaItem key={item.frete_id} item={item} />)
+              itensExibidos.map((item) => <LinhaItem key={item.frete_id} item={item} />)
             )}
           </div>
           {resumo && (resumo.criticos > 0 || resumo.atencao > 0) && (

@@ -95,3 +95,24 @@ padrão sem reescrever classes e sem tocar em lógica, rota ou permissão.
   `role="alert"`, modal de recuperação fecha com Escape e movimento reduzido
   respeitado. Configuração personalizada do super-admin continua valendo.
 - Resíduo de template a remover: `painel_web/src/App.css` (sem uso).
+
+## Fretes, Torre, Relatórios, Usuários e Configurações no padrão
+
+- Componente único `ResumoCard` (card-botão com ação de resolução,
+  `aria-pressed` no filtro vigente, card âncora escuro, alvo ≥44px).
+- Fretes: Em andamento (âncora), Pendentes, Finalizados no mês e
+  Cancelados filtram a lista; status Pendente entrou no seletor.
+- Torre de Controle: críticos/atenção/sem alertas filtram por prioridade;
+  ocorrências, comprovações pendentes e sem comprovante recortam a lista
+  carregada; Total limpa o recorte. Linhas já levam à viagem/ocorrência/
+  comprovante para resolver.
+- Relatórios: cards financeiros selecionam as viagens do grupo
+  (realizadas, vinculados, autônomos) para o relatório ou levam à lista.
+- Usuários: categorias viraram cards de resumo clicáveis com contagem.
+- Configurações: completude de empresa/perfil e logomarca levam à aba
+  onde se resolve.
+- Auditoria: mutações dessas telas já caem na auditoria global (§12).
+  Notificações de usuários/permissões e configurações seguem como lacuna
+  conhecida (§14), junto de campanhas, financeiro e portal.
+- Próximo: app do motorista herdando os tokens; validação visual em
+  produção (sidebar aberta/recolhida, larguras) antes de declarar pronto.

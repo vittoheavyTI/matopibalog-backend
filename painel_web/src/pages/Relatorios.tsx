@@ -1065,11 +1065,23 @@ export const Relatorios: React.FC = () => {
                   const valesParaCalculo = vales.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
                   const totalFrete = fretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s,f)=>s+(f.valorFrete||0), 0);
                   const gastosTotais = despesasParaCalculo.reduce((s,d)=>s+(d.valor||0),0) + abastecimentosParaCalculo.reduce((s,a)=>s+(a.valorTotal||0),0) + valesParaCalculo.reduce((s,v)=>s+(v.valor||0),0);
+                  // Card clicável (padrão da macrofrente): seleciona as viagens do
+                  // grupo para o relatório ou leva à lista para conferir/resolver.
+                  const irParaLista = () => document.getElementById('relatorios-lista-viagens')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  const selecionar = (ids: string[]) => { setSelectedTripIds(ids); irParaLista(); };
+                  const idsRealizadas = fretes.filter(f => freteContaComoReceitaRealizada(f)).map(f => f.id);
                   const card = (label: string, value: number, opts: any = {}) => (
-                    <div key={label} className={`p-4 rounded-2xl border ${opts.box || 'bg-gray-50 border-gray-100'}`}>
-                      <p className={`text-[10px] font-bold uppercase mb-1 ${opts.labelCls || 'text-gray-400'}`}>{label}</p>
-                      <p className={`text-lg font-black ${opts.valCls || 'text-gray-800'}`}>{opts.raw ? value : formatCurrency(value)}</p>
-                    </div>
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={opts.onClick || irParaLista}
+                      aria-label={`${label}: ${opts.raw ? value : formatCurrency(value)}. ${opts.acao || 'Ver viagens do período'}`}
+                      className={`p-4 rounded-2xl border text-left min-h-[104px] shadow-sm transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${opts.box || 'bg-white border-gray-200'}`}
+                    >
+                      <span className={`block text-[10px] font-bold uppercase mb-1 ${opts.labelCls || 'text-gray-400'}`}>{label}</span>
+                      <span className={`block text-lg font-black tabular-nums ${opts.valCls || 'text-gray-800'}`}>{opts.raw ? value : formatCurrency(value)}</span>
+                      <span className="mt-2 block text-[11px] font-semibold text-green-700">{opts.acao || 'Ver viagens do período'} →</span>
+                    </button>
                   );
 
                   // 1) Autônomo selecionado → Faturamento / Gastos / Resultado / Viagens (sem Comissões)
@@ -1077,10 +1089,10 @@ export const Relatorios: React.FC = () => {
                     const resultado = totalFrete - gastosTotais;
                     return (
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-                        {card('Faturamento realizado', totalFrete)}
+                        {card('Faturamento realizado', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
                         {card('Gastos', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                        {card('Resultado', resultado, { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resultado >= 0 ? 'text-green-700' : 'text-red-700' })}
-                        {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
+                        {card('Resultado', resultado, { acao: 'Selecionar viagens do período', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resultado >= 0 ? 'text-green-700' : 'text-red-700' })}
+                        {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
                       </div>
                     );
                   }
@@ -1107,8 +1119,8 @@ export const Relatorios: React.FC = () => {
                           <div>
                             <p className="text-[10px] font-bold text-gray-400 uppercase mb-2 tracking-widest">Vinculados</p>
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                              {card('Receita realizada', tfVinc)}
-                              {card('Comissões', comVinc, { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
+                              {card('Receita realizada', tfVinc, { acao: 'Selecionar viagens de vinculados', onClick: () => selecionar(idsVinculados) })}
+                              {card('Comissões', comVinc, { acao: 'Selecionar viagens de vinculados', onClick: () => selecionar(idsVinculados), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
                               {card('Despesas', gVinc, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
                             </div>
                           </div>
@@ -1117,9 +1129,9 @@ export const Relatorios: React.FC = () => {
                           <div>
                             <p className="text-[10px] font-bold text-amber-500 uppercase mb-2 tracking-widest">Autônomos</p>
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                              {card('Faturamento realizado', tfAut)}
+                              {card('Faturamento realizado', tfAut, { acao: 'Selecionar viagens de autônomos', onClick: () => selecionar(idsAutonomos) })}
                               {card('Gastos', gAut, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                              {card('Resultado', resAut, { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resAut >= 0 ? 'text-green-700' : 'text-red-700' })}
+                              {card('Resultado', resAut, { acao: 'Selecionar viagens de autônomos', onClick: () => selecionar(idsAutonomos), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resAut >= 0 ? 'text-green-700' : 'text-red-700' })}
                             </div>
                           </div>
                         )}
@@ -1137,10 +1149,10 @@ export const Relatorios: React.FC = () => {
                   }, 0);
                   return (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-                      {card('Receita realizada', totalFrete)}
-                      {card('Comissões', comissaoVinc, { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
+                      {card('Receita realizada', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
+                      {card('Comissões', comissaoVinc, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
                       {card('Despesas', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                      {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
+                      {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
                     </div>
                   );
                 })()}
@@ -1194,7 +1206,7 @@ export const Relatorios: React.FC = () => {
                   </div>
                 )}
 
-                <div className="border rounded-2xl overflow-hidden">
+                <div id="relatorios-lista-viagens" className="border rounded-2xl overflow-hidden scroll-mt-4">
                   <table className="w-full text-left">
                     <thead className="bg-gray-50 text-[10px] font-bold uppercase text-gray-400 border-b">
                       <tr>

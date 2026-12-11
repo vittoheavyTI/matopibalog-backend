@@ -25,6 +25,7 @@ import {
   type FreightCreationRequestState,
 } from '../utils/freightCreationRequest';
 import { PlanoBloqueadoCard } from '../components/PlanoBloqueadoCard';
+import { ResumoCard } from '../components/ResumoCard';
 import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 import { FreteLocalizacao } from '../components/FreteLocalizacao';
@@ -1403,6 +1404,24 @@ export const GerenciamentoViagens: React.FC = () => {
         )}
       </div>
 
+      {/* Cards de resumo clicáveis: filtram a lista pelo status (mesmo padrão
+          de Dashboard/Frota/Rentabilidade). Contagens sobre os fretes carregados. */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <ResumoCard ancora label="Em andamento" valor={String(fretes.filter(f => f.status === 'ativo').length)}
+          sub="Viagens acontecendo agora" acao="Ver em andamento" ativo={filterStatus === 'ativo'}
+          onClick={() => setFilterStatus(filterStatus === 'ativo' ? 'todos' : 'ativo')} />
+        <ResumoCard label="Pendentes" valor={String(fretes.filter(f => f.status === 'pendente').length)}
+          cor={fretes.some(f => f.status === 'pendente') ? 'text-amber-700' : undefined}
+          sub="Aguardando início ou decisão" acao="Ver pendentes" ativo={filterStatus === 'pendente'}
+          onClick={() => setFilterStatus(filterStatus === 'pendente' ? 'todos' : 'pendente')} />
+        <ResumoCard label="Finalizados no mês" valor={String(fretes.filter(f => f.status === 'finalizado' && isFreteDoMesAtual(f)).length)}
+          sub="Concluídos no mês vigente" acao="Ver finalizados" ativo={filterStatus === 'finalizado'}
+          onClick={() => setFilterStatus(filterStatus === 'finalizado' ? 'todos' : 'finalizado')} />
+        <ResumoCard label="Cancelados" valor={String(fretes.filter(f => f.status === 'cancelado').length)}
+          sub="Somente consulta e auditoria" acao="Ver cancelados" ativo={filterStatus === 'cancelado'}
+          onClick={() => setFilterStatus(filterStatus === 'cancelado' ? 'todos' : 'cancelado')} />
+      </div>
+
       <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-4">
         <div className="flex items-center">
           <Search className="text-gray-400 mr-2" size={20} />
@@ -1419,6 +1438,7 @@ export const GerenciamentoViagens: React.FC = () => {
           <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="border rounded-lg p-2 outline-none bg-white text-gray-600 text-xs">
             <option value="todos">Todos Status</option>
             <option value="ativo">Ativo</option>
+            <option value="pendente">Pendente</option>
             <option value="finalizado">Finalizado</option><option value="cancelado">Cancelado</option>
           </select>
         </div>
