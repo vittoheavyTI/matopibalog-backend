@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { CentralPendencias } from './CentralPendencias';
+import { CentralPendencias, paraIsoLocal } from './CentralPendencias';
 
 vi.mock('../api', () => ({
   default: { get: vi.fn(), patch: vi.fn() },
@@ -35,7 +35,8 @@ afterEach(() => cleanup());
 describe('Central de Pendências', () => {
   test('card flutuante mostra contador e painel permite assumir e adiar com motivo', async () => {
     const onResolver = vi.fn();
-    render(<CentralPendencias canManage onResolver={onResolver} />);
+    const onAtualizar = vi.fn();
+    render(<CentralPendencias canManage onResolver={onResolver} onAtualizar={onAtualizar} />);
 
     const card = await screen.findByRole('button', { name: /Abrir central de pendências, 1 abertas/ });
     fireEvent.click(card);
@@ -47,8 +48,10 @@ describe('Central de Pendências', () => {
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith(
       '/fleet/pendencias/fleet%3Adocuments_expired%3Adoc-1', { action: 'assume' },
     ));
+    expect(await screen.findByRole('status')).toHaveTextContent('Pendência assumida.');
+    expect(onAtualizar).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText(/Data e hora para CRLV 2026/), { target: { value: '2026-12-12T10:00' } });
+    fireEvent.change(screen.getByLabelText(/Data e hora para CRLV 2026/), { target: { value: '2026-12-12T09:00' } });
     const adiar = screen.getByRole('button', { name: 'Adiar' });
     expect(adiar).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText(/aguardando retorno/), { target: { value: 'Aguardando despachante' } });
@@ -56,11 +59,25 @@ describe('Central de Pendências', () => {
     fireEvent.click(adiar);
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith(
       '/fleet/pendencias/fleet%3Adocuments_expired%3Adoc-1',
-      { action: 'snooze', snoozed_until: '2026-12-12T10:00', reason: 'Aguardando despachante' },
+      { action: 'snooze', snoozed_until: paraIsoLocal('2026-12-12T09:00'), reason: 'Aguardando despachante' },
     ));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Pendência adiada.');
+    expect(onAtualizar).toHaveBeenCalledTimes(2);
+    // 09:00 local nunca pode virar 09:00Z (que exibiria 06:00 em -03).
+    expect(paraIsoLocal('2026-12-12T09:00')).toBe(new Date('2026-12-12T09:00').toISOString());
+    expect(new Date(paraIsoLocal('2026-12-12T09:00')).getHours()).toBe(9);
 
     fireEvent.click(screen.getByRole('button', { name: 'Resolver' }));
     expect(onResolver).toHaveBeenCalledWith('documents_expired');
+  });
+
+  test('Escape fecha o painel', async () => {
+    render(<CentralPendencias canManage onResolver={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir central de pendências/ }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   test('sem fleet.manage só visualiza e resolve', async () => {
