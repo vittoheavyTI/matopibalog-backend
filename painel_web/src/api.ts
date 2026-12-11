@@ -277,4 +277,43 @@ export function newClientRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+
+// --- Latência: cache curto + deduplicação de GETs idênticos ---
+// Várias telas/componentes pedem o mesmo GET ao montar (ex.: motoristas,
+// pendências, contadores). Requisições idênticas em voo compartilham a mesma
+// promessa e respostas recentes (15s) são reaproveitadas. Qualquer mutação
+// (POST/PUT/PATCH/DELETE) invalida todo o cache, então nenhuma tela lê dado
+// velho depois de uma escrita do próprio operador. Rotas de auth nunca são
+// cacheadas. Erros não entram no cache.
+export const GET_CACHE_TTL_MS = 15000;
+type EntradaCache = { expira: number; promessa: Promise<any> };
+const cacheGet = new Map<string, EntradaCache>();
+export function limparCacheGet() { cacheGet.clear(); }
+export function chaveCacheGet(url: string, params?: any): string {
+  return url + '?' + JSON.stringify(params ?? {});
+}
+export function podeCachearGet(url: string): boolean {
+  return !url.includes('/auth/');
+}
+const getOriginal = api.get.bind(api);
+(api as any).get = (url: string, config?: any) => {
+  if (!podeCachearGet(url) || config?.signal || config?.responseType === 'blob') {
+    return getOriginal(url, config);
+  }
+  const chave = chaveCacheGet(url, config?.params);
+  const agora = Date.now();
+  const entrada = cacheGet.get(chave);
+  if (entrada && entrada.expira > agora) return entrada.promessa;
+  const promessa = getOriginal(url, config).catch((err: any) => {
+    cacheGet.delete(chave);
+    throw err;
+  });
+  cacheGet.set(chave, { expira: agora + GET_CACHE_TTL_MS, promessa });
+  return promessa;
+};
+api.interceptors.request.use((config) => {
+  if (config.method && config.method.toLowerCase() !== 'get') limparCacheGet();
+  return config;
+});
+
 export default api;
