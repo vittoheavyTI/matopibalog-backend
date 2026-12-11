@@ -60,12 +60,31 @@ describe('Frota operacional', () => {
 
     expect(screen.getByRole('heading', { name: 'Frota' })).toBeInTheDocument();
     expect(screen.getByText('Ativos operando')).toBeInTheDocument();
-    // Números alinhados: título reserva duas linhas e valor fica no rodapé do card.
-    for (const label of ['Ativos operando', 'Disponíveis', 'Documentos em atenção']) {
-      const title = screen.getByText(label).parentElement;
-      expect(title).toHaveClass('min-h-8');
-      expect(title?.parentElement).toHaveClass('flex', 'h-full', 'flex-col');
-      expect(title?.nextElementSibling).toHaveClass('mt-auto');
+    // Números alinhados por geometria fixa, não só por classes utilitárias:
+    // todos os 8 cards têm a mesma linha de título, slot de ícone e rodapé.
+    const cards = screen.getAllByTestId('fleet-summary-card');
+    expect(cards).toHaveLength(8);
+    for (const card of cards) {
+      expect(card.style.display).toBe('grid');
+      expect(card.style.gridTemplateRows).toBe('36px 1fr');
+      expect(card.style.height).toBe('100%');
+      expect(card.style.minHeight).toBe('104px');
+      const header = card.firstElementChild as HTMLElement;
+      expect(header.style.height).toBe('36px');
+      const slot = header.querySelector('[data-testid="fleet-summary-icon-slot"]') as HTMLElement;
+      expect(slot.style.width).toBe('20px');
+      expect(slot.style.height).toBe('20px');
+      expect(slot.style.flexBasis).toBe('20px');
+      const icon = slot.querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon?.getAttribute('width')).toBe('18');
+      expect(icon?.getAttribute('height')).toBe('18');
+      const title = header.lastElementChild as HTMLElement;
+      expect(title.style.minHeight).toBe('32px');
+      expect(title.style.lineHeight).toBe('16px');
+      const value = card.lastElementChild as HTMLElement;
+      expect(value.style.alignSelf).toBe('end');
+      expect(value.style.lineHeight).toBe('32px');
     }
     expect(screen.getAllByText('Manutenções abertas').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Manutenções agendadas').length).toBeGreaterThan(0);
