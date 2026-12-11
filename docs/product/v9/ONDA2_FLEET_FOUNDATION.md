@@ -1,6 +1,6 @@
 # ONDA 2 — Fleet Foundation / FLEET-A + Fleet-B
 
-> Status: `FLEET_A_FOUNDATION_DEPLOYED`; `FLEET_FINAL_TECHNICAL_CLOSURE_CLOSED_IN_PRODUCTION`; `OWNER_VISUAL_VALIDATION=PENDING`.
+> Status: `FLEET_A_FOUNDATION_DEPLOYED`; `FLEET_FINAL_TECHNICAL_CLOSURE_CLOSED_IN_PRODUCTION`; `OWNER_VISUAL_VALIDATION=PASS_2026_12_11`.
 
 ## Escopo
 
@@ -93,7 +93,7 @@ Fleet usa a regra congelada:
 - Pneus e manutencao entram como fundacao de dados, sem analytics avancada.
 - Nenhum dado financeiro operacional e duplicado; custos futuros devem se conectar ao dominio financeiro existente.
 - Sem Asaas e sem env/secret. Migration 075 foi DDL/backfill controlado; backfill real de dado operacional foi 0 e smokes nao fizeram escrita de negócio.
-- `FLEET_OVERALL_TECHNICAL_STATUS=CLOSED`: Fleet-B entrega a primeira experiencia web operacional, upload/preview de documento de ativo, handoff temporal e estoque de pneus por unidade. Fluxos mobile, analytics avancada de pneus/manutencao, cancelamento/substituicao audit-safe de documentos de ativo e validacao visual do owner seguem pendentes.
+- `FLEET_OVERALL_TECHNICAL_STATUS=CLOSED`: Fleet-B entrega a primeira experiencia web operacional, upload/preview de documento de ativo, handoff temporal e estoque de pneus por unidade. Fluxos mobile, analytics avancada de pneus/manutencao, cancelamento/substituicao audit-safe de documentos de ativo e validacao visual do owner concluida em 2026-12-11; seguem como evolucao futura os itens listados em `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md`.
 
 ## Fleet-B — experiencia operacional web
 
@@ -121,7 +121,7 @@ Fechamento production:
 - `PRODUCTION_STORAGE_WRITES=0`
 - `ENV_CHANGED=false`
 - `ASAAS_TOUCHED=false`
-- `OWNER_VISUAL_VALIDATION=PENDING`
+- `OWNER_VISUAL_VALIDATION=PASS_2026_12_11`
 
 ## Validacao Local
 
@@ -144,3 +144,19 @@ A primeira tentativa de `apply_migration` da 075 falhou por divergencia de paylo
 - `QUERY_MANUALLY_EDITED=false`
 - `QUERY_RECONSTRUCTED=false`
 - `QUERY_SOURCE_EQUIVALENCE=PASS`
+
+
+## Fechamento da macrofrente Frota (2026-12-11)
+
+Macrofrente fechada e validada visualmente por Jordão em produção.
+Entregas finais: pt-BR revisado (#515), erro de carregamento corrigido na
+causa raiz (#516), auditoria interativa completa (#517), regra de entrega
+final (#518), sessão por atividade real (#520), correções do teste operador
+com auditoria/relatório e permissão elevada `fleet.delete` (#521, migration
+089 aplicada e registrada em produção), cards alinhados e responsivos
+(#524/#526/#528, conferidos visualmente em produção) e pendências clicáveis
+com ação direta de resolução (#527). Dados fictícios
+`TESTE-FROTA-20261211` preservados para validação, sem exclusão.
+Evoluções futuras (documentos versionados/conferência formal, motor de
+alertas, analytics) ficam no planejamento, fora deste fechamento.
+Estrutura vigente: `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md`.

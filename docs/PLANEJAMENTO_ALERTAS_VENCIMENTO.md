@@ -1,6 +1,6 @@
 # Planejamento — Alertas padrão de vencimento e pendências
 
-> Status: planejamento aprovado para implementação futura. Não implementado por este documento.
+> Status: planejamento aprovado para implementação futura. Já entregue na Frota (2026-12-11): pendências de documento vencido/vencendo e demais pendências clicáveis na página, com ação direta de resolução (PR #527). O motor de alertas (janelas, canais, escalonamento) segue como implementação futura.
 > Origem: definição de Jordão em 2026-12-11 — alertas de vencimento são padrão do sistema, não recurso opcional escondido.
 
 ## 1. Princípio
