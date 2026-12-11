@@ -20,7 +20,7 @@ pg_restore --list "$TMP/restore.dump" > "$TMP/list.txt"
 echo "objetos no dump: $(wc -l < "$TMP/list.txt")"
 
 if [ -n "${TEST_DATABASE_URL:-}" ]; then
-  pg_restore --no-owner --no-privileges -d "$TEST_DATABASE_URL" "$TMP/restore.dump" || true
+  pg_restore --no-owner --no-privileges -d "$TEST_DATABASE_URL" "$TMP/restore.dump"
   psql "$TEST_DATABASE_URL" -tAc \
     "select 'tabelas restauradas: '||count(*) from information_schema.tables where table_schema='public'"
 fi
