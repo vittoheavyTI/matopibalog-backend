@@ -1,7 +1,7 @@
 # Planejamento — Documentos de ativos (Frota) e de motoristas (Usuários)
 
 ## Separação de frentes
-- **Frota (agora):** documentos de ativos da empresa.
+- **Frota (macrofrente fechada em 2026-12-11):** documentos de ativos da empresa entregues e validados; abaixo fica só a evolução futura.
 - **Usuários/motoristas (depois):** documentos pessoais exigidos na entrada do motorista. Não implementar nesta frente da Frota.
 
 ## Estado atual verificado no código — Frota
@@ -10,7 +10,7 @@
 - Formatos aceitos na UI: PDF, XML, JPG, PNG e WEBP; middleware limita tamanho e MIME.
 - Conferência existe: detalhe do ativo lista documentos, vencimento/status e botão de visualizar com modal de pré-visualização; vencidos/vencendo em até 30 dias entram em pendências/documentos em atenção.
 - Idempotência parcial: backend deduplica por `client_request_id`, mas o painel gera ID novo a cada envio; duplo clique pode duplicar.
-- **Limites:** não há edição de metadados, substituição de arquivo, cancelamento/arquivamento auditado de documento, aprovação/conferência formal (quem conferiu, quando, aprovado/recusado), nem lista padrão de documentos exigidos por tipo de ativo. Corrigir hoje exige novo upload, sem vínculo de substituição.
+- **Limites (evolução futura):** não há edição de metadados, substituição versionada de arquivo, aprovação/conferência formal (quem conferiu, quando, aprovado/recusado), nem lista padrão de documentos exigidos por tipo de ativo. A pendência de documento vencido/vencendo já oferece “Substituir documento” com formulário pré-preenchido (PR #527), mas ainda sem vínculo de versão. Cancelar/arquivar registros da frota já exige a permissão elevada `fleet.delete` (PR #521, migration 089).
 
 ## Frota — evolução planejada
 1. Editar metadados permitidos e substituir arquivo mantendo histórico/versões, motivo e auditoria; nunca sobrescrever silenciosamente.

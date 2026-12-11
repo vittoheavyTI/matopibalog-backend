@@ -158,3 +158,5 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   Nenhuma macrofrente fecha com a documentação contando outra história.
 - Planejamento futuro de importação em massa, OCR e assistente de IA:
   ver `docs/PLANEJAMENTO_IMPORTACAO_OCR_IA.md`.
+- Documento de estrutura vigente: `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md`
+  (atualizado no fechamento da macrofrente Frota, 2026-12-11).
