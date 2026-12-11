@@ -197,7 +197,7 @@ describe('regra de active state', () => {
     // acender o pai. Sem `end`, acenderia — a mesma família do REG-001.
     const { unmount } = renderSidebar('/relatorios/viagens');
     const ativos = Array.from(document.querySelectorAll('a'))
-      .filter((a) => a.className.includes('bg-emerald-600'))
+      .filter((a) => a.className.includes('bg-green-100'))
       .map((a) => a.getAttribute('href'));
     expect(ativos).toEqual(['/relatorios/viagens']);
     unmount();

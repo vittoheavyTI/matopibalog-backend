@@ -33,7 +33,7 @@ vi.mock('../hooks/usePortalGovernanca', () => ({
 
 const mockApi = api as unknown as { get: ReturnType<typeof vi.fn> };
 
-const CLASSE_ATIVA = 'bg-emerald-600';
+const CLASSE_ATIVA = 'bg-green-100';
 
 /** Todos os links primários da Sidebar que estão marcados como ativos. */
 function itensAtivos(): HTMLAnchorElement[] {
