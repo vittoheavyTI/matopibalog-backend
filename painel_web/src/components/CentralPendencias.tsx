@@ -53,7 +53,8 @@ export const CentralPendencias: React.FC<{
   canManage: boolean;
   onResolver: (code: string) => void;
   refreshKey?: number;
-}> = ({ canManage, onResolver, refreshKey = 0 }) => {
+  abrirSignal?: { n: number; periodo: Periodo };
+}> = ({ canManage, onResolver, refreshKey = 0, abrirSignal }) => {
   const [aberto, setAberto] = useState(false);
   const [items, setItems] = useState<Pendencia[]>([]);
   const [stateAvailable, setStateAvailable] = useState(true);
@@ -75,6 +76,14 @@ export const CentralPendencias: React.FC<{
   }, []);
 
   useEffect(() => { void carregar(); }, [carregar, refreshKey]);
+
+  useEffect(() => {
+    if (abrirSignal && abrirSignal.n > 0) {
+      setPeriodo(abrirSignal.periodo);
+      setAberto(true);
+      void carregar();
+    }
+  }, [abrirSignal, carregar]);
 
   const abertas = items.filter((i) => i.status === 'aberta').length;
   const vencidas = items.filter((i) => i.sla_vencido).length;

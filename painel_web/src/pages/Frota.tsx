@@ -299,7 +299,9 @@ export const Frota: React.FC = () => {
   const [odometerForm, setOdometerForm] = useState({ asset_id: '', reading_km: '', event_type: 'manual' });
   const [memberForm, setMemberForm] = useState({ asset_id: '', member_role: 'trailer' });
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [pendenciaAberta, setPendenciaAberta] = useState<string | null>(null);
+  const [pendenciaAberta, setPendenciaAberta] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get('pendencia'),
+  );
   const [agendamento, setAgendamento] = useState<Record<string, string>>({});
 
   const assetById = useMemo(() => {

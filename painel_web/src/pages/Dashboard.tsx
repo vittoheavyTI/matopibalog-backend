@@ -9,6 +9,9 @@ import {
 import api, { newClientRequestId } from '../api';
 import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { PlanoBloqueadoCard } from '../components/PlanoBloqueadoCard';
+import { CentralPendencias } from '../components/CentralPendencias';
+import { PendenciasDashboardCards, type PeriodoPendencias } from '../components/PendenciasDashboardCards';
+import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
 
 const extrairMensagemPlano = (err: any): string | null => {
@@ -77,6 +80,8 @@ const EmpresaCombobox: React.FC<{
 
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
+  const { can } = usePermissions();
+  const [abrirCentral, setAbrirCentral] = useState<{ n: number; periodo: PeriodoPendencias }>({ n: 0, periodo: 'semana' });
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
   const [motoristasEmViagem, setMotoristasEmViagem] = useState<any[]>([]);
@@ -522,6 +527,17 @@ export const Dashboard: React.FC = () => {
 
       {/* E1.3 · F-04 (D-035): indicadores comerciais da plataforma ficam na
           superfície SaaS dedicada de super-admin, não no dashboard operacional. */}
+
+      {!selectedMot && (
+        <PendenciasDashboardCards onAbrir={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))} />
+      )}
+      {can('fleet.view') && (
+        <CentralPendencias
+          canManage={can('fleet.manage')}
+          abrirSignal={abrirCentral}
+          onResolver={(code) => navigate(`/frota?pendencia=${encodeURIComponent(code)}`)}
+        />
+      )}
 
       <div className="space-y-4">
         {!selectedMot && (
