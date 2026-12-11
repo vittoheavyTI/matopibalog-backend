@@ -40,12 +40,14 @@ const rotuloAlerta = (a: string) => ({
   custo_sem_receita: 'Custo sem receita',
 }[a] || a);
 
-const Card: React.FC<{ label: string; valor: string; cor?: string; sub?: string; ancora?: boolean }> = ({ label, valor, cor, sub, ancora }) => (
-  <div className={ancora ? 'bg-emerald-800 rounded-2xl border border-emerald-800 p-4 text-white shadow-sm' : 'bg-white rounded-2xl border border-gray-200 p-4 shadow-sm'}>
-    <p className={`text-[11px] font-medium ${ancora ? 'text-white/75' : 'text-gray-500'}`}>{label}</p>
-    <p className={`text-xl font-bold ${ancora ? 'text-white' : (cor || 'text-gray-800')}`}>{valor}</p>
-    {sub && <p className={`text-[11px] ${ancora ? 'text-white/70' : 'text-gray-400'}`}>{sub}</p>}
-  </div>
+const Card: React.FC<{ label: string; valor: string; cor?: string; sub?: string; ancora?: boolean; acao: string; onClick: () => void }> = ({ label, valor, cor, sub, ancora, acao, onClick }) => (
+  <button type="button" onClick={onClick} aria-label={`${label}: ${valor}. ${acao}`}
+    className={`${ancora ? 'bg-emerald-800 border-emerald-800 text-white' : 'bg-white border-gray-200'} rounded-2xl border p-4 shadow-sm text-left min-h-[104px] transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600`}>
+    <span className={`block text-[11px] font-medium ${ancora ? 'text-white/75' : 'text-gray-500'}`}>{label}</span>
+    <span className={`block text-xl font-bold ${ancora ? 'text-white' : (cor || 'text-gray-800')}`}>{valor}</span>
+    {sub && <span className={`block text-[11px] ${ancora ? 'text-white/70' : 'text-gray-400'}`}>{sub}</span>}
+    <span className={`mt-2 block text-[11px] font-semibold ${ancora ? 'text-white' : 'text-green-700'}`}>{acao} →</span>
+  </button>
 );
 
 const Rentabilidade: React.FC = () => {
@@ -105,14 +107,14 @@ const Rentabilidade: React.FC = () => {
     if (!resumo) return null;
     return (
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
-        <Card label="Receita realizada" valor={formatCurrency(resumo.receita_realizada)} />
-        <Card label="Custo direto" valor={formatCurrency(resumo.custo_direto)} cor="text-gray-800" />
-        <Card ancora label="Resultado operacional" valor={formatCurrency(resumo.resultado_operacional)} sub={resumo.margem_percentual !== null ? `Margem de ${fmtPct(resumo.margem_percentual)} no período` : undefined} />
+        <Card label="Receita realizada" valor={formatCurrency(resumo.receita_realizada)} acao="Ver viagens finalizadas" onClick={() => { setStatus('finalizado'); setResultado(''); }} />
+        <Card label="Custo direto" valor={formatCurrency(resumo.custo_direto)} cor="text-gray-800" acao="Ver maior custo" onClick={() => { const maior = [...itens].sort((a,b)=>b.custos.total-a.custos.total)[0]; if (maior) { setExpandido(maior.frete_id); document.getElementById(`rentabilidade-${maior.frete_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }} />
+        <Card ancora label="Resultado operacional" valor={formatCurrency(resumo.resultado_operacional)} sub={resumo.margem_percentual !== null ? `Margem de ${fmtPct(resumo.margem_percentual)} no período` : undefined} acao="Ver viagens com prejuízo" onClick={() => { setResultado('prejuizo'); setStatus(''); }} />
         <Card label="Margem" valor={fmtPct(resumo.margem_percentual)} cor={resultadoCor(resumo.resultado_operacional)}
-          sub={`${resumo.viagens_finalizadas} finalizadas · ${resumo.viagens_em_andamento} em andamento`} />
+          sub={`${resumo.viagens_finalizadas} finalizadas · ${resumo.viagens_em_andamento} em andamento`} acao="Ver viagens rentáveis" onClick={() => { setResultado('rentavel'); setStatus(''); }} />
       </div>
     );
-  }, [resumo]);
+  }, [resumo, itens]);
 
   return (
     <div className="p-4 max-w-6xl mx-auto">
@@ -185,20 +187,20 @@ const Rentabilidade: React.FC = () => {
                 {itens.filter(it => it.realizada).slice(0, 24).map(it => {
                   const maximo = Math.max(...itens.filter(i => i.realizada).map(i => Math.max(i.receita_realizada, i.custos.total)), 1);
                   return (
-                    <div key={it.frete_id} className="flex flex-col items-center gap-1 shrink-0" title={`${fmtData(it.data)} · Receita ${formatCurrency(it.receita_realizada)} · Custo ${formatCurrency(it.custos.total)}`}>
+                    <button type="button" key={it.frete_id} onClick={() => { setExpandido(it.frete_id); document.getElementById(`rentabilidade-${it.frete_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }} aria-label={`Ver composição da viagem de ${fmtData(it.data)}`} className="flex flex-col items-center gap-1 shrink-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600" title={`${fmtData(it.data)} · Receita ${formatCurrency(it.receita_realizada)} · Custo ${formatCurrency(it.custos.total)}`}>
                       <div className="flex items-end gap-0.5 h-28">
                         <div className="w-2.5 rounded-t bg-green-700" style={{ height: `${Math.max(3, (it.receita_realizada / maximo) * 100)}%` }} />
                         <div className="w-2.5 rounded-t bg-gray-300" style={{ height: `${Math.max(3, (it.custos.total / maximo) * 100)}%` }} />
                       </div>
                       <span className="text-[9px] text-gray-400">{fmtData(it.data).slice(0, 5)}</span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
           )}
           {resumo && resumo.viagens_dados_incompletos > 0 && (
-              <p className="text-[11px] text-amber-700 inline-flex items-center gap-1 mb-2"><AlertTriangle size={12} aria-hidden="true" /> {resumo.viagens_dados_incompletos} {resumo.viagens_dados_incompletos === 1 ? 'viagem com informações incompletas' : 'viagens com informações incompletas'} por lançamentos pendentes.</p>
+              <button type="button" onClick={() => { const inc = itens.find(i => !i.dados_completos); if (inc) { setExpandido(inc.frete_id); document.getElementById(`rentabilidade-${inc.frete_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }} className="text-[11px] text-amber-700 inline-flex items-center gap-1 mb-2 font-semibold hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 rounded"><AlertTriangle size={12} aria-hidden="true" /> {resumo.viagens_dados_incompletos} {resumo.viagens_dados_incompletos === 1 ? 'viagem com informações incompletas' : 'viagens com informações incompletas'} por lançamentos pendentes. Ver e resolver →</button>
           )}
 
           {itens.length === 0 ? (
@@ -222,7 +224,7 @@ const Rentabilidade: React.FC = () => {
                 <tbody>
                   {itens.map(it => (
                     <React.Fragment key={it.frete_id}>
-                      <tr className="border-b border-gray-50 hover:bg-gray-50">
+                      <tr id={`rentabilidade-${it.frete_id}`} className="border-b border-gray-50 hover:bg-gray-50">
                         <td className="px-2 py-2">
                           <div className="text-gray-700">{fmtData(it.data)}</div>
                           <div className="text-gray-400">{(it.origem || '—')} → {(it.destino || '—')}</div>
