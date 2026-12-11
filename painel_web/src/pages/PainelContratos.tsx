@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { FileSignature, Search, RefreshCw, AlertTriangle, X, Check, ShieldCheck, Clock, FileText } from 'lucide-react';
 import api from '../api';
+import { ResumoCard } from '../components/ResumoCard';
 
 // Super Admin › Contratos (macrofrente 3A-1, §18/§5).
 // Lista agregada cross-tenant de contratos comerciais + detalhe (snapshot imutável,
@@ -126,10 +127,10 @@ export const PainelContratos: React.FC = () => {
       {/* Resumo */}
       {resumo && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <ResumoCard label="Total" valor={resumo.total} icon={FileText} cor="text-gray-700" />
-          <ResumoCard label="Assinados" valor={resumo.assinados} icon={ShieldCheck} cor="text-green-700" />
-          <ResumoCard label="Pendentes" valor={resumo.pendentes} icon={Clock} cor="text-amber-700" />
-          <ResumoCard label="Obrigatórios pendentes" valor={resumo.obrigatorios_pendentes} icon={AlertTriangle} cor="text-red-700" />
+          <ResumoCard ancora label="Total" valor={String(resumo.total)} Icon={FileText} acao="Ver todos" ativo={status === ''} onClick={() => setStatus('')} />
+          <ResumoCard label="Assinados" valor={String(resumo.assinados)} Icon={ShieldCheck} cor="text-green-700" pct={resumo.total ? (resumo.assinados / resumo.total) * 100 : 0} acao="Filtrar assinados" ativo={status === 'assinado'} onClick={() => setStatus(status === 'assinado' ? '' : 'assinado')} />
+          <ResumoCard label="Pendentes" valor={String(resumo.pendentes)} Icon={Clock} cor="text-amber-700" pct={resumo.total ? (resumo.pendentes / resumo.total) * 100 : 0} acao="Filtrar pendentes" ativo={status === 'pendente'} onClick={() => setStatus(status === 'pendente' ? '' : 'pendente')} />
+          <ResumoCard label="Obrigatórios pendentes" valor={String(resumo.obrigatorios_pendentes)} Icon={AlertTriangle} alerta cor={resumo.obrigatorios_pendentes ? 'text-red-600' : undefined} pct={resumo.total ? (resumo.obrigatorios_pendentes / resumo.total) * 100 : 0} acao="Resolver pendentes" ativo={status === 'pendente'} onClick={() => setStatus('pendente')} />
         </div>
       )}
 
@@ -220,15 +221,6 @@ export const PainelContratos: React.FC = () => {
   );
 };
 
-const ResumoCard: React.FC<{ label: string; valor: number; icon: React.ComponentType<{ size?: number; className?: string }>; cor: string }> = ({ label, valor, icon: Icon, cor }) => (
-  <div className="bg-white rounded-2xl border border-gray-100 p-4 flex items-center gap-3">
-    <Icon size={20} className={cor} />
-    <div>
-      <div className="text-2xl font-bold text-gray-800 leading-none">{valor}</div>
-      <div className="text-xs text-gray-500 mt-1">{label}</div>
-    </div>
-  </div>
-);
 
 const ModalDetalhe: React.FC<{ detalhe: Detalhe | null; carregando: boolean; onClose: () => void }> = ({ detalhe, carregando, onClose }) => (
   <div className="fixed inset-0 z-[90] bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">

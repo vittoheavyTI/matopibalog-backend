@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, ClipboardList, Timer } from 'lucide-react
 import api from '../api';
 import { usePermissions } from '../hooks/usePermissions';
 import type { Pendencia } from './CentralPendencias';
+import { ResumoCard } from './ResumoCard';
 
 // Cards visuais do Dashboard com contadores de pendências/SLA. Clicar abre a
 // Central de Pendências já no período correspondente. Geometria fixa (título
@@ -54,23 +55,11 @@ export const PendenciasDashboardCards: React.FC<{ onAbrir: (periodo: PeriodoPend
       <h2 id="pendencias-dashboard" className="mb-2 text-sm font-bold uppercase text-gray-500">Pendências e SLA</h2>
       <div data-testid="pendencias-dashboard-grid" className="grid gap-3"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))' }}>
-        {cards.map(({ label, valor, periodo, Icon, classe, ancora, alerta }) => (
-          <button key={label} type="button" onClick={() => onAbrir(periodo)}
-            aria-label={`${label}: ${valor}. Abrir central de pendências`}
-            data-testid="pendencias-dashboard-card"
-            className={`rounded-2xl border ${classe} p-4 text-left shadow-sm transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600`}
-            style={{ display: 'grid', gridTemplateRows: '36px 1fr', height: '100%', minHeight: 104 }}>
-            <span className={`text-xs font-semibold ${ancora ? 'text-white/85' : 'text-gray-500'}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, height: 36 }}>
-              <span data-testid="pendencias-dashboard-icon-slot"
-                style={{ display: 'inline-flex', width: 20, height: 20, flex: '0 0 20px', alignItems: 'center', justifyContent: 'center' }}>
-                <Icon size={18} strokeWidth={2.25} aria-hidden="true" style={{ display: 'block', width: 18, height: 18, flexShrink: 0 }} />
-              </span>
-              <span style={{ display: 'block', minHeight: 32, lineHeight: '16px', overflowWrap: 'normal', wordBreak: 'normal' }}>{label}</span>
-            </span>
-            <span className={`text-3xl font-bold ${!ancora && valor > 0 ? alerta : ''}`} style={{ alignSelf: 'end', lineHeight: '36px', paddingTop: 8 }}>
-              {carregou ? valor : '–'}
-            </span>
-          </button>
+        {cards.map(({ label, valor, periodo, Icon, ancora, alerta }) => (
+          <ResumoCard key={label} ancora={ancora} label={label} valor={carregou ? String(valor) : '–'}
+            Icon={Icon} cor={!ancora && valor > 0 ? alerta : undefined} alerta={!!alerta && valor > 0}
+            acao="Abrir central de pendências" dataTestId="pendencias-dashboard-card"
+            onClick={() => onAbrir(periodo)} />
         ))}
       </div>
     </section>

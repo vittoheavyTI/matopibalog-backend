@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../api', () => ({
   default: { get: vi.fn() },
@@ -43,7 +44,7 @@ beforeEach(() => {
 
 describe('PainelVisaoGeral SaaS (F-04)', () => {
   test('preserva MRR, Trial e inadimplencia migrada com a regra historica', async () => {
-    render(<PainelVisaoGeral />);
+    render(<MemoryRouter><PainelVisaoGeral /></MemoryRouter>);
 
     await waitFor(() => expect(screen.getByText('MRR por Empresa')).toBeInTheDocument());
 

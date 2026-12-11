@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Shield, Building2, Users, Truck, DollarSign, AlertTriangle, Clock } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import api from '../api';
+import { useNavigate } from 'react-router-dom';
+import { ResumoCard } from '../components/ResumoCard';
 import { formatCurrency, getActiveRecurringContracts, getContractMonthlyPrice } from '../utils';
 
 export const PainelVisaoGeral: React.FC = () => {
+  const navigate = useNavigate();
   const [stats, setStats] = useState([
     { label: 'Empresas Ativas', value: '0', change: 'Carregando...', icon: Building2, color: 'bg-blue-50 text-blue-600' },
     { label: 'Motoristas', value: '0', change: 'Carregando...', icon: Users, color: 'bg-green-50 text-green-600' },
@@ -49,16 +52,11 @@ export const PainelVisaoGeral: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map(s => (
-          <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 hover:shadow-md transition-all">
-            <div className="flex items-center justify-between mb-4">
-              <div className={`p-2.5 rounded-xl ${s.color}`}><s.icon size={22} /></div>
-              <span className="text-xs text-gray-400 font-medium">{s.change}</span>
-            </div>
-            <p className="text-3xl font-bold text-gray-800 tracking-tight">{s.value}</p>
-            <p className="text-sm text-gray-500 mt-1">{s.label}</p>
-          </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {stats.map((s, i) => (
+          <ResumoCard key={s.label} ancora={i === 0} label={s.label} valor={s.value} sub={s.change} Icon={s.icon}
+            acao={['Ver empresas', 'Ver motoristas', 'Ver fretes', 'Ver assinaturas'][i]}
+            onClick={() => navigate(['/painel-administrativo/empresas', '/painel-administrativo/motoristas', '/relatorios/viagens', '/painel-administrativo/financeiro?aba=assinaturas'][i])} />
         ))}
       </div>
 
@@ -88,7 +86,7 @@ export const PainelVisaoGeral: React.FC = () => {
                     <XAxis dataKey="nome" tick={{ fontSize: 11, fill: '#6b7280' }} />
                     <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} tickFormatter={(v: number) => `R$${v}`} width={60} />
                     <Tooltip formatter={(v: any) => [formatCurrency(Number(v)), 'MRR contratado']} labelStyle={{ fontWeight: 700 }} />
-                    <Bar dataKey="receita" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="receita" fill="#15803d" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

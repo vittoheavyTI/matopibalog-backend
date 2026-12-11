@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('Cards de pendências do Dashboard', () => {
-  test('contadores alinhados por geometria fixa e clique abre a central no período', async () => {
+  test('contadores no padrão de métrica do Financeiro e clique abre a central no período', async () => {
     const onAbrir = vi.fn();
     render(<PendenciasDashboardCards onAbrir={onAbrir} />);
 
@@ -43,16 +43,10 @@ describe('Cards de pendências do Dashboard', () => {
     const cards = screen.getAllByTestId('pendencias-dashboard-card');
     expect(cards).toHaveLength(4);
     for (const card of cards) {
-      expect(card.style.display).toBe('grid');
-      expect(card.style.gridTemplateRows).toBe('36px 1fr');
-      expect(card.style.minHeight).toBe('104px');
-      const header = card.firstElementChild as HTMLElement;
-      expect(header.style.height).toBe('36px');
-      const slot = header.querySelector('[data-testid="pendencias-dashboard-icon-slot"]') as HTMLElement;
-      expect(slot.style.width).toBe('20px');
-      const value = card.lastElementChild as HTMLElement;
-      expect(value.style.alignSelf).toBe('end');
+      // Padrão único de métrica (design do Financeiro): âncora escura + cards brancos
+      expect(card.className).toContain('rounded-3xl');
     }
+    expect(cards[0].className).toContain('from-[#103b34]');
 
     expect(await screen.findByRole('button', { name: /Pendências abertas: 2/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /SLA vencido: 1/ }));

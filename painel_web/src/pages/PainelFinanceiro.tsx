@@ -8,6 +8,7 @@ import api from '../api';
 import { Faturas } from './Faturas';
 import { PainelAssinaturas } from './PainelAssinaturas';
 import { calculateContractedMrr, formatCurrency, getActiveRecurringContracts, getContractMonthlyPrice } from '../utils';
+import { BarraMetrica, CartaoAncora, CartaoMetrica, DonutStatus, SecaoGrafico } from '../components/FinanceiroMetricas';
 
 const COR_STATUS: Record<string, string> = {
   ativo: '#15803d', trial: '#65a30d', suspenso: '#dc2626',
@@ -67,7 +68,40 @@ export const PainelFinanceiro: React.FC = () => {
       {abaAtiva === 'assinaturas' && <PainelAssinaturas embedded />}
       {abaAtiva === 'faturas' && <Faturas embedded />}
 
-      {abaAtiva === 'alertas' && (
+      {abaAtiva === 'alertas' && (() => {
+        const mrrEmRisco = alertas.reduce((soma: number, e: any) => soma + getContractMonthlyPrice(e), 0);
+        const porStatus = Object.entries(alertas.reduce((acc: Record<string, number>, e: any) => { acc[e.status] = (acc[e.status] || 0) + 1; return acc; }, {})).sort((x, y) => y[1] - x[1]);
+        const maxAlerta = Math.max(1, ...alertas.map((e: any) => getContractMonthlyPrice(e)));
+        return <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <CartaoAncora label="MRR em risco" valor={formatCurrency(mrrEmRisco)} Icon={Wallet}
+            badge={`${alertas.length} contas`} acao="Ver faturas para regularizar"
+            barras={alertas.map((e: any) => getContractMonthlyPrice(e))} onClick={() => trocarAba('faturas')} />
+          {['suspenso', 'bloqueado', 'expirado'].map(st => {
+            const n = alertas.filter((e: any) => e.status === st).length;
+            return <CartaoMetrica key={st} label={`Contas ${st}s`} valor={String(n)} Icon={AlertTriangle}
+              alerta destaque={n > 0} sub={`${empresas.length ? ((n / empresas.length) * 100).toFixed(0) : 0}% das contas`}
+              pct={empresas.length ? (n / empresas.length) * 100 : 0} acao="Ver assinaturas"
+              onClick={() => trocarAba('assinaturas')} />;
+          })}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <SecaoGrafico titulo="Valor mensal por conta em alerta" ariaLabel="Gráfico de valor mensal por conta em alerta">
+            {alertas.length === 0 && <p className="text-sm text-gray-400 py-6 text-center">Nenhuma conta com alerta financeiro.</p>}
+            <div className="space-y-1">{[...alertas].sort((a: any, b: any) => getContractMonthlyPrice(b) - getContractMonthlyPrice(a)).map((e: any) => (
+              <BarraMetrica key={e.id} label={e.nome} pctBarra={(getContractMonthlyPrice(e) / maxAlerta) * 100}
+                valorTexto={formatCurrency(getContractMonthlyPrice(e))}
+                ariaLabel={`${e.nome}: ${formatCurrency(getContractMonthlyPrice(e))} por mês, status ${e.status}. Ver faturas`}
+                onClick={() => trocarAba('faturas')} />
+            ))}</div>
+          </SecaoGrafico>
+          <SecaoGrafico titulo="Alertas por status">
+            <DonutStatus total={alertas.length} centroLabel="alertas" fatias={porStatus.map(([st, n]) => ({
+              chave: st, label: st, n, cor: COR_STATUS[st] || '#9ca3af', acao: 'Ver assinaturas',
+              onClick: () => trocarAba('assinaturas'),
+            }))} />
+          </SecaoGrafico>
+        </div>
         <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100">
             <h3 className="font-bold text-gray-800">Contas que exigem atenção</h3>
@@ -83,7 +117,8 @@ export const PainelFinanceiro: React.FC = () => {
             </table>
           </div>
         </div>
-      )}
+        </>;
+      })()}
 
       {abaAtiva === 'visao-geral' && (() => {
         const totalContas = empresas.length;
