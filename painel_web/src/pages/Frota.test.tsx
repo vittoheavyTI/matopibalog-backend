@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Frota } from './Frota';
 
 vi.mock('../api', () => ({
@@ -79,6 +79,20 @@ describe('Frota operacional', () => {
     expect(screen.getByText('Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.')).toBeInTheDocument();
     expect(screen.queryByText('Cadastrar ativo')).not.toBeInTheDocument();
   });
+  test('botao Comecar pela frota rola ate o cadastro e foca o identificador', async () => {
+    mockApi.get.mockImplementation((url: string) => {
+      if (url === '/fleet/overview') return Promise.resolve({ data: undefined });
+      return Promise.resolve({ data: [] });
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<Frota />);
+    const botao = await screen.findByRole('button', { name: /Começar pela frota/ });
+    fireEvent.click(botao);
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(screen.getByPlaceholderText('Identificador')).toHaveFocus();
+  });
+
   test('erro no overview nao mostra empty state', async () => {
     mockApi.get.mockImplementation((url: string) => {
       if (url === '/fleet/overview') return Promise.reject(new Error('Erro ao processar frota.'));

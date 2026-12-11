@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Boxes,
@@ -279,6 +279,9 @@ export const Frota: React.FC = () => {
   const [compositionDetail, setCompositionDetail] = useState<CompositionDetail | null>(null);
   const [arquivoPreview, setArquivoPreview] = useState<ArquivoPreview | null>(null);
   const [panel, setPanel] = useState('asset');
+  const cadastroRef = useRef<HTMLElement | null>(null);
+  const identificadorRef = useRef<HTMLInputElement | null>(null);
+  const [documentFileKey, setDocumentFileKey] = useState(0);
   const [assetForm, setAssetForm] = useState({ asset_type: 'tractor', internal_identifier: '', plate: '', brand: '', model: '' });
   const [compositionForm, setCompositionForm] = useState({ code: '', name: '', asset_id: '', member_role: 'primary_power' });
   const [driverForm, setDriverForm] = useState({ driver_id: '', target_type: 'composition', target_id: '' });
@@ -319,7 +322,7 @@ export const Frota: React.FC = () => {
   }, [assetType, q, status]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void carregar(); }, 0);
+    const timer = window.setTimeout(() => { void carregar(); }, 300);
     return () => window.clearTimeout(timer);
   }, [carregar]);
 
@@ -334,6 +337,13 @@ export const Frota: React.FC = () => {
       })
       .catch((error) => { setMotoristas([]); setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível carregar os motoristas.') }); });
   }, []);
+
+  useEffect(() => {
+    if (!assetDetail && !compositionDetail && !detailLoading) return undefined;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') fecharDetalhe(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [assetDetail, compositionDetail, detailLoading]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -473,6 +483,7 @@ export const Frota: React.FC = () => {
       formData.append('client_request_id', `fleet-doc:${documentForm.asset_id}:${Date.now()}`);
       await api.post(`/fleet/assets/${documentForm.asset_id}/documents`, formData);
       setDocumentForm({ asset_id: '', document_type: '', nome_documento: '', descricao: '', expires_at: '', file: null });
+      setDocumentFileKey((key) => key + 1);
     }, 'Documento enviado ao ativo.');
   };
 
@@ -485,9 +496,18 @@ export const Frota: React.FC = () => {
   };
 
   const removerPneu = (installationId: string) => {
+    if (!window.confirm('Remover este pneu da posição atual?')) return;
     void runMutation(async () => {
       await api.patch(`/fleet/tire-installations/${installationId}/remove`, { removal_reason: 'remocao_web' });
     }, 'Pneu removido da posição.');
+  };
+
+  const comecarPelaFrota = () => {
+    setPanel('asset');
+    window.requestAnimationFrame(() => {
+      cadastroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      identificadorRef.current?.focus({ preventScroll: true });
+    });
   };
 
   const tabs = [
@@ -582,7 +602,7 @@ export const Frota: React.FC = () => {
               <p className="mt-1 text-sm text-green-800">Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.</p>
             </div>
             {canManage && (
-              <button onClick={() => setPanel('asset')} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
+              <button type="button" onClick={comecarPelaFrota} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
                 <Plus size={16} /> Começar pela frota
               </button>
             )}
@@ -608,7 +628,7 @@ export const Frota: React.FC = () => {
       </section>
 
       {canManage && (
-        <section className="rounded-lg border border-gray-200 bg-white p-4">
+        <section ref={cadastroRef} id="cadastro-frota" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-4">
           <div className="mb-3 flex flex-wrap gap-2">
             {tabs.map(([id, label, Icon]) => (
               <button
@@ -627,7 +647,7 @@ export const Frota: React.FC = () => {
               <select value={assetForm.asset_type} onChange={(event) => setAssetForm({ ...assetForm, asset_type: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
                 {Object.entries(assetTypeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              <input required value={assetForm.internal_identifier} onChange={(event) => setAssetForm({ ...assetForm, internal_identifier: event.target.value })} placeholder="Identificador" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input ref={identificadorRef} required value={assetForm.internal_identifier} onChange={(event) => setAssetForm({ ...assetForm, internal_identifier: event.target.value })} placeholder="Identificador" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.plate} onChange={(event) => setAssetForm({ ...assetForm, plate: event.target.value.toUpperCase() })} placeholder="Placa" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.brand} onChange={(event) => setAssetForm({ ...assetForm, brand: event.target.value })} placeholder="Marca" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} placeholder="Modelo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -730,7 +750,7 @@ export const Frota: React.FC = () => {
               <input value={documentForm.nome_documento} onChange={(event) => setDocumentForm({ ...documentForm, nome_documento: event.target.value })} placeholder="Nome do documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={documentForm.descricao} onChange={(event) => setDocumentForm({ ...documentForm, descricao: event.target.value })} placeholder="Descrição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input type="date" value={documentForm.expires_at} onChange={(event) => setDocumentForm({ ...documentForm, expires_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input required type="file" accept=".pdf,.xml,image/jpeg,image/png,image/webp" onChange={(event) => setDocumentForm({ ...documentForm, file: event.target.files?.[0] || null })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input key={documentFileKey} required type="file" accept=".pdf,.xml,image/jpeg,image/png,image/webp" onChange={(event) => setDocumentForm({ ...documentForm, file: event.target.files?.[0] || null })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-6"><FileText size={16} /> Enviar documento</button>
             </form>
           )}
@@ -861,7 +881,7 @@ export const Frota: React.FC = () => {
       </div>
 
       {(assetDetail || compositionDetail || detailLoading) && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" onClick={(event) => { if (event.target === event.currentTarget) fecharDetalhe(); }}>
           <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
               <div>
