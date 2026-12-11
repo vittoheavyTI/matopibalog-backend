@@ -20,6 +20,6 @@ describe('Sidebar aprovada', () => {
     expect(frota.className).toContain('bg-emerald-600');
     fireEvent.click(screen.getByRole('button', { name: 'Recolher menu' }));
     expect(screen.getByRole('button', { name: 'Expandir menu' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Dashboard/ }).getAttribute('title')).toContain('Dashboard');
+    expect(screen.getByTitle('Dashboard').getAttribute('href')).toBe('/');
   });
 });
