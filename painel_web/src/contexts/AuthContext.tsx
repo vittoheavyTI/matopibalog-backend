@@ -29,6 +29,9 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  // true só na restauração inicial da sessão. Hidratação pós-login/revalidação
+  // NÃO pode desmontar a tela atual (flash branco + card remontando).
+  inicializando: boolean;
   sessionValidationUnavailable: boolean;
   revalidarSessao: () => Promise<void>;
   login: (user?: User) => Promise<User | null>;
@@ -38,6 +41,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
+  inicializando: true,
   sessionValidationUnavailable: false,
   revalidarSessao: async () => {},
   login: async () => null,
@@ -79,6 +83,7 @@ function isRecoverableFailure(err: any): boolean {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [inicializando, setInicializando] = useState(true);
   const [sessionValidationUnavailable, setSessionValidationUnavailable] = useState(false);
   const [avisoExpiracao, setAvisoExpiracao] = useState(false);
   const loadingRef = useRef(true);
@@ -93,6 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!token) {
       loadingRef.current = false;
       setLoading(false);
+      setInicializando(false);
       setUser(null);
       setSessionValidationUnavailable(false);
       return;
@@ -126,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       loadingRef.current = false;
       setLoading(false);
+      setInicializando(false);
     }
   };
 
@@ -190,7 +197,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // campos autoritativos não tiverem sido hidratados com sucesso por /auth/me.
   const login = async (_userParam?: User): Promise<User | null> => {
     encerrandoRef.current = false;
-    setLoading(true);
+    // Sem setLoading(true): a tela de login permanece montada com o spinner do
+    // botão até navegar. loadingRef só protege o handler de unauthorized.
+    loadingRef.current = true;
     try {
       const res = await api.get('/auth/me');
       const hydrated = mapMeToUser(res.data);
@@ -230,8 +239,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await api.post('/auth/logout');
     } catch {}
     try { localStorage.removeItem('auth_token'); } catch(e) {}
+    // matopibalog_logo* é a logo GLOBAL do sistema (config id=1), não do
+    // tenant: manter no logout evita a sidebar abrir sem logo e a logo
+    // "pular" depois. A logo da EMPRESA (documental) continua sendo limpa.
     ['matopibalog_company', 'choferlog_company',
-     'matopibalog_logo', 'matopibalog_logo_scale', 'matopibalog_logo_y',
      'matopibalog_empresa_logo',
      OPERATIONAL_GROUP_CONTEXT_KEY,
      OPERATIONAL_UNIT_CONTEXT_KEY,
@@ -241,13 +252,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, sessionValidationUnavailable, revalidarSessao, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, inicializando, sessionValidationUnavailable, revalidarSessao, login, logout }}>
       {avisoExpiracao && user && (
         <div role="alert" className="fixed bottom-4 left-1/2 z-[9999] -translate-x-1/2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
           Sua sessão expira em breve por inatividade. Mova o mouse ou pressione uma tecla para continuar trabalhando.
         </div>
       )}
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 };

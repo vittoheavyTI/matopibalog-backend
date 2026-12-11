@@ -16,6 +16,9 @@ export const Sidebar: React.FC = () => {
   const [logoBase64, setLogoBase64] = useState<string | null>(() => readLocalStorage('matopibalog_logo'));
   const [logoScale, setLogoScale] = useState<number>(() => Number(readLocalStorage('matopibalog_logo_scale') || 100));
   const [logoY, setLogoY] = useState<number>(() => Number(readLocalStorage('matopibalog_logo_y') || 0));
+  // Só sabemos que NÃO há logo depois que o backend confirma. Até lá, marca
+  // ML imediata (altura reservada) — nunca a caixa "Adicionar logo" piscando.
+  const [logoConfirmada, setLogoConfirmada] = useState<boolean>(() => !!readLocalStorage('matopibalog_logo'));
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Contratação vira etapa CONDICIONAL: só aparece no menu do cliente quando há
   // contrato obrigatório pendente de assinatura (ação necessária). Concluída,
@@ -63,7 +66,9 @@ export const Sidebar: React.FC = () => {
             setLogoY(Number(data.sidebarLogoY));
             localStorage.setItem('matopibalog_logo_y', String(data.sidebarLogoY));
           }
-        } else {
+        }
+        setLogoConfirmada(true);
+        if (!data?.sidebarLogo) {
           setLogoBase64(null);
           setLogoScale(100);
           setLogoY(0);
@@ -72,7 +77,7 @@ export const Sidebar: React.FC = () => {
           localStorage.removeItem('matopibalog_logo_y');
         }
       })
-      .catch(() => {}); // offline / erro → mantém o cache local, não quebra nada
+      .catch(() => { setLogoConfirmada(true); }); // offline / erro → mantém o cache local, não quebra nada
   }, []);
 
   // Logo da EMPRESA (per-tenant) — branding DOCUMENTAL, usado APENAS nos
@@ -331,7 +336,7 @@ export const Sidebar: React.FC = () => {
                     (relatórios/PDFs), nunca aqui. */}
                 <img src={logoBase64} alt="Logo" style={{ transform: `scale(${logoScale / 100}) translateY(${logoY}px)`, transformOrigin: 'center' }} className="max-w-full max-h-full object-contain" />
               </div>
-            ) : user?.is_super_admin ? (
+            ) : user?.is_super_admin && logoConfirmada ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/25 text-white/60 transition-colors hover:border-white/45 hover:text-white" style={{ height: compact ? 52 : 72 }}>
                 <Upload size={compact ? 16 : 22} strokeWidth={1.8} />
                 {!compact && <span className="mt-1 text-xs font-medium">Adicionar logo</span>}

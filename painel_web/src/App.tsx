@@ -7,6 +7,7 @@ import { PermissionRoute } from './components/PermissionRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/Spinner';
+import { CarregandoRota } from './components/CarregandoRota';
 const PortalApp = lazy(() => import('./portal/PortalApp'));
 const PartnerApp = lazy(() => import('./partner/PartnerApp'));
 const SolicitacoesEmbarcador = lazy(() => import('./pages/SolicitacoesEmbarcador').then(m => ({ default: m.SolicitacoesEmbarcador })));
@@ -49,21 +50,8 @@ const TrocarSenhaObrigatoria = lazy(() => import('./pages/TrocarSenhaObrigatoria
 const TermosPendentes = lazy(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
 
 
-// Skeleton imediato enquanto o chunk da rota carrega (feedback sem tela branca).
-const CarregandoRota = () => (
-  <div className="min-h-[60vh] p-6" role="status" aria-label="Carregando página">
-    <div className="animate-pulse space-y-4">
-      <div className="h-8 w-56 rounded-lg bg-black/10" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[0,1,2,3].map(i => <div key={i} className="h-28 rounded-2xl bg-black/10" />)}
-      </div>
-      <div className="h-64 rounded-2xl bg-black/10" />
-    </div>
-  </div>
-);
-
 const AppRoutes = () => {
-  const { loading } = useAuth();
+  const { inicializando } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -73,11 +61,14 @@ const AppRoutes = () => {
     }
   }, [navigate]);
 
-  if (loading) {
+  // Só a restauração inicial mostra splash (na cor da marca, igual ao login —
+  // sem página branca). Pós-login/revalidação mantêm a tela atual montada.
+  if (inicializando) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-50 text-green-700">
-        <Spinner size={44} label="Carregando" />
-        <p className="text-sm font-semibold text-gray-600">Carregando…</p>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-emerald-300" style={{ background: '#103b34' }}>
+        <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-full bg-emerald-500/20 text-lg font-extrabold tracking-tight ring-1 ring-emerald-300/30">ML</span>
+        <Spinner size={36} label="Carregando" />
+        <p className="text-sm font-semibold text-white/80">Carregando…</p>
       </div>
     );
   }

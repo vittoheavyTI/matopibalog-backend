@@ -5,7 +5,18 @@ import { useAuth } from '../contexts/AuthContext';
 export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading, logout, sessionValidationUnavailable, revalidarSessao } = useAuth();
 
-  if (loading) return null;
+  if (loading) {
+    // Shell skeleton (sidebar + conteúdo) em vez de null/tela branca enquanto
+    // a sessão valida. A marca ML já aparece; nada "pula" quando libera.
+    return (
+      <div className="flex h-screen overflow-hidden bg-gray-50" role="status" aria-label="Carregando">
+        <div className="m-3 flex w-[88px] flex-col items-center rounded-[34px] pt-5 md:w-[272px]" style={{ background: 'linear-gradient(160deg, rgba(16,59,52,0.96), rgba(7,38,34,0.94))' }}>
+          <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-emerald-500/20 text-base font-extrabold tracking-tight text-emerald-300 ring-1 ring-emerald-300/30">ML</span>
+        </div>
+        <div className="flex-1 p-6"><div className="animate-pulse space-y-4"><div className="h-8 w-56 rounded-lg bg-black/10" /><div className="h-64 rounded-2xl bg-black/10" /></div></div>
+      </div>
+    );
+  }
 
   if (sessionValidationUnavailable) {
     return (

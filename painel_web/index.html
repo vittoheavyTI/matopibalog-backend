@@ -20,8 +20,10 @@
     <!-- Redirect de SPA (GitHub Pages) — externo para satisfazer script-src 'self'. -->
     <script src="/spa-redirect.js"></script>
   </head>
-  <body class="bg-gray-50 text-gray-900">
-    <div id="root"></div>
+  <body style="background:#103b34">
+    <!-- Splash crítico: fundo da marca + marca ML antes do bundle montar.
+         Sem página branca no primeiro paint; o React substitui ao montar. -->
+    <div id="root"><div role="status" aria-label="Carregando" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#103b34;color:#fff;font-family:system-ui,sans-serif"><span aria-hidden="true" style="display:grid;place-items:center;width:56px;height:56px;border-radius:9999px;background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:800;font-size:18px;box-shadow:inset 0 0 0 1px rgba(110,231,183,.3)">ML</span><span style="font-size:14px;font-weight:600;color:rgba(255,255,255,.8)">Carregando…</span></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
