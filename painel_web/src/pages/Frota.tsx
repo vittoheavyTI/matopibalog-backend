@@ -1248,6 +1248,7 @@ export const Frota: React.FC = () => {
 
       <CentralPendencias
         canManage={canManage}
+        canConfigureSla={can('pendencias.sla.manage')}
         refreshKey={overview.attention.reduce((total, item) => total + item.count, 0)}
         onResolver={(code) => {
           setPendenciaAberta(code);

@@ -26,6 +26,41 @@ export type Pendencia = {
 
 type Periodo = 'hoje' | 'semana' | 'mes' | 'todas';
 
+export type SlaRules = Record<string, Record<string, number>>;
+
+type SlaSettings = {
+  rules: SlaRules;
+  defaults: SlaRules;
+  configured: boolean;
+  available: boolean;
+};
+
+// Rótulos dos prazos editáveis por tipo de pendência. Os valores vêm da
+// empresa (backend); aqui só a apresentação, em linguagem de operador.
+const SLA_CAMPOS: { code: string; titulo: string; campos: { field: string; label: string; min: number; max: number }[] }[] = [
+  { code: 'maintenance_open', titulo: 'Manutenção aberta', campos: [
+    { field: 'sla_days', label: 'Prazo após a abertura (dias)', min: 0, max: 365 },
+  ] },
+  { code: 'assets_without_assignment', titulo: 'Ativo sem composição ou motorista', campos: [
+    { field: 'sla_days', label: 'Prazo após o cadastro do ativo (dias)', min: 0, max: 365 },
+  ] },
+  { code: 'compositions_without_driver', titulo: 'Composição sem motorista', campos: [
+    { field: 'sla_days', label: 'Prazo após o cadastro da composição (dias)', min: 0, max: 365 },
+  ] },
+  { code: 'maintenance_scheduled', titulo: 'Manutenção agendada', campos: [
+    { field: 'sla_offset_days', label: 'Prazo em relação à data agendada (dias; negativo vence antes)', min: -30, max: 365 },
+    { field: 'fallback_days', label: 'Sem data agendada: prazo a partir de hoje (dias)', min: 0, max: 365 },
+  ] },
+  { code: 'documents_expired', titulo: 'Documento vencido', campos: [
+    { field: 'grace_days', label: 'Tolerância após o vencimento (dias)', min: 0, max: 365 },
+  ] },
+  { code: 'documents_expiring', titulo: 'Documento vencendo', campos: [
+    { field: 'window_days', label: 'Avisar a partir de (dias antes do vencimento)', min: 1, max: 365 },
+    { field: 'priority_days', label: 'Prioridade média a partir de (dias antes do vencimento)', min: 0, max: 365 },
+    { field: 'sla_days_before_expiry', label: 'SLA vence (dias antes do vencimento)', min: 0, max: 365 },
+  ] },
+];
+
 const prioridadeLabel: Record<Pendencia['prioridade'], string> = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 const prioridadeClass: Record<Pendencia['prioridade'], string> = {
   alta: 'bg-red-100 text-red-800',
@@ -59,11 +94,12 @@ const dentroDoPeriodo = (item: Pendencia, periodo: Periodo, agora: Date) => {
 
 export const CentralPendencias: React.FC<{
   canManage: boolean;
+  canConfigureSla?: boolean;
   onResolver: (code: string) => void;
   refreshKey?: number;
   abrirSignal?: { n: number; periodo: Periodo };
   onAtualizar?: () => void;
-}> = ({ canManage, onResolver, refreshKey = 0, abrirSignal, onAtualizar }) => {
+}> = ({ canManage, canConfigureSla = false, onResolver, refreshKey = 0, abrirSignal, onAtualizar }) => {
   const [aberto, setAberto] = useState(false);
   const [items, setItems] = useState<Pendencia[]>([]);
   const [stateAvailable, setStateAvailable] = useState(true);
@@ -73,12 +109,17 @@ export const CentralPendencias: React.FC<{
   const [sucesso, setSucesso] = useState('');
   const [salvando, setSalvando] = useState('');
   const [form, setForm] = useState<Record<string, { quando: string; motivo: string }>>({});
+  const [slaSettings, setSlaSettings] = useState<SlaSettings | null>(null);
+  const [slaAberto, setSlaAberto] = useState(false);
+  const [slaForm, setSlaForm] = useState<Record<string, string>>({});
+  const [salvandoSla, setSalvandoSla] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
       const { data } = await api.get('/fleet/pendencias');
       setItems(data?.items || []);
       setStateAvailable(data?.state_available !== false);
+      if (data?.sla_settings) setSlaSettings(data.sla_settings);
       setErro('');
     } catch {
       setErro('Não foi possível carregar as pendências agora.');
@@ -139,6 +180,48 @@ export const CentralPendencias: React.FC<{
     }
   };
 
+  const abrirSla = () => {
+    const rules = slaSettings?.rules || {};
+    const inicial: Record<string, string> = {};
+    SLA_CAMPOS.forEach(({ code, campos }) => campos.forEach(({ field }) => {
+      inicial[`${code}.${field}`] = String(rules[code]?.[field] ?? slaSettings?.defaults?.[code]?.[field] ?? '');
+    }));
+    setSlaForm(inicial);
+    setSlaAberto((atual) => !atual);
+  };
+
+  const restaurarPadroesSla = () => {
+    const defaults = slaSettings?.defaults || {};
+    const inicial: Record<string, string> = {};
+    SLA_CAMPOS.forEach(({ code, campos }) => campos.forEach(({ field }) => {
+      inicial[`${code}.${field}`] = String(defaults[code]?.[field] ?? '');
+    }));
+    setSlaForm(inicial);
+  };
+
+  const salvarSla = async () => {
+    const rules: SlaRules = {};
+    for (const { code, campos } of SLA_CAMPOS) {
+      rules[code] = {};
+      for (const { field } of campos) rules[code][field] = Number(slaForm[`${code}.${field}`]);
+    }
+    setSalvandoSla(true);
+    setErro('');
+    setSucesso('');
+    try {
+      const { data } = await api.put('/fleet/pendencias/sla', { rules });
+      if (data?.rules) setSlaSettings(data);
+      await carregar();
+      setSucesso('Prazos (SLA) da empresa salvos.');
+      onAtualizar?.();
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setErro(message || 'Não foi possível salvar os prazos (SLA).');
+    } finally {
+      setSalvandoSla(false);
+    }
+  };
+
   return (
     <>
       <button
@@ -183,7 +266,62 @@ export const CentralPendencias: React.FC<{
                   <option value="baixa">Baixa</option>
                 </select>
               </label>
+              {canConfigureSla && (
+                <button type="button" onClick={abrirSla} aria-expanded={slaAberto}
+                  className="rounded-full border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                  Prazos (SLA)
+                </button>
+              )}
             </div>
+
+            {canConfigureSla && slaAberto && (
+              <section aria-labelledby="central-sla-titulo" className="border-b border-gray-100 px-4 py-3">
+                <h3 id="central-sla-titulo" className="text-sm font-bold text-gray-900">Prazos (SLA) da empresa</h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  Limites definidos pela empresa por tipo de pendência. Valem para as pendências sem prazo
+                  individual ajustado; a alteração fica registrada em auditoria.
+                </p>
+                {slaSettings && !slaSettings.available ? (
+                  <p className="mt-2 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    A configuração fica disponível após a migration 091 em produção. Até lá valem os prazos padrão.
+                  </p>
+                ) : (
+                  <>
+                    <div className="mt-3 grid gap-3">
+                      {SLA_CAMPOS.map(({ code, titulo, campos }) => (
+                        <fieldset key={code} className="rounded-lg border border-gray-100 p-3">
+                          <legend className="px-1 text-sm font-bold text-gray-800">{titulo}</legend>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {campos.map(({ field, label, min, max }) => (
+                              <label key={field} className="text-xs font-medium text-gray-600">{label}
+                                <input type="number" inputMode="numeric" step={1} min={min} max={max} required
+                                  aria-label={`${titulo}: ${label}`}
+                                  value={slaForm[`${code}.${field}`] ?? ''}
+                                  onChange={(event) => setSlaForm({ ...slaForm, [`${code}.${field}`]: event.target.value })}
+                                  className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                                <span className="mt-0.5 block text-[11px] text-gray-400">
+                                  Padrão: {slaSettings?.defaults?.[code]?.[field] ?? '-'} dia(s)
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" disabled={salvandoSla} onClick={salvarSla}
+                        className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
+                        Salvar prazos
+                      </button>
+                      <button type="button" disabled={salvandoSla} onClick={restaurarPadroesSla}
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+                        Restaurar padrões
+                      </button>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
 
             {sucesso && <div role="status" className="mx-4 mt-3 rounded-lg border border-green-100 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">{sucesso}</div>}
             {erro && <div role="alert" className="mx-4 mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{erro}</div>}

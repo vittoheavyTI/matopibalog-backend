@@ -535,6 +535,7 @@ export const Dashboard: React.FC = () => {
       {can('fleet.view') && (
         <CentralPendencias
           canManage={can('fleet.manage')}
+          canConfigureSla={can('pendencias.sla.manage')}
           abrirSignal={abrirCentral}
           onAtualizar={() => setPendenciasRefresh((atual) => atual + 1)}
           onResolver={(code) => navigate(`/frota?pendencia=${encodeURIComponent(code)}`)}

@@ -37,6 +37,8 @@ router.get('/overview', requirePermission('fleet.view'), controller.visaoOperaci
 router.get('/audit', requirePermission('fleet.view'), controller.auditoriaFrota);
 router.get('/report', requirePermission('fleet.view'), controller.relatorioFrota);
 router.get('/pendencias', requirePermission('fleet.view'), controller.listarPendencias);
+router.get('/pendencias/sla', requirePermission('fleet.view'), controller.obterSlaPendencias);
+router.put('/pendencias/sla', requirePermission('pendencias.sla.manage'), controller.atualizarSlaPendencias);
 router.patch('/pendencias/:key', requirePermission('fleet.manage'), controller.atualizarPendencia);
 
 router.get('/assets', requirePermission('fleet.view'), controller.listarAtivos);

@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { CentralPendencias, paraIsoLocal } from './CentralPendencias';
 
 vi.mock('../api', () => ({
-  default: { get: vi.fn(), patch: vi.fn() },
+  default: { get: vi.fn(), patch: vi.fn(), put: vi.fn() },
 }));
 
 import api from '../api';
 
-const mockApi = api as unknown as { get: ReturnType<typeof vi.fn>; patch: ReturnType<typeof vi.fn> };
+const mockApi = api as unknown as { get: ReturnType<typeof vi.fn>; patch: ReturnType<typeof vi.fn>; put: ReturnType<typeof vi.fn> };
 
 const item = {
   key: 'fleet:documents_expired:doc-1',
@@ -26,8 +26,23 @@ const item = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockApi.get.mockResolvedValue({ data: { items: [item], state_available: true } });
+  const slaRules = {
+      maintenance_open: { sla_days: 3 },
+      assets_without_assignment: { sla_days: 7 },
+      compositions_without_driver: { sla_days: 7 },
+      maintenance_scheduled: { sla_offset_days: 0, fallback_days: 7 },
+      documents_expired: { grace_days: 0 },
+      documents_expiring: { window_days: 30, priority_days: 7, sla_days_before_expiry: 0 },
+  };
+  const slaSettings = {
+    rules: slaRules,
+    defaults: JSON.parse(JSON.stringify(slaRules)),
+    configured: false,
+    available: true,
+  };
+  mockApi.get.mockResolvedValue({ data: { items: [item], state_available: true, sla_settings: slaSettings } });
   mockApi.patch.mockResolvedValue({ data: {} });
+  mockApi.put.mockResolvedValue({ data: { ...slaSettings, configured: true } });
 });
 
 afterEach(() => cleanup());
@@ -80,11 +95,28 @@ describe('Central de Pendências', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  test('com pendencias.sla.manage edita e salva os prazos da empresa', async () => {
+    const onAtualizar = vi.fn();
+    render(<CentralPendencias canManage canConfigureSla onResolver={vi.fn()} onAtualizar={onAtualizar} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir central de pendências/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prazos (SLA)' }));
+    const campo = await screen.findByLabelText(/Manutenção aberta: Prazo após a abertura/);
+    expect(campo).toHaveValue(3);
+    fireEvent.change(campo, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar prazos' }));
+    await waitFor(() => expect(mockApi.put).toHaveBeenCalledWith('/fleet/pendencias/sla', {
+      rules: expect.objectContaining({ maintenance_open: { sla_days: 5 } }),
+    }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Prazos (SLA) da empresa salvos.');
+    expect(onAtualizar).toHaveBeenCalled();
+  });
+
   test('sem fleet.manage só visualiza e resolve', async () => {
     render(<CentralPendencias canManage={false} onResolver={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Abrir central de pendências/ }));
     expect(await screen.findByText('CRLV 2026')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Assumir' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prazos (SLA)' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resolver' })).toBeInTheDocument();
   });
 });
