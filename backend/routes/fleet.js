@@ -34,6 +34,8 @@ async function resolverEscopoFleet(req, res, next) {
 router.use(verifyToken, verificarEmpresa, verificarPlano, resolverEscopoFleet);
 
 router.get('/overview', requirePermission('fleet.view'), controller.visaoOperacional);
+router.get('/audit', requirePermission('fleet.view'), controller.auditoriaFrota);
+router.get('/report', requirePermission('fleet.view'), controller.relatorioFrota);
 
 router.get('/assets', requirePermission('fleet.view'), controller.listarAtivos);
 router.get('/assets/:id', requirePermission('fleet.view'), controller.detalharAtivo);
@@ -47,22 +49,25 @@ router.get('/compositions', requirePermission('fleet.view'), controller.listarCo
 router.get('/compositions/:id', requirePermission('fleet.view'), controller.detalharComposicao);
 router.post('/compositions', requirePermission('fleet.manage'), controller.criarComposicao);
 router.post('/compositions/:id/members', requirePermission('fleet.manage'), controller.adicionarMembroComposicao);
-router.patch('/compositions/:id/members/:memberId/end', requirePermission('fleet.manage'), controller.encerrarMembroComposicao);
+router.patch('/compositions/:id/members/:memberId/end', requirePermission('fleet.delete'), controller.encerrarMembroComposicao);
+router.delete('/assets/:id', requirePermission('fleet.delete'), controller.arquivarAtivo);
+router.delete('/compositions/:id', requirePermission('fleet.delete'), controller.arquivarComposicao);
 
 router.post('/driver-assignments', requirePermission('fleet.manage'), controller.criarVinculoMotorista);
 router.post('/driver-handoffs', requirePermission('fleet.manage'), controller.trocarMotorista);
-router.patch('/driver-assignments/:id/end', requirePermission('fleet.manage'), controller.encerrarVinculoMotorista);
+router.patch('/driver-assignments/:id/end', requirePermission('fleet.delete'), controller.encerrarVinculoMotorista);
 
 router.post('/freight-assignments', requirePermission('fleet.manage'), controller.criarVinculoFrete);
 
 router.get('/tires', requirePermission('fleet.view'), controller.listarPneus);
 router.post('/tires', requirePermission('fleet.manage'), controller.criarPneu);
 router.post('/tires/:id/installations', requirePermission('fleet.manage'), controller.instalarPneu);
-router.patch('/tire-installations/:id/remove', requirePermission('fleet.manage'), controller.removerInstalacaoPneu);
+router.patch('/tire-installations/:id/remove', requirePermission('fleet.delete'), controller.removerInstalacaoPneu);
 router.post('/tires/:id/events', requirePermission('fleet.manage'), controller.criarEventoPneu);
 
 router.get('/maintenance', requirePermission('fleet.view'), controller.listarManutencoes);
 router.post('/maintenance', requirePermission('fleet.manage'), controller.criarManutencao);
+router.patch('/maintenance/:id/cancel', requirePermission('fleet.delete'), controller.cancelarManutencao);
 
 router.get('/odometer-events', requirePermission('fleet.view'), controller.listarOdometros);
 router.post('/odometer-events', requirePermission('fleet.manage'), controller.criarOdometro);

@@ -50,7 +50,7 @@ const PERMISSIONS = Object.freeze([
 
   // ── USERS ─────────────────────────────────────────────────────────────────
   { key: 'users.view', category: CATEGORIES.users, label: 'Ver usuários', scoped: false, legacyMenuKey: 'usuarios' },
-  { key: 'users.manage', category: CATEGORIES.users, label: 'Criar/editar/desativar usuários', scoped: false, governance: true },
+  { key: 'users.manage', category: CATEGORIES.users, label: 'Criar/editar/desativar usuários', scoped: false },
 
   // ── PERMISSIONS (templates/overrides) ──────────────────────────────────────
   { key: 'permissions.manage', category: CATEGORIES.permissions, label: 'Gerenciar perfis e permissões', scoped: false, governance: true },
@@ -79,6 +79,7 @@ const PERMISSIONS = Object.freeze([
   // ── FLEET (Onda 2) ────────────────────────────────────────────────────────
   { key: 'fleet.view', category: CATEGORIES.fleet, label: 'Ver frota', scoped: true, entitlementCodigo: 'fleet' },
   { key: 'fleet.manage', category: CATEGORIES.fleet, label: 'Gerenciar frota', scoped: true, entitlementCodigo: 'fleet' },
+  { key: 'fleet.delete', category: CATEGORIES.fleet, label: 'Cancelar/excluir registros da frota (permissão elevada)', scoped: true, entitlementCodigo: 'fleet', governance: true },
 
   // ── OPERATION CAMPAIGN (Onda 3 / Campaign-A) ──────────────────────────────
   { key: 'campaign.view', category: CATEGORIES.campaign, label: 'Ver campanhas de escoamento', scoped: true, entitlementCodigo: 'operation_campaign' },
@@ -182,7 +183,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
     'documents.view', 'documents.manage',
     'drivers.view', 'drivers.manage',
-    'fleet.view', 'fleet.manage',
+    'fleet.view', 'fleet.manage', 'fleet.delete',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'finance.operational.view', 'finance.operational.manage',
     'finance.saas.view',
@@ -205,7 +206,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
     'documents.view', 'documents.manage',
     'drivers.view', 'drivers.manage',
-    'fleet.view', 'fleet.manage',
+    'fleet.view', 'fleet.manage', 'fleet.delete',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view',
     // §43: a rede é operacional, então o Gerente de Frota recebe. O Operador NÃO —
