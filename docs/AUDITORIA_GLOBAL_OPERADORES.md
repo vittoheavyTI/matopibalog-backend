@@ -1,0 +1,68 @@
+# Auditoria global de operadores — cobertura e lacunas
+
+Regra do proprietário (2026-12-11): tudo que for atribuído, criado,
+excluído ou qualquer outra ação feita por operadores dentro do sistema
+precisa estar disponível para conferência em relatório e auditoria, com
+todos os detalhes necessários. Regra registrada em
+`docs/agents/AGENTS.md` §12.
+
+## O que já existia (auditoria de cobertura)
+
+| Área | Trilha existente | Limite |
+|---|---|---|
+| Auth/sessões | `auth_event_audit` (quem, resultado, motivo, `ip_hash`, user-agent) | Só autenticação |
+| Fretes | envelope digital E3.8 + `fretes_financeiro_auditoria` (antes/depois, motivo) + agregação unificada de leitura (migration 085) | Só frete/financeiro |
+| Lançamentos | auditoria append-only de despesas/abastecimentos/vales (070) | Só lançamentos |
+| Permissões/escopo | `permission_change_events`, auditoria de escopo operacional (antes/depois) | Só permissão/escopo |
+| Frota | histórico derivado de `created_by/updated_by` + `/fleet/audit` e `/fleet/report` | Sem antes/depois, sem IP, sem motivo em várias ações |
+| Central de Pendências | `pending_task_events` (assumir/agendar/adiar/retomar com motivo) | Só pendências |
+| Contratos/promoções/parceiros | eventos próprios por domínio | Fragmentado, sem relatório único |
+| **Demais módulos** (admin/usuários, configurações, campanhas, dispatch, integrações, planos, portal etc.) | **sem trilha global** | **Lacuna prioritária** |
+
+Conclusão: havia auditorias boas por domínio, mas nenhuma trilha global
+de escrita nem relatório único de "quem fez o quê" na empresa.
+
+## O que esta entrega implementa
+
+- **Middleware global** `backend/middlewares/operatorAudit.js`: toda
+  requisição de escrita (POST/PUT/PATCH/DELETE) fora de `/auth` gera
+  registro em `public.operator_audit_events` (migration 092) com:
+  quem (id, nome, papel, super-admin), quando (`created_at`), empresa,
+  ação, módulo, entidade e id, método/rota, status e sucesso, motivo
+  (do corpo ou do handler), antes/depois, payload e resposta
+  sanitizados (senha/token sempre redigidos), IP, user-agent, IDs de
+  correlação e duração.
+- **Append-only**: RLS só permite SELECT para admin da própria empresa
+  ou super-admin; escrita apenas pelo backend (service_role). Nenhuma
+  policy de UPDATE/DELETE.
+- **Fail-open**: se a migration ainda não foi aplicada ou o insert
+  falhar, a operação do operador não é afetada (log único de aviso).
+- **Relatório**: `GET /relatorios/auditoria-operadores` com permissão
+  `reports.operational.view`, tenant-scoped, filtros
+  `modulo/acao/ator/entidade_id/de/ate/limite` e exportação
+  `?formato=csv` (quando, quem, papel, ação, módulo, entidade, motivo,
+  IP, antes, depois).
+- **Antes/depois reais**: handler pode informar
+  `req.auditContext = { entityType, entityId, action, reason, before, after }`.
+  Sem isso, `before_snapshot` fica nulo e payload+resposta são a
+  evidência — estado anterior nunca é inventado.
+
+## Lacunas restantes (próximos passos, em ordem)
+
+1. Aplicar a migration 092 em produção e validar o relatório com ação
+   real de operador (gate de produção, como nas migrations 088–090).
+2. Enriquecer handlers críticos com `req.auditContext` antes/depois:
+   usuários/permissões, configurações/SLA, frota (arquivar/cancelar),
+   fretes (cancelar), financeiro/acerto, planos/contratação.
+3. Tela no painel (Relatórios → Auditoria) consumindo o endpoint, com
+   filtros e exportação CSV — hoje o relatório é via API.
+4. Motivo obrigatório na UI para cancelar/arquivar/excluir onde ainda
+   não é exigido, para o campo `reason` vir sempre preenchido.
+5. Retenção/arquivamento da trilha (política de prazo + exportação
+   fria) quando o volume crescer; nunca purge sem registro.
+
+## Critério de fechamento de funcionalidade nova
+
+A ação do operador aparece em `GET /relatorios/auditoria-operadores`
+com quem/quando/motivo/antes/depois conferíveis. Se não aparece, a
+funcionalidade não está pronta (§12).
