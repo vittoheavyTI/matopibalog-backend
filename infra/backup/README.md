@@ -11,7 +11,13 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
 ## Variaveis no Railway (nunca no repo)
 | Variavel | Valor |
 |---|---|
-| `DATABASE_URL` | connection string do Supabase (session pooler ou direct) |
+| `PGHOST` | host do session pooler (não é segredo) |
+| `PGPORT` | `5432` (session pooler) |
+| `PGUSER` | `postgres.<project-ref>` no pooler (não é segredo) |
+| `PGDATABASE` | `postgres` |
+| `PGSSLMODE` | `require` |
+| `PGPASSWORD` | senha do banco, colada sozinha (segredo; sem montar URI) |
+| `DATABASE_URL` | alternativa legada: connection string completa (dispensável com as variáveis acima) |
 | `AGE_RECIPIENT` | chave publica `age1...` (privada guardada fora, com Jordao) |
 | `RCLONE_REMOTE` | ex. `gdrive:MatopibaLog/backups` |
 | `RCLONE_CONFIG_GDRIVE_TYPE` | `drive` |
