@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const relatoriosController = require('../controllers/relatoriosController');
+const auditoriaController = require('../controllers/auditoriaController');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { requirePermission } = require('../middlewares/requirePermission');
@@ -21,5 +22,9 @@ router.get('/acerto-motoristas', verifyToken, verificarEmpresa, verificarPlano, 
 
 // P2.9 — Torre de controle é RELATÓRIO OPERACIONAL → exige reports.operational.view.
 router.get('/torre-controle', verifyToken, verificarEmpresa, verificarPlano, requirePermission('reports.operational.view'), relatoriosController.getTorreControle);
+
+// Auditoria global de operadores (quem/quando/antes/depois/motivo/IP),
+// tenant-scoped, JSON ou CSV (?formato=csv). Leitura operacional.
+router.get('/auditoria-operadores', verifyToken, verificarEmpresa, verificarPlano, requirePermission('reports.operational.view'), auditoriaController.getAuditoriaOperadores);
 
 module.exports = router;

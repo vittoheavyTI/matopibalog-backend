@@ -160,3 +160,27 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   ver `docs/PLANEJAMENTO_IMPORTACAO_OCR_IA.md`.
 - Documento de estrutura vigente: `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md`
   (atualizado no fechamento da macrofrente Frota, 2026-12-11).
+
+## 12. Tudo que o operador faz fica auditável em relatório
+
+- **Toda criação, atribuição, edição, cancelamento, arquivamento,
+  exclusão ou outra ação de operador dentro do sistema precisa estar
+  disponível para conferência em relatório e auditoria**, com quem fez,
+  quando, empresa, ação, entidade afetada, motivo (quando houver),
+  antes/depois, IP e contexto da requisição.
+- A trilha global é `operator_audit_events` (migration 092), alimentada
+  pelo middleware `backend/middlewares/operatorAudit.js` em toda escrita
+  fora de `/auth` (auth já tem `auth_event_audit`), de forma append-only
+  e fail-open: auditoria nunca derruba a operação.
+- Relatório: `GET /relatorios/auditoria-operadores` (JSON ou
+  `?formato=csv`, filtros por módulo/ação/ator/entidade/período).
+- Handler de domínio com antes/depois reais deve informar
+  `req.auditContext = { entityType, entityId, action, reason, before, after }`;
+  sem isso, payload sanitizado + resposta são a evidência e
+  `before_snapshot` fica nulo — nunca inventar estado anterior.
+- Cancelar/excluir continua exigindo permissão elevada por perfil (§9 da
+  Frota/`fleet.delete` e equivalentes) e o registro permanece auditável;
+  segredos (senha/token) são sempre redigidos da trilha.
+- Cobertura, lacunas conhecidas e próximos passos:
+  `docs/AUDITORIA_GLOBAL_OPERADORES.md`. Nova funcionalidade só fecha
+  com a ação aparecendo nesse relatório.
