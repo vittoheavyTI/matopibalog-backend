@@ -1,5 +1,148 @@
 @import "tailwindcss";
 
+/*
+ * Tokens visuais do Matopiba Log — macrofrente redesign da plataforma.
+ *
+ * Objetivo: tirar a "cara de IA genérica" sem reaprendizado para o operador.
+ * Uma só linguagem para sidebar, Dashboard, Frota e demais telas:
+ * verde-petróleo da marca, neutros quentes (terra/estrada, não cinza-azulado
+ * de template), verde vivo só como acento de ação/estado e cor apenas onde
+ * comunica estado (alerta, erro, sucesso). Ver docs/DESIGN_TOKENS_PLATAFORMA.md.
+ *
+ * As escalas gray/green/blue/emerald do Tailwind são remapeadas para os
+ * tokens da marca: as telas existentes adotam o padrão sem reescrever
+ * classes nem tocar em lógica.
+ */
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+
+  /* Neutros quentes — fundo claro quente, texto quase-preto esverdeado. */
+  --color-gray-50: #f6f4ef;
+  --color-gray-100: #ede9df;
+  --color-gray-200: #ddd6c6;
+  --color-gray-300: #c4bba6;
+  --color-gray-400: #9a9078;
+  --color-gray-500: #716855;
+  --color-gray-600: #57503f;
+  --color-gray-700: #403b2e;
+  --color-gray-800: #2b2820;
+  --color-gray-900: #1c1a14;
+
+  /* Verde da marca — ação primária e estado ativo. */
+  --color-green-50: #eef6ee;
+  --color-green-100: #d9ecd9;
+  --color-green-200: #b3d9b5;
+  --color-green-300: #84bf88;
+  --color-green-400: #4f9d57;
+  --color-green-500: #2e7d3a;
+  --color-green-600: #1f6630;
+  --color-green-700: #185428;
+  --color-green-800: #12431f;
+  --color-green-900: #0d3317;
+
+  /* Verde-petróleo — superfícies escuras (sidebar) e destaques contidos. */
+  --color-emerald-50: #edf4f1;
+  --color-emerald-100: #d5e6df;
+  --color-emerald-200: #aecfc2;
+  --color-emerald-300: #7dafa0;
+  --color-emerald-400: #4d8a79;
+  --color-emerald-500: #2f6f5e;
+  --color-emerald-600: #1f5a4b;
+  --color-emerald-700: #17473c;
+  --color-emerald-800: #103b34;
+  --color-emerald-900: #0a2e29;
+
+  /* "Blue" vira petróleo dessaturado: link/informação sem arco-íris. */
+  --color-blue-50: #eef3f2;
+  --color-blue-100: #d8e4e1;
+  --color-blue-200: #b0c9c4;
+  --color-blue-300: #82a8a1;
+  --color-blue-400: #56847c;
+  --color-blue-500: #3a6a62;
+  --color-blue-600: #2a554e;
+  --color-blue-700: #21443f;
+  --color-blue-800: #18332f;
+  --color-blue-900: #102622;
+
+  /* Raio e sombra únicos: card, botão, campo e modal falam a mesma língua. */
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --shadow-sm: 0 1px 2px rgb(28 26 20 / 0.06);
+  --shadow: 0 1px 3px rgb(28 26 20 / 0.08), 0 1px 2px rgb(28 26 20 / 0.05);
+  --shadow-md: 0 4px 12px rgb(28 26 20 / 0.09);
+  --shadow-lg: 0 10px 28px rgb(28 26 20 / 0.13);
+  --shadow-xl: 0 18px 44px rgb(28 26 20 / 0.16);
+}
+
+@layer base {
+  body {
+    background-color: var(--color-gray-50);
+    color: var(--color-gray-900);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Cabeçalho de tela: título firme, sem exagero de template. */
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  /* Número de operação lê como número: algarismo tabular em toda a tela. */
+  table,
+  input[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Cabeçalho de tabela no mesmo tom em qualquer tela. */
+  thead th {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-gray-500);
+  }
+
+  /* Foco visível único (teclado) na cor da marca. */
+  :focus-visible {
+    outline: 2px solid var(--color-green-600);
+    outline-offset: 2px;
+  }
+
+  /* Campo de formulário: borda e foco consistentes mesmo sem classe utilitária. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    border-color: var(--color-gray-300);
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--color-green-600);
+    box-shadow: 0 0 0 3px rgb(31 102 48 / 0.16);
+    outline: none;
+  }
+
+  ::selection {
+    background-color: var(--color-green-200);
+    color: var(--color-green-900);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
 @layer utilities {
   .animate-fade-in-down {
     animation: fadeInDown 0.2s ease-out;
@@ -15,5 +158,3 @@
     }
   }
 }
-
-
