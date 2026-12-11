@@ -142,3 +142,19 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   continua valendo (inatividade real expira).
 - Envio rejeitado só por sessão expirada deve renovar e repetir uma única
   vez (a requisição não foi executada), preservando o formulário.
+
+## 11. Fechar macrofrente atualizando a documentação
+
+- **Ao final de cada macrofrente, atualizar todos os documentos** do
+  sistema: documento de estrutura/arquitetura vigente, planejamento e
+  backlog, runbooks afetados e este governança quando houver regra
+  nova — registrando o que foi realizado, com evidência (PR/merge,
+  testes, validação em produção).
+- **Remover do planejamento o que foi concluído** (ou marcar como
+  concluído com data e referência), para o planejamento mostrar só o
+  que falta. Item concluído não fica parecendo pendente.
+- Documento desatualizado é defeito: foi assim que a auditoria inicial
+  encontrou o projeto (arquitetura/contexto superados pelo código).
+  Nenhuma macrofrente fecha com a documentação contando outra história.
+- Planejamento futuro de importação em massa, OCR e assistente de IA:
+  ver `docs/PLANEJAMENTO_IMPORTACAO_OCR_IA.md`.
