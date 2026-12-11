@@ -114,3 +114,20 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
 - Essa auditoria interativa soma-se à auditoria de produção (§7) e à
   revisão de pt-BR (§6): os três gates precisam passar antes de fechar a
   frente, sem deixar detalhe para correção posterior.
+
+## 9. Entrega final: funcional, atrativa e testada como operador
+
+- **O fechamento de cada página/macrofrente inclui teste em produção
+  simulando um operador inserindo os dados** (conta/tenant de validação
+  indicado, dados fictícios claramente identificáveis deixados para
+  validação visual quando solicitado), cobrindo todos os recursos e
+  formulários da página de ponta a ponta.
+- Nesse teste final, verificar também **responsividade** (desktop e
+  larguras menores), **usabilidade** (fluxo, foco, feedback, estados
+  vazios/erro), **idempotência** (duplo clique/retry não duplica registro;
+  conflito retorna erro claro), **notificações** (toasts de sucesso/erro e
+  pendências/alertas gerados) e possíveis melhorias de atratividade para o
+  trabalho diário — corrigindo ou registrando no mesmo ciclo.
+- A entrega é um produto **funcional e atrativo**, não apenas sem erro:
+  os gates de pt-BR (§6), auditoria de produção (§7) e 100% funcional
+  (§8) somam-se a este teste final de operador antes de fechar a frente.
