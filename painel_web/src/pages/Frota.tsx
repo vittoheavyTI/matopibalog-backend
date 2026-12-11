@@ -172,8 +172,8 @@ type Overview = {
 type Motorista = { id: string; nome: string };
 
 const assetTypeLabel: Record<string, string> = {
-  truck: 'Caminhao',
-  tractor: 'Cavalo mecanico',
+  truck: 'Caminhão',
+  tractor: 'Cavalo mecânico',
   semitrailer: 'Semirreboque',
   trailer: 'Reboque',
   dolly: 'Dolly',
@@ -184,7 +184,7 @@ const assetTypeLabel: Record<string, string> = {
 const statusLabel: Record<string, string> = {
   active: 'Ativo',
   inactive: 'Inativo',
-  maintenance: 'Manutencao',
+  maintenance: 'Manutenção',
   sold: 'Vendido',
   archived: 'Arquivado',
   stock: 'Estoque',
@@ -194,18 +194,18 @@ const statusLabel: Record<string, string> = {
   lost: 'Perdido',
   open: 'Aberta',
   scheduled: 'Agendada',
-  completed: 'Concluida',
+  completed: 'Concluída',
   cancelled: 'Cancelada',
 };
 
 const maintenanceCategoryLabel: Record<string, string> = {
   engine: 'Motor',
-  transmission: 'Transmissao',
-  oil: 'Oleo',
+  transmission: 'Transmissão',
+  oil: 'Óleo',
   filters: 'Filtros',
   brake: 'Freio',
-  suspension: 'Suspensao',
-  electrical: 'Eletrica',
+  suspension: 'Suspensão',
+  electrical: 'Elétrica',
   tires: 'Pneus',
   other: 'Outros',
 };
@@ -254,12 +254,12 @@ const assetLabel = (asset?: Asset) => {
 
 const metricCards = [
   ['assets_active', 'Ativos operando', Truck],
-  ['assets_available', 'Disponiveis', ShieldCheck],
-  ['compositions_active', 'Composicoes ativas', Boxes],
+  ['assets_available', 'Disponíveis', ShieldCheck],
+  ['compositions_active', 'Composições ativas', Boxes],
   ['tires_installed', 'Pneus instalados', Gauge],
   ['tires_stock', 'Pneus em estoque', Gauge],
-  ['maintenance_open', 'Manutencoes abertas', Wrench],
-  ['documents_attention', 'Documentos em atencao', FileText],
+  ['maintenance_open', 'Manutenções abertas', Wrench],
+  ['documents_attention', 'Documentos em atenção', FileText],
 ] as const;
 
 export const Frota: React.FC = () => {
@@ -312,7 +312,7 @@ export const Frota: React.FC = () => {
       });
       setOverview({ ...emptyOverview, ...(data || {}) });
     } catch (error) {
-      setErro(apiMessage(error, 'Nao foi possivel carregar a frota.'));
+      setErro(apiMessage(error, 'Não foi possível carregar a frota.'));
     } finally {
       setLoading(false);
     }
@@ -348,7 +348,7 @@ export const Frota: React.FC = () => {
       setToast({ kind: 'ok', text: success });
       await carregar();
     } catch (error) {
-      setToast({ kind: 'error', text: apiMessage(error, 'Nao foi possivel salvar a operacao de frota.') });
+      setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível salvar a operação de frota.') });
     } finally {
       setSaving(false);
     }
@@ -361,7 +361,7 @@ export const Frota: React.FC = () => {
       const { data } = await api.get(`/fleet/assets/${assetId}`);
       setAssetDetail(data);
     } catch (error) {
-      setToast({ kind: 'error', text: apiMessage(error, 'Nao foi possivel abrir o detalhe do ativo.') });
+      setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível abrir o detalhe do ativo.') });
     } finally {
       setDetailLoading(false);
     }
@@ -374,7 +374,7 @@ export const Frota: React.FC = () => {
       const { data } = await api.get(`/fleet/compositions/${compositionId}`);
       setCompositionDetail(data);
     } catch (error) {
-      setToast({ kind: 'error', text: apiMessage(error, 'Nao foi possivel abrir a composicao.') });
+      setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível abrir a composição.') });
     } finally {
       setDetailLoading(false);
     }
@@ -394,7 +394,7 @@ export const Frota: React.FC = () => {
         mime: data.mime || documento.mime,
       });
     } catch (error) {
-      setToast({ kind: 'error', text: apiMessage(error, 'Nao foi possivel gerar a pre-visualizacao.') });
+      setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível gerar a pré-visualização.') });
     }
   };
 
@@ -418,7 +418,7 @@ export const Frota: React.FC = () => {
         });
       }
       setCompositionForm({ code: '', name: '', asset_id: '', member_role: 'primary_power' });
-    }, 'Composicao montada.');
+    }, 'Composição montada.');
   };
 
   const atribuirMotorista = (event: React.FormEvent) => {
@@ -429,7 +429,7 @@ export const Frota: React.FC = () => {
     void runMutation(async () => {
       await api.post('/fleet/driver-handoffs', payload);
       setDriverForm({ driver_id: '', target_type: 'composition', target_id: '' });
-    }, 'Motorista trocado com fechamento dos vinculos anteriores.');
+    }, 'Motorista trocado com fechamento dos vínculos anteriores.');
   };
 
   const registrarPneu = (event: React.FormEvent) => {
@@ -457,7 +457,7 @@ export const Frota: React.FC = () => {
     void runMutation(async () => {
       await api.post('/fleet/maintenance', maintenanceForm);
       setMaintenanceForm({ asset_id: '', maintenance_type: 'preventive', category: 'other', status: 'open', supplier: '', work_order: '', cost: '', odometer_km: '', scheduled_at: '', completed_at: '', downtime_minutes: '', notes: '' });
-    }, 'Manutencao registrada.');
+    }, 'Manutenção registrada.');
   };
 
   const registrarDocumento = (event: React.FormEvent) => {
@@ -481,23 +481,23 @@ export const Frota: React.FC = () => {
     void runMutation(async () => {
       await api.post('/fleet/odometer-events', odometerForm);
       setOdometerForm({ asset_id: '', reading_km: '', event_type: 'manual' });
-    }, 'Odometro registrado.');
+    }, 'Odômetro registrado.');
   };
 
   const removerPneu = (installationId: string) => {
     void runMutation(async () => {
       await api.patch(`/fleet/tire-installations/${installationId}/remove`, { removal_reason: 'remocao_web' });
-    }, 'Pneu removido da posicao.');
+    }, 'Pneu removido da posição.');
   };
 
   const tabs = [
     ['asset', 'Cadastrar ativo', Truck],
-    ['composition', 'Montar composicao', Boxes],
+    ['composition', 'Montar composição', Boxes],
     ['driver', 'Atribuir motorista', UserRoundCheck],
     ['tire', 'Registrar pneu', Gauge],
-    ['maintenance', 'Registrar manutencao', Wrench],
+    ['maintenance', 'Registrar manutenção', Wrench],
     ['document', 'Adicionar documento', FileText],
-    ['odometer', 'Registrar odometro', ClipboardList],
+    ['odometer', 'Registrar odômetro', ClipboardList],
   ] as const;
 
   const activeDriverFor = (target: { asset_id?: string | null; composition_id?: string | null }) => {
@@ -523,20 +523,20 @@ export const Frota: React.FC = () => {
             <Truck className="text-green-700" size={24} aria-hidden="true" />
             <h1 className="text-2xl font-bold text-gray-900">Frota</h1>
           </div>
-          <p className="mt-1 text-sm text-gray-500">Disponibilidade, pendencias, composicoes, ativos, pneus e manutencao.</p>
+          <p className="mt-1 text-sm text-gray-500">Disponibilidade, pendências, composições, ativos, pneus e manutenção.</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-[minmax(190px,1fr)_150px_150px_auto]">
           <label className="relative text-xs font-medium text-gray-600">
             Buscar
             <Search className="pointer-events-none absolute bottom-2.5 left-2 text-gray-400" size={14} aria-hidden="true" />
-            <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Placa, codigo ou identificador" className="mt-1 w-full rounded-lg border border-gray-300 py-2 pl-8 pr-3 text-sm" />
+            <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Placa, código ou identificador" className="mt-1 w-full rounded-lg border border-gray-300 py-2 pl-8 pr-3 text-sm" />
           </label>
           <label className="text-xs font-medium text-gray-600">
             Status
             <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
               <option value="">Todos</option>
               <option value="active">Ativo</option>
-              <option value="maintenance">Manutencao</option>
+              <option value="maintenance">Manutenção</option>
               <option value="inactive">Inativo</option>
               <option value="archived">Arquivado</option>
             </select>
@@ -579,7 +579,7 @@ export const Frota: React.FC = () => {
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-lg font-bold text-green-900">Cadastre o primeiro ativo</h2>
-              <p className="mt-1 text-sm text-green-800">Depois monte uma composicao para transformar a base da Fleet Foundation em operacao diaria.</p>
+              <p className="mt-1 text-sm text-green-800">Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.</p>
             </div>
             {canManage && (
               <button onClick={() => setPanel('asset')} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
@@ -592,12 +592,12 @@ export const Frota: React.FC = () => {
 
       <section aria-labelledby="pendencias-frota" className="rounded-lg border border-gray-200 bg-white p-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="pendencias-frota" className="text-lg font-bold text-gray-900">Pendencias</h2>
+          <h2 id="pendencias-frota" className="text-lg font-bold text-gray-900">Pendências</h2>
           <AlertTriangle className={overview.attention.length ? 'text-amber-600' : 'text-green-600'} size={20} aria-hidden="true" />
         </div>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           {overview.attention.length === 0 ? (
-            <div className="rounded-lg border border-green-100 bg-green-50 px-3 py-3 text-sm font-semibold text-green-800">Nenhuma excecao operacional ativa.</div>
+            <div className="rounded-lg border border-green-100 bg-green-50 px-3 py-3 text-sm font-semibold text-green-800">Nenhuma exceção operacional ativa.</div>
           ) : overview.attention.map((item) => (
             <div key={item.code} className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-3">
               <p className="text-sm font-bold text-amber-900">{item.label}</p>
@@ -637,18 +637,18 @@ export const Frota: React.FC = () => {
 
           {panel === 'composition' && (
             <form onSubmit={criarComposicao} className="grid gap-3 md:grid-cols-5">
-              <input required value={compositionForm.code} onChange={(event) => setCompositionForm({ ...compositionForm, code: event.target.value })} placeholder="Codigo da composicao" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required value={compositionForm.code} onChange={(event) => setCompositionForm({ ...compositionForm, code: event.target.value })} placeholder="Código da composição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={compositionForm.name} onChange={(event) => setCompositionForm({ ...compositionForm, name: event.target.value })} placeholder="Nome operacional" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <select value={compositionForm.asset_id} onChange={(event) => setCompositionForm({ ...compositionForm, asset_id: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
                 <option value="">Adicionar ativo depois</option>
                 {overview.assets.map((asset) => <option key={asset.id} value={asset.id}>{assetLabel(asset)}</option>)}
               </select>
               <select value={compositionForm.member_role} onChange={(event) => setCompositionForm({ ...compositionForm, member_role: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
-                <option value="primary_power">Tracao principal</option>
+                <option value="primary_power">Tração principal</option>
                 <option value="trailer">Carreta</option>
                 <option value="dolly">Dolly</option>
                 <option value="implement">Implemento</option>
-                <option value="accessory">Acessorio</option>
+                <option value="accessory">Acessório</option>
               </select>
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Boxes size={16} /> Montar</button>
             </form>
@@ -661,7 +661,7 @@ export const Frota: React.FC = () => {
                 {motoristas.map((motorista) => <option key={motorista.id} value={motorista.id}>{motorista.nome}</option>)}
               </select>
               <select value={driverForm.target_type} onChange={(event) => setDriverForm({ ...driverForm, target_type: event.target.value, target_id: '' })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
-                <option value="composition">Composicao</option>
+                <option value="composition">Composição</option>
                 <option value="asset">Ativo isolado</option>
               </select>
               <select required value={driverForm.target_id} onChange={(event) => setDriverForm({ ...driverForm, target_id: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
@@ -676,7 +676,7 @@ export const Frota: React.FC = () => {
 
           {panel === 'tire' && (
             <form onSubmit={registrarPneu} className="grid gap-3 md:grid-cols-7">
-              <input required value={tireForm.fire_number} onChange={(event) => setTireForm({ ...tireForm, fire_number: event.target.value })} placeholder="Numero de fogo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required value={tireForm.fire_number} onChange={(event) => setTireForm({ ...tireForm, fire_number: event.target.value })} placeholder="Número de fogo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={tireForm.brand} onChange={(event) => setTireForm({ ...tireForm, brand: event.target.value })} placeholder="Marca" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={tireForm.model} onChange={(event) => setTireForm({ ...tireForm, model: event.target.value })} placeholder="Modelo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={tireForm.size} onChange={(event) => setTireForm({ ...tireForm, size: event.target.value })} placeholder="Medida" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -684,7 +684,7 @@ export const Frota: React.FC = () => {
                 <option value="">Estoque</option>
                 {overview.assets.map((asset) => <option key={asset.id} value={asset.id}>{assetLabel(asset)}</option>)}
               </select>
-              <input required={Boolean(tireForm.current_asset_id)} value={tireForm.position_label} onChange={(event) => setTireForm({ ...tireForm, position_label: event.target.value })} placeholder="Posicao" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required={Boolean(tireForm.current_asset_id)} value={tireForm.position_label} onChange={(event) => setTireForm({ ...tireForm, position_label: event.target.value })} placeholder="Posição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Gauge size={16} /> Registrar</button>
             </form>
           )}
@@ -705,7 +705,7 @@ export const Frota: React.FC = () => {
               <select value={maintenanceForm.status} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, status: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
                 <option value="open">Aberta</option>
                 <option value="scheduled">Agendada</option>
-                <option value="completed">Concluida</option>
+                <option value="completed">Concluída</option>
                 <option value="cancelled">Cancelada</option>
               </select>
               <input value={maintenanceForm.work_order} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, work_order: event.target.value })} placeholder="OS" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -715,7 +715,7 @@ export const Frota: React.FC = () => {
               <input type="datetime-local" value={maintenanceForm.scheduled_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, scheduled_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input type="datetime-local" value={maintenanceForm.completed_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, completed_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input type="number" min="0" step="1" value={maintenanceForm.downtime_minutes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, downtime_minutes: event.target.value })} placeholder="Parada min" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input value={maintenanceForm.notes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, notes: event.target.value })} placeholder="Observacao" className="rounded-lg border border-gray-300 px-3 py-2 text-sm md:col-span-2" />
+              <input value={maintenanceForm.notes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, notes: event.target.value })} placeholder="Observação" className="rounded-lg border border-gray-300 px-3 py-2 text-sm md:col-span-2" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Wrench size={16} /> Registrar</button>
             </form>
           )}
@@ -728,7 +728,7 @@ export const Frota: React.FC = () => {
               </select>
               <input required value={documentForm.document_type} onChange={(event) => setDocumentForm({ ...documentForm, document_type: event.target.value })} placeholder="Tipo de documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={documentForm.nome_documento} onChange={(event) => setDocumentForm({ ...documentForm, nome_documento: event.target.value })} placeholder="Nome do documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input value={documentForm.descricao} onChange={(event) => setDocumentForm({ ...documentForm, descricao: event.target.value })} placeholder="Descricao" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input value={documentForm.descricao} onChange={(event) => setDocumentForm({ ...documentForm, descricao: event.target.value })} placeholder="Descrição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input type="date" value={documentForm.expires_at} onChange={(event) => setDocumentForm({ ...documentForm, expires_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input required type="file" accept=".pdf,.xml,image/jpeg,image/png,image/webp" onChange={(event) => setDocumentForm({ ...documentForm, file: event.target.files?.[0] || null })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-6"><FileText size={16} /> Enviar documento</button>
@@ -746,7 +746,7 @@ export const Frota: React.FC = () => {
                 <option value="manual">Manual</option>
                 <option value="check_in">Check-in</option>
                 <option value="check_out">Check-out</option>
-                <option value="correction">Correcao</option>
+                <option value="correction">Correção</option>
               </select>
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><ClipboardList size={16} /> Registrar</button>
             </form>
@@ -756,11 +756,11 @@ export const Frota: React.FC = () => {
 
       <section aria-labelledby="composicoes-frota" className="rounded-lg border border-gray-200 bg-white">
         <div className="border-b border-gray-100 px-4 py-3">
-          <h2 id="composicoes-frota" className="text-lg font-bold text-gray-900">Composicoes</h2>
+          <h2 id="composicoes-frota" className="text-lg font-bold text-gray-900">Composições</h2>
         </div>
         <div className="divide-y divide-gray-100">
           {overview.compositions.length === 0 ? (
-            <p className="p-6 text-sm text-gray-500">Nenhuma composicao cadastrada.</p>
+            <p className="p-6 text-sm text-gray-500">Nenhuma composição cadastrada.</p>
           ) : overview.compositions.map((composition) => (
             <div key={composition.id} className="grid gap-3 px-4 py-3 md:grid-cols-[1.1fr_1.2fr_1fr_auto] md:items-center">
               <div>
@@ -841,18 +841,18 @@ export const Frota: React.FC = () => {
 
         <section aria-labelledby="manutencoes-frota" className="rounded-lg border border-gray-200 bg-white">
           <div className="border-b border-gray-100 px-4 py-3">
-            <h2 id="manutencoes-frota" className="text-lg font-bold text-gray-900">Manutencoes</h2>
+            <h2 id="manutencoes-frota" className="text-lg font-bold text-gray-900">Manutenções</h2>
           </div>
           <div className="divide-y divide-gray-100">
             {overview.maintenance.length === 0 ? (
-              <p className="p-6 text-sm text-gray-500">Nenhuma manutencao registrada.</p>
+              <p className="p-6 text-sm text-gray-500">Nenhuma manutenção registrada.</p>
             ) : overview.maintenance.map((item) => (
               <div key={item.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-bold text-gray-900">{maintenanceCategoryLabel[item.category] || item.category}</p>
                   <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700">{statusLabel[item.status] || item.status}</span>
                 </div>
-                <p className="mt-1 text-sm text-gray-600">{assetLabel(assetById.get(item.asset_id))} - {item.supplier || 'Fornecedor nao informado'}</p>
+                <p className="mt-1 text-sm text-gray-600">{assetLabel(assetById.get(item.asset_id))} - {item.supplier || 'Fornecedor não informado'}</p>
                 <p className="mt-1 text-xs text-gray-500">{item.notes || `Criada em ${shortDate(item.created_at)}`}</p>
               </div>
             ))}
@@ -869,7 +869,7 @@ export const Frota: React.FC = () => {
                   {assetDetail ? assetLabel(assetDetail.asset) : compositionDetail?.composition.code || 'Detalhe'}
                 </p>
                 <p className="text-xs font-semibold text-gray-500">
-                  {assetDetail ? 'Ativo Fleet' : 'Composicao Fleet'}
+                  {assetDetail ? 'Ativo Fleet' : 'Composição Fleet'}
                 </p>
               </div>
               <button type="button" onClick={fecharDetalhe} className="rounded-lg p-2 text-gray-600 hover:bg-gray-100" aria-label="Fechar">
@@ -882,12 +882,12 @@ export const Frota: React.FC = () => {
               {assetDetail && !detailLoading && (
                 <div className="grid gap-4 lg:grid-cols-2">
                   <section className="rounded-lg border border-gray-200 p-4">
-                    <h3 className="font-bold text-gray-900">Operacao</h3>
+                    <h3 className="font-bold text-gray-900">Operação</h3>
                     <dl className="mt-3 grid gap-2 text-sm">
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Status</dt><dd className="font-semibold text-gray-800">{statusLabel[assetDetail.asset.status] || assetDetail.asset.status}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Tipo</dt><dd className="font-semibold text-gray-800">{assetTypeLabel[assetDetail.asset.asset_type] || assetDetail.asset.asset_type}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Motorista atual</dt><dd className="font-semibold text-gray-800">{activeDriverFor({ asset_id: assetDetail.asset.id })}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Composicao atual</dt><dd className="font-semibold text-gray-800">{assetDetail.current_compositions?.length || 0}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Composição atual</dt><dd className="font-semibold text-gray-800">{assetDetail.current_compositions?.length || 0}</dd></div>
                     </dl>
                   </section>
 
@@ -909,7 +909,7 @@ export const Frota: React.FC = () => {
                   </section>
 
                   <section className="rounded-lg border border-gray-200 p-4">
-                    <h3 className="font-bold text-gray-900">Odometro</h3>
+                    <h3 className="font-bold text-gray-900">Odômetro</h3>
                     <div className="mt-3 space-y-2">
                       {(assetDetail.odometers || []).length === 0 ? <p className="text-sm text-gray-500">Sem leituras.</p> : assetDetail.odometers?.slice(0, 6).map((item) => (
                         <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{Number(item.reading_km).toLocaleString('pt-BR')} km / {item.event_type} / {shortDate(item.occurred_at)}</p>
@@ -918,16 +918,16 @@ export const Frota: React.FC = () => {
                   </section>
 
                   <section className="rounded-lg border border-gray-200 p-4">
-                    <h3 className="font-bold text-gray-900">Pneus e manutencao</h3>
+                    <h3 className="font-bold text-gray-900">Pneus e manutenção</h3>
                     <div className="mt-3 space-y-2 text-sm text-gray-700">
                       {(assetDetail.tires || []).slice(0, 5).map((tire) => <p key={tire.id} className="rounded-lg bg-gray-50 px-3 py-2">{tire.fire_number} / {statusLabel[tire.status] || tire.status}</p>)}
                       {(assetDetail.maintenance || []).slice(0, 5).map((item) => <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2">{maintenanceCategoryLabel[item.category] || item.category} / {statusLabel[item.status] || item.status} / {shortDate(item.created_at)}</p>)}
-                      {!(assetDetail.tires || []).length && !(assetDetail.maintenance || []).length && <p className="text-gray-500">Sem pneus ou manutencoes no detalhe.</p>}
+                      {!(assetDetail.tires || []).length && !(assetDetail.maintenance || []).length && <p className="text-gray-500">Sem pneus ou manutenções no detalhe.</p>}
                     </div>
                   </section>
 
                   <section className="rounded-lg border border-gray-200 p-4 lg:col-span-2">
-                    <h3 className="font-bold text-gray-900">Vinculos e fretes</h3>
+                    <h3 className="font-bold text-gray-900">Vínculos e fretes</h3>
                     <div className="mt-3 grid gap-2 md:grid-cols-2">
                       {(assetDetail.driver_assignments || []).slice(0, 5).map((item) => <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{driverById.get(item.driver_id) || item.driver_id} / {statusLabel[item.assignment_status || ''] || item.assignment_status || '-'} / {shortDate(item.valid_from)}</p>)}
                       {(assetDetail.freight_assignments || []).slice(0, 5).map((item) => <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">Frete {item.frete_id} / {statusLabel[item.assignment_status || ''] || item.assignment_status || '-'} / {shortDate(item.assigned_from)}</p>)}
@@ -940,7 +940,7 @@ export const Frota: React.FC = () => {
               {compositionDetail && !detailLoading && (
                 <div className="grid gap-4 lg:grid-cols-2">
                   <section className="rounded-lg border border-gray-200 p-4">
-                    <h3 className="font-bold text-gray-900">Ativos da composicao</h3>
+                    <h3 className="font-bold text-gray-900">Ativos da composição</h3>
                     <div className="mt-3 space-y-2">
                       {(compositionDetail.members || []).length === 0 ? <p className="text-sm text-gray-500">Sem membros vinculados.</p> : compositionDetail.members?.map((member) => (
                         <p key={member.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{assetLabel(member.fleet_assets || assetById.get(member.asset_id))} / {member.member_role} / {member.valid_until ? `encerrado em ${shortDate(member.valid_until)}` : 'ativo'}</p>
@@ -952,7 +952,7 @@ export const Frota: React.FC = () => {
                     <div className="mt-3 space-y-2">
                       {(compositionDetail.driver_assignments || []).slice(0, 5).map((item) => <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{driverById.get(item.driver_id) || item.driver_id} / {statusLabel[item.assignment_status || ''] || item.assignment_status || '-'}</p>)}
                       {(compositionDetail.freight_assignments || []).slice(0, 5).map((item) => <p key={item.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">Frete {item.frete_id} / {statusLabel[item.assignment_status || ''] || item.assignment_status || '-'}</p>)}
-                      {!(compositionDetail.driver_assignments || []).length && !(compositionDetail.freight_assignments || []).length && <p className="text-sm text-gray-500">Sem vinculos recentes.</p>}
+                      {!(compositionDetail.driver_assignments || []).length && !(compositionDetail.freight_assignments || []).length && <p className="text-sm text-gray-500">Sem vínculos recentes.</p>}
                     </div>
                   </section>
                   <p className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 lg:col-span-2">{compositionDetail.legacy_bridge?.message}</p>

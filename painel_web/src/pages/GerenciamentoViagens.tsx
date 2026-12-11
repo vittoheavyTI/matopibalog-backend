@@ -900,7 +900,7 @@ export const GerenciamentoViagens: React.FC = () => {
       if (err.response?.status === 409 && data?.error === 'frete_financial_correction_concurrent_change') {
         limparRequestIdFreteFinancialCorrection(correcaoFinanceiraRequestRef);
         if (filterMot !== 'todos') { await loadMotoristaData(filterMot); } else { await loadData(); }
-        alert(data.message || 'Este frete foi alterado por outra operacao. Atualize os dados e tente novamente.');
+        alert(data.message || 'Este frete foi alterado por outra operação. Atualize os dados e tente novamente.');
         return;
       }
       if (!editingFrete && currentCreationIntent &&
@@ -908,7 +908,7 @@ export const GerenciamentoViagens: React.FC = () => {
         try {
           currentCreationIntent = markFreightCreationAmbiguous(currentCreationIntent);
         } catch (intentError: any) {
-          alert(intentError?.message || 'Nao foi possivel preservar a identidade da tentativa. Nenhum novo frete sera enviado ate a reconciliacao.');
+          alert(intentError?.message || 'Não foi possível preservar a identidade da tentativa. Nenhum novo frete será enviado até a reconciliação.');
           return;
         }
         freightCreationRequestRef.current = currentCreationIntent;
@@ -1806,7 +1806,7 @@ export const GerenciamentoViagens: React.FC = () => {
                             {consultaFocada && <span className="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-bold">consulta via Torre</span>}
                             {f.id === freteQuery && painelQuery === 'ocorrencias' && <span className="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">ocorrências em foco</span>}
                             {f.id === freteQuery && painelQuery === 'comprovante' && <span className="bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">comprovante em foco</span>}
-                            {f.id === freteQuery && painelQuery === 'localizacao' && <span className="bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-bold">localizacao em foco</span>}
+                            {f.id === freteQuery && painelQuery === 'localizacao' && <span className="bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-bold">localização em foco</span>}
                           </div>
                         </button>
                       )}

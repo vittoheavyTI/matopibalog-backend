@@ -75,3 +75,19 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   revisão estática, sem execução").
 - **Não fabricar resultado** (logs, saídas, números).
 - **Não esconder incerteza** — sinalizar o que ficou em aberto e o risco residual.
+
+---
+
+## 6. Textos visíveis em pt-BR
+
+- **Toda intervenção deve revisar a acentuação e a ortografia em português
+  brasileiro (pt-BR) dos textos visíveis tocados** — títulos, rótulos, botões,
+  placeholders, mensagens de erro/sucesso, toasts, `aria-label` e textos de
+  documentos gerados — corrigindo os erros encontrados no mesmo PR, sem
+  alterar lógica nem UX.
+- Não "corrigir" identificadores de código, rotas, chaves de API/banco, enums
+  nem ids de DOM: acento é só para texto exibido ao usuário.
+- Ao auditar uma página, varrer também padrões óbvios sem acento
+  (ex.: `veiculo`, `manutencao`, `relatorio`, `configuracao`, `nao foi
+  possivel`) nos textos visíveis vizinhos e corrigir os casos inequívocos,
+  listando o escopo no PR.

@@ -170,10 +170,10 @@ const localizacaoDetalhe = (item: Item) => {
   if (!loc?.rotulo) return '';
   const partes = [loc.rotulo];
   if (loc.ultima_enviada_em) {
-    partes.push(`ultima localizacao enviada: ${fmtDataHora(loc.ultima_enviada_em)}`);
+    partes.push(`última localização enviada: ${fmtDataHora(loc.ultima_enviada_em)}`);
   }
   if (loc.accuracy_m != null) {
-    partes.push(`precisao ${Math.round(loc.accuracy_m)} m`);
+    partes.push(`precisão ${Math.round(loc.accuracy_m)} m`);
   }
   return partes.join(' - ');
 };

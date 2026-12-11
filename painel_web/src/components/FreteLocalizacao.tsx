@@ -45,7 +45,7 @@ export const FreteLocalizacao: React.FC<{ freteId: string }> = ({ freteId }) => 
       } : null));
       setHistoricoQtd(Array.isArray(res.data?.historico) ? res.data.historico.length : 0);
     } catch {
-      setErro('Nao foi possivel carregar a ultima localizacao enviada.');
+      setErro('Não foi possível carregar a última localização enviada.');
     } finally {
       setLoading(false);
     }
@@ -59,12 +59,12 @@ export const FreteLocalizacao: React.FC<{ freteId: string }> = ({ freteId }) => 
     <div className="mt-3 rounded border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600">
       <div className="flex items-center gap-2">
         <MapPin size={14} className={ativa ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
-        <p className="font-bold text-gray-700">Ultima localizacao enviada</p>
+        <p className="font-bold text-gray-700">Última localização enviada</p>
         <button
           type="button"
           onClick={carregar}
           className="ml-auto rounded p-1 text-gray-400 hover:bg-white hover:text-gray-700"
-          aria-label="Atualizar localizacao"
+          aria-label="Atualizar localização"
         >
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
         </button>
@@ -75,26 +75,26 @@ export const FreteLocalizacao: React.FC<{ freteId: string }> = ({ freteId }) => 
         <div className="mt-2 grid gap-1 sm:grid-cols-3">
           <p><span className="font-semibold">Enviada:</span> {fmtDataHora(ultima.captured_at)}</p>
           <p><span className="font-semibold">Recebida:</span> {fmtDataHora(ultima.received_at)}</p>
-          <p><span className="font-semibold">Precisao:</span> {ultima.accuracy_m == null ? '-' : `${Math.round(ultima.accuracy_m)} m`}</p>
+          <p><span className="font-semibold">Precisão:</span> {ultima.accuracy_m == null ? '-' : `${Math.round(ultima.accuracy_m)} m`}</p>
           {estado?.estado && (
             <p className="sm:col-span-3"><span className="font-semibold">Estado:</span> {estado.detalhe || rotuloEstado(estado.estado)}</p>
           )}
         </div>
       ) : (
-        <p className="mt-2">{estado?.estado ? rotuloEstado(estado.estado) : (historicoQtd > 0 ? `${historicoQtd} pontos no historico da viagem.` : 'Sem localizacao enviada para esta viagem.')}</p>
+        <p className="mt-2">{estado?.estado ? rotuloEstado(estado.estado) : (historicoQtd > 0 ? `${historicoQtd} pontos no histórico da viagem.` : 'Sem localização enviada para esta viagem.')}</p>
       )}
     </div>
   );
 };
 
 const rotuloEstado = (estado: string | null) => ({
-  atualizada: 'Localizacao atualizada',
-  aguardando_atualizacao: 'Aguardando atualizacao',
-  desatualizada: 'Localizacao desatualizada',
-  aguardando_primeira: 'Aguardando primeira localizacao',
-  interrompida: 'Localizacao interrompida',
+  atualizada: 'Localização atualizada',
+  aguardando_atualizacao: 'Aguardando atualização',
+  desatualizada: 'Localização desatualizada',
+  aguardando_primeira: 'Aguardando primeira localização',
+  interrompida: 'Localização interrompida',
   gps_desativado: 'GPS desativado',
-  permissao_nao_concedida: 'Permissao nao concedida',
-  sem_conexao: 'Sem conexao',
+  permissao_nao_concedida: 'Permissão não concedida',
+  sem_conexao: 'Sem conexão',
   rastreamento_encerrado: 'Rastreamento encerrado',
-}[estado || ''] || 'Sem localizacao enviada para esta viagem.');
+}[estado || ''] || 'Sem localização enviada para esta viagem.');
