@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import api from '../api';
@@ -33,7 +33,7 @@ vi.mock('../hooks/usePortalGovernanca', () => ({
 
 const mockApi = api as unknown as { get: ReturnType<typeof vi.fn> };
 
-const CLASSE_ATIVA = 'bg-green-700';
+const CLASSE_ATIVA = 'bg-emerald-600';
 
 /** Todos os links primários da Sidebar que estão marcados como ativos. */
 function itensAtivos(): HTMLAnchorElement[] {
@@ -164,5 +164,19 @@ describe('REG-001 — entrada financeira única na Sidebar', () => {
     expect(screen.queryByText('Contratação')).not.toBeInTheDocument();
     expect(screen.queryByText('Faturas / Regularização')).not.toBeInTheDocument();
     expect(itensAtivos()).toHaveLength(1); // Dashboard
+  });
+});
+
+describe('Sidebar glass aprovada', () => {
+  test('marca, pílula ativa e recolher preservam navegação', () => {
+    renderSidebar('/');
+    expect(screen.getByText('Matopiba Log')).toBeInTheDocument();
+    expect(screen.getByText('Operação sob controle')).toBeInTheDocument();
+    const dashboard = screen.getByRole('link', { name: /Dashboard/ });
+    expect(dashboard.className).toContain('rounded-full');
+    expect(dashboard.className).toContain(CLASSE_ATIVA);
+    fireEvent.click(screen.getByRole('button', { name: 'Recolher menu' }));
+    expect(screen.getByRole('button', { name: 'Expandir menu' })).toBeInTheDocument();
+    expect(screen.getByTitle('Dashboard').getAttribute('href')).toBe('/');
   });
 });
