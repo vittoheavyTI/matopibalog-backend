@@ -28,9 +28,71 @@ const parseDate = (value) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
+// SLA configurável por empresa (migration 091). Os padrões reproduzem
+// exatamente o comportamento anterior à configuração: sem linha salva (ou
+// antes da migration) a Central deriva os mesmos prazos de sempre.
+const DEFAULT_SLA_RULES = Object.freeze({
+  assets_without_assignment: Object.freeze({ sla_days: 7 }),
+  compositions_without_driver: Object.freeze({ sla_days: 7 }),
+  maintenance_open: Object.freeze({ sla_days: 3 }),
+  maintenance_scheduled: Object.freeze({ sla_offset_days: 0, fallback_days: 7 }),
+  documents_expired: Object.freeze({ grace_days: 0 }),
+  documents_expiring: Object.freeze({ window_days: 30, priority_days: 7, sla_days_before_expiry: 0 }),
+});
+
+// Faixas aceitas por campo (dias inteiros). Fora da faixa = erro claro,
+// nunca clamp silencioso: prazo errado em silêncio vira SLA mentiroso.
+const SLA_FIELD_RANGES = Object.freeze({
+  assets_without_assignment: { sla_days: [0, 365] },
+  compositions_without_driver: { sla_days: [0, 365] },
+  maintenance_open: { sla_days: [0, 365] },
+  maintenance_scheduled: { sla_offset_days: [-30, 365], fallback_days: [0, 365] },
+  documents_expired: { grace_days: [0, 365] },
+  documents_expiring: { window_days: [1, 365], priority_days: [0, 365], sla_days_before_expiry: [0, 365] },
+});
+
+const cloneRules = (rules) => Object.fromEntries(
+  Object.entries(rules).map(([code, fields]) => [code, { ...fields }]),
+);
+
+// Mescla a entrada sobre os padrões e valida. Tipo/campo desconhecido e
+// valor não inteiro ou fora da faixa são rejeitados (422), para erro de
+// digitação nunca virar configuração silenciosamente ignorada.
+function normalizeSlaRules(input) {
+  if (input == null) return cloneRules(DEFAULT_SLA_RULES);
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new PendenciaError(422, 'Configuração de SLA inválida.', 'invalid_sla_rules');
+  }
+  const rules = cloneRules(DEFAULT_SLA_RULES);
+  for (const [code, fields] of Object.entries(input)) {
+    const ranges = SLA_FIELD_RANGES[code];
+    if (!ranges) throw new PendenciaError(422, `Tipo de pendência desconhecido na configuração de SLA: ${code}.`, 'invalid_sla_rules');
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
+      throw new PendenciaError(422, `Configuração de SLA inválida para ${code}.`, 'invalid_sla_rules');
+    }
+    for (const [field, value] of Object.entries(fields)) {
+      const range = ranges[field];
+      if (!range) throw new PendenciaError(422, `Campo de SLA desconhecido: ${code}.${field}.`, 'invalid_sla_rules');
+      if (!Number.isInteger(value) || value < range[0] || value > range[1]) {
+        throw new PendenciaError(422, `Valor de SLA inválido para ${code}.${field}: informe um número inteiro de dias entre ${range[0]} e ${range[1]}.`, 'invalid_sla_rules');
+      }
+      rules[code][field] = value;
+    }
+  }
+  const expiring = rules.documents_expiring;
+  if (expiring.priority_days > expiring.window_days) {
+    throw new PendenciaError(422, 'A janela de prioridade do documento vencendo não pode ser maior que a janela de aviso.', 'invalid_sla_rules');
+  }
+  if (expiring.sla_days_before_expiry > expiring.window_days) {
+    throw new PendenciaError(422, 'O SLA do documento vencendo não pode vencer antes de a pendência aparecer (janela de aviso).', 'invalid_sla_rules');
+  }
+  return rules;
+}
+
 // Deriva as pendências da Frota do mesmo overview que alimenta a página,
 // já com prioridade e SLA padrão por tipo. Pura e testável.
-function deriveFleetPendencias(overview, now = new Date()) {
+function deriveFleetPendencias(overview, now = new Date(), slaRulesInput = null) {
+  const rules = normalizeSlaRules(slaRulesInput);
   const items = [];
   const assets = overview.assets || [];
   const compositions = overview.compositions || [];
@@ -56,31 +118,32 @@ function deriveFleetPendencias(overview, now = new Date()) {
   assets.filter((a) => a.status === 'active' && !emComposicao.has(a.id) && !ativosComMotorista.has(a.id))
     .forEach((asset) => push('assets_without_assignment', asset.id, assetLabel(asset),
       'Ativo sem composição ou motorista', 'media',
-      plusDays(parseDate(asset.created_at) || now, 7)));
+      plusDays(parseDate(asset.created_at) || now, rules.assets_without_assignment.sla_days)));
   compositions.filter((c) => c.status === 'active' && !composicoesComMotorista.has(c.id))
     .forEach((composition) => push('compositions_without_driver', composition.id, composition.code,
       'Composição sem motorista ativo', 'media',
-      plusDays(parseDate(composition.created_at) || now, 7)));
+      plusDays(parseDate(composition.created_at) || now, rules.compositions_without_driver.sla_days)));
   maintenance.filter((m) => m.status === 'open')
     .forEach((m) => push('maintenance_open', m.id,
       `Manutenção aberta${m.work_order ? ` · OS ${m.work_order}` : ''}`,
       `${assetLabel(assetById.get(m.asset_id))}${m.supplier ? ` · ${m.supplier}` : ''}`, 'alta',
-      plusDays(parseDate(m.created_at) || now, 3)));
+      plusDays(parseDate(m.created_at) || now, rules.maintenance_open.sla_days)));
   maintenance.filter((m) => m.status === 'scheduled')
     .forEach((m) => push('maintenance_scheduled', m.id,
       `Manutenção agendada${m.work_order ? ` · OS ${m.work_order}` : ''}`,
       assetLabel(assetById.get(m.asset_id)), 'baixa',
-      parseDate(m.scheduled_at) || plusDays(now, 7)));
+      (parseDate(m.scheduled_at) ? plusDays(parseDate(m.scheduled_at), rules.maintenance_scheduled.sla_offset_days) : plusDays(now, rules.maintenance_scheduled.fallback_days))));
   documents.forEach((doc) => {
     const expires = parseDate(doc.expires_at);
     if (!expires) return;
     const diff = expires.getTime() - now.getTime();
     if (diff < 0) {
       push('documents_expired', doc.id, doc.nome_documento || doc.document_type,
-        `${assetLabel(assetById.get(doc.asset_id))} · documento vencido`, 'alta', expires);
-    } else if (diff <= 30 * DAY_MS) {
+        `${assetLabel(assetById.get(doc.asset_id))} · documento vencido`, 'alta', plusDays(expires, rules.documents_expired.grace_days));
+    } else if (diff <= rules.documents_expiring.window_days * DAY_MS) {
       push('documents_expiring', doc.id, doc.nome_documento || doc.document_type,
-        `${assetLabel(assetById.get(doc.asset_id))} · documento vencendo`, diff <= 7 * DAY_MS ? 'media' : 'baixa', expires);
+        `${assetLabel(assetById.get(doc.asset_id))} · documento vencendo`, diff <= rules.documents_expiring.priority_days * DAY_MS ? 'media' : 'baixa',
+        plusDays(expires, -rules.documents_expiring.sla_days_before_expiry));
     }
   });
   return items;
@@ -115,12 +178,80 @@ function mergeState(items, states, now = new Date()) {
 
 const isMissingTable = (error) => Boolean(error) && (
   error.code === '42P01' || error.code === 'PGRST205'
-  || /pending_task_(states|events)/.test(String(error.message || '')) && /not exist|schema cache|Could not find/.test(String(error.message || ''))
+  || /pending_task_(states|events|sla_settings|sla_setting_events)/.test(String(error.message || '')) && /not exist|schema cache|Could not find/.test(String(error.message || ''))
 );
+
+// Configuração de SLA da empresa. Sem linha salva valem os padrões; antes
+// da migration 091 a leitura também devolve os padrões (available=false) e
+// só a escrita fica bloqueada com erro claro, sem derrubar a Central.
+async function getSlaSettings(supabase, { empresaId }) {
+  const { data, error } = await supabase.from('pending_task_sla_settings')
+    .select('*').eq('empresa_id', empresaId).maybeSingle();
+  if (error) {
+    if (!isMissingTable(error)) throw error;
+    return {
+      rules: cloneRules(DEFAULT_SLA_RULES),
+      defaults: cloneRules(DEFAULT_SLA_RULES),
+      configured: false,
+      available: false,
+      updated_at: null,
+      updated_by: null,
+    };
+  }
+  return {
+    rules: normalizeSlaRules(data?.rules || null),
+    defaults: cloneRules(DEFAULT_SLA_RULES),
+    configured: Boolean(data),
+    available: true,
+    updated_at: data?.updated_at || null,
+    updated_by: data?.updated_by || null,
+  };
+}
+
+async function updateSlaSettings(supabase, { empresaId, user, body }) {
+  const actorId = user?.uid || user?.id || null;
+  const rules = normalizeSlaRules(body?.rules ?? body);
+  const current = await getSlaSettings(supabase, { empresaId });
+  if (!current.available) {
+    throw new PendenciaError(503, 'Configuração de SLA aguardando a migration 091 em produção.', 'pendencias_sla_migration_pending');
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await supabase.from('pending_task_sla_settings')
+    .upsert({
+      empresa_id: empresaId,
+      rules,
+      created_by: actorId,
+      updated_by: actorId,
+      updated_at: now,
+    }, { onConflict: 'empresa_id' }).select('*').single();
+  if (error) {
+    if (isMissingTable(error)) {
+      throw new PendenciaError(503, 'Configuração de SLA aguardando a migration 091 em produção.', 'pendencias_sla_migration_pending');
+    }
+    throw error;
+  }
+  // Auditoria com antes/depois: quem mudou o prazo da empresa e para quê.
+  const { error: eventError } = await supabase.from('pending_task_sla_setting_events').insert({
+    empresa_id: empresaId,
+    previous_rules: current.rules,
+    new_rules: rules,
+    actor_id: actorId,
+  });
+  if (eventError && !isMissingTable(eventError)) throw eventError;
+  return {
+    rules: normalizeSlaRules(data?.rules || rules),
+    defaults: cloneRules(DEFAULT_SLA_RULES),
+    configured: true,
+    available: true,
+    updated_at: data?.updated_at || now,
+    updated_by: data?.updated_by || actorId,
+  };
+}
 
 async function listPendencias(supabase, { empresaId, operationalScope = null, now = new Date() }) {
   const overview = await fleet.getOverview(supabase, { empresaId, query: {}, operationalScope });
-  const derived = deriveFleetPendencias(overview, now);
+  const slaSettings = await getSlaSettings(supabase, { empresaId });
+  const derived = deriveFleetPendencias(overview, now, slaSettings.rules);
   let states = [];
   let stateAvailable = true;
   const { data, error } = await supabase.from('pending_task_states')
@@ -143,6 +274,7 @@ async function listPendencias(supabase, { empresaId, operationalScope = null, no
   return {
     generated_at: now.toISOString(),
     state_available: stateAvailable,
+    sla_settings: slaSettings,
     summary: {
       total: items.length,
       abertas: items.filter((i) => i.status === 'aberta').length,
@@ -238,9 +370,13 @@ async function updatePendencia(supabase, { empresaId, user, key, body, operation
 
 module.exports = {
   PendenciaError,
+  DEFAULT_SLA_RULES,
+  normalizeSlaRules,
   deriveFleetPendencias,
   mergeState,
   buildStatePatch,
+  getSlaSettings,
+  updateSlaSettings,
   listPendencias,
   updatePendencia,
 };

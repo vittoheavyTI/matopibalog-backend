@@ -304,6 +304,17 @@ const listarPendencias = async (req, res) => {
   try { return res.json(await pendencias.listPendencias(supabase, { empresaId: req.empresa_id, operationalScope: req.operationalScope })); }
   catch (error) { return responderErro(res, error); }
 };
+const obterSlaPendencias = async (req, res) => {
+  try { return res.json(await pendencias.getSlaSettings(supabase, { empresaId: req.empresa_id })); }
+  catch (error) { return responderErro(res, error); }
+};
+const atualizarSlaPendencias = async (req, res) => {
+  try {
+    return res.json(await pendencias.updateSlaSettings(supabase, {
+      empresaId: req.empresa_id, user: req.user, body: req.body || {},
+    }));
+  } catch (error) { return responderErro(res, error); }
+};
 const atualizarPendencia = async (req, res) => {
   try {
     return res.json(await pendencias.updatePendencia(supabase, {
@@ -347,6 +358,8 @@ module.exports = {
   auditoriaFrota,
   relatorioFrota,
   listarPendencias,
+  obterSlaPendencias,
+  atualizarSlaPendencias,
   atualizarPendencia,
   arquivarAtivo: arquivarRegistro('fleet_assets', 'archived'),
   arquivarComposicao: arquivarRegistro('vehicle_compositions', 'archived'),

@@ -130,7 +130,20 @@ Fora do fechamento (planejamento, não pendência desta macrofrente):
 - Analytics avançada de pneus/manutenção e experiência de oficina.
 - Snapshot/check-in/check-out formal de composição no frete.
 
-## 5. Planejamento restante (só o que falta)
+## 5. Central de Pendências e SLA configurável (2026-12-11)
+
+- Central com card flutuante/contador, painel Hoje/Semana/Mês/Todas,
+  responsável, agendar/adiar com motivo e cards do Dashboard (PRs #530/#531;
+  migration 090 aplicada em produção e validada).
+- **Prazos (SLA) editáveis por empresa e tipo de pendência** na própria
+  Central, só com a permissão `pendencias.sla.manage` (Administrador e
+  Gerente de Frota no baseline), com padrões iguais aos prazos anteriores,
+  validação de faixas e auditoria antes/depois. Código e migration 091
+  neste PR; **aplicação da 091 em produção e validação visual pendentes**
+  antes de declarar a configuração pronta em produção.
+  Ver `docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`.
+
+## 6. Planejamento restante (só o que falta)
 
 - **Usuários/motoristas:** documentos obrigatórios no primeiro acesso ao
   app, com lista padrão do gestor, ajuste por motorista/lote, uso
@@ -160,7 +173,7 @@ Fora do fechamento (planejamento, não pendência desta macrofrente):
   quais usa; preservar o tenant de evidência e os dados
   `TESTE-FROTA-20261211` até instrução contrária.
 
-## 6. Como manter este documento
+## 7. Como manter este documento
 
 Ao fechar cada macrofrente: atualizar esta estrutura, o roadmap/ledger e
 os planejamentos afetados; remover do planejamento o que foi concluído;
