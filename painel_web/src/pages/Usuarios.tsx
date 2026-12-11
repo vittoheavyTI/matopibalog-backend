@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { UserPlus, Search, Shield, Phone, MapPin, Camera, X, Check, Trash2, AlertTriangle, Key, Copy, KeyRound, Eye, EyeOff, Edit3 } from 'lucide-react';
 import api from '../api';
 import { ErroCarregamento } from '../components/ErroCarregamento';
+import { ResumoCard } from '../components/ResumoCard';
 import { useCarregamento } from '../hooks/useCarregamento';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone } from '../utils/masks';
@@ -493,29 +494,29 @@ export const Usuarios: React.FC = () => {
         )}
       </div>
 
-      {/* Filtro por categoria (client-side, sobre a busca). Não altera /admin/usuarios. */}
-      <div className="flex flex-wrap gap-2">
+      {/* Cards de resumo por categoria (client-side, sobre a busca): clicar
+          filtra a lista — mesmo padrão das demais telas. Não altera /admin/usuarios. */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {([
-          ['todos', 'Todos'],
-          ['admins', 'Empresas/Admins'],
-          ['vinculados', 'Motoristas vinculados'],
+          ['todos', 'Todos', 'Todas as pessoas da busca'],
+          ['admins', 'Empresas/Admins', 'Quem administra contas'],
+          ['vinculados', 'Motoristas vinculados', 'Motoristas de empresas'],
           // Autônomos e Super Admins são conceitos de plataforma → só super-admin.
           ...(currentUser?.is_super_admin
-            ? [['autonomos', 'Autônomos'] as const, ['superadmins', 'Super Admins'] as const]
+            ? [['autonomos', 'Autônomos', 'Transportadores autônomos'] as const, ['superadmins', 'Super Admins', 'Administração da plataforma'] as const]
             : []),
-          ...(contagem.outros > 0 ? [['outros', 'Outros'] as const] : []),
-        ] as const).map(([key, label]) => (
-          <button
+          ...(contagem.outros > 0 ? [['outros', 'Outros', 'Sem categoria definida'] as const] : []),
+        ] as const).map(([key, label, sub]) => (
+          <ResumoCard
             key={key}
+            ancora={key === 'todos'}
+            label={label}
+            valor={contadoresConfiaveis ? String(contagem[key]) : '—'}
+            sub={sub}
+            acao={`Ver ${label.toLowerCase()}`}
+            ativo={categoriaFiltro === key}
             onClick={() => setCategoriaFiltro(key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
-              categoriaFiltro === key
-                ? 'bg-blue-600 text-white border-blue-600'
-                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            {label} <span className="opacity-70">({contadoresConfiaveis ? contagem[key] : '—'})</span>
-          </button>
+          />
         ))}
       </div>
 

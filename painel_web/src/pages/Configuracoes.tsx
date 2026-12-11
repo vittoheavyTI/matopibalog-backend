@@ -9,6 +9,7 @@ import api from '../api';
 import { writeToLS } from '../hooks/useLoginConfig';
 import { useAuth } from '../contexts/AuthContext';
 import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
+import { ResumoCard } from '../components/ResumoCard';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 
 const PREFIX = 'matopibalog_';
@@ -574,6 +575,32 @@ export const Configuracoes: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* Cards de completude clicáveis: mostram o que falta e levam direto à
+          aba onde se resolve (mesmo padrão das demais telas). */}
+      {(() => {
+        const camposPerfil = [perfil.telefone, perfil.celular, perfil.cep, perfil.cidade, perfil.endereco, perfil.bairro];
+        const perfilOk = camposPerfil.filter(v => v?.trim()).length;
+        const camposEmpresa = [company.nome, company.cnpj, company.telefone, company.email, company.endereco, company.cep, company.cidade, company.estado];
+        const empresaOk = camposEmpresa.filter(v => v?.trim()).length;
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <ResumoCard ancora label="Dados da empresa" valor={`${empresaOk}/${camposEmpresa.length}`}
+              sub={empresaOk === camposEmpresa.length ? 'Cadastro completo para relatórios e PDFs' : 'Faltam dados usados em relatórios e PDFs'}
+              cor={empresaOk < camposEmpresa.length ? 'text-amber-700' : undefined}
+              acao="Completar empresa" ativo={activeTab === 'empresa'} onClick={() => selecionarAba('empresa')} />
+            <ResumoCard label="Meu perfil" valor={`${perfilOk}/${camposPerfil.length}`}
+              sub={perfilOk === camposPerfil.length ? 'Contato e endereço completos' : 'Complete contato e endereço'}
+              acao="Completar perfil" ativo={activeTab === 'perfil'} onClick={() => selecionarAba('perfil')} />
+            <ResumoCard label="Logomarca da empresa" valor={empresaLogo ? 'Definida' : 'Sem logo'}
+              sub="Aparece nos relatórios e PDFs" acao="Gerenciar logo" ativo={activeTab === 'empresa'}
+              onClick={() => selecionarAba('empresa')} />
+            <ResumoCard label="Abas disponíveis" valor={String(tabs.filter(t => t.show).length)}
+              sub={tabs.filter(t => t.show).map(t => t.label).join(' · ')}
+              acao="Ver configurações" onClick={() => selecionarAba('empresa')} />
+          </div>
+        );
+      })()}
 
       <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl w-full">
         {tabs
