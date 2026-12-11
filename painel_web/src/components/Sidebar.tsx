@@ -291,22 +291,31 @@ export const Sidebar: React.FC = () => {
   // enxuto (py-2) e ícones alinhados. Evita que os itens fiquem soltos.
   const compact = collapsed || isNarrow;
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-3 rounded-lg transition-colors text-sm font-medium ${compact ? 'justify-center px-0 py-2.5' : 'px-3 py-2.5'} ${isActive ? 'bg-green-700 text-white' : 'text-gray-300 hover:bg-gray-800'}`;
+    `flex min-h-11 items-center gap-3 rounded-full text-sm font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-emerald-300/80 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'bg-emerald-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_8px_20px_rgba(4,47,36,0.35)]' : 'text-white/75 hover:bg-white/10 hover:text-white'}`;
 
   return (
     <>
-      <div style={{
-        height: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        background: '#1e293b',
-        color: 'white',
-        width: compact ? 80 : 256,
-        transition: 'width 0.3s'
-      }}>
+      <div
+        aria-label="Navegação principal"
+        style={{
+          height: 'calc(100dvh - 24px)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          margin: 12,
+          borderRadius: 34,
+          border: '1px solid rgba(255,255,255,0.16)',
+          background: 'linear-gradient(160deg, rgba(16,59,52,0.96), rgba(7,38,34,0.94) 55%, rgba(10,48,40,0.96))',
+          boxShadow: '0 24px 60px rgba(6,42,36,0.28), inset 0 1px 0 rgba(255,255,255,0.18)',
+          backdropFilter: 'blur(18px) saturate(1.15)',
+          WebkitBackdropFilter: 'blur(18px) saturate(1.15)',
+          color: 'white',
+          width: compact ? 88 : 272,
+          transition: 'width 0.3s ease',
+        }}
+      >
         {/* Logo fixo no topo */}
-        <div style={{ flexShrink: 0, padding: compact ? '12px 8px' : '16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <div style={{ flexShrink: 0, padding: compact ? '16px 10px 12px' : '20px 18px 14px', borderBottom: '1px solid rgba(255,255,255,0.10)' }}>
           <div
             className={`relative group ${!logoBase64 && user?.is_super_admin ? 'cursor-pointer' : ''}`}
             onClick={() => { if (!logoBase64 && user?.is_super_admin) fileInputRef.current?.click(); }}
@@ -322,10 +331,20 @@ export const Sidebar: React.FC = () => {
                     (relatórios/PDFs), nunca aqui. */}
                 <img src={logoBase64} alt="Logo" style={{ transform: `scale(${logoScale / 100}) translateY(${logoY}px)`, transformOrigin: 'center' }} className="max-w-full max-h-full object-contain" />
               </div>
+            ) : user?.is_super_admin ? (
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-white/25 text-white/60 transition-colors hover:border-white/45 hover:text-white" style={{ height: compact ? 52 : 72 }}>
+                <Upload size={compact ? 16 : 22} strokeWidth={1.8} />
+                {!compact && <span className="mt-1 text-xs font-medium">Adicionar logo</span>}
+              </div>
             ) : (
-              <div className="flex flex-col items-center justify-center border-2 border-dashed border-gray-700 rounded text-gray-500 hover:text-gray-300 hover:border-gray-500 transition-colors" style={{ height: compact ? 48 : 80 }}>
-                <Upload size={compact ? 16 : 24} />
-                {!compact && <span className="text-xs font-medium mt-1">Adicionar Logo</span>}
+              <div className={`flex items-center ${compact ? 'justify-center' : 'gap-3'}`} style={{ minHeight: compact ? 52 : 56 }}>
+                <span aria-hidden="true" className="grid h-12 w-12 flex-none place-items-center rounded-full bg-emerald-500/20 text-base font-extrabold tracking-tight text-emerald-300 ring-1 ring-emerald-300/30">ML</span>
+                {!compact && (
+                  <span className="min-w-0">
+                    <span className="block truncate text-base font-bold leading-tight">Matopiba Log</span>
+                    <span className="block text-xs text-white/60">Operação sob controle</span>
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -343,7 +362,7 @@ export const Sidebar: React.FC = () => {
             flex: 1,
             overflowY: 'auto',
             overflowX: 'hidden',
-            padding: compact ? '8px 4px' : '8px',
+            padding: compact ? '10px 10px' : '10px 14px',
             scrollbarWidth: user?.is_super_admin ? 'thin' : 'none',
             scrollbarColor: user?.is_super_admin ? 'rgba(255,255,255,0.25) transparent' : undefined,
           }}
@@ -352,7 +371,7 @@ export const Sidebar: React.FC = () => {
             {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => (
               <div key={grupo.titulo} className="space-y-1">
                 {!compact && (
-                  <p className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wider text-gray-500 select-none">{grupo.titulo}</p>
+                  <p className="select-none px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.14em] text-white/45">{grupo.titulo}</p>
                 )}
                 {grupo.itens.map((item) => (
                   <NavLink
@@ -363,9 +382,9 @@ export const Sidebar: React.FC = () => {
                     title={compact ? (item.badge ? `${item.label} — ${item.badge}` : item.label) : undefined}
                   >
                     <span className="relative flex-shrink-0">
-                      <item.icon size={20} />
+                      <item.icon size={20} strokeWidth={1.8} aria-hidden="true" />
                       {item.badge && (
-                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-slate-800" />
+                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-[#0b332d]" />
                       )}
                     </span>
                     {!compact && (
@@ -384,10 +403,10 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {/* Footer fixo */}
-        <div style={{ flexShrink: 0, padding: '8px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+        <div style={{ flexShrink: 0, padding: compact ? '10px' : '12px 14px', borderTop: '1px solid rgba(255,255,255,0.10)' }}>
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="flex items-center justify-center w-full p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors"
+            className="flex min-h-11 w-full items-center justify-center rounded-full p-2 text-white/65 outline-none transition-colors hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-emerald-300/80" aria-label={compact ? 'Expandir menu' : 'Recolher menu'} title={compact ? 'Expandir menu' : undefined}
           >
             {compact ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
             {!compact && <span className="ml-2 text-sm">Recolher</span>}
