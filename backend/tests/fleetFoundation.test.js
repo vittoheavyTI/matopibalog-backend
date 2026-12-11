@@ -327,3 +327,17 @@ test('migration 075 prepares fleet operational closure behind owner gate', () =>
   assert.doesNotMatch(sql, /ALTER TABLE\s+public\.fretes/i);
   assert.doesNotMatch(sql, /storage\.policies|CREATE POLICY .*storage/i);
 });
+
+test('fleet embeds specify explicit FK to avoid PostgREST ambiguity', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'fleet', 'fleetService.js'), 'utf8');
+  assert.match(src, /vehicle_composition_members!veh_comp_members_comp_empresa_fk/);
+  assert.match(src, /vehicle_compositions!veh_comp_members_comp_empresa_fk/);
+  assert.match(src, /fleet_assets!veh_comp_members_asset_empresa_fk/);
+  assert.match(src, /tire_installations!tire_inst_tire_empresa_fk/);
+  assert.match(src, /tire_events!tire_events_tire_empresa_fk/);
+  assert.doesNotMatch(src, /select\('\*, vehicle_composition_members\(\*\)'\)/);
+  // overview asset filters must not leak into tires
+  assert.doesNotMatch(src, /listTires\(supabase, \{ empresaId, query, operationalScope \}\)/);
+});
+
+// CI rerun probe

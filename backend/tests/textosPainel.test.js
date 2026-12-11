@@ -67,6 +67,6 @@ test('gerenciamento: localizacao usa estados calculados compartilhados', () => {
   const localizacao = ler('painel_web/src/components/FreteLocalizacao.tsx');
 
   assert.match(localizacao, /res\.data\?\.localizacao/);
-  assert.match(localizacao, /Aguardando atualizacao/);
-  assert.match(localizacao, /Localizacao desatualizada/);
+  assert.match(localizacao, /Aguardando atualização/);
+  assert.match(localizacao, /Localização desatualizada/);
 });
