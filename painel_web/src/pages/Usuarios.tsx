@@ -503,10 +503,10 @@ export const Usuarios: React.FC = () => {
           ['vinculados', 'Motoristas vinculados', 'Motoristas de empresas'],
           // Autônomos e Super Admins são conceitos de plataforma → só super-admin.
           ...(currentUser?.is_super_admin
-            ? [['autonomos', 'Autônomos', 'Transportadores autônomos'] as const, ['superadmins', 'Super Admins', 'Administração da plataforma'] as const]
+            ? [['autonomos', 'Autônomos', 'Transportadores autônomos'], ['superadmins', 'Super Admins', 'Administração da plataforma']] as const
             : []),
-          ...(contagem.outros > 0 ? [['outros', 'Outros', 'Sem categoria definida'] as const] : []),
-        ] as const).map(([key, label, sub]) => (
+          ...(contagem.outros > 0 ? [['outros', 'Outros', 'Sem categoria definida']] as const : []),
+        ] as ReadonlyArray<readonly [typeof categoriaFiltro, string, string]>).map(([key, label, sub]) => (
           <ResumoCard
             key={key}
             ancora={key === 'todos'}
