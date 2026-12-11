@@ -21,8 +21,10 @@ alert() {
 fail() { alert "FALHOU: $1"; echo "ERRO: $1" >&2; exit 1; }
 
 echo "pg_dump ${STAMP}..."
-pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" \
-  | age -r "$AGE_RECIPIENT" -o "$TMP/$NAME" || fail "pg_dump/age"
+# Sequencial (sem pipe): falha do pg_dump nunca e mascarada pelo age.
+pg_dump --format=custom --no-owner --no-privileges -f "$TMP/dump.custom" "$DATABASE_URL" || fail "pg_dump"
+age -r "$AGE_RECIPIENT" -o "$TMP/$NAME" "$TMP/dump.custom" || fail "age"
+rm -f "$TMP/dump.custom"
 
 # Integridade: checksum do arquivo criptografado + manifesto
 ( cd "$TMP" && sha256sum "$NAME" > "$NAME.sha256" )
