@@ -37,6 +37,8 @@ describe('Financeiro — dashboard de métricas', () => {
     expect(screen.getByRole('button', { name: /suspenso: 1 contas\. Resolver alertas/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Inadimplência \/ Alertas.*Resolver alertas/ }));
     expect(await screen.findByText('Contas que exigem atenção')).toBeTruthy();
-    expect(screen.getByText('Empresa Suspensa')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /MRR em risco.*Ver faturas para regularizar/ })).toBeTruthy();
+    expect(screen.getByLabelText('Gráfico de valor mensal por conta em alerta')).toBeTruthy();
+    expect(screen.getAllByText('Empresa Suspensa').length).toBeGreaterThan(0);
   });
 });

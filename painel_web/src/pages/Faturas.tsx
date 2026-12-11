@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api';
-import { CreditCard, Download, Search, Plus, RefreshCw, X, ExternalLink, Copy } from 'lucide-react';
+import { CreditCard, Download, Search, Plus, RefreshCw, X, ExternalLink, Copy, Wallet, AlertTriangle, Receipt, CheckCircle } from 'lucide-react';
+import { BarraMetrica, CartaoAncora, CartaoMetrica, DonutStatus, SecaoGrafico } from '../components/FinanceiroMetricas';
+import { formatCurrency } from '../utils';
 import { civilDateToDayNumber, extractCivilDate, formatCivilDate, todayInBahia } from '../utils';
 
 interface Fatura {
@@ -341,21 +343,52 @@ export const Faturas: React.FC<{ embedded?: boolean }> = ({ embedded = false }) 
         </button>
       </div>
 
-      {/* Cards resumo */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-500">A receber</div>
-          <div className="text-2xl font-bold text-yellow-600">R$ {totalAReceber.toFixed(2)}</div>
+      {(() => {
+        const vencidas = faturas.filter(f => f.status === 'vencido');
+        const totalVencido = vencidas.reduce((soma, f) => soma + Number(f.valor), 0);
+        const pagas = faturas.filter(f => f.status === 'pago').length;
+        const cores: Record<string, string> = { pendente: '#d97706', pago: '#15803d', vencido: '#dc2626', cancelado: '#9ca3af', estornado: '#65a30d' };
+        const statusDist = Object.entries(faturas.reduce((acc: Record<string, number>, f) => { acc[f.status] = (acc[f.status] || 0) + 1; return acc; }, {})).sort((x, y) => y[1] - x[1]);
+        const porConta = Object.entries(faturas.filter(f => f.status === 'pendente' || f.status === 'vencido')
+          .reduce((acc: Record<string, number>, f) => { const nome = f.empresas?.nome || 'Sem conta'; acc[nome] = (acc[nome] || 0) + Number(f.valor); return acc; }, {}))
+          .sort((x, y) => y[1] - x[1]).slice(0, 6);
+        const maxConta = Math.max(1, ...porConta.map(([, v]) => v));
+        return <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <CartaoAncora label="A receber" valor={formatCurrency(totalAReceber)} Icon={Wallet}
+            badge={`${faturas.length} faturas`} acao="Ver pendentes"
+            barras={faturas.filter(f => f.status === 'pendente' || f.status === 'vencido').map(f => Number(f.valor))}
+            onClick={() => setStatusFiltro(statusFiltro === 'pendente' ? 'todos' : 'pendente')} />
+          <CartaoMetrica label="Recebido no mês" valor={formatCurrency(totalPagoNoMes)} Icon={CheckCircle}
+            sub={`${pagas} faturas pagas no total`} acao="Filtrar pagas" ativo={statusFiltro === 'pago'}
+            onClick={() => setStatusFiltro(statusFiltro === 'pago' ? 'todos' : 'pago')} />
+          <CartaoMetrica label="Vencidas" valor={String(vencidas.length)} Icon={AlertTriangle} alerta destaque={vencidas.length > 0}
+            sub={`${formatCurrency(totalVencido)} em atraso`} pct={faturas.length ? (vencidas.length / faturas.length) * 100 : 0}
+            acao="Resolver vencidas" ativo={statusFiltro === 'vencido'}
+            onClick={() => setStatusFiltro(statusFiltro === 'vencido' ? 'todos' : 'vencido')} />
+          <CartaoMetrica label="Total de faturas" valor={String(faturas.length)} Icon={Receipt}
+            sub="Todas as contas da plataforma" acao="Limpar filtro de status" ativo={statusFiltro === 'todos'}
+            onClick={() => setStatusFiltro('todos')} />
         </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-500">Recebido no mês</div>
-          <div className="text-2xl font-bold text-green-600">R$ {totalPagoNoMes.toFixed(2)}</div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <SecaoGrafico titulo="A receber por conta" ariaLabel="Gráfico de valores a receber por conta">
+            {porConta.length === 0 && <p className="text-sm text-gray-400 py-6 text-center">Nada a receber no momento.</p>}
+            <div className="space-y-1">{porConta.map(([nome, valor]) => (
+              <BarraMetrica key={nome} label={nome} pctBarra={(valor / maxConta) * 100}
+                valorTexto={`${formatCurrency(valor)} · ${totalAReceber ? ((valor / totalAReceber) * 100).toFixed(0) : 0}%`}
+                ariaLabel={`${nome}: ${formatCurrency(valor)} a receber. Filtrar conta`}
+                onClick={() => setSearch(search === nome ? '' : nome)} />
+            ))}</div>
+          </SecaoGrafico>
+          <SecaoGrafico titulo="Faturas por status">
+            <DonutStatus total={faturas.length} centroLabel="faturas" fatias={statusDist.map(([st, n]) => ({
+              chave: st, label: statusMap[st]?.label || st, n, cor: cores[st] || '#9ca3af', acao: 'Filtrar status',
+              onClick: () => setStatusFiltro(statusFiltro === st ? 'todos' : st),
+            }))} />
+          </SecaoGrafico>
         </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-500">Total Faturas</div>
-          <div className="text-2xl font-bold text-blue-600">{faturas.length}</div>
-        </div>
-      </div>
+        </>;
+      })()}
 
       {/* Filtros globais */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3 bg-white p-4 rounded-xl border border-gray-100">
