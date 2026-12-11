@@ -602,6 +602,21 @@ export const Configuracoes: React.FC = () => {
         );
       })()}
 
+      {/* Edição da Interface: página dedicada de temas/cores (todos os perfis). */}
+      <Link
+        to="/configuracoes/interface"
+        className="flex min-h-11 flex-wrap items-center gap-3 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-left transition-colors hover:bg-green-100"
+      >
+        <Palette size={22} className="shrink-0 text-green-700" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold text-gray-900">Edição da Interface</span>
+          <span className="block text-sm text-gray-600">
+            Temas modernos prontos e mistura de cores para fundo, menus, cards, texto e botões — com prévia ao vivo.
+          </span>
+        </span>
+        <span className="rounded-full bg-green-700 px-4 py-2 text-sm font-bold text-white">Editar interface</span>
+      </Link>
+
       <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl w-full">
         {tabs
           .filter((tab) => tab.show)

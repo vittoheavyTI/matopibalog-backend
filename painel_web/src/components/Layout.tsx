@@ -127,7 +127,7 @@ export const Layout: React.FC = () => {
       
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Cabeçalho Superior */}
-        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-3 md:px-6 shadow-sm z-10">
+        <header className="h-16 border-b border-gray-200 flex items-center justify-between px-3 md:px-6 shadow-sm z-10" style={{ background: 'var(--tema-menu, #ffffff)' }}>
           <OperationalContextSelector />
           <div className="flex items-center gap-3 ml-auto">
             <NotificacoesDropdown />

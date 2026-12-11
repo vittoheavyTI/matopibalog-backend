@@ -130,3 +130,25 @@ esverdeado claro com pílula ativa verde suave; card âncora do `ResumoCard`
 e do Financeiro em vidro forte com tinta escura — nenhum bloco escuro
 sólido. Validação visual renderizada em produção continua obrigatória
 antes de declarar 100%.
+
+## Interface personalizável (2026-12-11)
+
+Jordão avaliou que a direção clara "só mudou a cor" e pediu controle real:
+página dedicada **Edição da Interface** (`/configuracoes/interface`, entrada
+em Configurações para todos os perfis) com temas modernos prontos (Clara
+Matopiba, Petróleo noturno, Cerrado seco, Azul noite, Grafite moderno,
+Branco gelo, Terra e estrada, Verde vivo, Roxo contido), edição e mistura
+de cores por área (fundo, menus/sidebar, cards, texto principal/secundário,
+acento, botões, bordas), pré-visualização ao vivo na plataforma inteira,
+salvar neste navegador, descartar, restaurar padrão e exportar/importar o
+tema em JSON. Tokens globais `--tema-*` em
+`painel_web/src/theme/interfaceTheme.ts` remapeiam também as escalas
+`gray/green` existentes, então telas já escritas adotam o tema sem
+reescrita; cabeçalho e sidebar leem `--tema-menu`. A página mede o
+contraste WCAG das combinações principais e avisa abaixo de 4,5:1 (AA),
+sem impedir salvar. Sidebar mais estreita (232px aberta / 72px recolhida),
+botão "Recolher" do rodapé removido e substituído pelo **alfinete no canto**
+(recolher/fixar aberto, estado lembrado neste navegador, alvo de 44px).
+Responsivo: grades colapsam em mobile, controles empilham e a barra de
+ações fica fixa embaixo. Persistência é local por navegador nesta etapa
+(sem migration); tema por empresa/usuário no backend fica como evolução.

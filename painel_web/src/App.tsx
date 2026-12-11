@@ -24,6 +24,7 @@ const ResumoMotorista = lazy(() => import('./pages/ResumoMotorista').then(m => (
 const Usuarios = lazy(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
 const PerfisPermissoes = lazy(() => import('./pages/PerfisPermissoes').then(m => ({ default: m.PerfisPermissoes })));
 const Configuracoes = lazy(() => import('./pages/Configuracoes').then(m => ({ default: m.Configuracoes })));
+const EdicaoInterface = lazy(() => import('./pages/EdicaoInterface').then(m => ({ default: m.EdicaoInterface })));
 const Integracoes = lazy(() => import('./pages/Integracoes').then(m => ({ default: m.Integracoes })));
 const Operacional = lazy(() => import('./pages/Operacional').then(m => ({ default: m.Operacional })));
 const Frota = lazy(() => import('./pages/Frota').then(m => ({ default: m.Frota })));
@@ -147,6 +148,7 @@ const AppRoutes = () => {
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
         <Route path="minhas-faturas" element={<MinhasFaturas />} />
         <Route path="configuracoes" element={<Configuracoes />} />
+        <Route path="configuracoes/interface" element={<EdicaoInterface />} />
       </Route>
 
       <Route path="/viagens" element={<Navigate to="/relatorios/viagens" replace />} />
