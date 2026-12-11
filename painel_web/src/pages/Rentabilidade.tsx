@@ -40,11 +40,11 @@ const rotuloAlerta = (a: string) => ({
   custo_sem_receita: 'Custo sem receita',
 }[a] || a);
 
-const Card: React.FC<{ label: string; valor: string; cor?: string; sub?: string }> = ({ label, valor, cor, sub }) => (
-  <div className="bg-white rounded-xl border border-gray-100 p-3">
-    <p className="text-[11px] text-gray-500 font-medium">{label}</p>
-    <p className={`text-lg font-bold ${cor || 'text-gray-800'}`}>{valor}</p>
-    {sub && <p className="text-[11px] text-gray-400">{sub}</p>}
+const Card: React.FC<{ label: string; valor: string; cor?: string; sub?: string; ancora?: boolean }> = ({ label, valor, cor, sub, ancora }) => (
+  <div className={ancora ? 'bg-emerald-800 rounded-2xl border border-emerald-800 p-4 text-white shadow-sm' : 'bg-white rounded-2xl border border-gray-200 p-4 shadow-sm'}>
+    <p className={`text-[11px] font-medium ${ancora ? 'text-white/75' : 'text-gray-500'}`}>{label}</p>
+    <p className={`text-xl font-bold ${ancora ? 'text-white' : (cor || 'text-gray-800')}`}>{valor}</p>
+    {sub && <p className={`text-[11px] ${ancora ? 'text-white/70' : 'text-gray-400'}`}>{sub}</p>}
   </div>
 );
 
@@ -107,7 +107,7 @@ const Rentabilidade: React.FC = () => {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
         <Card label="Receita realizada" valor={formatCurrency(resumo.receita_realizada)} />
         <Card label="Custo direto" valor={formatCurrency(resumo.custo_direto)} cor="text-gray-800" />
-        <Card label="Resultado operacional" valor={formatCurrency(resumo.resultado_operacional)} cor={resultadoCor(resumo.resultado_operacional)} />
+        <Card ancora label="Resultado operacional" valor={formatCurrency(resumo.resultado_operacional)} sub={resumo.margem_percentual !== null ? `Margem de ${fmtPct(resumo.margem_percentual)} no período` : undefined} />
         <Card label="Margem" valor={fmtPct(resumo.margem_percentual)} cor={resultadoCor(resumo.resultado_operacional)}
           sub={`${resumo.viagens_finalizadas} finalizadas · ${resumo.viagens_em_andamento} em andamento`} />
       </div>
@@ -171,6 +171,32 @@ const Rentabilidade: React.FC = () => {
       ) : (
         <>
           {cards}
+
+          {itens.some(it => it.realizada) && (
+            <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h2 className="text-sm font-bold text-gray-800">Receitas e custos por viagem</h2>
+                <div className="flex items-center gap-3 text-[11px] text-gray-500">
+                  <span className="inline-flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-green-700" aria-hidden="true" /> Receita</span>
+                  <span className="inline-flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-gray-300" aria-hidden="true" /> Custo direto</span>
+                </div>
+              </div>
+              <div className="flex items-end gap-2 overflow-x-auto pb-1" role="img" aria-label="Gráfico de barras comparando receita e custo direto de cada viagem finalizada">
+                {itens.filter(it => it.realizada).slice(0, 24).map(it => {
+                  const maximo = Math.max(...itens.filter(i => i.realizada).map(i => Math.max(i.receita_realizada, i.custos.total)), 1);
+                  return (
+                    <div key={it.frete_id} className="flex flex-col items-center gap-1 shrink-0" title={`${fmtData(it.data)} · Receita ${formatCurrency(it.receita_realizada)} · Custo ${formatCurrency(it.custos.total)}`}>
+                      <div className="flex items-end gap-0.5 h-28">
+                        <div className="w-2.5 rounded-t bg-green-700" style={{ height: `${Math.max(3, (it.receita_realizada / maximo) * 100)}%` }} />
+                        <div className="w-2.5 rounded-t bg-gray-300" style={{ height: `${Math.max(3, (it.custos.total / maximo) * 100)}%` }} />
+                      </div>
+                      <span className="text-[9px] text-gray-400">{fmtData(it.data).slice(0, 5)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {resumo && resumo.viagens_dados_incompletos > 0 && (
               <p className="text-[11px] text-amber-700 inline-flex items-center gap-1 mb-2"><AlertTriangle size={12} aria-hidden="true" /> {resumo.viagens_dados_incompletos} {resumo.viagens_dados_incompletos === 1 ? 'viagem com informações incompletas' : 'viagens com informações incompletas'} por lançamentos pendentes.</p>
           )}
