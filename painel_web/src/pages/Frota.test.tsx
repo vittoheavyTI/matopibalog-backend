@@ -62,6 +62,10 @@ describe('Frota operacional', () => {
     expect(screen.getByText('Ativos operando')).toBeInTheDocument();
     // Números alinhados por geometria fixa, não só por classes utilitárias:
     // todos os 8 cards têm a mesma linha de título, slot de ícone e rodapé.
+    // Grade adaptativa: largura mínima por card independe de sidebar/tela,
+    // para o título nunca quebrar além de duas linhas.
+    const grid = screen.getByTestId('fleet-summary-grid');
+    expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fit, minmax(min(160px, 100%), 1fr))');
     const cards = screen.getAllByTestId('fleet-summary-card');
     expect(cards).toHaveLength(8);
     for (const card of cards) {

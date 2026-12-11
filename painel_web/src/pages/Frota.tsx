@@ -680,7 +680,15 @@ export const Frota: React.FC = () => {
 
       <section aria-labelledby="resumo-frota">
         <h2 id="resumo-frota" className="mb-2 text-sm font-bold uppercase text-gray-500">Resumo Operacional</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+        {/* Grade adaptativa pela largura real do conteúdo (sidebar aberta/recolhida,
+            qualquer tela): cada card mantém largura mínima para o título caber em
+            até duas linhas; sem isso, 8 colunas fixas estreitavam os cards e os
+            títulos quebravam de forma desigual. */}
+        <div
+          data-testid="fleet-summary-grid"
+          className="grid gap-3"
+          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))' }}
+        >
           {metricCards.map(([key, label, Icon]) => (
             <div
               key={key}
@@ -695,7 +703,7 @@ export const Frota: React.FC = () => {
                 >
                   <Icon size={18} strokeWidth={2.25} aria-hidden="true" style={{ display: 'block', width: 18, height: 18, flexShrink: 0 }} />
                 </span>
-                <span style={{ display: 'block', minHeight: 32, lineHeight: '16px' }}>{label}</span>
+                <span style={{ display: 'block', minHeight: 32, lineHeight: '16px', overflowWrap: 'normal', wordBreak: 'normal', hyphens: 'none' }}>{label}</span>
               </div>
               <p className="text-2xl font-bold text-gray-900" style={{ alignSelf: 'end', lineHeight: '32px', paddingTop: 8 }}>{overview.summary[key]}</p>
             </div>
