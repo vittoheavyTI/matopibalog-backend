@@ -633,11 +633,22 @@ export const Frota: React.FC = () => {
         <h2 id="resumo-frota" className="mb-2 text-sm font-bold uppercase text-gray-500">Resumo Operacional</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
           {metricCards.map(([key, label, Icon]) => (
-            <div key={key} className="flex h-full flex-col rounded-lg border border-gray-200 bg-white p-4">
-              <div className="flex min-h-8 items-start gap-2 text-xs font-semibold text-gray-500">
-                <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0" /> <span>{label}</span>
+            <div
+              key={key}
+              data-testid="fleet-summary-card"
+              className="rounded-lg border border-gray-200 bg-white p-4"
+              style={{ display: 'grid', gridTemplateRows: '36px 1fr', height: '100%', minHeight: 104 }}
+            >
+              <div className="text-xs font-semibold text-gray-500" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, height: 36 }}>
+                <span
+                  data-testid="fleet-summary-icon-slot"
+                  style={{ display: 'inline-flex', width: 20, height: 20, flex: '0 0 20px', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Icon size={18} strokeWidth={2.25} aria-hidden="true" style={{ display: 'block', width: 18, height: 18, flexShrink: 0 }} />
+                </span>
+                <span style={{ display: 'block', minHeight: 32, lineHeight: '16px' }}>{label}</span>
               </div>
-              <p className="mt-auto pt-2 text-2xl font-bold text-gray-900">{overview.summary[key]}</p>
+              <p className="text-2xl font-bold text-gray-900" style={{ alignSelf: 'end', lineHeight: '32px', paddingTop: 8 }}>{overview.summary[key]}</p>
             </div>
           ))}
         </div>
