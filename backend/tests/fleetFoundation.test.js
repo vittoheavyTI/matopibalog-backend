@@ -341,3 +341,20 @@ test('fleet embeds specify explicit FK to avoid PostgREST ambiguity', () => {
 });
 
 // CI rerun probe
+
+test('fleet.delete is elevated: admin and fleet manager only in baseline', () => {
+  const { TEMPLATE_BASELINE_ALLOW, TEMPLATE_KEYS } = require('../services/permissions/permissionRegistry');
+  assert.equal(PERMISSION_BY_KEY['fleet.delete'].governance, true);
+  assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR].includes('fleet.delete'));
+  assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GERENTE_FROTA].includes('fleet.delete'));
+  assert.ok(!TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.OPERADOR].includes('fleet.delete'));
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'routes', 'fleet.js'), 'utf8');
+  assert.match(routes, /members\/:memberId\/end', requirePermission\('fleet\.delete'\)/);
+  assert.match(routes, /tire-installations\/:id\/remove', requirePermission\('fleet\.delete'\)/);
+  assert.match(routes, /maintenance\/:id\/cancel', requirePermission\('fleet\.delete'\)/);
+  assert.match(routes, /\/audit', requirePermission\('fleet\.view'\)/);
+  assert.match(routes, /\/report', requirePermission\('fleet\.view'\)/);
+  const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '089_fleet_delete_permission.sql'), 'utf8');
+  assert.match(migration, /fleet\.delete/);
+  assert.match(migration, /administrador.*gerente_frota/s);
+});

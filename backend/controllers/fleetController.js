@@ -282,6 +282,19 @@ const urlDocumentoAtivo = async (req, res) => {
   }
 };
 
+const auditoriaFrota = async (req, res) => {
+  try { return res.json(await fleet.getFleetAudit(supabase, { empresaId: req.empresa_id })); }
+  catch (error) { return responderErro(res, error); }
+};
+const relatorioFrota = async (req, res) => {
+  try { return res.json(await fleet.getFleetReport(supabase, { empresaId: req.empresa_id, operationalScope: req.operationalScope })); }
+  catch (error) { return responderErro(res, error); }
+};
+const arquivarRegistro = (table, status) => async (req, res) => {
+  try { return res.json(await fleet.archiveFleetRecord(supabase, { empresaId: req.empresa_id, user: req.user, table, id: req.params.id, status })); }
+  catch (error) { return responderErro(res, error); }
+};
+
 module.exports = {
   visaoOperacional,
   listarAtivos,
@@ -309,4 +322,9 @@ module.exports = {
   listarDocumentosAtivo,
   criarDocumentoAtivo,
   urlDocumentoAtivo,
+  auditoriaFrota,
+  relatorioFrota,
+  arquivarAtivo: arquivarRegistro('fleet_assets', 'archived'),
+  arquivarComposicao: arquivarRegistro('vehicle_compositions', 'archived'),
+  cancelarManutencao: arquivarRegistro('maintenance_events', 'cancelled'),
 };

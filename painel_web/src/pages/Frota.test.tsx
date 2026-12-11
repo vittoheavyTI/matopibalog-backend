@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { Frota } from './Frota';
 
 vi.mock('../api', () => ({
-  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
 const mockCan = vi.fn();
@@ -24,24 +24,26 @@ const overview = {
     tires_installed: 1,
     tires_stock: 0,
     maintenance_open: 1,
+    maintenance_scheduled: 1,
     documents_attention: 1,
     active_freight_assignments: 0,
   },
-  attention: [{ code: 'maintenance_open', label: 'Manutencoes abertas ou agendadas', count: 1 }],
+  attention: [{ code: 'maintenance_open', label: 'Manutenções abertas', count: 1 }, { code: 'maintenance_scheduled', label: 'Manutenções agendadas', count: 1 }],
   assets: [{ id: 'asset-1', asset_type: 'tractor', internal_identifier: 'CAV-01', plate: 'ABC1D23', brand: 'Volvo', model: 'FH', status: 'active' }],
   compositions: [{ id: 'comp-1', code: 'COMP-01', name: 'Bitrem graos', status: 'active', vehicle_composition_members: [{ id: 'm1', asset_id: 'asset-1', member_role: 'primary_power' }] }],
   tires: [{ id: 'tire-1', fire_number: 'PN-001', brand: 'Michelin', model: 'X', size: '295', status: 'installed', current_asset_id: 'asset-1' }],
-  maintenance: [{ id: 'mnt-1', asset_id: 'asset-1', maintenance_type: 'preventive', category: 'oil', status: 'open', supplier: 'Oficina Central', notes: 'Troca programada' }],
+  maintenance: [{ id: 'mnt-1', asset_id: 'asset-1', maintenance_type: 'preventive', category: 'oil', status: 'open', supplier: 'Oficina Central', work_order: 'OS-1', notes: 'Troca programada', created_at: '2026-12-11T10:00:00Z' }, { id: 'mnt-2', asset_id: 'asset-1', maintenance_type: 'preventive', category: 'brake', status: 'scheduled', supplier: 'Oficina Central', work_order: 'OS-2', scheduled_at: '2026-12-20T10:00:00Z' }],
   documents: [{ id: 'doc-1', asset_id: 'asset-1', document_type: 'CRLV', storage_path: 'https://example.test/doc.pdf', status: 'active', expires_at: '2026-09-01' }],
   driver_assignments: [{ id: 'drv-1', driver_id: 'driver-1', composition_id: 'comp-1' }],
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockCan.mockImplementation((key: string) => key === 'fleet.manage');
+  mockCan.mockImplementation((key: string) => ['fleet.manage', 'fleet.delete'].includes(key));
   mockApi.get.mockImplementation((url: string) => {
     if (url === '/fleet/overview') return Promise.resolve({ data: overview });
     if (url === '/admin/motoristas') return Promise.resolve({ data: [{ id: 'driver-1', usuarios: { nome: 'Ana Motorista' } }] });
+    if (url === '/fleet/audit') return Promise.resolve({ data: { events: [{ id: 'e1', entity: 'Ativo', label: 'CAV-01', action: 'Criado/registrado', occurred_at: '2026-12-11T10:00:00Z', actor_name: 'Ana Motorista' }] } });
     return Promise.resolve({ data: [] });
   });
 });
@@ -58,7 +60,14 @@ describe('Frota operacional', () => {
 
     expect(screen.getByRole('heading', { name: 'Frota' })).toBeInTheDocument();
     expect(screen.getByText('Ativos operando')).toBeInTheDocument();
-    expect(screen.getByText('Manutencoes abertas ou agendadas')).toBeInTheDocument();
+    expect(screen.getByText('Manutenções abertas')).toBeInTheDocument();
+    expect(screen.getAllByText('Manutenções agendadas').length).toBeGreaterThan(0);
+    expect(screen.getByText(/OS: OS-1/)).toBeInTheDocument();
+    expect(screen.getByText(/Agendada para/)).toBeInTheDocument();
+    expect(screen.getAllByText('Ana Motorista').length).toBeGreaterThan(1);
+    expect(screen.getByText('Histórico e auditoria')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Baixar relatório da frota/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Arquivar/ })).toBeInTheDocument();
     expect(screen.getByText('COMP-01')).toBeInTheDocument();
     expect(screen.getAllByText(/ABC1D23 - CAV-01/).length).toBeGreaterThan(0);
     expect(screen.getByText('PN-001')).toBeInTheDocument();
@@ -90,7 +99,7 @@ describe('Frota operacional', () => {
     const botao = await screen.findByRole('button', { name: /Começar pela frota/ });
     fireEvent.click(botao);
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(screen.getByPlaceholderText('Identificador')).toHaveFocus();
+    expect(screen.getByPlaceholderText('Identificador interno')).toHaveFocus();
   });
 
   test('erro no overview nao mostra empty state', async () => {
@@ -101,5 +110,21 @@ describe('Frota operacional', () => {
     render(<Frota />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText('Cadastre o primeiro ativo')).not.toBeInTheDocument();
+  });
+
+  test('detalhe da composicao permite adicionar membro e remover so com permissao elevada', async () => {
+    const apiMock = api as unknown as { post: ReturnType<typeof vi.fn>; patch: ReturnType<typeof vi.fn> };
+    mockApi.get.mockImplementation((url: string) => {
+      if (url === '/fleet/overview') return Promise.resolve({ data: overview });
+      if (url === '/admin/motoristas') return Promise.resolve({ data: [{ id: 'driver-1', usuarios: { nome: 'Ana Motorista' } }] });
+      if (url === '/fleet/compositions/comp-1') return Promise.resolve({ data: { composition: overview.compositions[0], members: [{ id: 'm1', asset_id: 'asset-1', member_role: 'primary_power' }], driver_assignments: [], freight_assignments: [] } });
+      return Promise.resolve({ data: { events: [] } });
+    });
+    apiMock.post.mockResolvedValue({ data: {} });
+    render(<Frota />);
+    const detalhar = await screen.findAllByRole('button', { name: /Detalhar/ });
+    fireEvent.click(detalhar[0]);
+    expect(await screen.findByLabelText('Ativo para adicionar à composição')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remover membro/ })).toBeInTheDocument();
   });
 });

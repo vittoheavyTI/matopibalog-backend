@@ -36,6 +36,8 @@ type CompositionMember = {
   member_role: string;
   position_label?: string | null;
   valid_until?: string | null;
+  composition_id?: string;
+  vehicle_compositions?: { id: string; code: string; name?: string | null } | null;
 };
 
 type Composition = {
@@ -155,6 +157,7 @@ type Overview = {
     tires_installed: number;
     tires_stock: number;
     maintenance_open: number;
+    maintenance_scheduled?: number;
     documents_attention: number;
     active_freight_assignments: number;
   };
@@ -170,6 +173,7 @@ type Overview = {
 };
 
 type Motorista = { id: string; nome: string };
+type AuditEvent = { id: string; entity: string; label: string; action: string; occurred_at: string; actor_name: string };
 
 const assetTypeLabel: Record<string, string> = {
   truck: 'Caminhão',
@@ -219,6 +223,7 @@ const emptyOverview: Overview = {
     tires_installed: 0,
     tires_stock: 0,
     maintenance_open: 0,
+    maintenance_scheduled: 0,
     documents_attention: 0,
     active_freight_assignments: 0,
   },
@@ -259,12 +264,14 @@ const metricCards = [
   ['tires_installed', 'Pneus instalados', Gauge],
   ['tires_stock', 'Pneus em estoque', Gauge],
   ['maintenance_open', 'Manutenções abertas', Wrench],
+  ['maintenance_scheduled', 'Manutenções agendadas', ClipboardList],
   ['documents_attention', 'Documentos em atenção', FileText],
 ] as const;
 
 export const Frota: React.FC = () => {
   const { can } = usePermissions();
   const canManage = can('fleet.manage');
+  const canDelete = can('fleet.delete');
   const [overview, setOverview] = useState<Overview>(emptyOverview);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [q, setQ] = useState('');
@@ -289,6 +296,8 @@ export const Frota: React.FC = () => {
   const [maintenanceForm, setMaintenanceForm] = useState({ asset_id: '', maintenance_type: 'preventive', category: 'other', status: 'open', supplier: '', work_order: '', cost: '', odometer_km: '', scheduled_at: '', completed_at: '', downtime_minutes: '', notes: '' });
   const [documentForm, setDocumentForm] = useState({ asset_id: '', document_type: '', nome_documento: '', descricao: '', expires_at: '', file: null as File | null });
   const [odometerForm, setOdometerForm] = useState({ asset_id: '', reading_km: '', event_type: 'manual' });
+  const [memberForm, setMemberForm] = useState({ asset_id: '', member_role: 'trailer' });
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
 
   const assetById = useMemo(() => {
     const map = new Map<string, Asset>();
@@ -314,6 +323,7 @@ export const Frota: React.FC = () => {
         },
       });
       setOverview({ ...emptyOverview, ...(data || {}) });
+      api.get('/fleet/audit').then(({ data: audit }) => setAuditEvents(audit?.events || [])).catch(() => setAuditEvents([]));
     } catch (error) {
       setErro(apiMessage(error, 'Não foi possível carregar a frota.'));
     } finally {
@@ -527,12 +537,51 @@ export const Frota: React.FC = () => {
     return assignment ? driverById.get(assignment.driver_id) || assignment.driver_id : 'Sem motorista ativo';
   };
 
+  const activeDriverForAsset = (assetId: string) => {
+    const direct = activeDriverFor({ asset_id: assetId });
+    if (direct !== 'Sem motorista ativo') return direct;
+    const composition = overview.compositions.find((item) => (item.vehicle_composition_members || [])
+      .some((member) => member.asset_id === assetId && !member.valid_until));
+    return composition ? activeDriverFor({ composition_id: composition.id }) : direct;
+  };
+
+  const baixarRelatorio = () => {
+    const linhas = [['Data', 'Usuário', 'Ação', 'Registro', 'Detalhe'],
+      ...auditEvents.map((event) => [new Date(event.occurred_at).toLocaleString('pt-BR'), event.actor_name, event.action, event.entity, event.label])];
+    const csv = linhas.map((linha) => linha.map((celula) => `"${String(celula).replace(/"/g, '""')}"`).join(';')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = 'relatorio-auditoria-frota.csv'; link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const adicionarMembro = (compositionId: string) => {
+    void runMutation(async () => {
+      await api.post(`/fleet/compositions/${compositionId}/members`, { ...memberForm, position_order: (compositionDetail?.members?.length || 0) + 1 });
+      setMemberForm({ asset_id: '', member_role: 'trailer' });
+      await abrirComposicao(compositionId);
+    }, 'Membro adicionado à composição.');
+  };
+
+  const removerMembro = (compositionId: string, memberId: string) => {
+    if (!window.confirm('Remover este ativo da composição? O histórico será mantido para auditoria.')) return;
+    void runMutation(async () => {
+      await api.patch(`/fleet/compositions/${compositionId}/members/${memberId}/end`, {});
+      await abrirComposicao(compositionId);
+    }, 'Membro removido da composição.');
+  };
+
+  const cancelarRegistro = (rotulo: string, action: () => Promise<unknown>) => {
+    if (!window.confirm(`${rotulo}? O registro será mantido para relatório e auditoria.`)) return;
+    void runMutation(action, 'Registro cancelado/arquivado com histórico preservado.');
+  };
+
   const hasFleetData = overview.assets.length > 0 || overview.compositions.length > 0 || overview.tires.length > 0 || overview.maintenance.length > 0;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-4">
       {toast && (
-        <div role="status" className={`fixed right-6 top-20 z-30 rounded-lg px-4 py-3 text-sm font-semibold shadow ${toast.kind === 'ok' ? 'bg-green-700 text-white' : 'bg-red-600 text-white'}`}>
+        <div role="status" className={`fixed left-4 right-4 top-20 z-30 sm:left-auto sm:right-6 rounded-lg px-4 py-3 text-sm font-semibold shadow ${toast.kind === 'ok' ? 'bg-green-700 text-white' : 'bg-red-600 text-white'}`}>
           {toast.text}
         </div>
       )}
@@ -582,7 +631,7 @@ export const Frota: React.FC = () => {
 
       <section aria-labelledby="resumo-frota">
         <h2 id="resumo-frota" className="mb-2 text-sm font-bold uppercase text-gray-500">Resumo Operacional</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
           {metricCards.map(([key, label, Icon]) => (
             <div key={key} className="rounded-lg border border-gray-200 bg-white p-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
@@ -647,7 +696,7 @@ export const Frota: React.FC = () => {
               <select value={assetForm.asset_type} onChange={(event) => setAssetForm({ ...assetForm, asset_type: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
                 {Object.entries(assetTypeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              <input ref={identificadorRef} required value={assetForm.internal_identifier} onChange={(event) => setAssetForm({ ...assetForm, internal_identifier: event.target.value })} placeholder="Identificador" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input ref={identificadorRef} required value={assetForm.internal_identifier} onChange={(event) => setAssetForm({ ...assetForm, internal_identifier: event.target.value })} placeholder="Identificador interno" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.plate} onChange={(event) => setAssetForm({ ...assetForm, plate: event.target.value.toUpperCase() })} placeholder="Placa" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.brand} onChange={(event) => setAssetForm({ ...assetForm, brand: event.target.value })} placeholder="Marca" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} placeholder="Modelo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -704,7 +753,7 @@ export const Frota: React.FC = () => {
                 <option value="">Estoque</option>
                 {overview.assets.map((asset) => <option key={asset.id} value={asset.id}>{assetLabel(asset)}</option>)}
               </select>
-              <input required={Boolean(tireForm.current_asset_id)} value={tireForm.position_label} onChange={(event) => setTireForm({ ...tireForm, position_label: event.target.value })} placeholder="Posição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required={Boolean(tireForm.current_asset_id)} value={tireForm.position_label} onChange={(event) => setTireForm({ ...tireForm, position_label: event.target.value })} placeholder="Posição do pneu" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Gauge size={16} /> Registrar</button>
             </form>
           )}
@@ -728,13 +777,17 @@ export const Frota: React.FC = () => {
                 <option value="completed">Concluída</option>
                 <option value="cancelled">Cancelada</option>
               </select>
-              <input value={maintenanceForm.work_order} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, work_order: event.target.value })} placeholder="OS" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input value={maintenanceForm.work_order} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, work_order: event.target.value })} placeholder="Ordem de serviço (OS)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={maintenanceForm.supplier} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, supplier: event.target.value })} placeholder="Fornecedor" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="number" min="0" step="0.01" value={maintenanceForm.cost} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, cost: event.target.value })} placeholder="Custo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="number" min="0" step="0.1" value={maintenanceForm.odometer_km} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, odometer_km: event.target.value })} placeholder="Km" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="datetime-local" value={maintenanceForm.scheduled_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, scheduled_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="datetime-local" value={maintenanceForm.completed_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, completed_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="number" min="0" step="1" value={maintenanceForm.downtime_minutes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, downtime_minutes: event.target.value })} placeholder="Parada min" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input type="number" min="0" step="0.01" value={maintenanceForm.cost} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, cost: event.target.value })} placeholder="Custo (R$)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input type="number" min="0" step="0.1" value={maintenanceForm.odometer_km} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, odometer_km: event.target.value })} placeholder="Odômetro (km)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <label className="text-xs font-medium text-gray-600">Data e hora agendada
+                <input type="datetime-local" value={maintenanceForm.scheduled_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, scheduled_at: event.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs font-medium text-gray-600">Data e hora de conclusão
+                <input type="datetime-local" value={maintenanceForm.completed_at} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, completed_at: event.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              </label>
+              <input type="number" min="0" step="1" value={maintenanceForm.downtime_minutes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, downtime_minutes: event.target.value })} placeholder="Tempo de parada (minutos)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={maintenanceForm.notes} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, notes: event.target.value })} placeholder="Observação" className="rounded-lg border border-gray-300 px-3 py-2 text-sm md:col-span-2" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Wrench size={16} /> Registrar</button>
             </form>
@@ -749,7 +802,9 @@ export const Frota: React.FC = () => {
               <input required value={documentForm.document_type} onChange={(event) => setDocumentForm({ ...documentForm, document_type: event.target.value })} placeholder="Tipo de documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={documentForm.nome_documento} onChange={(event) => setDocumentForm({ ...documentForm, nome_documento: event.target.value })} placeholder="Nome do documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={documentForm.descricao} onChange={(event) => setDocumentForm({ ...documentForm, descricao: event.target.value })} placeholder="Descrição" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-              <input type="date" value={documentForm.expires_at} onChange={(event) => setDocumentForm({ ...documentForm, expires_at: event.target.value })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <label className="text-xs font-medium text-gray-600">Data de vencimento
+                <input type="date" value={documentForm.expires_at} onChange={(event) => setDocumentForm({ ...documentForm, expires_at: event.target.value })} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              </label>
               <input key={documentFileKey} required type="file" accept=".pdf,.xml,image/jpeg,image/png,image/webp" onChange={(event) => setDocumentForm({ ...documentForm, file: event.target.files?.[0] || null })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-6"><FileText size={16} /> Enviar documento</button>
             </form>
@@ -791,9 +846,16 @@ export const Frota: React.FC = () => {
                 {(composition.vehicle_composition_members || []).filter((member) => !member.valid_until).length} ativo(s) vinculados
               </p>
               <p className="text-sm font-semibold text-gray-700">{activeDriverFor({ composition_id: composition.id })}</p>
-              <button type="button" onClick={() => { void abrirComposicao(composition.id); }} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
-                <Eye size={16} /> Detalhar
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => { void abrirComposicao(composition.id); }} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                  <Eye size={16} /> Detalhar
+                </button>
+                {canDelete && composition.status !== 'archived' && (
+                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta composição', () => api.delete(`/fleet/compositions/${composition.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
+                    <Trash2 size={16} /> Cancelar
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -814,10 +876,17 @@ export const Frota: React.FC = () => {
               </div>
               <p className="text-sm text-gray-700">{[asset.brand, asset.model].filter(Boolean).join(' ') || '-'}</p>
               <p className="text-sm font-semibold text-gray-700">{statusLabel[asset.status] || asset.status}</p>
-              <p className="text-sm text-gray-600">{activeDriverFor({ asset_id: asset.id })}</p>
-              <button type="button" onClick={() => { void abrirAtivo(asset.id); }} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
-                <Eye size={16} /> Detalhar
-              </button>
+              <p className="text-sm text-gray-600">{activeDriverForAsset(asset.id)}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => { void abrirAtivo(asset.id); }} className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                  <Eye size={16} /> Detalhar
+                </button>
+                {canDelete && asset.status !== 'archived' && (
+                  <button type="button" onClick={() => cancelarRegistro('Arquivar este ativo', () => api.delete(`/fleet/assets/${asset.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
+                    <Trash2 size={16} /> Arquivar
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -843,7 +912,7 @@ export const Frota: React.FC = () => {
                   {(tire.tire_installations || []).slice(0, 3).map((installation) => (
                     <div key={installation.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
                       <span>{assetLabel(assetById.get(installation.asset_id))} / {installation.position_label} / {installation.removed_at ? `removido em ${shortDate(installation.removed_at)}` : 'instalado'}</span>
-                      {canManage && !installation.removed_at && (
+                      {canDelete && !installation.removed_at && (
                         <button type="button" onClick={() => removerPneu(installation.id)} className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2 py-1 font-semibold text-gray-700 hover:bg-gray-100">
                           <Trash2 size={13} /> Remover
                         </button>
@@ -873,12 +942,46 @@ export const Frota: React.FC = () => {
                   <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700">{statusLabel[item.status] || item.status}</span>
                 </div>
                 <p className="mt-1 text-sm text-gray-600">{assetLabel(assetById.get(item.asset_id))} - {item.supplier || 'Fornecedor não informado'}</p>
-                <p className="mt-1 text-xs text-gray-500">{item.notes || `Criada em ${shortDate(item.created_at)}`}</p>
+                <p className="mt-1 text-xs text-gray-500">OS: {item.work_order || 'não informada'} · {item.status === 'scheduled' ? `Agendada para ${shortDate(item.scheduled_at)}` : `Criada em ${shortDate(item.created_at)}`}</p>
+                {item.notes && <p className="mt-1 text-xs text-gray-500">{item.notes}</p>}
+                {canDelete && !['cancelled', 'completed'].includes(item.status) && (
+                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta manutenção', () => api.patch(`/fleet/maintenance/${item.id}/cancel`, {}))} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                    <Trash2 size={13} /> Cancelar manutenção
+                  </button>
+                )}
               </div>
             ))}
           </div>
         </section>
       </div>
+
+      <section aria-labelledby="auditoria-frota" className="rounded-lg border border-gray-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+          <h2 id="auditoria-frota" className="text-lg font-bold text-gray-900">Histórico e auditoria</h2>
+          <button type="button" onClick={baixarRelatorio} disabled={auditEvents.length === 0} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+            <FileText size={16} /> Baixar relatório da frota (CSV)
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-[640px] w-full text-left text-sm">
+            <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+              <tr><th className="px-4 py-2">Data</th><th className="px-4 py-2">Usuário</th><th className="px-4 py-2">Ação</th><th className="px-4 py-2">Registro</th></tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {auditEvents.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-6 text-gray-500">Nenhum evento de auditoria registrado.</td></tr>
+              ) : auditEvents.slice(0, 30).map((event) => (
+                <tr key={event.id}>
+                  <td className="whitespace-nowrap px-4 py-2 text-gray-600">{new Date(event.occurred_at).toLocaleString('pt-BR')}</td>
+                  <td className="px-4 py-2 text-gray-700">{event.actor_name}</td>
+                  <td className="px-4 py-2 font-semibold text-gray-800">{event.action}</td>
+                  <td className="px-4 py-2 text-gray-700">{event.entity}: {event.label}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {(assetDetail || compositionDetail || detailLoading) && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" onClick={(event) => { if (event.target === event.currentTarget) fecharDetalhe(); }}>
@@ -906,8 +1009,8 @@ export const Frota: React.FC = () => {
                     <dl className="mt-3 grid gap-2 text-sm">
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Status</dt><dd className="font-semibold text-gray-800">{statusLabel[assetDetail.asset.status] || assetDetail.asset.status}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Tipo</dt><dd className="font-semibold text-gray-800">{assetTypeLabel[assetDetail.asset.asset_type] || assetDetail.asset.asset_type}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Motorista atual</dt><dd className="font-semibold text-gray-800">{activeDriverFor({ asset_id: assetDetail.asset.id })}</dd></div>
-                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Composição atual</dt><dd className="font-semibold text-gray-800">{assetDetail.current_compositions?.length || 0}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Motorista atual</dt><dd className="font-semibold text-gray-800">{activeDriverForAsset(assetDetail.asset.id)}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Composição atual</dt><dd className="text-right font-semibold text-gray-800">{(assetDetail.current_compositions || []).map((member) => member.vehicle_compositions?.code || member.composition_id).filter(Boolean).join(', ') || 'Sem composição atual'}</dd></div>
                     </dl>
                   </section>
 
@@ -963,8 +1066,34 @@ export const Frota: React.FC = () => {
                     <h3 className="font-bold text-gray-900">Ativos da composição</h3>
                     <div className="mt-3 space-y-2">
                       {(compositionDetail.members || []).length === 0 ? <p className="text-sm text-gray-500">Sem membros vinculados.</p> : compositionDetail.members?.map((member) => (
-                        <p key={member.id} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{assetLabel(member.fleet_assets || assetById.get(member.asset_id))} / {member.member_role} / {member.valid_until ? `encerrado em ${shortDate(member.valid_until)}` : 'ativo'}</p>
+                        <div key={member.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                          <span>{assetLabel(member.fleet_assets || assetById.get(member.asset_id))} / {member.member_role} / {member.valid_until ? `encerrado em ${shortDate(member.valid_until)}` : 'ativo'}</span>
+                          {canDelete && !member.valid_until && (
+                            <button type="button" onClick={() => removerMembro(compositionDetail.composition.id, member.id)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                              <Trash2 size={13} /> Remover membro
+                            </button>
+                          )}
+                        </div>
                       ))}
+                      {canManage && (
+                        <div className="grid gap-2 pt-2 sm:grid-cols-[1fr_150px_auto]">
+                          <select aria-label="Ativo para adicionar à composição" value={memberForm.asset_id} onChange={(event) => setMemberForm({ ...memberForm, asset_id: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                            <option value="">Selecionar ativo</option>
+                            {overview.assets.filter((asset) => !(compositionDetail.members || []).some((member) => member.asset_id === asset.id && !member.valid_until))
+                              .map((asset) => <option key={asset.id} value={asset.id}>{assetLabel(asset)}</option>)}
+                          </select>
+                          <select aria-label="Função do membro" value={memberForm.member_role} onChange={(event) => setMemberForm({ ...memberForm, member_role: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                            <option value="primary_power">Tração principal</option>
+                            <option value="trailer">Carreta</option>
+                            <option value="dolly">Dolly</option>
+                            <option value="implement">Implemento</option>
+                            <option value="accessory">Acessório</option>
+                          </select>
+                          <button type="button" disabled={saving || !memberForm.asset_id} onClick={() => adicionarMembro(compositionDetail.composition.id)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
+                            <Plus size={16} /> Adicionar membro
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </section>
                   <section className="rounded-lg border border-gray-200 p-4">

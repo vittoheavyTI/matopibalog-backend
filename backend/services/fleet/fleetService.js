@@ -864,7 +864,8 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
   const activeAssetIds = new Set(assets.filter((asset) => asset.status === 'active').map((asset) => asset.id));
   const assignedAssetIds = new Set(driverAssignments.filter((item) => item.asset_id).map((item) => item.asset_id));
   const assignedCompositionIds = new Set(driverAssignments.filter((item) => item.composition_id).map((item) => item.composition_id));
-  const maintenanceOpen = maintenance.filter((item) => ['open', 'scheduled'].includes(item.status));
+  const maintenanceOpen = maintenance.filter((item) => item.status === 'open');
+  const maintenanceScheduled = maintenance.filter((item) => item.status === 'scheduled');
   const today = new Date();
   const expiredDocuments = documents.filter((doc) => doc.expires_at && new Date(`${doc.expires_at}T00:00:00`) < today);
   const expiringDocuments = documents.filter((doc) => {
@@ -877,7 +878,8 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
   const compositionsWithoutDriver = compositions.filter((composition) => composition.status === 'active' && !assignedCompositionIds.has(composition.id));
   if (unassignedAssets.length) attention.push({ code: 'assets_without_assignment', label: 'Ativos sem composição ou motorista', count: unassignedAssets.length });
   if (compositionsWithoutDriver.length) attention.push({ code: 'compositions_without_driver', label: 'Composições sem motorista ativo', count: compositionsWithoutDriver.length });
-  if (maintenanceOpen.length) attention.push({ code: 'maintenance_open', label: 'Manutenções abertas ou agendadas', count: maintenanceOpen.length });
+  if (maintenanceOpen.length) attention.push({ code: 'maintenance_open', label: 'Manutenções abertas', count: maintenanceOpen.length });
+  if (maintenanceScheduled.length) attention.push({ code: 'maintenance_scheduled', label: 'Manutenções agendadas', count: maintenanceScheduled.length });
   if (expiredDocuments.length) attention.push({ code: 'documents_expired', label: 'Documentos vencidos', count: expiredDocuments.length });
   if (expiringDocuments.length) attention.push({ code: 'documents_expiring', label: 'Documentos vencendo em até 30 dias', count: expiringDocuments.length });
 
@@ -890,6 +892,7 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
       tires_installed: tires.filter((tire) => tire.status === 'installed').length,
       tires_stock: tires.filter((tire) => tire.status === 'stock').length,
       maintenance_open: maintenanceOpen.length,
+      maintenance_scheduled: maintenanceScheduled.length,
       documents_attention: expiredDocuments.length + expiringDocuments.length,
       active_freight_assignments: freightAssignments.length,
     },
@@ -1005,6 +1008,65 @@ async function driverHandoff(supabase, { empresaId, user, body, operationalScope
   return Array.isArray(data) ? data[0] : data;
 }
 
+const AUDIT_SOURCES = [
+  ['fleet_assets', 'Ativo', (r) => r.internal_identifier || r.plate || r.id],
+  ['vehicle_compositions', 'Composição', (r) => r.code || r.id],
+  ['vehicle_composition_members', 'Membro de composição', (r) => r.member_role || r.id],
+  ['driver_vehicle_assignments', 'Vínculo de motorista', (r) => r.assignment_status || r.id],
+  ['tires', 'Pneu', (r) => r.fire_number || r.id],
+  ['tire_installations', 'Instalação de pneu', (r) => r.position_label || r.id],
+  ['maintenance_events', 'Manutenção', (r) => r.work_order || r.category || r.id],
+  ['asset_documents', 'Documento', (r) => r.document_type || r.id],
+  ['odometer_events', 'Odômetro', (r) => `${r.reading_km} km`],
+];
+
+async function getFleetAudit(supabase, { empresaId, limit = 200 }) {
+  requireEmpresa(empresaId);
+  const batches = await Promise.all(AUDIT_SOURCES.map(async ([table, entity, label]) => {
+    const { data, error } = await supabase.from(table).select('*').eq('empresa_id', empresaId)
+      .order('created_at', { ascending: false }).limit(200);
+    throwDatabaseError(error);
+    return (data || []).flatMap((row) => {
+      const events = [{ id: `${table}:${row.id}:created`, entity, entity_id: row.id, label: label(row),
+        action: 'Criado/registrado', occurred_at: row.created_at || row.valid_from || row.occurred_at || null,
+        actor_id: row.created_by || row.recorded_by || null }];
+      const endedAt = row.valid_until || row.removed_at || null;
+      if (endedAt) events.push({ id: `${table}:${row.id}:ended`, entity, entity_id: row.id, label: label(row),
+        action: 'Encerrado/removido', occurred_at: endedAt, actor_id: row.updated_by || row.created_by || null });
+      if (row.updated_at && row.created_at && row.updated_at !== row.created_at) {
+        events.push({ id: `${table}:${row.id}:updated`, entity, entity_id: row.id, label: label(row),
+          action: ['archived', 'cancelled'].includes(row.status) ? 'Cancelado/arquivado' : 'Atualizado',
+          occurred_at: row.updated_at, actor_id: row.updated_by || null });
+      }
+      return events;
+    });
+  }));
+  const events = batches.flat().filter((e) => e.occurred_at)
+    .sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at)).slice(0, Math.min(limit, 500));
+  const actorIds = [...new Set(events.map((e) => e.actor_id).filter(Boolean))];
+  const names = new Map();
+  if (actorIds.length) {
+    const { data } = await supabase.from('usuarios').select('id, nome').in('id', actorIds);
+    (data || []).forEach((u) => names.set(u.id, u.nome));
+  }
+  return { events: events.map((e) => ({ ...e, actor_name: names.get(e.actor_id) || (e.actor_id ? 'Usuário registrado' : 'Sistema') })) };
+}
+
+async function getFleetReport(supabase, opts) {
+  const [overview, audit] = await Promise.all([getOverview(supabase, opts), getFleetAudit(supabase, opts)]);
+  return { generated_at: new Date().toISOString(), summary: overview.summary, attention: overview.attention, audit_events: audit.events };
+}
+
+async function archiveFleetRecord(supabase, { empresaId, user, table, id, status }) {
+  requireEmpresa(empresaId);
+  const row = await requireByEmpresa(supabase, table, empresaId, id, 'fleet_record');
+  const { data, error } = await supabase.from(table)
+    .update({ status, updated_by: actorId(user), updated_at: new Date().toISOString() })
+    .eq('empresa_id', empresaId).eq('id', row.id).select('*').single();
+  throwDatabaseError(error);
+  return data;
+}
+
 module.exports = {
   ASSET_TYPES,
   ASSET_STATUS,
@@ -1047,6 +1109,9 @@ module.exports = {
   createAssetDocumentSignedUrl,
   listOdometerEvents,
   createOdometerEvent,
+  getFleetAudit,
+  getFleetReport,
+  archiveFleetRecord,
   FLEET_DOCUMENTS_BUCKET,
   SIGNED_URL_TTL_SECONDS,
 };
