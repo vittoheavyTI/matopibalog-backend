@@ -19,7 +19,7 @@ dependencies:
   image_picker: ^1.0.4
   # Seleção de documentos fiscais do frete (PDF/XML/imagem) no detalhe do frete.
   # image_picker só pega imagens/galeria; file_picker cobre PDF e XML.
-  file_picker: ^8.1.2
+  file_picker: ^10.3.3
   # Scanner de documentos (ML Kit Document Scanner no Android via GMS: detecção
   # de borda + crop + realce, sem C++/NDK). Encapsulado em
   # services/document_scanner_service.dart, com guard de plataforma (Android) e
