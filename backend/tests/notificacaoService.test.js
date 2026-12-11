@@ -85,3 +85,28 @@ test('criarParaEmpresa retorna [] quando empresa_id ausente', async () => {
   assert.deepEqual(resultado, []);
   assert.equal(inserts.length, 0);
 });
+
+test('notificarEventoOperacional avisa admins e motorista afetado, menos o autor, com dedupe e link', async () => {
+  const { service, usuariosQuery, inserts } = carregarService([{ id: 'admin-2' }]);
+  const resultado = await service.notificarEventoOperacional({
+    empresa_id: 'empresa-1', actor_id: 'admin-1', motorista_id: 'mot-1',
+    tipo: 'frota_motorista_atribuido', titulo: 'Motorista atribuído',
+    mensagem: 'Um motorista foi vinculado.', entidade_tipo: 'driver_assignment',
+    entidade_id: 'vinc-1', event_key: 'frota_motorista_atribuido:driver_assignment:vinc-1:v1',
+  });
+  assert.ok(usuariosQuery.calls.some(([n, ...r]) => n === 'neq' && r.join('|') === 'id|admin-1'));
+  assert.deepEqual(inserts.map((i) => i.usuario_id).sort(), ['admin-2', 'mot-1']);
+  assert.ok(inserts.every((i) => i.dedupe_key.endsWith('operacional:frota_motorista_atribuido:driver_assignment:vinc-1:v1')));
+  assert.ok(inserts.every((i) => i.metadata.link === '/frota' && i.metadata.auditoria === 'operator_audit_events'));
+  assert.equal(resultado.length, 2);
+});
+
+test('notificarEventoOperacional não notifica o autor nem sem empresa/evento', async () => {
+  const { service, inserts } = carregarService([]);
+  assert.deepEqual(await service.notificarEventoOperacional({ tipo: 'x', event_key: 'k' }), []);
+  await service.notificarEventoOperacional({
+    empresa_id: 'empresa-1', actor_id: 'mot-1', motorista_id: 'mot-1',
+    tipo: 'frota_odometro', titulo: 'Odômetro', mensagem: 'msg', event_key: 'k2',
+  });
+  assert.equal(inserts.length, 0);
+});

@@ -278,6 +278,48 @@ async function notificarOcorrenciaResolvida(frete, ocorrencia, { actorId = null 
   });
 }
 
+// ── Eventos operacionais (Frota, Central de Pendências) ────────────────────
+// Toda inserção/mudança de operador notifica os responsáveis sem spam:
+// administradores ativos da empresa (menos quem executou a ação) e, quando
+// houver, o motorista diretamente afetado. Anti-spam: dedupe_key por evento
+// (entidade + ação + versão), autor nunca notificado da própria ação e
+// push apenas no insert novo (criarNotificacao). A notificação carrega
+// metadata com link de resolução e referência à trilha de auditoria (§12),
+// para conferência no relatório de auditoria de operadores.
+async function notificarEventoOperacional({
+  empresa_id,
+  actor_id = null,
+  motorista_id = null,
+  tipo,
+  titulo,
+  mensagem,
+  entidade_tipo = null,
+  entidade_id = null,
+  event_key,
+  link = '/frota',
+}) {
+  if (!empresa_id || !tipo || !event_key) return [];
+  const dados = {
+    tipo,
+    titulo,
+    mensagem,
+    entidade_tipo,
+    entidade_id,
+    dedupe_key: `operacional:${event_key}`,
+    metadata: { link, modulo: 'frota', auditoria: 'operator_audit_events' },
+  };
+  const tarefas = [
+    criarParaEmpresa(empresa_id, dados, { somenteAdmins: true, excluir_usuario_id: actor_id }),
+  ];
+  if (motorista_id && motorista_id !== actor_id) {
+    tarefas.push(
+      criarParaUsuario(motorista_id, { ...dados, empresa_id }).then((n) => (n ? [n] : []))
+    );
+  }
+  const resultados = await Promise.all(tarefas);
+  return resultados.flat();
+}
+
 module.exports = {
   criarNotificacao,
   criarParaUsuario,
@@ -292,4 +334,5 @@ module.exports = {
   notificarEpodEvidenciaRejeitada,
   notificarOcorrenciaCriada,
   notificarOcorrenciaResolvida,
+  notificarEventoOperacional,
 };
