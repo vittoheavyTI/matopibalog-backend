@@ -101,3 +101,16 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
 - Erro de carregamento não deve ser mascarado por empty-state nem engolido
   silenciosamente: a falha precisa ficar visível e ser investigada até a
   causa raiz (log/endpoint), com evidência registrada no PR.
+
+## 8. Página só entregue 100% funcional
+
+- **Uma página só é entregue com todas as funcionalidades funcionando.**
+  Ao concluir implementações em cada página, auditar **todos os elementos
+  interativos** — botões, filtros, busca, atualizar, cards clicáveis,
+  pendências, abas, formulários, modais (fechar por botão, fundo e `Escape`)
+  e ações destrutivas (com confirmação) — procurando handlers mortos ou
+  quebrados, incluindo ação cujo efeito fica fora da tela (ex.: trocar de
+  painel sem rolar/focar até o formulário).
+- Essa auditoria interativa soma-se à auditoria de produção (§7) e à
+  revisão de pt-BR (§6): os três gates precisam passar antes de fechar a
+  frente, sem deixar detalhe para correção posterior.
