@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -6,46 +6,60 @@ import { SuperAdminRoute } from './components/SuperAdminRoute';
 import { PermissionRoute } from './components/PermissionRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
-import PortalApp from './portal/PortalApp';
-import PartnerApp from './partner/PartnerApp';
-import { SolicitacoesEmbarcador } from './pages/SolicitacoesEmbarcador';
-import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
-import { Motoristas } from './pages/Motoristas';
-import { Relatorios } from './pages/Relatorios';
-import Rentabilidade from './pages/Rentabilidade';
-import { AcertoMotoristas } from './pages/AcertoMotoristas';
-import { TorreControle } from './pages/TorreControle';
-import { RotaInteligente } from './pages/RotaInteligente';
-import { GerenciamentoViagens } from './pages/GerenciamentoViagens';
-import { ResumoMotorista } from './pages/ResumoMotorista';
-import { Usuarios } from './pages/Usuarios';
-import { PerfisPermissoes } from './pages/PerfisPermissoes';
-import { Configuracoes } from './pages/Configuracoes';
-import { Integracoes } from './pages/Integracoes';
-import { Operacional } from './pages/Operacional';
-import { Frota } from './pages/Frota';
-import { OperationCampaigns } from './pages/OperationCampaigns';
-import { RedeParceiros } from './pages/RedeParceiros';
-import { PainelVisaoGeral } from './pages/PainelVisaoGeral';
-import { PainelEmpresas } from './pages/PainelEmpresas';
-import { PainelPlanos } from './pages/PainelPlanos';
-import { PainelFuncionalidades } from './pages/PainelFuncionalidades';
-import { PainelContratos } from './pages/PainelContratos';
-import { PainelBilling } from './pages/PainelBilling';
-import { PainelPromocoes } from './pages/PainelPromocoes';
-import { PainelMotoristas } from './pages/PainelMotoristas';
-import { PainelRelatorios } from './pages/PainelRelatorios';
-import { PainelFinanceiro } from './pages/PainelFinanceiro';
-import { PainelNotificacoes } from './pages/PainelNotificacoes';
-import { PainelTermosLGPD } from './pages/PainelTermosLGPD';
-import { PlanosPublicos } from './pages/PlanosPublicos';
-import { CadastroPublico } from './pages/CadastroPublico';
-import { EmailConfirmado } from './pages/EmailConfirmado';
-import { MinhasFaturas } from './pages/MinhasFaturas';
-import { RedefinirSenha } from './pages/RedefinirSenha';
-import { TrocarSenhaObrigatoria } from './pages/TrocarSenhaObrigatoria';
-import { TermosPendentes } from './pages/TermosPendentes';
+const PortalApp = lazy(() => import('./portal/PortalApp'));
+const PartnerApp = lazy(() => import('./partner/PartnerApp'));
+const SolicitacoesEmbarcador = lazy(() => import('./pages/SolicitacoesEmbarcador').then(m => ({ default: m.SolicitacoesEmbarcador })));
+const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Motoristas = lazy(() => import('./pages/Motoristas').then(m => ({ default: m.Motoristas })));
+const Relatorios = lazy(() => import('./pages/Relatorios').then(m => ({ default: m.Relatorios })));
+const Rentabilidade = lazy(() => import('./pages/Rentabilidade'));
+const AcertoMotoristas = lazy(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
+const TorreControle = lazy(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
+const RotaInteligente = lazy(() => import('./pages/RotaInteligente').then(m => ({ default: m.RotaInteligente })));
+const GerenciamentoViagens = lazy(() => import('./pages/GerenciamentoViagens').then(m => ({ default: m.GerenciamentoViagens })));
+const ResumoMotorista = lazy(() => import('./pages/ResumoMotorista').then(m => ({ default: m.ResumoMotorista })));
+const Usuarios = lazy(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
+const PerfisPermissoes = lazy(() => import('./pages/PerfisPermissoes').then(m => ({ default: m.PerfisPermissoes })));
+const Configuracoes = lazy(() => import('./pages/Configuracoes').then(m => ({ default: m.Configuracoes })));
+const Integracoes = lazy(() => import('./pages/Integracoes').then(m => ({ default: m.Integracoes })));
+const Operacional = lazy(() => import('./pages/Operacional').then(m => ({ default: m.Operacional })));
+const Frota = lazy(() => import('./pages/Frota').then(m => ({ default: m.Frota })));
+const OperationCampaigns = lazy(() => import('./pages/OperationCampaigns').then(m => ({ default: m.OperationCampaigns })));
+const RedeParceiros = lazy(() => import('./pages/RedeParceiros').then(m => ({ default: m.RedeParceiros })));
+const PainelVisaoGeral = lazy(() => import('./pages/PainelVisaoGeral').then(m => ({ default: m.PainelVisaoGeral })));
+const PainelEmpresas = lazy(() => import('./pages/PainelEmpresas').then(m => ({ default: m.PainelEmpresas })));
+const PainelPlanos = lazy(() => import('./pages/PainelPlanos').then(m => ({ default: m.PainelPlanos })));
+const PainelFuncionalidades = lazy(() => import('./pages/PainelFuncionalidades').then(m => ({ default: m.PainelFuncionalidades })));
+const PainelContratos = lazy(() => import('./pages/PainelContratos').then(m => ({ default: m.PainelContratos })));
+const PainelBilling = lazy(() => import('./pages/PainelBilling').then(m => ({ default: m.PainelBilling })));
+const PainelPromocoes = lazy(() => import('./pages/PainelPromocoes').then(m => ({ default: m.PainelPromocoes })));
+const PainelMotoristas = lazy(() => import('./pages/PainelMotoristas').then(m => ({ default: m.PainelMotoristas })));
+const PainelRelatorios = lazy(() => import('./pages/PainelRelatorios').then(m => ({ default: m.PainelRelatorios })));
+const PainelFinanceiro = lazy(() => import('./pages/PainelFinanceiro').then(m => ({ default: m.PainelFinanceiro })));
+const PainelNotificacoes = lazy(() => import('./pages/PainelNotificacoes').then(m => ({ default: m.PainelNotificacoes })));
+const PainelTermosLGPD = lazy(() => import('./pages/PainelTermosLGPD').then(m => ({ default: m.PainelTermosLGPD })));
+const PlanosPublicos = lazy(() => import('./pages/PlanosPublicos').then(m => ({ default: m.PlanosPublicos })));
+const CadastroPublico = lazy(() => import('./pages/CadastroPublico').then(m => ({ default: m.CadastroPublico })));
+const EmailConfirmado = lazy(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
+const MinhasFaturas = lazy(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
+const RedefinirSenha = lazy(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
+const TrocarSenhaObrigatoria = lazy(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
+const TermosPendentes = lazy(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
+
+
+// Skeleton imediato enquanto o chunk da rota carrega (feedback sem tela branca).
+const CarregandoRota = () => (
+  <div className="min-h-[60vh] p-6" role="status" aria-label="Carregando página">
+    <div className="animate-pulse space-y-4">
+      <div className="h-8 w-56 rounded-lg bg-black/10" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0,1,2,3].map(i => <div key={i} className="h-28 rounded-2xl bg-black/10" />)}
+      </div>
+      <div className="h-64 rounded-2xl bg-black/10" />
+    </div>
+  </div>
+);
 
 const AppRoutes = () => {
   const { loading } = useAuth();
@@ -67,6 +81,7 @@ const AppRoutes = () => {
   }
 
   return (
+    <Suspense fallback={<CarregandoRota />}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<RedefinirSenha />} />
@@ -146,12 +161,14 @@ const AppRoutes = () => {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 };
 
 function App() {
   return (
     <Router>
+      <Suspense fallback={<CarregandoRota />}>
       <Routes>
         {/* Portal do Embarcador (E3.5). Fica FORA do AuthProvider interno de
             propósito: o embarcador é um usuário externo e não deve nem disparar
@@ -171,6 +188,7 @@ function App() {
           )}
         />
       </Routes>
+      </Suspense>
     </Router>
   );
 }
