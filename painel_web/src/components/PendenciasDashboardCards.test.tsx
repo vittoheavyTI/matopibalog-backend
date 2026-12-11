@@ -46,7 +46,7 @@ describe('Cards de pendências do Dashboard', () => {
       // Padrão único de métrica (design do Financeiro): âncora escura + cards brancos
       expect(card.className).toContain('rounded-3xl');
     }
-    expect(cards[0].className).toContain('from-[#103b34]');
+    expect(cards[0].className).toContain('vidro-forte-matopiba');
 
     expect(await screen.findByRole('button', { name: /Pendências abertas: 2/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /SLA vencido: 1/ }));

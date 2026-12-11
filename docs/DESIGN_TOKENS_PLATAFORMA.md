@@ -116,3 +116,17 @@ padrão sem reescrever classes e sem tocar em lógica, rota ou permissão.
   conhecida (§14), junto de campanhas, financeiro e portal.
 - Próximo: app do motorista herdando os tokens; validação visual em
   produção (sidebar aberta/recolhida, larguras) antes de declarar pronto.
+
+## Direção clara aprovada (2026-12-11)
+
+Jordão escolheu a 2ª prévia (leve/vidro) entre sólida, clara, meio-termo e
+mesa de operação. Implantada nos tokens e componentes compartilhados:
+fundo `#f6f4ef` com curvas de nível sutis, superfícies de vidro
+`rgba(255,255,255,.58)` / forte `.86`, borda de vidro `.75`, linha verde
+`rgba(24,84,40,.11)`, sombra difusa `0 14px 36px rgba(16,59,52,.07)`,
+tinta `#1c2b22`, verde `#185428` e teal `#103b34` só como acento pontual,
+número-chave em Georgia, placa em mono. Sidebar flutuante em vidro
+esverdeado claro com pílula ativa verde suave; card âncora do `ResumoCard`
+e do Financeiro em vidro forte com tinta escura — nenhum bloco escuro
+sólido. Validação visual renderizada em produção continua obrigatória
+antes de declarar 100%.

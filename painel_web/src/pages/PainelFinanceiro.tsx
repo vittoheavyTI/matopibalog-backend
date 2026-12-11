@@ -155,21 +155,21 @@ export const PainelFinanceiro: React.FC = () => {
         return <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button type="button" onClick={() => trocarAba('assinaturas')} aria-label={`MRR contratado: ${formatCurrency(stats.receitaTotal)}. Ver assinaturas`}
-            className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#103b34] via-emerald-900 to-green-700 p-5 text-left text-white shadow-[0_12px_32px_rgba(16,59,52,0.28)] transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
-            <span className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-lime-400/20 blur-2xl" />
+            className="group relative overflow-hidden vidro-forte-matopiba rounded-3xl p-5 text-left text-gray-900 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+            <span className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-green-200/50 blur-2xl" />
             <span className="flex items-start justify-between">
-              <span className="grid h-10 w-10 place-items-center rounded-2xl bg-white/15"><Wallet size={19} /></span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[11px] font-bold"><TrendingUp size={12} />ARR {formatCurrency(arr)}</span>
+              <span className="grid h-10 w-10 place-items-center rounded-2xl bg-green-50 text-green-700 ring-1 ring-green-100"><Wallet size={19} /></span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-green-50 text-green-700 px-2 py-1 text-[11px] font-bold"><TrendingUp size={12} />ARR {formatCurrency(arr)}</span>
             </span>
-            <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-white/70">MRR contratado</span>
-            <span className="mt-1 block text-[28px] font-extrabold leading-none tabular-nums">{formatCurrency(stats.receitaTotal)}</span>
+            <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500">MRR contratado</span>
+            <span className="mt-1 block font-serif text-[32px] font-bold leading-none tabular-nums text-green-800">{formatCurrency(stats.receitaTotal)}</span>
             <span className="mt-4 flex h-9 items-end gap-1" aria-hidden="true">
               {[...empresasComMrr].sort((a: any, b: any) => getContractMonthlyPrice(a) - getContractMonthlyPrice(b)).map((e: any) => (
-                <span key={e.id} className="w-2.5 rounded-t-md bg-lime-300/90" style={{ height: `${Math.max(18, (getContractMonthlyPrice(e) / maxConta) * 100)}%` }} />
+                <span key={e.id} className="w-2.5 rounded-t-md bg-green-500/80" style={{ height: `${Math.max(18, (getContractMonthlyPrice(e) / maxConta) * 100)}%` }} />
               ))}
-              {empresasComMrr.length === 0 && <span className="text-xs text-white/60">Sem mensalidades ativas</span>}
+              {empresasComMrr.length === 0 && <span className="text-xs text-gray-400">Sem mensalidades ativas</span>}
             </span>
-            <span className="mt-3 block text-xs font-bold">Ver assinaturas →</span>
+            <span className="mt-3 block text-xs font-bold text-green-700">Ver assinaturas →</span>
           </button>
           {metrica('Assinaturas ativas', String(stats.ativas), `${conversao.toFixed(0)}% de ${totalContas} contas`, 'Ver assinaturas', 'assinaturas', CreditCard, conversao)}
           {metrica('Ticket médio mensal', formatCurrency(ticketMedio), 'MRR ÷ assinaturas ativas', 'Ver faturas', 'faturas', Receipt)}
@@ -177,7 +177,7 @@ export const PainelFinanceiro: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section className="rounded-3xl border border-gray-200/80 bg-white p-5 shadow-[0_2px_16px_rgba(16,59,52,0.06)]" aria-label="Gráfico de MRR por conta">
+          <section className="vidro-matopiba rounded-3xl p-5" aria-label="Gráfico de MRR por conta">
             <div className="mb-4 flex items-baseline justify-between"><h3 className="font-extrabold text-gray-900">MRR por conta</h3><span className="text-xs text-gray-400">{empresasComMrr.length} contas</span></div>
             {empresasComMrr.length === 0 && <p className="text-sm text-gray-400 py-6 text-center">Nenhuma assinatura ativa com mensalidade.</p>}
             <div className="space-y-3">
@@ -192,7 +192,7 @@ export const PainelFinanceiro: React.FC = () => {
             </div>
           </section>
 
-          <section className="rounded-3xl border border-gray-200/80 bg-white p-5 shadow-[0_2px_16px_rgba(16,59,52,0.06)]" aria-label="MRR por plano e contas por status">
+          <section className="vidro-matopiba rounded-3xl p-5" aria-label="MRR por plano e contas por status">
             <h3 className="mb-4 font-extrabold text-gray-900">MRR por plano</h3>
             {porPlano.length === 0 && <p className="text-sm text-gray-400 py-3 text-center">Sem MRR por plano.</p>}
             <div className="mb-6 space-y-3">
