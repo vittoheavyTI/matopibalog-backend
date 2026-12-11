@@ -191,8 +191,9 @@ describe('Frota operacional', () => {
     expect(await screen.findByDisplayValue('CRLV')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Ativos sem composição ou motorista/ }));
-    expect(await screen.findByRole('button', { name: 'Montar composição' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Atribuir motorista' }));
-    expect(await screen.findByDisplayValue('Ativo isolado')).toBeInTheDocument();
+    // 'Montar composição'/'Atribuir motorista' também são abas do formulário: a ação da pendência vem antes das abas no DOM.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Montar composição' })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Atribuir motorista' })[0]);
+    await waitFor(() => expect((screen.getByRole('option', { name: 'Ativo isolado' }) as HTMLOptionElement).selected).toBe(true));
   });
 });
