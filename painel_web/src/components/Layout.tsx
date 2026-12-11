@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
+import { CarregandoRota } from './CarregandoRota';
 import { SessionTimeoutWatcher } from './SessionTimeoutWatcher';
 import { NotificacoesDropdown } from './NotificacoesDropdown';
 import { OperationalContextSelector } from './OperationalContextSelector';
@@ -272,7 +273,11 @@ export const Layout: React.FC = () => {
 
         {/* Área Principal de Conteúdo */}
         <main className="flex-1 overflow-auto p-4 md:p-8">
-          <Outlet />
+          {/* Suspense DENTRO do Layout: sidebar/cabeçalho permanecem enquanto o
+              chunk da página carrega; só o conteúdo mostra skeleton. */}
+          <Suspense fallback={<CarregandoRota />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

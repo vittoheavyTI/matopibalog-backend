@@ -142,6 +142,9 @@ export const Login: React.FC = () => {
     setNaoConfirmado(false);
     setReenvioMsg('');
     try {
+      // Pré-carrega o chunk do Dashboard em paralelo ao POST: ao navegar, a
+      // página já está pronta, sem skeleton intermediário.
+      void import('./Dashboard').catch(() => {});
       const response = await api.post('/auth/login', { email, senha: password });
       const { token } = response.data;
       // Save token for future requests (Bearer)

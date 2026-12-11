@@ -135,9 +135,20 @@ export interface LoginConfigResult extends LoginConfig {
   configLoading: boolean;
 }
 
+// Há configuração em cache? Com cache, o card renderiza IMEDIATAMENTE dele e o
+// servidor atualiza em segundo plano — sem skeleton/rodinha a cada montagem
+// (era o card branco com spinner após o login). Skeleton só no 1º acesso.
+export function temCacheLoginConfig(): boolean {
+  try {
+    migrateKeys();
+    return ['login_template', 'login_logo', 'login_bg', 'login_footer', 'contact_email']
+      .some((k) => localStorage.getItem(`${PREFIX}${k}`) !== null);
+  } catch { return false; }
+}
+
 export function useLoginConfig(): LoginConfigResult {
   const [config, setConfig] = useState<LoginConfig>(readFromLS);
-  const [configLoading, setConfigLoading] = useState(true);
+  const [configLoading, setConfigLoading] = useState(() => !temCacheLoginConfig());
 
   // Reage a mudanças na mesma aba (evento customizado)
   useEffect(() => {
