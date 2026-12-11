@@ -221,3 +221,20 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   familiaridade acima de efeito visual.
 - Skill de design correspondente: `matopiba_design` (custom skill do
   Jack), que espelha esta seção.
+
+## 14. Mudança de operador notifica os responsáveis, sem spam
+
+- **Toda inserção/mudança feita por usuário notifica os responsáveis**
+  (administradores ativos da empresa e, quando houver, o motorista
+  diretamente afetado), além do registro auditável (§12). Quem executou
+  a ação não é notificado da própria ação.
+- Anti-spam obrigatório: `dedupe_key` por evento (entidade + ação +
+  versão), push só no insert novo, e notificação com link direto para
+  resolver/conferir (ex.: `/frota`, Central de Pendências).
+- Cobertura atual: fretes, lançamentos, ePOD, ocorrências, Frota
+  (ativo, composição, vínculo/troca de motorista, pneu, manutenção,
+  documento, odômetro, arquivar/cancelar) e Central de Pendências
+  (assumir/agendar/adiar/retomar e Prazos SLA), via
+  `notificacaoService.notificarEventoOperacional`.
+- Funcionalidade nova só fecha com: ação no relatório de auditoria
+  (§12) **e** notificação aos responsáveis por esta regra.
