@@ -339,3 +339,5 @@ test('fleet embeds specify explicit FK to avoid PostgREST ambiguity', () => {
   // overview asset filters must not leak into tires
   assert.doesNotMatch(src, /listTires\(supabase, \{ empresaId, query, operationalScope \}\)/);
 });
+
+// CI rerun probe
