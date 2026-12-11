@@ -470,10 +470,10 @@ export const PainelEmpresas: React.FC = () => {
     try {
       const { data } = await api.post(`/painel-admin/empresas/${contratacaoTarget.id}/contratos/${contrato.id}/assinatura-matopiba/desafio`, { senha: matopibaSenha });
       setMatopibaDesafio({ email_mascarado: data?.email_mascarado });
-      setToast({ message: 'Codigo enviado para assinatura Matopiba.', tipo: 'sucesso' });
+      setToast({ message: 'Código enviado para assinatura Matopiba.', tipo: 'sucesso' });
       await abrirContratacao(contratacaoTarget);
     } catch (err: unknown) {
-      setToast({ message: mensagemApi(err, 'Erro ao enviar codigo.'), tipo: 'erro' });
+      setToast({ message: mensagemApi(err, 'Erro ao enviar código.'), tipo: 'erro' });
     } finally {
       setContratacaoEnviando(false);
     }
@@ -908,26 +908,26 @@ export const PainelEmpresas: React.FC = () => {
                           <p className="text-xs text-gray-500">{matopibaAssinado ? 'Assinatura registrada.' : clienteAssinado ? 'Cliente assinou. Matopiba pode concluir.' : 'Aguardando assinatura do cliente.'}</p>
                         </div>
                         <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest ${matopibaAssinado ? 'bg-green-50 text-green-700' : podeAssinarMatopiba ? 'bg-blue-50 text-blue-700' : 'bg-gray-50 text-gray-500'}`}>
-                          {matopibaAssinado ? 'Assinado' : podeAssinarMatopiba ? 'Disponivel' : 'Pendente'}
+                          {matopibaAssinado ? 'Assinado' : podeAssinarMatopiba ? 'Disponível' : 'Pendente'}
                         </span>
                       </div>
                       {podeAssinarMatopiba && (
                         <div className="space-y-3">
                           <div className="grid sm:grid-cols-[1fr_auto] gap-2">
                             <input type="password" value={matopibaSenha} onChange={ev => setMatopibaSenha(ev.target.value)} placeholder="Senha atual" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" />
-                            <button type="button" onClick={solicitarCodigoMatopiba} disabled={contratacaoEnviando || !matopibaSenha.trim()} className="px-4 py-2 rounded-lg text-sm font-medium bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">Enviar codigo</button>
+                            <button type="button" onClick={solicitarCodigoMatopiba} disabled={contratacaoEnviando || !matopibaSenha.trim()} className="px-4 py-2 rounded-lg text-sm font-medium bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">Enviar código</button>
                           </div>
                           {matopibaDesafio && (
                             <div className="space-y-2">
-                              <p className="text-xs text-gray-500">Codigo enviado para {matopibaDesafio.email_mascarado || 'seu e-mail'}.</p>
-                              <input type="text" inputMode="numeric" maxLength={6} value={matopibaCodigo} onChange={ev => setMatopibaCodigo(ev.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Codigo de 6 digitos" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" />
+                              <p className="text-xs text-gray-500">Código enviado para {matopibaDesafio.email_mascarado || 'seu e-mail'}.</p>
+                              <input type="text" inputMode="numeric" maxLength={6} value={matopibaCodigo} onChange={ev => setMatopibaCodigo(ev.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Código de 6 dígitos" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" />
                               <label className="flex items-start gap-2 text-sm text-gray-700">
                                 <input type="checkbox" checked={matopibaConsentimento} onChange={ev => setMatopibaConsentimento(ev.target.checked)} className="mt-1" />
                                 <span>Li o contrato e aceito assinar eletronicamente pela Matopiba.</span>
                               </label>
                               <label className="flex items-start gap-2 text-sm text-gray-700">
                                 <input type="checkbox" checked={matopibaPoderes} onChange={ev => setMatopibaPoderes(ev.target.checked)} className="mt-1" />
-                                <span>Declaro poderes para representar a Matopiba nesta contratacao.</span>
+                                <span>Declaro poderes para representar a Matopiba nesta contratação.</span>
                               </label>
                               <button type="button" onClick={confirmarAssinaturaMatopiba} disabled={contratacaoEnviando || matopibaCodigo.length !== 6 || !matopibaConsentimento || !matopibaPoderes} className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 disabled:opacity-50">Confirmar assinatura</button>
                             </div>

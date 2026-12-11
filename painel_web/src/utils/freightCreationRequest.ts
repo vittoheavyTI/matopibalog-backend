@@ -84,7 +84,7 @@ function loadRecords(storage: StorageLike | null) {
   if (!storage) {
     throw new FreightCreationIntentSafetyError(
       'storage_unavailable',
-      'Nao foi possivel acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
+      'Não foi possível acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
     );
   }
   let raw: string | null;
@@ -93,7 +93,7 @@ function loadRecords(storage: StorageLike | null) {
   } catch {
     throw new FreightCreationIntentSafetyError(
       'storage_unavailable',
-      'Nao foi possivel acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
+      'Não foi possível acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
     );
   }
   try {
@@ -105,7 +105,7 @@ function loadRecords(storage: StorageLike | null) {
   } catch (error) {
     throw new FreightCreationIntentSafetyError(
       'storage_corrupted',
-      'O registro das tentativas anteriores esta indisponivel ou corrompido. Nenhum novo frete foi enviado; reconcilie as pendencias antes de continuar.',
+      'O registro das tentativas anteriores está indisponível ou corrompido. Nenhum novo frete foi enviado; reconcilie as pendências antes de continuar.',
     );
   }
 }
@@ -114,13 +114,13 @@ function saveRecords(storage: StorageLike | null, records: FreightCreationReques
   if (!storage) {
     throw new FreightCreationIntentSafetyError(
       'storage_unavailable',
-      'Nao foi possivel acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
+      'Não foi possível acessar o registro seguro das tentativas. Nenhum novo frete foi enviado. Restaure o armazenamento e tente novamente.',
     );
   }
   if (records.length > MAX_PENDING) {
     throw new FreightCreationIntentSafetyError(
       'capacity_requires_reconciliation',
-      'Existem oito tentativas pendentes. Reconcilie ou conclua uma delas antes de criar outro frete; nenhuma pendencia foi descartada.',
+      'Existem oito tentativas pendentes. Reconcilie ou conclua uma delas antes de criar outro frete; nenhuma pendência foi descartada.',
     );
   }
   try {
@@ -129,7 +129,7 @@ function saveRecords(storage: StorageLike | null, records: FreightCreationReques
   } catch {
     throw new FreightCreationIntentSafetyError(
       'storage_write_failed',
-      'Nao foi possivel preservar a identidade desta tentativa. Nenhum novo frete foi enviado. Libere o armazenamento e tente novamente.',
+      'Não foi possível preservar a identidade desta tentativa. Nenhum novo frete foi enviado. Libere o armazenamento e tente novamente.',
     );
   }
 }
@@ -157,7 +157,7 @@ export async function getFreightCreationRequest(
   if (ref.current && !currentPersisted) {
     throw new FreightCreationIntentSafetyError(
       'storage_corrupted',
-      'A identidade desta tentativa nao esta mais no registro persistente. Nenhum novo frete foi enviado; reconcilie a pendencia antes de continuar.',
+      'A identidade desta tentativa não está mais no registro persistente. Nenhum novo frete foi enviado; reconcilie a pendência antes de continuar.',
     );
   }
   if (ref.current?.fingerprint === fingerprint && ref.current.scopeHash === scopeHash) {
@@ -196,7 +196,7 @@ export async function getFreightCreationRequest(
   if (records.length >= MAX_PENDING) {
     throw new FreightCreationIntentSafetyError(
       'capacity_requires_reconciliation',
-      'Existem oito tentativas pendentes. Reconcilie ou conclua uma delas antes de criar outro frete; nenhuma pendencia foi descartada.',
+      'Existem oito tentativas pendentes. Reconcilie ou conclua uma delas antes de criar outro frete; nenhuma pendência foi descartada.',
     );
   }
   const created: FreightCreationRequestState = {

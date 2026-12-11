@@ -130,7 +130,7 @@ export const OperationalContextSelector: React.FC = () => {
     <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2 py-2 min-w-0 max-w-[58vw] sm:max-w-none sm:min-w-[220px] sm:px-3">
       <Building2 size={16} className="text-green-700 shrink-0" />
       <div className="min-w-0 flex-1">
-        <p className={`text-[11px] font-semibold uppercase leading-none ${error ? 'text-amber-600' : 'text-gray-400'}`}>Operacao</p>
+        <p className={`text-[11px] font-semibold uppercase leading-none ${error ? 'text-amber-600' : 'text-gray-400'}`}>Operação</p>
         {grupos.length > 0 ? (
           <select
             value={selectedGroup}
@@ -153,7 +153,7 @@ export const OperationalContextSelector: React.FC = () => {
             <option value="">Todas autorizadas</option>
             {unidades.map((unidade) => (
               <option key={unidade.id} value={unidade.id}>
-                {unidade.nome}{unidade.codigo ? ` (${unidade.codigo})` : ''}{unidade.is_default ? ' - padrao' : ''}
+                {unidade.nome}{unidade.codigo ? ` (${unidade.codigo})` : ''}{unidade.is_default ? ' - padrão' : ''}
               </option>
             ))}
           </select>
@@ -170,7 +170,7 @@ export const OperationalContextSelector: React.FC = () => {
             <option value="">Todas autorizadas</option>
             {unidades.map((unidade) => (
               <option key={unidade.id} value={unidade.id}>
-                {unidade.nome}{unidade.codigo ? ` (${unidade.codigo})` : ''}{unidade.is_default ? ' - padrao' : ''}
+                {unidade.nome}{unidade.codigo ? ` (${unidade.codigo})` : ''}{unidade.is_default ? ' - padrão' : ''}
               </option>
             ))}
           </select>
