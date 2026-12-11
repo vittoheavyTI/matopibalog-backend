@@ -184,3 +184,40 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
 - Cobertura, lacunas conhecidas e próximos passos:
   `docs/AUDITORIA_GLOBAL_OPERADORES.md`. Nova funcionalidade só fecha
   com a ação aparecendo nesse relatório.
+
+## 13. UX de padrões familiares (plataforma e app)
+
+- **Lei de Jakob**: o usuário passa a maior parte do tempo em outros
+  sistemas/apps; o Matopiba deve se comportar como ele já espera —
+  navegação, voltar, busca, gestos e ícones nos lugares e sentidos
+  consagrados. Modernizar a aparência não pode custar reaprendizado;
+  desvio de padrão só com ganho operacional claro, testado com
+  operador/motorista real.
+- **App do motorista: menu inferior flutuante** no modelo consagrado
+  (referência citada por Jordão: Instagram), com **3 a 5 destinos** de
+  primeiro nível, ação principal destacada no centro quando houver e
+  badge só para pendência que exige ação. Destino além de cinco vai
+  para "Mais"/perfil — nunca espremer a barra.
+- **Alvos de toque de no mínimo 48dp no app** (44px no painel), com
+  **rótulo de texto** junto ao ícone nos destinos principais; ícone
+  sozinho só onde o significado é universal ou com tooltip/aria-label.
+  Motorista pode estar em movimento, com luva ou baixa familiaridade
+  digital (inclusive baixa alfabetização): alvo grande e palavra clara
+  vencem minimalismo.
+- **Voltar previsível**: voltar do sistema/gesto retorna à tela
+  anterior sem perder preenchimento; modal/painel fecha com
+  Escape/toque fora/botão visível; ação destrutiva sempre com
+  confirmação, permissão elevada (§12) e registro auditável.
+- **Ordem de padronização: plataforma primeiro, app depois.** A
+  linguagem visual fecha no painel (tokens, ícones monocromáticos,
+  cards, botões, sidebar aprovada) e só então o app adota o mesmo
+  sistema — mesma marca, ícones e estados — para painel e app
+  parecerem o mesmo produto, sem "cara de feito por IA" em nenhum dos
+  dois.
+- **Sem excesso de cores nem modernidade decorativa**: cor comunica
+  estado/ação (ativo, alerta, erro, sucesso), não enfeita item de
+  menu. Público operacional (transportadora, fazenda com frota
+  própria, motorista autônomo): contraste, legibilidade e
+  familiaridade acima de efeito visual.
+- Skill de design correspondente: `matopiba_design` (custom skill do
+  Jack), que espelha esta seção.
