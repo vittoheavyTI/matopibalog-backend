@@ -206,6 +206,11 @@ test('fleet router is protected by auth, tenant, plan and effective permissions'
     listarDocumentosAtivo: function listarDocumentosAtivo(_req, res) { res.json({}); },
     criarDocumentoAtivo: function criarDocumentoAtivo(_req, res) { res.json({}); },
     urlDocumentoAtivo: function urlDocumentoAtivo(_req, res) { res.json({}); },
+    auditoriaFrota: function auditoriaFrota(_req, res) { res.json({}); },
+    relatorioFrota: function relatorioFrota(_req, res) { res.json({}); },
+    arquivarAtivo: function arquivarAtivo(_req, res) { res.json({}); },
+    arquivarComposicao: function arquivarComposicao(_req, res) { res.json({}); },
+    cancelarManutencao: function cancelarManutencao(_req, res) { res.json({}); },
   };
 
   Module._load = function (request, parent, isMain) {

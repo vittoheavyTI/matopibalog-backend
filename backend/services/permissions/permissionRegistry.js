@@ -206,7 +206,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
     'documents.view', 'documents.manage',
     'drivers.view', 'drivers.manage',
-    'fleet.view', 'fleet.manage',
+    'fleet.view', 'fleet.manage', 'fleet.delete',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view',
     // §43: a rede é operacional, então o Gerente de Frota recebe. O Operador NÃO —
