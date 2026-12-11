@@ -11,15 +11,15 @@ vi.mock('../api', () => ({ default: { get: vi.fn(() => Promise.reject(new Error(
 
 describe('Sidebar aprovada', () => {
   test('marca, pílula ativa e recolher preservam navegação', () => {
-    render(<MemoryRouter initialEntries={['/frota']}><Sidebar /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/']}><Sidebar /></MemoryRouter>);
     expect(screen.getByText('Matopiba Log')).toBeTruthy();
     expect(screen.getByText('Operação sob controle')).toBeTruthy();
-    const frota = screen.getByRole('link', { name: /Frota/ });
-    expect(frota.getAttribute('href')).toBe('/frota');
+    const frota = screen.getByRole('link', { name: /Dashboard/ });
+    expect(frota.getAttribute('href')).toBe('/');
     expect(frota.className).toContain('rounded-full');
     expect(frota.className).toContain('bg-emerald-600');
     fireEvent.click(screen.getByRole('button', { name: 'Recolher menu' }));
     expect(screen.getByRole('button', { name: 'Expandir menu' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Frota/ }).getAttribute('title')).toContain('Frota');
+    expect(screen.getByRole('link', { name: /Dashboard/ }).getAttribute('title')).toContain('Dashboard');
   });
 });
