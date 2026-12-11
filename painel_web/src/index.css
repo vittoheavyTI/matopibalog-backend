@@ -140,10 +140,38 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+
+    /*
+     * Indicador de progresso não é decoração: cortar a duração para
+     * 0.01ms fazia o spinner girar de forma estranha/parecer travado
+     * (Windows com animações reduzidas). Aqui ele só desacelera —
+     * continua comunicando "está carregando", sem movimento brusco.
+     * A especificidade da classe vence o `*` acima, mesmo com !important.
+     */
+    .spinner-matopiba,
+    .animate-spin,
+    .animate-pulse {
+      animation-duration: 2.4s !important;
+    }
   }
 }
 
 @layer utilities {
+  /* Spinner único: trilha completa + arco na cor do texto (currentColor). */
+  .spinner-matopiba {
+    display: inline-block;
+    flex: none;
+    border-radius: 9999px;
+    border: 2.5px solid color-mix(in srgb, currentColor 22%, transparent);
+    border-top-color: currentColor;
+    animation: spinner-matopiba-girar 0.8s linear infinite;
+  }
+  @keyframes spinner-matopiba-girar {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .animate-fade-in-down {
     animation: fadeInDown 0.2s ease-out;
   }

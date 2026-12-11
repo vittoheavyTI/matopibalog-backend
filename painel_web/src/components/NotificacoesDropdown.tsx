@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bell, Check, CheckCheck, Loader2, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, X } from 'lucide-react';
+import { Spinner } from './Spinner';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -64,10 +65,13 @@ export const NotificacoesDropdown: React.FC = () => {
       const params = feedEmpresaSelecionada
         ? { limite: 20, empresa_id: empresaIdUrl }
         : { limite: 20 };
-      const { data } = await api.get('/notificacoes', { params });
+      // Timeout curto: o sino não pode ficar girando os 30s padrão da API.
+      const { data } = await api.get('/notificacoes', { params, timeout: 10_000 });
       setNotificacoes(Array.isArray(data) ? data : []);
-    } catch {
-      setErro('Não foi possível carregar as notificações.');
+    } catch (err: any) {
+      setErro(err?.code === 'ECONNABORTED'
+        ? 'Demorou demais para carregar as notificações.'
+        : 'Não foi possível carregar as notificações.');
     } finally {
       setCarregando(false);
     }
@@ -103,8 +107,15 @@ export const NotificacoesDropdown: React.FC = () => {
     const fecharAoClicarFora = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setAberto(false);
     };
+    const fecharComEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAberto(false);
+    };
     document.addEventListener('mousedown', fecharAoClicarFora);
-    return () => document.removeEventListener('mousedown', fecharAoClicarFora);
+    document.addEventListener('keydown', fecharComEscape);
+    return () => {
+      document.removeEventListener('mousedown', fecharAoClicarFora);
+      document.removeEventListener('keydown', fecharComEscape);
+    };
   }, []);
 
   const marcarLida = async (id: string) => {
@@ -200,9 +211,30 @@ export const NotificacoesDropdown: React.FC = () => {
 
           <div className="max-h-96 overflow-y-auto">
             {carregando ? (
-              <div className="flex items-center justify-center py-10 text-gray-500"><Loader2 className="animate-spin" size={24} /></div>
+              <div className="p-4" role="status" aria-label="Carregando notificações">
+                <div className="flex items-center gap-2 text-sm font-medium text-gray-600">
+                  <Spinner size={18} className="text-green-700" label="Carregando notificações" />
+                  Carregando notificações…
+                </div>
+                <div className="mt-4 space-y-3 animate-pulse" aria-hidden="true">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex gap-3">
+                      <span className="mt-2 w-2 h-2 rounded-full bg-gray-200 flex-shrink-0" />
+                      <span className="flex-1 space-y-2">
+                        <span className="block h-3.5 w-3/4 rounded bg-gray-100" />
+                        <span className="block h-3 w-1/2 rounded bg-gray-100" />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             ) : erro ? (
-              <div className="p-5 text-center text-sm text-red-600">{erro}</div>
+              <div className="p-5 text-center text-sm text-red-600">
+                <p>{erro}</p>
+                <button type="button" onClick={carregarLista} className="mt-3 rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-50">
+                  Tentar novamente
+                </button>
+              </div>
             ) : notificacoes.length === 0 ? (
               <div className="p-8 text-center text-sm text-gray-500">Nenhuma notificação por enquanto.</div>
             ) : notificacoes.map((item) => (

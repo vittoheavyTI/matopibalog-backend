@@ -6,6 +6,7 @@ import { SuperAdminRoute } from './components/SuperAdminRoute';
 import { PermissionRoute } from './components/PermissionRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
+import { Spinner } from './components/Spinner';
 const PortalApp = lazy(() => import('./portal/PortalApp'));
 const PartnerApp = lazy(() => import('./partner/PartnerApp'));
 const SolicitacoesEmbarcador = lazy(() => import('./pages/SolicitacoesEmbarcador').then(m => ({ default: m.SolicitacoesEmbarcador })));
@@ -74,8 +75,9 @@ const AppRoutes = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-50 text-green-700">
+        <Spinner size={44} label="Carregando" />
+        <p className="text-sm font-semibold text-gray-600">Carregando…</p>
       </div>
     );
   }
