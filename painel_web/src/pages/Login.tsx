@@ -20,12 +20,12 @@ const LOGIN_TEMPLATES = [
     cardShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
     cardBorder: 'none',
     cardBorderRadius: '1rem',
-    buttonColor: '#3b82f6',
+    buttonColor: '#185428',
   },
   {
     id: 'moderno',
     nome: 'Moderno',
-    descricao: 'Card à esquerda com gradiente',
+    descricao: 'Card à esquerda, verde-petróleo da marca',
     cardWidth: 420,
     cardPosition: 'left',
     fontSize: 15,
@@ -34,7 +34,7 @@ const LOGIN_TEMPLATES = [
     cardShadow: '0 10px 40px rgba(0,0,0,0.15)',
     cardBorder: 'none',
     cardBorderRadius: '1.5rem',
-    buttonColor: '#6366f1',
+    buttonColor: '#103b34',
   },
   {
     id: 'minimalista',
@@ -48,7 +48,7 @@ const LOGIN_TEMPLATES = [
     cardShadow: 'none',
     cardBorder: '1px solid #e5e7eb',
     cardBorderRadius: '0.75rem',
-    buttonColor: '#10b981',
+    buttonColor: '#185428',
   },
   {
     id: 'bold',
@@ -59,10 +59,10 @@ const LOGIN_TEMPLATES = [
     fontSize: 16,
     fontColor: '#111827',
     cardBackground: '#ffffff',
-    cardShadow: '0 0 0 4px #3b82f6',
-    cardBorder: '2px solid #3b82f6',
+    cardShadow: '0 0 0 4px #185428',
+    cardBorder: '2px solid #185428',
     cardBorderRadius: '1rem',
-    buttonColor: '#ef4444',
+    buttonColor: '#185428',
   },
 ];
 
@@ -106,6 +106,13 @@ export const Login: React.FC = () => {
   const footerTextColor = getContrastTextColor(config.footerColor);
   const footerBgWithOpacity = config.footerColor + Math.round(config.footerOpacity * 2.55).toString(16).padStart(2, '0');
   const paddingHorizontal = Math.round(8 + (config.footerWidth - 20) * 52 / 80);
+
+  useEffect(() => {
+    if (!showForgotModal) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowForgotModal(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showForgotModal]);
 
   useEffect(() => {
     if (user) {
@@ -203,6 +210,8 @@ export const Login: React.FC = () => {
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         .login-card { animation: fadeIn 0.2s ease-out; }
         .modal-overlay { animation: fadeIn 0.15s ease-out; }
+        .login-card input:focus-visible, .login-card button:focus-visible { outline: 3px solid #2e7d32; outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) { .login-card, .modal-overlay { animation: none; } }
       `}</style>
 
       <div style={{
@@ -211,7 +220,7 @@ export const Login: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: tmpl.cardPosition === 'left' ? 'flex-start' : 'center',
-        background: config.loginBg ? `url(${config.loginBg}) center/cover no-repeat` : '#1a1a2e',
+        background: config.loginBg ? `url(${config.loginBg}) center/cover no-repeat` : '#103b34',
         overflow: 'hidden',
         padding: '16px',
         boxSizing: 'border-box',
@@ -249,6 +258,11 @@ export const Login: React.FC = () => {
                   <Truck size={32} color="#ffffff" />
                 </div>
               )}
+            </div>
+
+            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+              <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#1c1a14', margin: 0 }}>Matopiba Log</h1>
+              <p style={{ fontSize: '13px', color: '#716855', margin: '4px 0 0' }}>Operação sob controle</p>
             </div>
 
             {/* Aviso de sessão expirada por inatividade */}
@@ -316,7 +330,7 @@ export const Login: React.FC = () => {
 
             {/* Erro */}
             {error && (
-              <div style={{ background: '#fef2f2', color: '#dc2626', padding: '12px', borderRadius: '8px', fontSize: '14px', textAlign: 'center', marginBottom: '16px' }}>
+              <div role="alert" style={{ background: '#fef2f2', color: '#dc2626', padding: '12px', borderRadius: '8px', fontSize: '14px', textAlign: 'center', marginBottom: '16px' }}>
                 {error}
               </div>
             )}
@@ -342,11 +356,11 @@ export const Login: React.FC = () => {
             {/* Formulário */}
             <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: `${tmpl.fontSize}px`, fontWeight: '600', color: tmpl.fontColor, marginBottom: '6px' }}>
+                <label htmlFor="login-email" style={{ display: 'block', fontSize: `${tmpl.fontSize}px`, fontWeight: '600', color: tmpl.fontColor, marginBottom: '6px' }}>
                   E-mail
                 </label>
                 <input
-                  type="email"
+                  id="login-email" type="email" placeholder="seu@email.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
@@ -367,12 +381,12 @@ export const Login: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: `${tmpl.fontSize}px`, fontWeight: '600', color: tmpl.fontColor, marginBottom: '6px' }}>
+                <label htmlFor="login-senha" style={{ display: 'block', fontSize: `${tmpl.fontSize}px`, fontWeight: '600', color: tmpl.fontColor, marginBottom: '6px' }}>
                   Senha
                 </label>
                 <div style={{ position: 'relative' }}>
                   <input
-                    type={showPassword ? 'text' : 'password'}
+                    id="login-senha" type={showPassword ? 'text' : 'password'} placeholder="Sua senha"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
@@ -513,12 +527,12 @@ export const Login: React.FC = () => {
                     onChange={(e) => setForgotEmail(e.target.value)}
                     placeholder="seu@email.com"
                     required
-                    style={{ width: '100%', height: '44px', padding: '10px 14px', fontSize: '14px', borderRadius: '10px', border: '2px solid #e5e7eb', outline: 'none', boxSizing: 'border-box' }}
+                    style={{ width: '100%', height: '44px', padding: '10px 14px', fontSize: '14px', borderRadius: '10px', border: '2px solid #ddd6c6', outline: 'none', boxSizing: 'border-box' }}
                   />
                   <button
                     type="submit"
                     disabled={forgotLoading}
-                    style={{ width: '100%', height: '44px', background: forgotLoading ? '#9ca3af' : '#3b82f6', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '600', fontSize: '14px', cursor: forgotLoading ? 'not-allowed' : 'pointer' }}
+                    style={{ width: '100%', height: '44px', background: forgotLoading ? '#9ca3af' : '#185428', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '600', fontSize: '14px', cursor: forgotLoading ? 'not-allowed' : 'pointer' }}
                   >
                     {forgotLoading ? 'Enviando...' : 'Enviar instruções'}
                   </button>

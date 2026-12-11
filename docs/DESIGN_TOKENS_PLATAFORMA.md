@@ -80,6 +80,18 @@ padrão sem reescrever classes e sem tocar em lógica, rota ou permissão.
 1. Aplicar o mesmo padrão tela a tela (Gerenciamento de Fretes, Torre de
    Controle, Relatórios, Usuários, Configurações), auditando cada elemento
    interativo e a ortografia pt-BR dos textos tocados.
-2. Remover resíduo de template (`painel_web/src/App.css`, hoje sem uso).
-3. App do motorista: menu inferior flutuante de 3–5 destinos herdando estes
+2. App do motorista: menu inferior flutuante de 3–5 destinos herdando estes
    tokens, ícones monocromáticos e estados.
+
+## Financeiro clicável e login no padrão
+
+- Rentabilidade: nenhum card é só demonstrativo — Receita filtra viagens
+  finalizadas, Custo direto abre a composição do maior custo, Resultado
+  filtra prejuízo e Margem filtra rentáveis; barra do gráfico e alerta de
+  informações incompletas levam ao item para resolver na própria tela.
+- Login: marca Matopiba Log / "Operação sob controle", fundo verde-petróleo
+  e acento verde da marca em todos os templates (sem azul/índigo/vermelho de
+  template), rótulos ligados aos campos, foco visível, erro com
+  `role="alert"`, modal de recuperação fecha com Escape e movimento reduzido
+  respeitado. Configuração personalizada do super-admin continua valendo.
+- Resíduo de template a remover: `painel_web/src/App.css` (sem uso).
