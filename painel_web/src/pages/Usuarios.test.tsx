@@ -93,7 +93,8 @@ describe('Usuarios (página real, API mockada)', () => {
     setGet(() => Promise.resolve({ data: [usuario] }));
     renderPage();
     await waitFor(() => expect(screen.getByText('Fulano de Teste')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /Todos/ }).textContent).toContain('(1)');
+    // Card de resumo: contador é o valor do card (sem parênteses da antiga pílula).
+    expect(screen.getByRole('button', { name: /Todos: 1/ })).toBeInTheDocument();
   });
 
   // A partir do TEAM_USER_PROVISIONING_V1, `tipo` é classe de conta e vale
