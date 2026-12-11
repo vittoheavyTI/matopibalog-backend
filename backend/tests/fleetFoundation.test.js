@@ -210,6 +210,7 @@ test('fleet router is protected by auth, tenant, plan and effective permissions'
     relatorioFrota: function relatorioFrota(_req, res) { res.json({}); },
     arquivarAtivo: function arquivarAtivo(_req, res) { res.json({}); },
     arquivarComposicao: function arquivarComposicao(_req, res) { res.json({}); },
+    atualizarManutencao: function atualizarManutencao(_req, res) { res.json({}); },
     cancelarManutencao: function cancelarManutencao(_req, res) { res.json({}); },
   };
 
@@ -357,6 +358,7 @@ test('fleet.delete is elevated: admin and fleet manager only in baseline', () =>
   assert.match(routes, /members\/:memberId\/end', requirePermission\('fleet\.delete'\)/);
   assert.match(routes, /tire-installations\/:id\/remove', requirePermission\('fleet\.delete'\)/);
   assert.match(routes, /maintenance\/:id\/cancel', requirePermission\('fleet\.delete'\)/);
+  assert.match(routes, /patch\('\/maintenance\/:id', requirePermission\('fleet\.manage'\)/);
   assert.match(routes, /\/audit', requirePermission\('fleet\.view'\)/);
   assert.match(routes, /\/report', requirePermission\('fleet\.view'\)/);
   const migration = fs.readFileSync(path.join(__dirname, '..', 'migrations', '089_fleet_delete_permission.sql'), 'utf8');

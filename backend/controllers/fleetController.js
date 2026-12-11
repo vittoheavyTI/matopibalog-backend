@@ -222,6 +222,15 @@ const criarManutencao = async (req, res) => {
   }
 };
 
+const atualizarManutencao = async (req, res) => {
+  try {
+    const item = await fleet.updateMaintenanceEvent(supabase, { empresaId: req.empresa_id, user: req.user, id: req.params.id, body: req.body || {}, operationalScope: req.operationalScope });
+    return res.json(item);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
 const listarOdometros = async (req, res) => {
   try {
     const itens = await fleet.listOdometerEvents(supabase, { empresaId: req.empresa_id, query: req.query, operationalScope: req.operationalScope });
@@ -317,6 +326,7 @@ module.exports = {
   criarEventoPneu,
   listarManutencoes,
   criarManutencao,
+  atualizarManutencao,
   listarOdometros,
   criarOdometro,
   listarDocumentosAtivo,
