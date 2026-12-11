@@ -29,6 +29,12 @@ describe('Financeiro — dashboard de métricas', () => {
     expect(screen.getByLabelText('Gráfico de MRR por conta')).toBeTruthy();
     expect(screen.getByText('MRR por plano')).toBeTruthy();
     expect(screen.getByText(/Contas por status/)).toBeTruthy();
+    // Sem botões redundantes duplicando as abas (feedback do Jordão)
+    expect(screen.queryByLabelText('Ações rápidas do financeiro')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Assinaturas →' })).toBeNull();
+    // Donut de status com legenda clicável
+    expect(screen.getByRole('img', { name: /ativo: 2/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /suspenso: 1 contas\. Resolver alertas/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Inadimplência \/ Alertas.*Resolver alertas/ }));
     expect(await screen.findByText('Contas que exigem atenção')).toBeTruthy();
     expect(screen.getByText('Empresa Suspensa')).toBeTruthy();

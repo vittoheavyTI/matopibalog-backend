@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, CheckCircle, CreditCard,
-  LayoutDashboard, Receipt, Shield,
+  AlertTriangle, ArrowUpRight, CheckCircle, CreditCard,
+  LayoutDashboard, Receipt, Shield, TrendingUp, Wallet,
 } from 'lucide-react';
 import api from '../api';
 import { Faturas } from './Faturas';
 import { PainelAssinaturas } from './PainelAssinaturas';
 import { calculateContractedMrr, formatCurrency, getActiveRecurringContracts, getContractMonthlyPrice } from '../utils';
-import { ResumoCard } from '../components/ResumoCard';
+
+const COR_STATUS: Record<string, string> = {
+  ativo: '#15803d', trial: '#65a30d', suspenso: '#dc2626',
+  bloqueado: '#b91c1c', expirado: '#d97706',
+};
 
 type AbaFinanceiro = 'visao-geral' | 'assinaturas' | 'faturas' | 'alertas';
 
@@ -95,52 +99,103 @@ export const PainelFinanceiro: React.FC = () => {
         const statusDist = Object.entries(empresas.reduce((acc: Record<string, number>, e: any) => {
           const st = e.status || 'sem status'; acc[st] = (acc[st] || 0) + 1; return acc;
         }, {})).sort((a, b) => b[1] - a[1]);
+        const metrica = (label: string, valor: string, sub: string, acao: string, aba: AbaFinanceiro, Icon: any, pct?: number, alerta = false) => (
+          <button type="button" onClick={() => trocarAba(aba)} aria-label={`${label}: ${valor}. ${acao}`}
+            className="group rounded-3xl border border-gray-200/80 bg-white p-5 text-left shadow-[0_2px_16px_rgba(16,59,52,0.06)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(16,59,52,0.12)] focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+            <span className="flex items-start justify-between">
+              <span className={`grid h-10 w-10 place-items-center rounded-2xl ${alerta ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-700'}`}><Icon size={19} /></span>
+              <ArrowUpRight size={16} className="text-gray-300 transition group-hover:text-green-700" />
+            </span>
+            <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</span>
+            <span className={`mt-1 block text-[28px] font-extrabold leading-none tabular-nums ${alerta && stats.inadimplentes ? 'text-red-600' : 'text-gray-900'}`}>{valor}</span>
+            <span className="mt-2 block text-xs text-gray-500">{sub}</span>
+            {pct !== undefined && (
+              <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-gray-100">
+                <span className={`block h-full rounded-full ${alerta ? 'bg-gradient-to-r from-red-500 to-orange-400' : 'bg-gradient-to-r from-green-700 to-lime-500'}`} style={{ width: `${Math.min(100, Math.max(pct ? 4 : 0, pct))}%` }} />
+              </span>
+            )}
+            <span className="mt-3 block text-xs font-bold text-green-700">{acao} →</span>
+          </button>
+        );
         return <>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <ResumoCard ancora label="MRR contratado" valor={formatCurrency(stats.receitaTotal)} sub={`ARR projetado ${formatCurrency(arr)}`} acao="Ver assinaturas" onClick={() => trocarAba('assinaturas')} />
-          <ResumoCard label="Assinaturas ativas" valor={String(stats.ativas)} sub={`${conversao.toFixed(0)}% de ${totalContas} contas`} acao="Ver assinaturas" onClick={() => trocarAba('assinaturas')} />
-          <ResumoCard label="Ticket médio mensal" valor={formatCurrency(ticketMedio)} sub="MRR ÷ assinaturas ativas" acao="Ver faturas" onClick={() => trocarAba('faturas')} />
-          <ResumoCard label="Inadimplência / Alertas" valor={String(stats.inadimplentes)} sub={`${pctAlerta.toFixed(0)}% das contas`} cor="text-red-600" acao="Resolver alertas" onClick={() => trocarAba('alertas')} />
-        </div>
-
-        <div className="flex flex-wrap gap-2" aria-label="Ações rápidas do financeiro">
-          {([['assinaturas','Assinaturas'],['faturas','Faturas'],['alertas','Inadimplência']] as const).map(([aba,label]) => (
-            <button key={aba} type="button" onClick={() => trocarAba(aba)} className="min-h-[44px] px-4 rounded-full bg-white border border-gray-200 text-sm font-semibold text-gray-700 hover:border-green-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">{label} →</button>
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <button type="button" onClick={() => trocarAba('assinaturas')} aria-label={`MRR contratado: ${formatCurrency(stats.receitaTotal)}. Ver assinaturas`}
+            className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#103b34] via-emerald-900 to-green-700 p-5 text-left text-white shadow-[0_12px_32px_rgba(16,59,52,0.28)] transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+            <span className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-lime-400/20 blur-2xl" />
+            <span className="flex items-start justify-between">
+              <span className="grid h-10 w-10 place-items-center rounded-2xl bg-white/15"><Wallet size={19} /></span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[11px] font-bold"><TrendingUp size={12} />ARR {formatCurrency(arr)}</span>
+            </span>
+            <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-white/70">MRR contratado</span>
+            <span className="mt-1 block text-[28px] font-extrabold leading-none tabular-nums">{formatCurrency(stats.receitaTotal)}</span>
+            <span className="mt-4 flex h-9 items-end gap-1" aria-hidden="true">
+              {[...empresasComMrr].sort((a: any, b: any) => getContractMonthlyPrice(a) - getContractMonthlyPrice(b)).map((e: any) => (
+                <span key={e.id} className="w-2.5 rounded-t-md bg-lime-300/90" style={{ height: `${Math.max(18, (getContractMonthlyPrice(e) / maxConta) * 100)}%` }} />
+              ))}
+              {empresasComMrr.length === 0 && <span className="text-xs text-white/60">Sem mensalidades ativas</span>}
+            </span>
+            <span className="mt-3 block text-xs font-bold">Ver assinaturas →</span>
+          </button>
+          {metrica('Assinaturas ativas', String(stats.ativas), `${conversao.toFixed(0)}% de ${totalContas} contas`, 'Ver assinaturas', 'assinaturas', CreditCard, conversao)}
+          {metrica('Ticket médio mensal', formatCurrency(ticketMedio), 'MRR ÷ assinaturas ativas', 'Ver faturas', 'faturas', Receipt)}
+          {metrica('Inadimplência / Alertas', String(stats.inadimplentes), `${pctAlerta.toFixed(0)}% das contas`, 'Resolver alertas', 'alertas', AlertTriangle, pctAlerta, true)}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm" aria-label="Gráfico de MRR por conta">
-            <h3 className="font-bold text-gray-800 mb-3">MRR por conta</h3>
+          <section className="rounded-3xl border border-gray-200/80 bg-white p-5 shadow-[0_2px_16px_rgba(16,59,52,0.06)]" aria-label="Gráfico de MRR por conta">
+            <div className="mb-4 flex items-baseline justify-between"><h3 className="font-extrabold text-gray-900">MRR por conta</h3><span className="text-xs text-gray-400">{empresasComMrr.length} contas</span></div>
             {empresasComMrr.length === 0 && <p className="text-sm text-gray-400 py-6 text-center">Nenhuma assinatura ativa com mensalidade.</p>}
-            <div className="space-y-2">
-              {[...empresasComMrr].sort((a:any,b:any)=>getContractMonthlyPrice(b)-getContractMonthlyPrice(a)).map((e:any) => (
-                <button key={e.id} type="button" onClick={() => trocarAba('assinaturas')} aria-label={`${e.nome}: ${formatCurrency(getContractMonthlyPrice(e))} por mês. Ver assinaturas`} className="w-full text-left rounded-lg p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
-                  <span className="flex justify-between text-xs mb-1"><span className="font-semibold text-gray-700 truncate">{e.nome}</span><span className="tabular-nums font-bold text-gray-800">{formatCurrency(getContractMonthlyPrice(e))}</span></span>
-                  <span className="block h-3 rounded-full bg-gray-100 overflow-hidden"><span className="block h-full rounded-full bg-green-700" style={{ width: `${Math.max(4,(getContractMonthlyPrice(e)/maxConta)*100)}%` }} /></span>
-                </button>
-              ))}
+            <div className="space-y-3">
+              {[...empresasComMrr].sort((a:any,b:any)=>getContractMonthlyPrice(b)-getContractMonthlyPrice(a)).map((e:any) => {
+                const valor = getContractMonthlyPrice(e);
+                const share = stats.receitaTotal ? (valor / stats.receitaTotal) * 100 : 0;
+                return (
+                <button key={e.id} type="button" onClick={() => trocarAba('assinaturas')} aria-label={`${e.nome}: ${formatCurrency(valor)} por mês, ${share.toFixed(0)}% do MRR. Ver assinaturas`} className="w-full rounded-2xl p-2 text-left transition hover:bg-green-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+                  <span className="mb-1.5 flex justify-between gap-2 text-xs"><span className="truncate font-semibold text-gray-700">{e.nome}</span><span className="tabular-nums font-extrabold text-gray-900">{formatCurrency(valor)} <span className="font-semibold text-gray-400">· {share.toFixed(0)}%</span></span></span>
+                  <span className="block h-2.5 overflow-hidden rounded-full bg-gray-100"><span className="block h-full rounded-full bg-gradient-to-r from-emerald-900 via-green-700 to-lime-500" style={{ width: `${Math.max(4,(valor/maxConta)*100)}%` }} /></span>
+                </button>);})}
             </div>
           </section>
 
-          <section className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm" aria-label="MRR por plano e contas por status">
-            <h3 className="font-bold text-gray-800 mb-3">MRR por plano</h3>
+          <section className="rounded-3xl border border-gray-200/80 bg-white p-5 shadow-[0_2px_16px_rgba(16,59,52,0.06)]" aria-label="MRR por plano e contas por status">
+            <h3 className="mb-4 font-extrabold text-gray-900">MRR por plano</h3>
             {porPlano.length === 0 && <p className="text-sm text-gray-400 py-3 text-center">Sem MRR por plano.</p>}
-            <div className="space-y-2 mb-4">
+            <div className="mb-6 space-y-3">
               {porPlano.map(([nome, valor]) => (
                 <div key={nome}>
-                  <div className="flex justify-between text-xs mb-1"><span className="font-semibold text-gray-700">{nome}</span><span className="tabular-nums font-bold">{formatCurrency(valor)}</span></div>
-                  <div className="h-3 rounded-full bg-gray-100 overflow-hidden"><div className="h-full rounded-full bg-emerald-800" style={{ width: `${Math.max(4,(valor/maxPlano)*100)}%` }} /></div>
+                  <div className="mb-1.5 flex justify-between text-xs"><span className="font-semibold text-gray-700">{nome}</span><span className="tabular-nums font-extrabold text-gray-900">{formatCurrency(valor)} <span className="font-semibold text-gray-400">· {stats.receitaTotal ? ((valor / stats.receitaTotal) * 100).toFixed(0) : 0}%</span></span></div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-gradient-to-r from-emerald-900 via-green-700 to-lime-500" style={{ width: `${Math.max(4,(valor/maxPlano)*100)}%` }} /></div>
                 </div>
               ))}
             </div>
-            <h3 className="font-bold text-gray-800 mb-2">Contas por status</h3>
-            <div className="flex flex-wrap gap-2">
-              {statusDist.map(([st, n]) => (
-                <button key={st} type="button" onClick={() => trocarAba(['suspenso','bloqueado','expirado'].includes(st) ? 'alertas' : 'assinaturas')} className="min-h-[44px] px-3 rounded-full bg-gray-50 border border-gray-200 text-xs font-semibold text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">{st}: <span className="tabular-nums">{n}</span></button>
-              ))}
-              {statusDist.length === 0 && <span className="text-sm text-gray-400">Nenhuma conta carregada.</span>}
-            </div>
+            <h3 className="mb-3 font-extrabold text-gray-900">Contas por status</h3>
+            {statusDist.length === 0 ? <span className="text-sm text-gray-400">Nenhuma conta carregada.</span> : (
+              <div className="flex flex-wrap items-center gap-5">
+                <div className="relative h-[118px] w-[118px] shrink-0" role="img" aria-label={statusDist.map(([st, n]) => `${st}: ${n}`).join(', ')}>
+                  <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                    <circle cx="50" cy="50" r="40" fill="none" stroke="#f3f4f6" strokeWidth="13" />
+                    {(() => { let offset = 0; const circ = 2 * Math.PI * 40; return statusDist.map(([st, n]) => {
+                      const frac = totalContas ? n / totalContas : 0; const dash = frac * circ;
+                      const el = <circle key={st} cx="50" cy="50" r="40" fill="none" stroke={COR_STATUS[st] || '#9ca3af'} strokeWidth="13" strokeDasharray={`${Math.max(0, dash - 2)} ${circ - dash + 2}`} strokeDashoffset={-offset} strokeLinecap="round" />;
+                      offset += dash; return el; }); })()}
+                  </svg>
+                  <div className="absolute inset-0 grid place-items-center text-center">
+                    <div><div className="text-2xl font-extrabold tabular-nums text-gray-900">{totalContas}</div><div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">contas</div></div>
+                  </div>
+                </div>
+                <div className="min-w-[170px] flex-1 space-y-1.5">
+                  {statusDist.map(([st, n]) => (
+                    <button key={st} type="button" onClick={() => trocarAba(['suspenso','bloqueado','expirado'].includes(st) ? 'alertas' : 'assinaturas')} aria-label={`${st}: ${n} contas. ${['suspenso','bloqueado','expirado'].includes(st) ? 'Resolver alertas' : 'Ver assinaturas'}`}
+                      className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl px-3 text-left text-sm transition hover:bg-green-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: COR_STATUS[st] || '#9ca3af' }} />
+                      <span className="flex-1 font-semibold capitalize text-gray-700">{st}</span>
+                      <span className="tabular-nums font-extrabold text-gray-900">{n}</span>
+                      <span className="w-10 text-right text-xs tabular-nums text-gray-400">{totalContas ? ((n / totalContas) * 100).toFixed(0) : 0}%</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
 
