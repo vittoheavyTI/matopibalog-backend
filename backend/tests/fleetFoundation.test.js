@@ -344,7 +344,7 @@ test('fleet embeds specify explicit FK to avoid PostgREST ambiguity', () => {
 
 test('fleet.delete is elevated: admin and fleet manager only in baseline', () => {
   const { TEMPLATE_BASELINE_ALLOW, TEMPLATE_KEYS } = require('../services/permissions/permissionRegistry');
-  assert.equal(PERMISSION_BY_KEY['fleet.delete'].governance, true);
+  assert.equal(PERMISSION_BY_KEY['fleet.delete'].scoped, true);
   assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR].includes('fleet.delete'));
   assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GERENTE_FROTA].includes('fleet.delete'));
   assert.ok(!TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.OPERADOR].includes('fleet.delete'));

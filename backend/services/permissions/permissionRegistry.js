@@ -50,7 +50,7 @@ const PERMISSIONS = Object.freeze([
 
   // ── USERS ─────────────────────────────────────────────────────────────────
   { key: 'users.view', category: CATEGORIES.users, label: 'Ver usuários', scoped: false, legacyMenuKey: 'usuarios' },
-  { key: 'users.manage', category: CATEGORIES.users, label: 'Criar/editar/desativar usuários', scoped: false, governance: true },
+  { key: 'users.manage', category: CATEGORIES.users, label: 'Criar/editar/desativar usuários', scoped: false },
 
   // ── PERMISSIONS (templates/overrides) ──────────────────────────────────────
   { key: 'permissions.manage', category: CATEGORIES.permissions, label: 'Gerenciar perfis e permissões', scoped: false, governance: true },
