@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import api from '../api';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
+import { CentralPendencias } from '../components/CentralPendencias';
 import { usePermissions } from '../hooks/usePermissions';
 
 type Asset = {
@@ -727,7 +728,7 @@ export const Frota: React.FC = () => {
         </section>
       )}
 
-      <section aria-labelledby="pendencias-frota" className="rounded-lg border border-gray-200 bg-white p-4">
+      <section id="secao-pendencias-frota" aria-labelledby="pendencias-frota" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-4">
         <div className="flex items-center justify-between gap-3">
           <h2 id="pendencias-frota" className="text-lg font-bold text-gray-900">Pendências</h2>
           <AlertTriangle className={overview.attention.length ? 'text-amber-600' : 'text-green-600'} size={20} aria-hidden="true" />
@@ -1243,6 +1244,14 @@ export const Frota: React.FC = () => {
         </div>
       )}
 
+      <CentralPendencias
+        canManage={canManage}
+        refreshKey={overview.attention.reduce((total, item) => total + item.count, 0)}
+        onResolver={(code) => {
+          setPendenciaAberta(code);
+          window.requestAnimationFrame(() => document.getElementById('secao-pendencias-frota')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        }}
+      />
       <ArquivoPreviewModal arquivo={arquivoPreview} onClose={() => setArquivoPreview(null)} />
     </div>
   );

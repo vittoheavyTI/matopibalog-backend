@@ -1,0 +1,224 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, X } from 'lucide-react';
+import api from '../api';
+
+// Central de Pendências: card flutuante discreto com contador e painel com
+// todas as pendências juntas (hoje as da Frota), sem bloquear o trabalho.
+// Resolver continua no fluxo de origem (onResolver leva até ele); aqui o
+// operador assume, agenda a resolução ou adia com motivo, com SLA visível.
+
+export type Pendencia = {
+  key: string;
+  source: string;
+  code: string;
+  entity_id: string;
+  titulo: string;
+  detalhe: string;
+  prioridade: 'alta' | 'media' | 'baixa';
+  status: 'aberta' | 'agendada' | 'adiada';
+  sla_due_at?: string | null;
+  sla_vencido?: boolean;
+  responsible_name?: string | null;
+  scheduled_for?: string | null;
+  snoozed_until?: string | null;
+  snooze_reason?: string | null;
+};
+
+type Periodo = 'hoje' | 'semana' | 'mes' | 'todas';
+
+const prioridadeLabel: Record<Pendencia['prioridade'], string> = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+const prioridadeClass: Record<Pendencia['prioridade'], string> = {
+  alta: 'bg-red-100 text-red-800',
+  media: 'bg-amber-100 text-amber-800',
+  baixa: 'bg-gray-100 text-gray-700',
+};
+
+const fmtData = (iso?: string | null) => {
+  if (!iso) return '-';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+
+const dentroDoPeriodo = (item: Pendencia, periodo: Periodo, agora: Date) => {
+  if (periodo === 'todas') return true;
+  if (!item.sla_due_at) return periodo === 'mes';
+  const dias = periodo === 'hoje' ? 0 : periodo === 'semana' ? 7 : 30;
+  const limite = new Date(agora);
+  limite.setHours(23, 59, 59, 999);
+  limite.setDate(limite.getDate() + dias);
+  return new Date(item.sla_due_at).getTime() <= limite.getTime();
+};
+
+export const CentralPendencias: React.FC<{
+  canManage: boolean;
+  onResolver: (code: string) => void;
+  refreshKey?: number;
+}> = ({ canManage, onResolver, refreshKey = 0 }) => {
+  const [aberto, setAberto] = useState(false);
+  const [items, setItems] = useState<Pendencia[]>([]);
+  const [stateAvailable, setStateAvailable] = useState(true);
+  const [periodo, setPeriodo] = useState<Periodo>('semana');
+  const [prioridade, setPrioridade] = useState('');
+  const [erro, setErro] = useState('');
+  const [salvando, setSalvando] = useState('');
+  const [form, setForm] = useState<Record<string, { quando: string; motivo: string }>>({});
+
+  const carregar = useCallback(async () => {
+    try {
+      const { data } = await api.get('/fleet/pendencias');
+      setItems(data?.items || []);
+      setStateAvailable(data?.state_available !== false);
+      setErro('');
+    } catch {
+      setErro('Não foi possível carregar as pendências agora.');
+    }
+  }, []);
+
+  useEffect(() => { void carregar(); }, [carregar, refreshKey]);
+
+  const abertas = items.filter((i) => i.status === 'aberta').length;
+  const vencidas = items.filter((i) => i.sla_vencido).length;
+  const visiveis = useMemo(() => {
+    const agora = new Date();
+    return items.filter((i) => dentroDoPeriodo(i, periodo, agora)
+      && (!prioridade || i.prioridade === prioridade));
+  }, [items, periodo, prioridade]);
+
+  const agir = async (item: Pendencia, body: Record<string, unknown>) => {
+    setSalvando(item.key);
+    setErro('');
+    try {
+      await api.patch(`/fleet/pendencias/${encodeURIComponent(item.key)}`, body);
+      await carregar();
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setErro(message || 'Não foi possível atualizar a pendência.');
+    } finally {
+      setSalvando('');
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        aria-label={`Abrir central de pendências, ${abertas} abertas`}
+        className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gray-900 px-4 py-3 text-sm font-bold text-white shadow-lg hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+      >
+        <ClipboardList size={18} aria-hidden="true" />
+        Pendências
+        <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${vencidas ? 'bg-red-600 text-white' : 'bg-amber-400 text-gray-900'}`}>{abertas}</span>
+      </button>
+
+      {aberto && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" role="dialog" aria-modal="true" aria-labelledby="central-pendencias-titulo"
+          onClick={(event) => { if (event.target === event.currentTarget) setAberto(false); }}>
+          <section className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
+            <header className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3">
+              <div>
+                <h2 id="central-pendencias-titulo" className="text-lg font-bold text-gray-900">Central de Pendências</h2>
+                <p className="text-sm text-gray-500">{abertas} aberta(s){vencidas ? ` · ${vencidas} com SLA vencido` : ''}. Resolva, agende ou adie sem sair do trabalho.</p>
+              </div>
+              <button type="button" onClick={() => setAberto(false)} aria-label="Fechar central de pendências"
+                className="rounded-lg border border-gray-300 p-2 text-gray-700 hover:bg-gray-50">
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
+              {(['hoje', 'semana', 'mes', 'todas'] as Periodo[]).map((p) => (
+                <button key={p} type="button" onClick={() => setPeriodo(p)} aria-pressed={periodo === p}
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ${periodo === p ? 'bg-green-700 text-white' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+                  {p === 'hoje' ? 'Hoje' : p === 'semana' ? 'Semana' : p === 'mes' ? 'Mês' : 'Todas'}
+                </button>
+              ))}
+              <label className="ml-auto text-xs font-medium text-gray-600">Prioridade
+                <select value={prioridade} onChange={(event) => setPrioridade(event.target.value)}
+                  className="ml-2 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm">
+                  <option value="">Todas</option>
+                  <option value="alta">Alta</option>
+                  <option value="media">Média</option>
+                  <option value="baixa">Baixa</option>
+                </select>
+              </label>
+            </div>
+
+            {erro && <div role="alert" className="mx-4 mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{erro}</div>}
+            {!stateAvailable && (
+              <div className="mx-4 mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Assumir, agendar e adiar ficam disponíveis após a migration 090 em produção.
+              </div>
+            )}
+
+            <ul className="flex-1 divide-y divide-gray-100 overflow-y-auto px-4">
+              {visiveis.length === 0 && (
+                <li className="flex items-center gap-2 py-6 text-sm font-semibold text-green-800">
+                  <CheckCircle2 size={18} aria-hidden="true" /> Nenhuma pendência neste período.
+                </li>
+              )}
+              {visiveis.map((item) => {
+                const f = form[item.key] || { quando: '', motivo: '' };
+                const setF = (patch: Partial<typeof f>) => setForm({ ...form, [item.key]: { ...f, ...patch } });
+                return (
+                  <li key={item.key} className="py-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-bold text-gray-900">{item.titulo}</p>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${prioridadeClass[item.prioridade]}`}>{prioridadeLabel[item.prioridade]}</span>
+                    </div>
+                    <p className="text-sm text-gray-600">{item.detalhe}</p>
+                    <p className={`mt-1 flex items-center gap-1 text-xs font-semibold ${item.sla_vencido ? 'text-red-700' : 'text-gray-500'}`}>
+                      {item.sla_vencido && <AlertTriangle size={14} aria-hidden="true" />}
+                      SLA até {fmtData(item.sla_due_at)}{item.sla_vencido ? ' · vencido' : ''}
+                      {item.responsible_name ? ` · Responsável: ${item.responsible_name}` : ' · Sem responsável'}
+                    </p>
+                    {item.status === 'adiada' && (
+                      <p className="mt-1 text-xs text-amber-800">Adiada até {fmtData(item.snoozed_until)}{item.snooze_reason ? ` · Motivo: ${item.snooze_reason}` : ''}</p>
+                    )}
+                    {item.status === 'agendada' && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-gray-600"><CalendarClock size={14} aria-hidden="true" /> Resolução agendada para {fmtData(item.scheduled_for)}</p>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => { setAberto(false); onResolver(item.code); }}
+                        className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-800">Resolver</button>
+                      {canManage && stateAvailable && (
+                        <>
+                          <button type="button" disabled={salvando === item.key} onClick={() => agir(item, { action: 'assume' })}
+                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Assumir</button>
+                          {item.status !== 'aberta' && (
+                            <button type="button" disabled={salvando === item.key} onClick={() => agir(item, { action: 'resume' })}
+                              className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Retomar</button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {canManage && stateAvailable && (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                        <label className="text-xs font-medium text-gray-600">Quando
+                          <input type="datetime-local" aria-label={`Data e hora para ${item.titulo}`} value={f.quando}
+                            onChange={(event) => setF({ quando: event.target.value })}
+                            className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                        </label>
+                        <button type="button" disabled={salvando === item.key || !f.quando}
+                          onClick={() => agir(item, { action: 'schedule', scheduled_for: f.quando })}
+                          className="self-end rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Agendar resolução</button>
+                        <button type="button" disabled={salvando === item.key || !f.quando || !f.motivo.trim()}
+                          onClick={() => agir(item, { action: 'snooze', snoozed_until: f.quando, reason: f.motivo })}
+                          className="self-end rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Adiar</button>
+                        <label className="text-xs font-medium text-gray-600 sm:col-span-3">Motivo do adiamento
+                          <input value={f.motivo} onChange={(event) => setF({ motivo: event.target.value })}
+                            placeholder="Ex.: aguardando retorno da oficina"
+                            className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
+                        </label>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+      )}
+    </>
+  );
+};
