@@ -186,7 +186,7 @@ class _AddAbastecimentoScreenState extends State<AddAbastecimentoScreen> {
     try {
       final connectivity = await Connectivity().checkConnectivity();
 
-      if (connectivity != ConnectivityResult.none) {
+      if (!connectivity.contains(ConnectivityResult.none)) {
         Map<String, dynamic> result;
         if (_image != null) {
           result = await ApiService.createMovementWithPhoto('abastecimentos', fieldsStr, _image!.path);
