@@ -1091,7 +1091,7 @@ export const Relatorios: React.FC = () => {
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                         {card('Faturamento realizado', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
                         {card('Gastos', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                        {card('Resultado', resultado, { acao: 'Selecionar viagens do período', onClick: () => selecionar(idsRealizadas), { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resultado >= 0 ? 'text-green-700' : 'text-red-700' })}
+                        {card('Resultado', resultado, { acao: 'Selecionar viagens do período', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resultado >= 0 ? 'text-green-700' : 'text-red-700' })}
                         {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
                       </div>
                     );
@@ -1120,7 +1120,7 @@ export const Relatorios: React.FC = () => {
                             <p className="text-[10px] font-bold text-gray-400 uppercase mb-2 tracking-widest">Vinculados</p>
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                               {card('Receita realizada', tfVinc, { acao: 'Selecionar viagens de vinculados', onClick: () => selecionar(idsVinculados) })}
-                              {card('Comissões', comVinc, { acao: 'Selecionar viagens de vinculados', onClick: () => selecionar(idsVinculados), { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
+                              {card('Comissões', comVinc, { acao: 'Selecionar viagens de vinculados', onClick: () => selecionar(idsVinculados), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
                               {card('Despesas', gVinc, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
                             </div>
                           </div>
@@ -1131,7 +1131,7 @@ export const Relatorios: React.FC = () => {
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                               {card('Faturamento realizado', tfAut, { acao: 'Selecionar viagens de autônomos', onClick: () => selecionar(idsAutonomos) })}
                               {card('Gastos', gAut, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                              {card('Resultado', resAut, { acao: 'Selecionar viagens de autônomos', onClick: () => selecionar(idsAutonomos), { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resAut >= 0 ? 'text-green-700' : 'text-red-700' })}
+                              {card('Resultado', resAut, { acao: 'Selecionar viagens de autônomos', onClick: () => selecionar(idsAutonomos), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resAut >= 0 ? 'text-green-700' : 'text-red-700' })}
                             </div>
                           </div>
                         )}
@@ -1150,7 +1150,7 @@ export const Relatorios: React.FC = () => {
                   return (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                       {card('Receita realizada', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
-                      {card('Comissões', comissaoVinc, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), { box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
+                      {card('Comissões', comissaoVinc, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
                       {card('Despesas', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
                       {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
                     </div>
