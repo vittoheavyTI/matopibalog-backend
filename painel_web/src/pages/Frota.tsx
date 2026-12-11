@@ -332,7 +332,7 @@ export const Frota: React.FC = () => {
         }));
         setMotoristas(lista);
       })
-      .catch(() => setMotoristas([]));
+      .catch((error) => { setMotoristas([]); setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível carregar os motoristas.') }); });
   }, []);
 
   useEffect(() => {
@@ -574,7 +574,7 @@ export const Frota: React.FC = () => {
         </div>
       </section>
 
-      {!loading && !hasFleetData && (
+      {!loading && !erro && !hasFleetData && (
         <section className="rounded-lg border border-dashed border-green-300 bg-green-50 p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
@@ -583,7 +583,7 @@ export const Frota: React.FC = () => {
             </div>
             {canManage && (
               <button onClick={() => setPanel('asset')} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
-                <Plus size={16} /> Comecar pela frota
+                <Plus size={16} /> Começar pela frota
               </button>
             )}
           </div>

@@ -91,3 +91,13 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   (ex.: `veiculo`, `manutencao`, `relatorio`, `configuracao`, `nao foi
   possivel`) nos textos visíveis vizinhos e corrigir os casos inequívocos,
   listando o escopo no PR.
+
+## 7. Auditoria de produção ao fechar página
+
+- **Ao concluir implementações em cada página, auditar e investigar possíveis
+  erros em produção antes de fechar a frente** — abrir a página, verificar
+  mensagens de erro, estados vazios indevidos, filtros e ações principais, e
+  corrigir os erros encontrados no mesmo ciclo, sem deixar passar.
+- Erro de carregamento não deve ser mascarado por empty-state nem engolido
+  silenciosamente: a falha precisa ficar visível e ser investigada até a
+  causa raiz (log/endpoint), com evidência registrada no PR.

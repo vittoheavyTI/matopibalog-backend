@@ -79,4 +79,13 @@ describe('Frota operacional', () => {
     expect(screen.getByText('Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.')).toBeInTheDocument();
     expect(screen.queryByText('Cadastrar ativo')).not.toBeInTheDocument();
   });
+  test('erro no overview nao mostra empty state', async () => {
+    mockApi.get.mockImplementation((url: string) => {
+      if (url === '/fleet/overview') return Promise.reject(new Error('Erro ao processar frota.'));
+      return Promise.resolve({ data: [] });
+    });
+    render(<Frota />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Cadastre o primeiro ativo')).not.toBeInTheDocument();
+  });
 });

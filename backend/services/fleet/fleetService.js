@@ -376,7 +376,7 @@ async function listCompositions(supabase, { empresaId, operationalScope = null }
   requireEmpresa(empresaId);
   let q = supabase
     .from('vehicle_compositions')
-    .select('*, vehicle_composition_members(*)')
+    .select('*, vehicle_composition_members:vehicle_composition_members!veh_comp_members_comp_empresa_fk(*)')
     .eq('empresa_id', empresaId);
   q = applyOperationalScope(q, operationalScope).order('created_at', { ascending: false });
   const { data, error } = await q;
@@ -547,7 +547,7 @@ async function listActiveFreightAssignments(supabase, { empresaId, assetIds = nu
 
 async function listTires(supabase, { empresaId, query = {}, operationalScope = null }) {
   requireEmpresa(empresaId);
-  let q = supabase.from('tires').select('*, tire_installations(*), tire_events(*)').eq('empresa_id', empresaId).order('created_at', { ascending: false });
+  let q = supabase.from('tires').select('*, tire_installations:tire_installations!tire_inst_tire_empresa_fk(*), tire_events:tire_events!tire_events_tire_empresa_fk(*)').eq('empresa_id', empresaId).order('created_at', { ascending: false });
   if (query.status) q = q.eq('status', query.status);
   const search = sanitizeSearchFilter(query.q);
   if (search) q = q.or(`fire_number.ilike.%${search}%,brand.ilike.%${search}%,model.ilike.%${search}%,size.ilike.%${search}%`);
@@ -851,7 +851,7 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
   const [driverAssignments, freightAssignments, tires, maintenance, documents, odometers] = await Promise.all([
     listActiveDriverAssignments(supabase, { empresaId, assetIds, compositionIds }),
     listActiveFreightAssignments(supabase, { empresaId, assetIds, compositionIds }),
-    listTires(supabase, { empresaId, query, operationalScope }),
+    listTires(supabase, { empresaId, operationalScope }),
     listMaintenanceEvents(supabase, { empresaId, operationalScope }),
     listDocuments(supabase, { empresaId, operationalScope }),
     listOdometerEvents(supabase, { empresaId, operationalScope }),
@@ -923,7 +923,7 @@ async function getAssetDetail(supabase, { empresaId, assetId, operationalScope =
   ensureUnitAccess(operationalScope, asset.unidade_operacional_id);
   const { data: memberships, error: membershipError } = await supabase
     .from('vehicle_composition_members')
-    .select('*, vehicle_compositions(*)')
+    .select('*, vehicle_compositions:vehicle_compositions!veh_comp_members_comp_empresa_fk(*)')
     .eq('empresa_id', empresaId)
     .eq('asset_id', assetId)
     .order('created_at', { ascending: false });
@@ -961,7 +961,7 @@ async function getCompositionDetail(supabase, { empresaId, compositionId, operat
   ensureUnitAccess(operationalScope, composition.unidade_operacional_id);
   const { data: members, error } = await supabase
     .from('vehicle_composition_members')
-    .select('*, fleet_assets(*)')
+    .select('*, fleet_assets:fleet_assets!veh_comp_members_asset_empresa_fk(*)')
     .eq('empresa_id', empresaId)
     .eq('composition_id', compositionId)
     .order('position_order', { ascending: true });
