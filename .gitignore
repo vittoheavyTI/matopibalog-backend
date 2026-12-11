@@ -16,3 +16,5 @@ scripts/
 Thumbs.db
 app_android/android/*.hprof
 painel_web/test-results/
+# Build do painel: gerado pelo workflow do GitHub Pages, nunca versionar
+painel_web/dist/
