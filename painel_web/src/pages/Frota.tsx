@@ -633,11 +633,11 @@ export const Frota: React.FC = () => {
         <h2 id="resumo-frota" className="mb-2 text-sm font-bold uppercase text-gray-500">Resumo Operacional</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
           {metricCards.map(([key, label, Icon]) => (
-            <div key={key} className="rounded-lg border border-gray-200 bg-white p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-                <Icon size={16} aria-hidden="true" /> {label}
+            <div key={key} className="flex h-full flex-col rounded-lg border border-gray-200 bg-white p-4">
+              <div className="flex min-h-8 items-start gap-2 text-xs font-semibold text-gray-500">
+                <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0" /> <span>{label}</span>
               </div>
-              <p className="mt-2 text-2xl font-bold text-gray-900">{overview.summary[key]}</p>
+              <p className="mt-auto pt-2 text-2xl font-bold text-gray-900">{overview.summary[key]}</p>
             </div>
           ))}
         </div>

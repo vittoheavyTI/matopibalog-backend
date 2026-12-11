@@ -60,6 +60,13 @@ describe('Frota operacional', () => {
 
     expect(screen.getByRole('heading', { name: 'Frota' })).toBeInTheDocument();
     expect(screen.getByText('Ativos operando')).toBeInTheDocument();
+    // Números alinhados: título reserva duas linhas e valor fica no rodapé do card.
+    for (const label of ['Ativos operando', 'Disponíveis', 'Documentos em atenção']) {
+      const title = screen.getByText(label).parentElement;
+      expect(title).toHaveClass('min-h-8');
+      expect(title?.parentElement).toHaveClass('flex', 'h-full', 'flex-col');
+      expect(title?.nextElementSibling).toHaveClass('mt-auto');
+    }
     expect(screen.getAllByText('Manutenções abertas').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Manutenções agendadas').length).toBeGreaterThan(0);
     expect(screen.getByText(/OS: OS-1/)).toBeInTheDocument();
