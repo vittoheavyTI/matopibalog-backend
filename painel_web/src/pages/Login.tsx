@@ -6,6 +6,7 @@ import api from '../api';
 import { consumirMotivoSessao } from '../utils/sessionReason';
 import { mensagemErro } from '../utils/mensagemErro';
 import { Truck, Eye, EyeOff } from 'lucide-react';
+import { Spinner } from '../components/Spinner';
 
 const LOGIN_TEMPLATES = [
   {
@@ -206,7 +207,6 @@ export const Login: React.FC = () => {
   return (
     <>
       <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         .login-card { animation: fadeIn 0.2s ease-out; }
         .modal-overlay { animation: fadeIn 0.15s ease-out; }
@@ -226,7 +226,19 @@ export const Login: React.FC = () => {
         boxSizing: 'border-box',
       }}>
         {configLoading ? (
-          <div style={{ width: '100%', maxWidth: '380px', minHeight: '400px' }} />
+          <div
+            role="status"
+            aria-label="Carregando página de login"
+            style={{ width: '100%', maxWidth: '380px', minHeight: '400px', margin: '0 auto', backgroundColor: '#ffffff', borderRadius: '1rem', padding: '2rem', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', color: '#185428' }}
+          >
+            <Spinner size={36} label="Carregando página de login" />
+            <span style={{ fontSize: '14px', fontWeight: 600, color: '#57503f' }}>Carregando…</span>
+            <span aria-hidden="true" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <span style={{ height: '44px', borderRadius: '10px', backgroundColor: '#ede9df' }} />
+              <span style={{ height: '44px', borderRadius: '10px', backgroundColor: '#ede9df' }} />
+              <span style={{ height: '48px', borderRadius: '10px', backgroundColor: '#d9ecd9' }} />
+            </span>
+          </div>
         ) : (
           <div className="login-card" style={{
             backgroundColor: `color-mix(in srgb, ${tmpl.cardBackground} ${config.cardOpacity}%, transparent)`,
@@ -435,9 +447,7 @@ export const Login: React.FC = () => {
                   gap: '8px',
                 }}
               >
-                {loadingLocal && (
-                  <span style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.7s linear infinite', display: 'inline-block' }} />
-                )}
+                {loadingLocal && <Spinner size={16} label="Entrando" />}
                 {loadingLocal ? 'Entrando...' : 'Entrar'}
               </button>
 
@@ -532,8 +542,9 @@ export const Login: React.FC = () => {
                   <button
                     type="submit"
                     disabled={forgotLoading}
-                    style={{ width: '100%', height: '44px', background: forgotLoading ? '#9ca3af' : '#185428', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '600', fontSize: '14px', cursor: forgotLoading ? 'not-allowed' : 'pointer' }}
+                    style={{ width: '100%', height: '44px', background: forgotLoading ? '#9ca3af' : '#185428', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '600', fontSize: '14px', cursor: forgotLoading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                   >
+                    {forgotLoading && <Spinner size={16} label="Enviando" />}
                     {forgotLoading ? 'Enviando...' : 'Enviar instruções'}
                   </button>
                 </>
