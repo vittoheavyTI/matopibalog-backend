@@ -1,0 +1,72 @@
+# Tokens visuais da plataforma — redesign sem "cara de IA"
+
+Macrofrente de redesign da plataforma (painel web). A sidebar aprovada não
+deve parecer uma peça moderna colada num conjunto genérico: esta frente fecha
+a linguagem visual do restante — tokens, tipografia, cards, botões, tabelas,
+formulários e cabeçalhos — começando por Dashboard e Frota, e o app do
+motorista adota o mesmo sistema depois (plataforma primeiro, app depois).
+
+## Princípios
+
+- **Padrões familiares primeiro (Lei de Jakob):** navegação, voltar, busca e
+  ícones nos lugares consagrados. Modernizar não pode custar reaprendizado
+  do operador/motorista.
+- **Cor comunica estado, não enfeita:** verde da marca para ação/ativo,
+  âmbar para atenção, vermelho para erro/vencido. Nada de arco-íris por item.
+- **Público operacional:** transportadora, fazenda com frota própria e
+  motorista autônomo, inclusive baixa familiaridade digital. Contraste,
+  legibilidade e alvo de toque vencem efeito decorativo.
+- **Geometria determinística:** altura reservada de título, baseline de
+  número, slot fixo de ícone e grade adaptativa por largura real do conteúdo,
+  com sidebar aberta ou recolhida e em qualquer dispositivo.
+
+## Tokens (fonte: `painel_web/src/index.css`, `@theme` do Tailwind 4)
+
+| Papel | Token | Valor |
+| --- | --- | --- |
+| Fundo da tela | `gray-50` | `#f6f4ef` (claro quente) |
+| Superfície/card | branco sobre `gray-50`, borda `gray-200` | `#ddd6c6` |
+| Texto principal | `gray-900` | `#1c1a14` |
+| Texto secundário | `gray-500/600` | `#716855` / `#57503f` |
+| Ação primária/ativo | `green-700` (hover `green-800`) | `#185428` |
+| Superfície escura (sidebar) | `emerald-800` | `#103b34` |
+| Link/informação | `blue-*` remapeado p/ petróleo | `#2a554e` (`blue-600`) |
+| Raio card/botão/campo | `rounded-lg` | `0.625rem` |
+| Sombra | `shadow-sm` card, `shadow-lg` modal | tons quentes, sem azul |
+| Tipografia | pilha do sistema (CSP `font-src 'self'`) | números tabulares |
+
+As escalas `gray/green/blue/emerald` do Tailwind são remapeadas para os
+tokens acima: as telas existentes (Dashboard, Frota e demais) adotam o
+padrão sem reescrever classes e sem tocar em lógica, rota ou permissão.
+
+## Regras de aplicação
+
+- **Cards:** fundo branco, borda `gray-200`, `rounded-lg`, `shadow-sm`;
+  contador/pendência sempre clicável e levando à resolução.
+- **Botões:** primário `green-700` com texto branco; secundário branco com
+  borda `gray-300`; destrutivo só com confirmação, permissão elevada e
+  auditoria. Alvo mínimo de 44px no painel.
+- **Tabelas:** cabeçalho maiúsculo pequeno em `gray-500`, números tabulares,
+  linha divisória `gray-100/200`.
+- **Formulários:** borda `gray-300`, foco verde da marca com anel suave,
+  rótulo sempre visível (nunca só placeholder).
+- **Cabeçalhos de tela:** título firme com `letter-spacing` contido, subtítulo
+  em `gray-500` dizendo o que a tela resolve.
+- **Foco de teclado:** contorno único `green-600`, visível em qualquer tela.
+- **Movimento:** curto e funcional; `prefers-reduced-motion` respeitado.
+
+## Validação
+
+- Checks do PR verdes no head exato (frontend/build e Playwright SEC-1).
+- Conferência visual em produção após o merge: Dashboard e Frota, sidebar
+  aberta e recolhida, largura larga e estreita. Teste de classe não é
+  evidência visual; a sidebar só é julgada junto do conjunto redesenhado.
+
+## Próximos passos da macrofrente
+
+1. Aplicar o mesmo padrão tela a tela (Gerenciamento de Fretes, Torre de
+   Controle, Relatórios, Usuários, Configurações), auditando cada elemento
+   interativo e a ortografia pt-BR dos textos tocados.
+2. Remover resíduo de template (`painel_web/src/App.css`, hoje sem uso).
+3. App do motorista: menu inferior flutuante de 3–5 destinos herdando estes
+   tokens, ícones monocromáticos e estados.
