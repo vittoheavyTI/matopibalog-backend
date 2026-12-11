@@ -15,7 +15,7 @@ type Resumo = { abertas: number; slaVencido: number; vencemSemana: number; agend
 
 const vazio: Resumo = { abertas: 0, slaVencido: 0, vencemSemana: 0, agendadasAdiadas: 0 };
 
-export const PendenciasDashboardCards: React.FC<{ onAbrir: (periodo: PeriodoPendencias) => void }> = ({ onAbrir }) => {
+export const PendenciasDashboardCards: React.FC<{ onAbrir: (periodo: PeriodoPendencias) => void; refreshKey?: number }> = ({ onAbrir, refreshKey = 0 }) => {
   const { can } = usePermissions();
   const podeVer = can('fleet.view');
   const [resumo, setResumo] = useState<Resumo>(vazio);
@@ -38,7 +38,7 @@ export const PendenciasDashboardCards: React.FC<{ onAbrir: (periodo: PeriodoPend
       setCarregou(true);
     }).catch(() => { if (ativo) setCarregou(true); });
     return () => { ativo = false; };
-  }, [podeVer]);
+  }, [podeVer, refreshKey]);
 
   if (!podeVer) return null;
 

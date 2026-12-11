@@ -82,6 +82,7 @@ export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const [abrirCentral, setAbrirCentral] = useState<{ n: number; periodo: PeriodoPendencias }>({ n: 0, periodo: 'semana' });
+  const [pendenciasRefresh, setPendenciasRefresh] = useState(0);
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
   const [motoristasEmViagem, setMotoristasEmViagem] = useState<any[]>([]);
@@ -529,12 +530,13 @@ export const Dashboard: React.FC = () => {
           superfície SaaS dedicada de super-admin, não no dashboard operacional. */}
 
       {!selectedMot && (
-        <PendenciasDashboardCards onAbrir={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))} />
+        <PendenciasDashboardCards refreshKey={pendenciasRefresh} onAbrir={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))} />
       )}
       {can('fleet.view') && (
         <CentralPendencias
           canManage={can('fleet.manage')}
           abrirSignal={abrirCentral}
+          onAtualizar={() => setPendenciasRefresh((atual) => atual + 1)}
           onResolver={(code) => navigate(`/frota?pendencia=${encodeURIComponent(code)}`)}
         />
       )}

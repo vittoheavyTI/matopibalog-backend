@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PendenciasDashboardCards } from './PendenciasDashboardCards';
 
 vi.mock('../api', () => ({ default: { get: vi.fn() } }));
@@ -59,6 +59,18 @@ describe('Cards de pendências do Dashboard', () => {
     expect(onAbrir).toHaveBeenCalledWith('hoje');
     fireEvent.click(screen.getByRole('button', { name: /Agendadas ou adiadas: 1/ }));
     expect(onAbrir).toHaveBeenCalledWith('mes');
+  });
+
+  test('refreshKey recarrega os contadores após assumir/adiar na central', async () => {
+    const { rerender } = render(<PendenciasDashboardCards onAbrir={vi.fn()} refreshKey={0} />);
+    expect(await screen.findByRole('button', { name: /Pendências abertas: 2/ })).toBeInTheDocument();
+    mockApi.get.mockResolvedValue({
+      data: { items: [item({ status: 'adiada', sla_due_at: new Date(agora + 20 * 86400000).toISOString() })] },
+    });
+    rerender(<PendenciasDashboardCards onAbrir={vi.fn()} refreshKey={1} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Pendências abertas: 0/ })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Agendadas ou adiadas: 1/ })).toBeInTheDocument();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
   });
 
   test('sem fleet.view não renderiza nem busca', () => {

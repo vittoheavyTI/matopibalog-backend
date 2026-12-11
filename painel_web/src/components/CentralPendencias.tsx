@@ -33,6 +33,14 @@ const prioridadeClass: Record<Pendencia['prioridade'], string> = {
   baixa: 'bg-gray-100 text-gray-700',
 };
 
+// datetime-local é horário de parede do operador (ex.: 09:00 em -03). Enviar
+// cru fazia o backend (UTC) gravar 09:00Z e a tela exibir 06:00. Converter
+// para ISO com o fuso do navegador preserva o horário escolhido.
+export const paraIsoLocal = (valor: string) => {
+  const date = new Date(valor);
+  return Number.isNaN(date.getTime()) ? valor : date.toISOString();
+};
+
 const fmtData = (iso?: string | null) => {
   if (!iso) return '-';
   const date = new Date(iso);
@@ -54,13 +62,15 @@ export const CentralPendencias: React.FC<{
   onResolver: (code: string) => void;
   refreshKey?: number;
   abrirSignal?: { n: number; periodo: Periodo };
-}> = ({ canManage, onResolver, refreshKey = 0, abrirSignal }) => {
+  onAtualizar?: () => void;
+}> = ({ canManage, onResolver, refreshKey = 0, abrirSignal, onAtualizar }) => {
   const [aberto, setAberto] = useState(false);
   const [items, setItems] = useState<Pendencia[]>([]);
   const [stateAvailable, setStateAvailable] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>('semana');
   const [prioridade, setPrioridade] = useState('');
   const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState('');
   const [salvando, setSalvando] = useState('');
   const [form, setForm] = useState<Record<string, { quando: string; motivo: string }>>({});
 
@@ -76,6 +86,19 @@ export const CentralPendencias: React.FC<{
   }, []);
 
   useEffect(() => { void carregar(); }, [carregar, refreshKey]);
+
+  useEffect(() => {
+    if (!aberto) return undefined;
+    const aoTeclar = (event: KeyboardEvent) => { if (event.key === 'Escape') setAberto(false); };
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
+  }, [aberto]);
+
+  useEffect(() => {
+    if (!sucesso) return undefined;
+    const timer = window.setTimeout(() => setSucesso(''), 3500);
+    return () => window.clearTimeout(timer);
+  }, [sucesso]);
 
   useEffect(() => {
     if (abrirSignal && abrirSignal.n > 0) {
@@ -96,9 +119,18 @@ export const CentralPendencias: React.FC<{
   const agir = async (item: Pendencia, body: Record<string, unknown>) => {
     setSalvando(item.key);
     setErro('');
+    setSucesso('');
     try {
       await api.patch(`/fleet/pendencias/${encodeURIComponent(item.key)}`, body);
       await carregar();
+      const mensagens: Record<string, string> = {
+        assume: 'Pendência assumida.',
+        schedule: 'Resolução agendada.',
+        snooze: 'Pendência adiada.',
+        resume: 'Pendência retomada.',
+      };
+      setSucesso(mensagens[String(body.action)] || 'Pendência atualizada.');
+      onAtualizar?.();
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setErro(message || 'Não foi possível atualizar a pendência.');
@@ -153,6 +185,7 @@ export const CentralPendencias: React.FC<{
               </label>
             </div>
 
+            {sucesso && <div role="status" className="mx-4 mt-3 rounded-lg border border-green-100 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">{sucesso}</div>}
             {erro && <div role="alert" className="mx-4 mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{erro}</div>}
             {!stateAvailable && (
               <div className="mx-4 mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -209,10 +242,10 @@ export const CentralPendencias: React.FC<{
                             className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
                         </label>
                         <button type="button" disabled={salvando === item.key || !f.quando}
-                          onClick={() => agir(item, { action: 'schedule', scheduled_for: f.quando })}
+                          onClick={() => agir(item, { action: 'schedule', scheduled_for: paraIsoLocal(f.quando) })}
                           className="self-end rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Agendar resolução</button>
                         <button type="button" disabled={salvando === item.key || !f.quando || !f.motivo.trim()}
-                          onClick={() => agir(item, { action: 'snooze', snoozed_until: f.quando, reason: f.motivo })}
+                          onClick={() => agir(item, { action: 'snooze', snoozed_until: paraIsoLocal(f.quando), reason: f.motivo })}
                           className="self-end rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Adiar</button>
                         <label className="text-xs font-medium text-gray-600 sm:col-span-3">Motivo do adiamento
                           <input value={f.motivo} onChange={(event) => setF({ motivo: event.target.value })}
