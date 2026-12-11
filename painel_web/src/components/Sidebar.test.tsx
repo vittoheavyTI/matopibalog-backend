@@ -175,8 +175,11 @@ describe('Sidebar glass aprovada', () => {
     const dashboard = screen.getByRole('link', { name: /Dashboard/ });
     expect(dashboard.className).toContain('rounded-full');
     expect(dashboard.className).toContain(CLASSE_ATIVA);
+    // Botão Recolher do rodapé saiu: quem recolhe/fixa é o alfinete no canto.
+    expect(screen.queryByText('Recolher')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Recolher menu' }));
-    expect(screen.getByRole('button', { name: 'Expandir menu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fixar menu aberto' })).toBeInTheDocument();
+    expect(localStorage.getItem('matopibalog_sidebar_recolhida')).toBe('1');
     expect(screen.getByTitle('Dashboard').getAttribute('href')).toBe('/');
   });
 });

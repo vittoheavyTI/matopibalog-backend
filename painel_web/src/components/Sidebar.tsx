@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, ChevronLeft, ChevronRight, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Route as RouteIcon } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Route as RouteIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -11,7 +11,7 @@ const readLocalStorage = (key: string) => (typeof window !== 'undefined' ? local
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
-  const [collapsed, setCollapsed] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
+  const [collapsed, setCollapsed] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 || readLocalStorage('matopibalog_sidebar_recolhida') === '1' : false));
   const [isNarrow, setIsNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [logoBase64, setLogoBase64] = useState<string | null>(() => readLocalStorage('matopibalog_logo'));
   const [logoScale, setLogoScale] = useState<number>(() => Number(readLocalStorage('matopibalog_logo_scale') || 100));
@@ -307,20 +307,38 @@ export const Sidebar: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          margin: 12,
+          margin: 10,
+          position: 'relative',
           borderRadius: 34,
-          border: '1px solid rgba(255,255,255,0.75)',
-          background: 'linear-gradient(165deg, rgba(255,255,255,0.72), rgba(238,246,238,0.58) 55%, rgba(255,255,255,0.66))',
+          border: '1px solid var(--tema-borda, rgba(255,255,255,0.75))',
+          background: 'linear-gradient(165deg, color-mix(in srgb, var(--tema-menu, #eef5ee) 78%, transparent), color-mix(in srgb, var(--tema-menu, #eef5ee) 58%, transparent) 55%, color-mix(in srgb, var(--tema-card, #ffffff) 66%, transparent))',
           boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,0.8)',
           backdropFilter: 'blur(18px) saturate(1.15)',
           WebkitBackdropFilter: 'blur(18px) saturate(1.15)',
-          color: '#1c2b22',
-          width: compact ? 88 : 272,
+          color: 'var(--tema-texto, #1c2b22)',
+          width: compact ? 72 : 232,
           transition: 'width 0.3s ease',
         }}
       >
+        {/* Alfinete no canto: recolhe o menu ou fixa aberto (substitui o
+            botão Recolher do rodapé, removido a pedido de Jordão). */}
+        <button
+          type="button"
+          onClick={() => {
+            const proximo = !collapsed;
+            setCollapsed(proximo);
+            try { localStorage.setItem('matopibalog_sidebar_recolhida', proximo ? '1' : '0'); } catch { /* noop */ }
+          }}
+          aria-pressed={!compact}
+          aria-label={compact ? 'Fixar menu aberto' : 'Recolher menu'}
+          title={compact ? 'Fixar menu aberto' : 'Recolher menu'}
+          className="absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center rounded-full text-gray-500 outline-none transition-colors hover:bg-white/70 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-green-600/60"
+        >
+          {compact ? <Pin size={18} aria-hidden="true" /> : <PinOff size={18} aria-hidden="true" />}
+        </button>
+
         {/* Logo fixo no topo */}
-        <div style={{ flexShrink: 0, padding: compact ? '16px 10px 12px' : '20px 18px 14px', borderBottom: '1px solid rgba(24,84,40,0.11)' }}>
+        <div style={{ flexShrink: 0, padding: compact ? '52px 10px 12px' : '20px 52px 14px 16px', borderBottom: '1px solid rgba(24,84,40,0.11)' }}>
           <div
             className={`relative group ${!logoBase64 && user?.is_super_admin ? 'cursor-pointer' : ''}`}
             onClick={() => { if (!logoBase64 && user?.is_super_admin) fileInputRef.current?.click(); }}
@@ -407,16 +425,6 @@ export const Sidebar: React.FC = () => {
           </nav>
         </div>
 
-        {/* Footer fixo */}
-        <div style={{ flexShrink: 0, padding: compact ? '10px' : '12px 14px', borderTop: '1px solid rgba(24,84,40,0.11)' }}>
-          <button
-            onClick={() => setCollapsed(!collapsed)}
-            className="flex min-h-11 w-full items-center justify-center rounded-full p-2 text-gray-500 outline-none transition-colors hover:bg-white/60 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-green-600/60" aria-label={compact ? 'Expandir menu' : 'Recolher menu'} title={compact ? 'Expandir menu' : undefined}
-          >
-            {compact ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
-            {!compact && <span className="ml-2 text-sm">Recolher</span>}
-          </button>
-        </div>
       </div>
 
       {/* Modal de edição de logo */}

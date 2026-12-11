@@ -76,6 +76,17 @@
   --linha-verde: rgb(24 84 40 / 0.11);
   --tinta: #1c2b22;
 
+  /* Tema personalizável (Edição da Interface): valores padrão da direção
+     clara; aplicarTema() sobrescreve em tempo de execução por navegador. */
+  --tema-fundo: #f6f4ef;
+  --tema-menu: #eef5ee;
+  --tema-card: #ffffff;
+  --tema-texto: #1c2b22;
+  --tema-texto-suave: #57503f;
+  --tema-acento: #1f6630;
+  --tema-botao: #185428;
+  --tema-borda: #ddd6c6;
+
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.375rem;
@@ -88,7 +99,7 @@
 
 @layer base {
   body {
-    background-color: var(--color-gray-50);
+    background-color: var(--tema-fundo, var(--color-gray-50));
     /* Curvas de nível sutis: identidade agro sem bloco sólido nem ruído. */
     background-image:
       radial-gradient(ellipse 90% 55% at 85% -10%, rgb(127 176 105 / 0.14), transparent 60%),
