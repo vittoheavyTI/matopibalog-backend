@@ -680,6 +680,28 @@ async function createMaintenanceEvent(supabase, { empresaId, user, body, operati
   return data;
 }
 
+async function updateMaintenanceEvent(supabase, { empresaId, user, id, body, operationalScope = null }) {
+  requireEmpresa(empresaId);
+  const current = await requireByEmpresa(supabase, 'maintenance_events', empresaId, id, 'maintenance');
+  const asset = await requireByEmpresa(supabase, 'fleet_assets', empresaId, current.asset_id, 'asset');
+  ensureUnitAccess(operationalScope, asset.unidade_operacional_id);
+  // Cancelamento continua exigindo fleet.delete (rota /cancel); aqui só fluxo operacional.
+  const status = enumValue(body?.status, ['open', 'scheduled', 'completed'], 'status', current.status);
+  const payload = { status, updated_by: actorId(user), updated_at: new Date().toISOString() };
+  if (body?.scheduled_at !== undefined) payload.scheduled_at = dateText(body.scheduled_at);
+  if (status === 'scheduled' && !(payload.scheduled_at || current.scheduled_at)) {
+    throw new FleetError(422, 'Informe a data e a hora do agendamento.', 'missing_scheduled_at');
+  }
+  if (status === 'completed') {
+    payload.completed_at = dateText(body?.completed_at) || new Date().toISOString();
+  }
+  if (body?.notes !== undefined) payload.notes = text(body.notes);
+  const { data, error } = await supabase.from('maintenance_events')
+    .update(payload).eq('empresa_id', empresaId).eq('id', current.id).select('*').single();
+  throwDatabaseError(error);
+  return data;
+}
+
 async function listDocuments(supabase, { empresaId, assetId = null, operationalScope = null }) {
   requireEmpresa(empresaId);
   let q = supabase.from('asset_documents').select('*').eq('empresa_id', empresaId).order('created_at', { ascending: false });
@@ -1103,6 +1125,7 @@ module.exports = {
   createTireEvent,
   listMaintenanceEvents,
   createMaintenanceEvent,
+  updateMaintenanceEvent,
   listDocuments,
   createAssetDocument,
   uploadAssetDocument,

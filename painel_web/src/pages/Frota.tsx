@@ -298,6 +298,8 @@ export const Frota: React.FC = () => {
   const [odometerForm, setOdometerForm] = useState({ asset_id: '', reading_km: '', event_type: 'manual' });
   const [memberForm, setMemberForm] = useState({ asset_id: '', member_role: 'trailer' });
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [pendenciaAberta, setPendenciaAberta] = useState<string | null>(null);
+  const [agendamento, setAgendamento] = useState<Record<string, string>>({});
 
   const assetById = useMemo(() => {
     const map = new Map<string, Asset>();
@@ -576,6 +578,53 @@ export const Frota: React.FC = () => {
     void runMutation(action, 'Registro cancelado/arquivado com histórico preservado.');
   };
 
+  const irParaFormulario = (destino: string) => {
+    setPanel(destino);
+    window.requestAnimationFrame(() => cadastroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const concluirManutencao = (item: Maintenance) => {
+    if (!window.confirm('Concluir esta manutenção? O registro será mantido para relatório e auditoria.')) return;
+    void runMutation(async () => {
+      await api.patch(`/fleet/maintenance/${item.id}`, { status: 'completed' });
+    }, 'Manutenção concluída.');
+  };
+
+  const agendarManutencao = (item: Maintenance) => {
+    const quando = agendamento[item.id];
+    if (!quando) { setToast({ kind: 'error', text: 'Escolha a data e a hora do agendamento.' }); return; }
+    void runMutation(async () => {
+      await api.patch(`/fleet/maintenance/${item.id}`, { status: 'scheduled', scheduled_at: quando });
+    }, 'Manutenção agendada.');
+  };
+
+  // Itens de cada pendência, derivados do mesmo overview que gera os contadores.
+  const itensPendencia = (code: string) => {
+    const emComposicao = new Set(overview.compositions.flatMap((c) => (c.vehicle_composition_members || []).filter((m) => !m.valid_until).map((m) => m.asset_id)));
+    const ativosComMotorista = new Set(overview.driver_assignments.filter((a) => a.asset_id).map((a) => a.asset_id));
+    const composicoesComMotorista = new Set(overview.driver_assignments.filter((a) => a.composition_id).map((a) => a.composition_id));
+    const hoje = new Date();
+    const vencimento = (doc: FleetDocument) => (doc.expires_at ? new Date(`${doc.expires_at}T00:00:00`).getTime() - hoje.getTime() : null);
+    switch (code) {
+      case 'assets_without_assignment':
+        return overview.assets.filter((a) => a.status === 'active' && !emComposicao.has(a.id) && !ativosComMotorista.has(a.id))
+          .map((asset) => ({ id: asset.id, titulo: assetLabel(asset), detalhe: `${assetTypeLabel[asset.asset_type] || asset.asset_type} · ${statusLabel[asset.status] || asset.status} · sem composição e sem motorista`, asset }));
+      case 'compositions_without_driver':
+        return overview.compositions.filter((c) => c.status === 'active' && !composicoesComMotorista.has(c.id))
+          .map((composition) => ({ id: composition.id, titulo: composition.code, detalhe: `${(composition.vehicle_composition_members || []).filter((m) => !m.valid_until).length} ativo(s) vinculados · sem motorista ativo`, composition }));
+      case 'maintenance_open':
+      case 'maintenance_scheduled':
+        return overview.maintenance.filter((m) => m.status === (code === 'maintenance_open' ? 'open' : 'scheduled'))
+          .map((maintenance) => ({ id: maintenance.id, titulo: `${maintenanceCategoryLabel[maintenance.category] || maintenance.category}${maintenance.work_order ? ` · OS ${maintenance.work_order}` : ''}`, detalhe: `${assetLabel(assetById.get(maintenance.asset_id))} · ${statusLabel[maintenance.status] || maintenance.status}${maintenance.scheduled_at ? ` · agendada para ${shortDate(maintenance.scheduled_at)}` : ''}${maintenance.supplier ? ` · ${maintenance.supplier}` : ''}`, maintenance }));
+      case 'documents_expired':
+      case 'documents_expiring':
+        return overview.documents.filter((doc) => { const diff = vencimento(doc); return diff !== null && (code === 'documents_expired' ? diff < 0 : diff >= 0 && diff <= 1000 * 60 * 60 * 24 * 30); })
+          .map((documento) => ({ id: documento.id, titulo: documento.nome_documento || documento.nome_arquivo || documento.document_type, detalhe: `${assetLabel(assetById.get(documento.asset_id))} · ${documento.document_type} · vencimento ${shortDate(documento.expires_at)}`, documento }));
+      default:
+        return [];
+    }
+  };
+
   const hasFleetData = overview.assets.length > 0 || overview.compositions.length > 0 || overview.tires.length > 0 || overview.maintenance.length > 0;
 
   return (
@@ -675,16 +724,79 @@ export const Frota: React.FC = () => {
           <h2 id="pendencias-frota" className="text-lg font-bold text-gray-900">Pendências</h2>
           <AlertTriangle className={overview.attention.length ? 'text-amber-600' : 'text-green-600'} size={20} aria-hidden="true" />
         </div>
+        <p className="mt-1 text-sm text-gray-500">Toque em uma pendência para ver os itens afetados e resolver direto daqui.</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           {overview.attention.length === 0 ? (
             <div className="rounded-lg border border-green-100 bg-green-50 px-3 py-3 text-sm font-semibold text-green-800">Nenhuma exceção operacional ativa.</div>
           ) : overview.attention.map((item) => (
-            <div key={item.code} className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-3">
-              <p className="text-sm font-bold text-amber-900">{item.label}</p>
-              <p className="text-2xl font-bold text-amber-700">{item.count}</p>
-            </div>
+            <button
+              key={item.code}
+              type="button"
+              aria-expanded={pendenciaAberta === item.code}
+              aria-controls={`pendencia-${item.code}`}
+              onClick={() => setPendenciaAberta(pendenciaAberta === item.code ? null : item.code)}
+              className={`rounded-lg border px-3 py-3 text-left transition hover:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${pendenciaAberta === item.code ? 'border-amber-400 bg-amber-100' : 'border-amber-100 bg-amber-50'}`}
+            >
+              <span className="block text-sm font-bold text-amber-900">{item.label}</span>
+              <span className="block text-2xl font-bold text-amber-700">{item.count}</span>
+              <span className="mt-1 block text-xs font-semibold text-amber-800">{pendenciaAberta === item.code ? 'Fechar itens' : 'Ver itens e resolver'} {pendenciaAberta === item.code ? '▴' : '▾'}</span>
+            </button>
           ))}
         </div>
+        {overview.attention.filter((item) => item.code === pendenciaAberta).map((item) => (
+          <div key={item.code} id={`pendencia-${item.code}`} className="mt-3 rounded-lg border border-amber-200 bg-white">
+            <h3 className="border-b border-amber-100 px-4 py-3 text-sm font-bold text-gray-900">{item.label} ({item.count})</h3>
+            <ul className="divide-y divide-gray-100">
+              {itensPendencia(item.code).length === 0 && (
+                <li className="px-4 py-3 text-sm text-gray-500">Nenhum item detalhado disponível no momento. Atualize a página para conferir.</li>
+              )}
+              {itensPendencia(item.code).map((registro) => (
+                <li key={registro.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <p className="font-bold text-gray-900">{registro.titulo}</p>
+                    <p className="text-sm text-gray-600">{registro.detalhe}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {'asset' in registro && registro.asset && (
+                      <>
+                        {canManage && <button type="button" onClick={() => { setDriverForm({ driver_id: '', target_type: 'asset', target_id: registro.asset!.id }); irParaFormulario('driver'); }} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">Atribuir motorista</button>}
+                        {canManage && <button type="button" onClick={() => { setCompositionForm({ code: '', name: '', asset_id: registro.asset!.id, member_role: 'primary_power' }); irParaFormulario('composition'); }} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Montar composição</button>}
+                        <button type="button" onClick={() => abrirAtivo(registro.asset!.id)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver ativo</button>
+                      </>
+                    )}
+                    {'composition' in registro && registro.composition && (
+                      <>
+                        {canManage && <button type="button" onClick={() => { setDriverForm({ driver_id: '', target_type: 'composition', target_id: registro.composition!.id }); irParaFormulario('driver'); }} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">Atribuir motorista</button>}
+                        <button type="button" onClick={() => abrirComposicao(registro.composition!.id)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver composição</button>
+                      </>
+                    )}
+                    {'maintenance' in registro && registro.maintenance && (
+                      <>
+                        <button type="button" onClick={() => abrirAtivo(registro.maintenance!.asset_id)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver ativo</button>
+                        {canManage && (
+                          <>
+                            <label className="text-xs font-medium text-gray-600">Agendar para
+                              <input type="datetime-local" aria-label={`Data e hora para agendar ${registro.titulo}`} value={agendamento[registro.maintenance.id] || ''} onChange={(event) => setAgendamento({ ...agendamento, [registro.maintenance!.id]: event.target.value })} className="ml-2 rounded-lg border border-gray-300 px-2 py-2 text-sm" />
+                            </label>
+                            <button type="button" disabled={saving} onClick={() => agendarManutencao(registro.maintenance!)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">{registro.maintenance.status === 'scheduled' ? 'Reagendar' : 'Agendar'}</button>
+                            <button type="button" disabled={saving} onClick={() => concluirManutencao(registro.maintenance!)} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">Concluir</button>
+                          </>
+                        )}
+                      </>
+                    )}
+                    {'documento' in registro && registro.documento && (
+                      <>
+                        <button type="button" onClick={() => visualizarDocumento(registro.documento!)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver documento</button>
+                        <button type="button" onClick={() => abrirAtivo(registro.documento!.asset_id)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver ativo</button>
+                        {canManage && <button type="button" onClick={() => { setDocumentForm({ asset_id: registro.documento!.asset_id, document_type: registro.documento!.document_type, nome_documento: registro.documento!.nome_documento || '', descricao: '', expires_at: '', file: null }); irParaFormulario('document'); }} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">Substituir documento</button>}
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </section>
 
       {canManage && (

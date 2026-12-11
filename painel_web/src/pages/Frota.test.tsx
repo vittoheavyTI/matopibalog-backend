@@ -153,4 +153,47 @@ describe('Frota operacional', () => {
     expect(await screen.findByLabelText('Ativo para adicionar à composição')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Remover membro/ })).toBeInTheDocument();
   });
+
+  test('pendencias sao clicaveis, listam itens e resolvem manutencao e documento', async () => {
+    const apiMock = api as unknown as { patch: ReturnType<typeof vi.fn> };
+    apiMock.patch.mockResolvedValue({ data: {} });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const dados = {
+      ...overview,
+      attention: [
+        { code: 'assets_without_assignment', label: 'Ativos sem composição ou motorista', count: 1 },
+        { code: 'maintenance_open', label: 'Manutenções abertas', count: 1 },
+        { code: 'documents_expired', label: 'Documentos vencidos', count: 1 },
+      ],
+      compositions: [],
+      driver_assignments: [],
+      documents: [{ id: 'doc-1', asset_id: 'asset-1', document_type: 'CRLV', nome_documento: 'CRLV 2026', storage_path: 'x', status: 'active', expires_at: '2020-01-01' }],
+    };
+    mockApi.get.mockImplementation((url: string) => {
+      if (url === '/fleet/overview') return Promise.resolve({ data: dados });
+      if (url === '/admin/motoristas') return Promise.resolve({ data: [{ id: 'driver-1', usuarios: { nome: 'Ana Motorista' } }] });
+      return Promise.resolve({ data: { events: [] } });
+    });
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Frota />);
+
+    const cardManutencao = await screen.findByRole('button', { name: /Manutenções abertas/ });
+    expect(cardManutencao).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(cardManutencao);
+    expect(cardManutencao).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByText(/Óleo · OS OS-1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir' }));
+    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/fleet/maintenance/mnt-1', { status: 'completed' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Documentos vencidos/ }));
+    expect(await screen.findByText('CRLV 2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Substituir documento' }));
+    expect(await screen.findByDisplayValue('CRLV')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ativos sem composição ou motorista/ }));
+    // 'Montar composição'/'Atribuir motorista' também são abas do formulário: a ação da pendência vem antes das abas no DOM.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Montar composição' })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Atribuir motorista' })[0]);
+    await waitFor(() => expect((screen.getByRole('option', { name: 'Ativo isolado' }) as HTMLOptionElement).selected).toBe(true));
+  });
 });

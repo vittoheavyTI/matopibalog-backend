@@ -67,6 +67,7 @@ router.post('/tires/:id/events', requirePermission('fleet.manage'), controller.c
 
 router.get('/maintenance', requirePermission('fleet.view'), controller.listarManutencoes);
 router.post('/maintenance', requirePermission('fleet.manage'), controller.criarManutencao);
+router.patch('/maintenance/:id', requirePermission('fleet.manage'), controller.atualizarManutencao);
 router.patch('/maintenance/:id/cancel', requirePermission('fleet.delete'), controller.cancelarManutencao);
 
 router.get('/odometer-events', requirePermission('fleet.view'), controller.listarOdometros);
