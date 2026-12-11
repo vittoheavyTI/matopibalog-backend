@@ -40,7 +40,7 @@ void main() {
       final shell = _ler('lib/screens/app_shell.dart');
 
       expect(shell.contains('_onboardLocationPermissionIfNeeded'), isTrue);
-      expect(shell.contains('nao sera necessario autorizar de novo para cada frete'), isTrue);
+      expect(shell.contains('não será necessário autorizar de novo para cada frete'), isTrue);
       expect(shell.contains('requestPermissionFromOnboarding'), isTrue);
     });
   });

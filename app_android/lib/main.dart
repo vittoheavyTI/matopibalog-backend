@@ -12,6 +12,7 @@ import 'screens/termos_pendentes_screen.dart';
 import 'services/offline_sync.dart';
 import 'services/push_service.dart';
 import 'services/location_tracking_service.dart';
+import 'theme/app_tokens.dart';
 import 'widgets/app_update_gate.dart';
 import 'config.dart';
 
@@ -60,30 +61,6 @@ void main() async {
   );
 }
 
-// Tipografia central com fontes maiores para legibilidade — pensado em
-// motoristas com baixa visão de perto. Sem cor (o ColorScheme aplica onSurface),
-// só tamanhos/pesos; entradas não citadas caem no default do Material 3.
-const TextTheme _appTextTheme = TextTheme(
-  titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-  titleMedium: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-  bodyLarge: TextStyle(fontSize: 17),
-  bodyMedium: TextStyle(fontSize: 15),
-  bodySmall: TextStyle(fontSize: 13),
-  labelLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-);
-
-// Botão primário maior e mais alto (toque/leitura mais fáceis). Compartilhado
-// pelos temas claro e escuro — a cor vem do ColorScheme/tema.
-final ElevatedButtonThemeData _elevatedButtonTheme = ElevatedButtonThemeData(
-  style: ElevatedButton.styleFrom(
-    backgroundColor: const Color(0xFF1B5E20),
-    foregroundColor: Colors.white,
-    minimumSize: const Size(0, 52),
-    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  ),
-);
-
 class MatopibaLogApp extends StatelessWidget {
   const MatopibaLogApp({super.key});
 
@@ -95,100 +72,10 @@ class MatopibaLogApp extends StatelessWidget {
           : 'Matopiba Log',
       navigatorKey: rootNavigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: const ColorScheme(
-          brightness: Brightness.light,
-          primary: Color(0xFF1B5E20),
-          onPrimary: Colors.white,
-          secondary: Color(0xFF827717),
-          onSecondary: Colors.white,
-          error: Color(0xFFB00020),
-          onError: Colors.white,
-          surface: Colors.white,
-          onSurface: Colors.black,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF3F4F6),
-        textTheme: _appTextTheme,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF1B5E20),
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
-        elevatedButtonTheme: _elevatedButtonTheme,
-        // Links/botões de texto legíveis no claro: verde da marca (bom contraste
-        // sobre fundo claro) e fonte maior.
-        textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(
-            foregroundColor: const Color(0xFF1B5E20),
-            textStyle:
-                const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          elevation: 4,
-        ),
-        snackBarTheme: const SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Color(0xFF1B5E20),
-          contentTextStyle: TextStyle(color: Colors.white),
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: const ColorScheme(
-          brightness: Brightness.dark,
-          primary: Color(0xFF1B5E20),
-          onPrimary: Colors.white,
-          secondary: Color(0xFF827717),
-          onSecondary: Colors.white,
-          error: Color(0xFFCF6679),
-          onError: Colors.black,
-          surface: Color(0xFF1E1E1E),
-          onSurface: Colors.white,
-        ),
-        scaffoldBackgroundColor: const Color(0xFF121212),
-        textTheme: _appTextTheme,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF1B5E20),
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
-        elevatedButtonTheme: _elevatedButtonTheme,
-        // No escuro o verde da marca fica ilegível sobre o fundo quase-preto.
-        // Links/botões de texto (ex.: "Ver histórico completo") ficam BRANCOS.
-        textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            textStyle:
-                const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          elevation: 4,
-        ),
-        snackBarTheme: const SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Color(0xFF1B5E20),
-          contentTextStyle: TextStyle(color: Colors.white),
-        ),
-      ),
+      // Tokens herdados da plataforma (lib/theme/app_tokens.dart):
+      // fundo claro quente, verde-petróleo, acento verde da marca.
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
       themeMode: context.watch<ThemeProvider>().themeMode,
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();

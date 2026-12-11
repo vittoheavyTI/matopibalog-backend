@@ -8,6 +8,8 @@ import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
 import '../services/push_service.dart';
+import '../theme/app_tokens.dart';
+import '../widgets/menu_inferior_flutuante.dart';
 import '../widgets/seletor_frete.dart';
 import 'home_screen.dart';
 import 'historico_screen.dart';
@@ -21,6 +23,10 @@ import 'notificacoes_screen.dart';
 import 'minhas_faturas_screen.dart';
 import 'dispatch_ofertas_screen.dart';
 
+/// Casca do app do motorista: menu inferior flutuante com 4 destinos
+/// (Início, Histórico, Avisos, Mais) e ação central "Novo", herdando os
+/// tokens da plataforma. "Mais" abre o drawer com os demais destinos —
+/// nada foi removido, só reorganizado no padrão familiar.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -29,8 +35,17 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _naoLidas = 0;
   bool _verificouOnboardingLocalizacao = false;
+
+  /// Aba ativa do menu inferior: 0 Início, 1 Histórico, 2 Avisos.
+  int _aba = 0;
+
+  /// Abas já abertas: Histórico/Avisos só nascem no primeiro toque
+  /// (sem chamadas de rede nem registro de tela antes da hora) e depois
+  /// mantêm o estado ao trocar de aba.
+  final Set<int> _abasVisitadas = {0};
 
   @override
   void initState() {
@@ -40,7 +55,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onboardLocationPermissionIfNeeded();
     });
-    // Ao receber um push em primeiro plano, atualiza o badge do sino E os dados
+    // Ao receber um push em primeiro plano, atualiza o badge E os dados
     // da tela (Últimos Fretes/Lançamentos) sem o usuário precisar recarregar.
     PushService.onPushRecebido = _onEventoNotificacao;
   }
@@ -59,14 +74,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Ao voltar do segundo plano, o push pode ter chegado enquanto o app estava
     // oculto (contador e dados mexidos no servidor). Recarrega badge + dados sem
-    // exigir que o usuário abra o sino ou puxe a lista.
+    // exigir que o usuário abra os avisos ou puxe a lista.
     if (state == AppLifecycleState.resumed) {
       _onEventoNotificacao();
     }
   }
 
   /// Reação a um evento de notificação (push em foreground ou volta do 2º plano):
-  /// atualiza o badge do sino e recarrega os dados financeiros. `loadData` mantém
+  /// atualiza o badge e recarrega os dados financeiros. `loadData` mantém
   /// o conteúdo atual visível (o spinner central só aparece na 1ª carga), então
   /// o refresh é silencioso. Não gera loop: loadData não dispara notificação.
   void _onEventoNotificacao() {
@@ -74,11 +89,36 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (mounted) context.read<FinanceProvider>().loadData();
   }
 
-  /// Busca o contador remoto de não lidas para o badge do sino.
+  /// Busca o contador remoto de não lidas para o badge de Avisos.
   /// Só atualiza o estado se ainda montado; falhas retornam 0 (sem badge falso).
   Future<void> _carregarContador() async {
     final count = await ApiService.contarNotificacoesNaoLidas();
     if (mounted) setState(() => _naoLidas = count);
+  }
+
+  void _selecionarAba(int aba) {
+    if (aba == _aba) return;
+    setState(() {
+      _aba = aba;
+      _abasVisitadas.add(aba);
+    });
+    // Ao sair de Avisos o motorista pode ter marcado itens como lidos;
+    // ao entrar, o badge precisa refletir o servidor.
+    _carregarContador();
+  }
+
+  void _onDestino(DestinoApp destino) {
+    AppLogger.action('menu_nav', params: {'destino': destino.name});
+    switch (destino) {
+      case DestinoApp.inicio:
+        _selecionarAba(0);
+      case DestinoApp.historico:
+        _selecionarAba(1);
+      case DestinoApp.avisos:
+        _selecionarAba(2);
+      case DestinoApp.mais:
+        _scaffoldKey.currentState?.openDrawer();
+    }
   }
 
   Future<void> _onboardLocationPermissionIfNeeded() async {
@@ -91,15 +131,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Permitir localizacao da viagem'),
+        title: const Text('Permitir localização da viagem'),
         content: const Text(
-          'O Matopiba Log usa localizacao precisa somente durante viagens em andamento. '
-          'Depois de conceder, nao sera necessario autorizar de novo para cada frete.',
+          'O Matopiba Log usa localização precisa somente durante viagens em andamento. '
+          'Depois de conceder, não será necessário autorizar de novo para cada frete.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Agora nao'),
+            child: const Text('Agora não'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -118,51 +158,43 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (result == LocationTrackingStartResult.deniedForever ||
         result == LocationTrackingStartResult.approximateOnly) {
       final msg = result == LocationTrackingStartResult.approximateOnly
-          ? 'A operacao exige localizacao precisa. Ajuste a permissao nas configuracoes.'
-          : 'Permissao bloqueada. Abra as configuracoes para permitir a localizacao.';
+          ? 'A operação exige localização precisa. Ajuste a permissão nas configurações.'
+          : 'Permissão bloqueada. Abra as configurações para permitir a localização.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
-  /// Abre a tela de notificações e, ao voltar, recarrega o contador
-  /// (o usuário pode ter marcado itens como lidos lá dentro).
-  Future<void> _abrirNotificacoes() async {
-    AppLogger.action('menu_nav', params: {'destino': 'notificacoes'});
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const NotificacoesScreen()),
-    );
-    if (mounted) _carregarContador();
-  }
-
-  Future<void> _navegarPara(BuildContext context, Widget tela) async {
-    Navigator.of(context).pop();
+  /// Abre uma tela empilhada (voltar previsível) e recarrega os dados se
+  /// ela sinalizou alteração (pop(context, true)).
+  Future<void> _abrirTela(Widget tela) async {
     final alterou = await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => tela));
-    // Só recarrega se a tela sinalizou alteração (pop(context, true)).
-    // Perfil/Histórico/Notificações não alteram dados → não disparam reload.
     if (alterou == true && context.mounted) {
       context.read<FinanceProvider>().loadData();
     }
+  }
+
+  /// Navegação a partir do drawer ("Mais"): fecha o drawer e abre a tela.
+  Future<void> _navegarPara(BuildContext context, Widget tela) async {
+    Navigator.of(context).pop();
+    await _abrirTela(tela);
   }
 
   /// Abre uma tela de lançamento (Despesa/Abastecimento/Vale) garantindo que o
   /// frete ativo já esteja resolvido. Usa o helper compartilhado SeletorFrete
   /// para lidar com 0/1/2+ fretes ativos, igual à Home.
   Future<void> _novoLancamentoComFrete(
-    BuildContext context,
     Widget Function(String? freteId) builder,
   ) async {
     final finance = context.read<FinanceProvider>();
-    Navigator.of(context).pop(); // fecha o drawer
     // Recarrega dados se o frete ativo ainda não foi carregado
     if (finance.fretesAtivos.isEmpty) {
       await finance.loadData();
     }
-    if (!context.mounted) return;
+    if (!mounted) return;
     final freteId = await SeletorFrete.resolver(
       context,
       finance.fretesAtivos,
-      // Drawer já foi fechado acima; navega direto (sem o pop inicial de _navegarPara).
       onIniciarFrete: () async {
         final criou = await Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const AddFreteScreen()),
@@ -170,10 +202,95 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (criou == true && context.mounted) finance.loadData();
       },
     );
-    if (freteId == null || !context.mounted) return;
-    final alterou = await Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => builder(freteId)));
-    if (alterou == true && context.mounted) finance.loadData();
+    if (freteId == null || !mounted) return;
+    await _abrirTela(builder(freteId));
+  }
+
+  /// Ação central "Novo": folha inferior com os lançamentos, respeitando
+  /// permissão, plano bloqueado e perfil (vale só para vinculado).
+  Future<void> _abrirNovo() async {
+    final auth = context.read<AuthProvider>();
+    final finance = context.read<FinanceProvider>();
+    final podeFrete = Config.canCreateFreight &&
+        !finance.planoBloqueado &&
+        auth.can('freight.create');
+    final podeLancamento = !finance.planoBloqueado;
+
+    final escolha = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Novo lançamento',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.local_shipping_outlined),
+              title: const Text('Novo Frete'),
+              enabled: podeFrete,
+              onTap: podeFrete
+                  ? () => Navigator.pop(context, 'add_frete')
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.receipt_outlined),
+              title: const Text('Nova Despesa'),
+              enabled: podeLancamento,
+              onTap: podeLancamento
+                  ? () => Navigator.pop(context, 'add_despesa')
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.local_gas_station_outlined),
+              title: const Text('Novo Abastecimento'),
+              enabled: podeLancamento,
+              onTap: podeLancamento
+                  ? () => Navigator.pop(context, 'add_abastecimento')
+                  : null,
+            ),
+            // Vale: oculto para autônomo (ele é proprietário, não faz sentido pedir vale)
+            if (!auth.isAutonomo)
+              ListTile(
+                leading: const Icon(Icons.payments_outlined),
+                title: const Text('Novo Vale'),
+                enabled: podeLancamento,
+                onTap: podeLancamento
+                    ? () => Navigator.pop(context, 'add_vale')
+                    : null,
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+
+    if (escolha == null || !mounted) return;
+    AppLogger.action('menu_nav', params: {'destino': escolha});
+    switch (escolha) {
+      case 'add_frete':
+        await _abrirTela(const AddFreteScreen());
+      case 'add_despesa':
+        await _novoLancamentoComFrete(
+            (freteId) => AddDespesaScreen(freteId: freteId));
+      case 'add_abastecimento':
+        await _novoLancamentoComFrete(
+            (freteId) => AddAbastecimentoScreen(freteId: freteId));
+      case 'add_vale':
+        await _novoLancamentoComFrete(
+            (freteId) => AddValeScreen(freteId: freteId));
+    }
   }
 
   @override
@@ -183,206 +300,244 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inicial = auth.nome.isNotEmpty ? auth.nome[0].toUpperCase() : 'M';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(auth.nome),
-        actions: [
-          IconButton(
-            tooltip: 'Notificações',
-            onPressed: _abrirNotificacoes,
-            // Sino maior e mais visível (pedido de UX). O AppBar é sempre verde,
-            // então o ícone branco tem bom contraste no tema claro e no escuro.
-            iconSize: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            icon: Badge(
-              isLabelVisible: _naoLidas > 0,
-              backgroundColor: const Color(0xFFD32F2F),
-              textColor: Colors.white,
-              label: Text(
-                _naoLidas > 99 ? '99+' : '$_naoLidas',
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+    // Voltar do sistema fora do Início retorna ao Início (padrão familiar),
+    // sem fechar o app nem perder o estado das abas.
+    return PopScope(
+      canPop: _aba == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selecionarAba(0);
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        // Histórico e Avisos têm barra própria; no Início, a barra do shell.
+        appBar: _aba == 0
+            ? AppBar(
+                title: Text(auth.nome),
+                actions: [
+                  IconButton(
+                    tooltip: 'Notificações',
+                    onPressed: () => _onDestino(DestinoApp.avisos),
+                    iconSize: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    icon: Badge(
+                      isLabelVisible: _naoLidas > 0,
+                      backgroundColor: AppTokens.erro,
+                      textColor: Colors.white,
+                      label: Text(
+                        _naoLidas > 99 ? '99+' : '$_naoLidas',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      child: const Icon(Icons.notifications),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              )
+            : null,
+        drawer: Drawer(
+          child: Column(
+            children: [
+              UserAccountsDrawerHeader(
+                decoration:
+                    const BoxDecoration(color: AppTokens.superficieEscura),
+                accountName: Text(auth.nome,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                accountEmail: const Text('Matopiba Log'),
+                currentAccountPicture: CircleAvatar(
+                  backgroundColor: AppTokens.primario,
+                  backgroundImage: auth.fotoUrl.isNotEmpty
+                      ? NetworkImage(auth.fotoUrl)
+                      : null,
+                  child: auth.fotoUrl.isEmpty
+                      ? Text(inicial,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 22))
+                      : null,
+                ),
               ),
-              child: const Icon(Icons.notifications),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      drawer: Drawer(
-        child: Column(
-          children: [
-            UserAccountsDrawerHeader(
-              decoration: const BoxDecoration(color: Color(0xFF1B5E20)),
-              accountName: Text(auth.nome,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              accountEmail: const Text('Matopiba Log'),
-              currentAccountPicture: CircleAvatar(
-                backgroundColor: const Color(0xFF827717),
-                backgroundImage:
-                    auth.fotoUrl.isNotEmpty ? NetworkImage(auth.fotoUrl) : null,
-                child: auth.fotoUrl.isEmpty
-                    ? Text(inicial,
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 22))
-                    : null,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.home_outlined),
-              title: const Text('Início'),
-              onTap: () {
-                AppLogger.action('menu_nav', params: {'destino': 'inicio'});
-                Navigator.of(context).pop();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.local_shipping_outlined),
-              title: const Text('Novo Frete'),
-              enabled: Config.canCreateFreight &&
-                  !finance.planoBloqueado &&
-                  auth.can('freight.create'),
-              onTap: !Config.canCreateFreight ||
-                      finance.planoBloqueado ||
-                      !auth.can('freight.create')
-                  ? null
-                  : () {
-                      AppLogger.action('menu_nav',
-                          params: {'destino': 'add_frete'});
-                      _navegarPara(context, const AddFreteScreen());
-                    },
-            ),
-            ListTile(
-              leading: const Icon(Icons.receipt_outlined),
-              title: const Text('Nova Despesa'),
-              enabled: !finance.planoBloqueado,
-              onTap: finance.planoBloqueado
-                  ? null
-                  : () {
-                      AppLogger.action('menu_nav',
-                          params: {'destino': 'add_despesa'});
-                      _novoLancamentoComFrete(context,
-                          (freteId) => AddDespesaScreen(freteId: freteId));
-                    },
-            ),
-            ListTile(
-              leading: const Icon(Icons.local_gas_station_outlined),
-              title: const Text('Novo Abastecimento'),
-              enabled: !finance.planoBloqueado,
-              onTap: finance.planoBloqueado
-                  ? null
-                  : () {
-                      AppLogger.action('menu_nav',
-                          params: {'destino': 'add_abastecimento'});
-                      _novoLancamentoComFrete(
-                          context,
-                          (freteId) =>
-                              AddAbastecimentoScreen(freteId: freteId));
-                    },
-            ),
-            // Vale: oculto para autônomo (ele é proprietário, não faz sentido pedir vale)
-            if (!auth.isAutonomo)
               ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('Novo Vale'),
+                leading: const Icon(Icons.home_outlined),
+                title: const Text('Início'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _onDestino(DestinoApp.inicio);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('Novo Frete'),
+                enabled: Config.canCreateFreight &&
+                    !finance.planoBloqueado &&
+                    auth.can('freight.create'),
+                onTap: !Config.canCreateFreight ||
+                        finance.planoBloqueado ||
+                        !auth.can('freight.create')
+                    ? null
+                    : () {
+                        AppLogger.action('menu_nav',
+                            params: {'destino': 'add_frete'});
+                        _navegarPara(context, const AddFreteScreen());
+                      },
+              ),
+              ListTile(
+                leading: const Icon(Icons.receipt_outlined),
+                title: const Text('Nova Despesa'),
                 enabled: !finance.planoBloqueado,
                 onTap: finance.planoBloqueado
                     ? null
                     : () {
                         AppLogger.action('menu_nav',
-                            params: {'destino': 'add_vale'});
-                        _novoLancamentoComFrete(context,
-                            (freteId) => AddValeScreen(freteId: freteId));
+                            params: {'destino': 'add_despesa'});
+                        Navigator.of(context).pop();
+                        _novoLancamentoComFrete(
+                            (freteId) => AddDespesaScreen(freteId: freteId));
                       },
               ),
-            ListTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Histórico de Fretes'),
-              onTap: () {
-                AppLogger.action('menu_nav', params: {'destino': 'historico'});
-                _navegarPara(context, const HistoricoScreen());
-              },
-            ),
-            // Dispatch V1: ofertas de viagem recebidas (accept/decline). Aparece para
-            // qualquer motorista — se a empresa não tiver habilitado campanhas de
-            // escoamento (entitlement operation_campaign), a tela só mostra vazio.
-            ListTile(
-              leading: const Icon(Icons.local_shipping_outlined),
-              title: const Text('Ofertas de viagem'),
-              onTap: () {
-                AppLogger.action('menu_nav',
-                    params: {'destino': 'dispatch_ofertas'});
-                _navegarPara(context, const DispatchOfertasScreen());
-              },
-            ),
-            // Faturas só para AUTÔNOMO (dono do próprio negócio). Motorista
-            // vinculado não vê o billing da transportadora (o backend também
-            // barra com 403). A tela é read-only.
-            if (auth.isAutonomo)
               ListTile(
-                leading: const Icon(Icons.receipt_long_outlined),
-                title: const Text('Minhas Faturas'),
+                leading: const Icon(Icons.local_gas_station_outlined),
+                title: const Text('Novo Abastecimento'),
+                enabled: !finance.planoBloqueado,
+                onTap: finance.planoBloqueado
+                    ? null
+                    : () {
+                        AppLogger.action('menu_nav',
+                            params: {'destino': 'add_abastecimento'});
+                        Navigator.of(context).pop();
+                        _novoLancamentoComFrete((freteId) =>
+                            AddAbastecimentoScreen(freteId: freteId));
+                      },
+              ),
+              // Vale: oculto para autônomo (ele é proprietário, não faz sentido pedir vale)
+              if (!auth.isAutonomo)
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: const Text('Novo Vale'),
+                  enabled: !finance.planoBloqueado,
+                  onTap: finance.planoBloqueado
+                      ? null
+                      : () {
+                          AppLogger.action('menu_nav',
+                              params: {'destino': 'add_vale'});
+                          Navigator.of(context).pop();
+                          _novoLancamentoComFrete(
+                              (freteId) => AddValeScreen(freteId: freteId));
+                        },
+                ),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('Histórico de Fretes'),
                 onTap: () {
-                  AppLogger.action('menu_nav',
-                      params: {'destino': 'minhas_faturas'});
-                  _navegarPara(context, const MinhasFaturasScreen());
+                  Navigator.of(context).pop();
+                  _onDestino(DestinoApp.historico);
                 },
               ),
-            ListTile(
-              leading: const Icon(Icons.notifications_outlined),
-              title: const Text('Notificações'),
-              trailing: _naoLidas > 0
-                  ? Badge(label: Text(_naoLidas > 99 ? '99+' : '$_naoLidas'))
-                  : null,
-              onTap: () {
-                Navigator.of(context).pop();
-                _abrirNotificacoes();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: const Text('Perfil'),
-              onTap: () {
-                AppLogger.action('menu_nav', params: {'destino': 'perfil'});
-                _navegarPara(context, const PerfilScreen());
-              },
-            ),
-            // Situação comercial (plano, trial, contrato) — 3A-1. Sempre acessível,
-            // inclusive quando a operação está bloqueada, para orientar a assinatura.
-            ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined),
-              title: const Text('Minha conta'),
-              onTap: () {
-                AppLogger.action('menu_nav',
-                    params: {'destino': 'situacao_comercial'});
-                _navegarPara(context, const SituacaoComercialScreen());
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading: Icon(
-                  isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined),
-              title: Text(isDark ? 'Modo Claro' : 'Modo Escuro'),
-              onTap: () {
-                Navigator.of(context).pop();
-                context.read<ThemeProvider>().toggleTheme();
-              },
-            ),
-            const Spacer(),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text('Sair', style: TextStyle(color: Colors.red)),
-              onTap: () {
-                AppLogger.action('logout_menu');
-                auth.logout();
-              },
-            ),
-            const SizedBox(height: 16),
+              // Dispatch V1: ofertas de viagem recebidas (accept/decline). Aparece para
+              // qualquer motorista — se a empresa não tiver habilitado campanhas de
+              // escoamento (entitlement operation_campaign), a tela só mostra vazio.
+              ListTile(
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('Ofertas de viagem'),
+                onTap: () {
+                  AppLogger.action('menu_nav',
+                      params: {'destino': 'dispatch_ofertas'});
+                  _navegarPara(context, const DispatchOfertasScreen());
+                },
+              ),
+              // Faturas só para AUTÔNOMO (dono do próprio negócio). Motorista
+              // vinculado não vê o billing da transportadora (o backend também
+              // barra com 403). A tela é read-only.
+              if (auth.isAutonomo)
+                ListTile(
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: const Text('Minhas Faturas'),
+                  onTap: () {
+                    AppLogger.action('menu_nav',
+                        params: {'destino': 'minhas_faturas'});
+                    _navegarPara(context, const MinhasFaturasScreen());
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('Notificações'),
+                trailing: _naoLidas > 0
+                    ? Badge(
+                        label: Text(_naoLidas > 99 ? '99+' : '$_naoLidas'))
+                    : null,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _onDestino(DestinoApp.avisos);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: const Text('Perfil'),
+                onTap: () {
+                  AppLogger.action('menu_nav', params: {'destino': 'perfil'});
+                  _navegarPara(context, const PerfilScreen());
+                },
+              ),
+              // Situação comercial (plano, trial, contrato) — 3A-1. Sempre acessível,
+              // inclusive quando a operação está bloqueada, para orientar a assinatura.
+              ListTile(
+                leading: const Icon(Icons.workspace_premium_outlined),
+                title: const Text('Minha conta'),
+                onTap: () {
+                  AppLogger.action('menu_nav',
+                      params: {'destino': 'situacao_comercial'});
+                  _navegarPara(context, const SituacaoComercialScreen());
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: Icon(isDark
+                    ? Icons.wb_sunny_outlined
+                    : Icons.dark_mode_outlined),
+                title: Text(isDark ? 'Modo Claro' : 'Modo Escuro'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  context.read<ThemeProvider>().toggleTheme();
+                },
+              ),
+              const Spacer(),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Colors.red),
+                title: const Text('Sair', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  AppLogger.action('logout_menu');
+                  auth.logout();
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+        body: IndexedStack(
+          index: _aba,
+          children: [
+            const HomeScreen(),
+            if (_abasVisitadas.contains(1))
+              const HistoricoScreen()
+            else
+              const SizedBox.shrink(),
+            if (_abasVisitadas.contains(2))
+              const NotificacoesScreen()
+            else
+              const SizedBox.shrink(),
           ],
         ),
+        bottomNavigationBar: MenuInferiorFlutuante(
+          destinoAtual: switch (_aba) {
+            1 => DestinoApp.historico,
+            2 => DestinoApp.avisos,
+            _ => DestinoApp.inicio,
+          },
+          pendencias: _naoLidas,
+          onDestino: _onDestino,
+          onAcaoCentral: _abrirNovo,
+        ),
       ),
-      body: const HomeScreen(),
     );
   }
 }
