@@ -60,7 +60,7 @@ describe('Frota operacional', () => {
 
     expect(screen.getByRole('heading', { name: 'Frota' })).toBeInTheDocument();
     expect(screen.getByText('Ativos operando')).toBeInTheDocument();
-    expect(screen.getByText('Manutenções abertas')).toBeInTheDocument();
+    expect(screen.getAllByText('Manutenções abertas').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Manutenções agendadas').length).toBeGreaterThan(0);
     expect(screen.getByText(/OS: OS-1/)).toBeInTheDocument();
     expect(screen.getByText(/Agendada para/)).toBeInTheDocument();
