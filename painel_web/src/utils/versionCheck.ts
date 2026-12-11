@@ -3,7 +3,7 @@
 // O Pages serve o index.html com cache de ~10 min; após um deploy, o
 // navegador pode reaproveitar o HTML antigo, que aponta para os assets
 // (com hash) da versão anterior — a tela "não muda" mesmo com o merge
-// feito. Para furar isso sem service worker: o workflow grava
+// feito. Para furar isso sem service worker: o build grava
 // /version.json com o SHA do deploy e o build embute o próprio SHA
 // (__BUILD_SHA__). Ao carregar e ao voltar o foco para a aba, buscamos
 // o version.json com cache: 'no-store'; se o SHA diferir, recarregamos
