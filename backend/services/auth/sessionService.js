@@ -106,14 +106,16 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
    * Rotaciona o refresh apresentado. Mapeia o resultado estruturado da RPC:
    *   ok → { accessToken, refreshDelivery }; demais → lança erro de domínio.
    */
-  async function rotacionarRefresh({ refreshToken, request_id = null, origin = null }) {
+  async function rotacionarRefresh({ refreshToken, request_id = null, origin = null, client_type = null }) {
     const pepper = cfg.getPepper();
     if (!pepper) throw new E.SessionDependencyUnavailable('pepper ausente');
     const apresentadoHash = crypto.hashRefreshToken(refreshToken, pepper);
     const novoToken = crypto.gerarRefreshToken();
     const novoHash = crypto.hashRefreshToken(novoToken, pepper);
     const absoluteExpires = segundosDepois(cfg.refreshAbsoluteTtlSeconds);
-    const novoIdle = segundosDepois(cfg.refreshIdleTtlSeconds);
+    // Idle por cliente: web desliza 30min a partir da atividade (renovação
+    // proativa do painel conta como atividade); mobile usa o TTL configurado.
+    const novoIdle = segundosDepois(obterIdleTtlSegundosParaCliente(client_type, cfg));
 
     let data, error;
     try {

@@ -127,8 +127,11 @@ export function podeTentarRefresh({ status, tokenExpiradoInvalido = false, url =
 ): boolean {
   if (jaTentou) return false;
   if (url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/mobile/refresh')) return false;
-  const metodoSeguro = ['get', 'head', 'options'].includes(method.toLowerCase());
-  if (!metodoSeguro) return false;
+  // 401/403 de sessão = requisição rejeitada na autenticação, ANTES do handler:
+  // nada foi executado no servidor, então renovar e repetir uma única vez é
+  // seguro inclusive em POST/PUT/DELETE — e evita perder o formulário longo
+  // que o operador acabou de preencher. `method` fica na assinatura por compat.
+  void method;
   return status === 401 || (status === 403 && tokenExpiradoInvalido);
 }
 
@@ -166,7 +169,7 @@ export async function aguardarTokenPublicadoAposColisao(
   return null;
 }
 
-async function renovarAccessToken(): Promise<ResultadoRefresh> {
+export async function renovarAccessToken(): Promise<ResultadoRefresh> {
   if (!refreshEmAndamento) {
     const tokenAntes = localStorage.getItem('auth_token');
     refreshEmAndamento = api.post('/auth/refresh', undefined, { headers: {}, _sec1Refresh: true } as any)

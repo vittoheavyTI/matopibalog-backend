@@ -87,8 +87,9 @@ describe('podeTentarRefresh (SEC-1)', () => {
     expect(podeTentarRefresh({ status: 401, url: '/auth/me', method: 'get', jaTentou: true })).toBe(false);
   });
 
-  test('não tenta refresh em POST arbitrário nem nas rotas de refresh/login', () => {
-    expect(podeTentarRefresh({ status: 401, url: '/fretes', method: 'post' })).toBe(false);
+  test('tenta refresh em POST rejeitado na autenticação (formulário não se perde) e não nas rotas de refresh/login', () => {
+    expect(podeTentarRefresh({ status: 401, url: '/fretes', method: 'post' })).toBe(true);
+    expect(podeTentarRefresh({ status: 401, url: '/fretes', method: 'post', jaTentou: true })).toBe(false);
     expect(podeTentarRefresh({ status: 401, url: '/auth/refresh', method: 'post' })).toBe(false);
     expect(podeTentarRefresh({ status: 401, url: '/auth/login', method: 'post' })).toBe(false);
   });

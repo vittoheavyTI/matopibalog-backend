@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import api from '../api';
+import api, { decodificarPayloadJwt, renovarAccessToken } from '../api';
+import { decidirSessao, EVENTOS_ATIVIDADE } from '../utils/sessionActivity';
 import { definirMotivoSessao, type MotivoSessao } from '../utils/sessionReason';
 import { OPERATIONAL_GROUP_CONTEXT_KEY, OPERATIONAL_UNIT_CONTEXT_KEY } from '../utils/operationalContextStorage';
 
@@ -79,6 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionValidationUnavailable, setSessionValidationUnavailable] = useState(false);
+  const [avisoExpiracao, setAvisoExpiracao] = useState(false);
   const loadingRef = useRef(true);
   // Guarda contra reentrância: processa o encerramento por 'auth:unauthorized'
   // uma única vez. Rearmado a cada login para novos ciclos de sessão.
@@ -146,6 +148,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
+  // Atividade real do operador (mouse/teclado/rolagem/toque/foco) mantém a
+  // sessão: preencher formulário longo sem clicar em botão renova o access
+  // silenciosamente antes de expirar. Sem atividade, avisa antes do logout.
+  // O idle absoluto de segurança continua no backend (sem atividade, expira).
+  useEffect(() => {
+    if (!user) return;
+    let ultimaAtividade = Date.now();
+    let ultimoRegistro = 0;
+    const registrar = () => {
+      const agora = Date.now();
+      if (agora - ultimoRegistro < 1000) return; // throttle 1s
+      ultimoRegistro = agora;
+      ultimaAtividade = agora;
+      setAvisoExpiracao(false);
+    };
+    EVENTOS_ATIVIDADE.forEach((e) => window.addEventListener(e, registrar, { passive: true }));
+    const aoVoltar = () => { if (document.visibilityState === 'visible') registrar(); };
+    document.addEventListener('visibilitychange', aoVoltar);
+    const timer = window.setInterval(async () => {
+      const token = localStorage.getItem('auth_token');
+      const payload = token ? decodificarPayloadJwt(token) : null;
+      const expiraEm = payload && typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+      const decisao = decidirSessao({ agora: Date.now(), expiraEm, ultimaAtividade });
+      if (decisao === 'renovar') {
+        const r = await renovarAccessToken();
+        if (r.kind === 'success' || r.kind === 'collision') setAvisoExpiracao(false);
+      } else if (decisao === 'avisar') {
+        setAvisoExpiracao(true);
+      }
+    }, 15000);
+    return () => {
+      EVENTOS_ATIVIDADE.forEach((e) => window.removeEventListener(e, registrar));
+      document.removeEventListener('visibilitychange', aoVoltar);
+      window.clearInterval(timer);
+    };
+  }, [user]);
+
   // R1A: Post-login hydration.
   // Uma resposta de /auth/login sozinha NÃO torna rotas protegidas autorizadas se os
   // campos autoritativos não tiverem sido hidratados com sucesso por /auth/me.
@@ -203,6 +242,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={{ user, loading, sessionValidationUnavailable, revalidarSessao, login, logout }}>
+      {avisoExpiracao && user && (
+        <div role="alert" className="fixed bottom-4 left-1/2 z-[9999] -translate-x-1/2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+          Sua sessão expira em breve por inatividade. Mova o mouse ou pressione uma tecla para continuar trabalhando.
+        </div>
+      )}
       {!loading && children}
     </AuthContext.Provider>
   );

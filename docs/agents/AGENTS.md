@@ -131,3 +131,14 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
 - A entrega é um produto **funcional e atrativo**, não apenas sem erro:
   os gates de pt-BR (§6), auditoria de produção (§7) e 100% funcional
   (§8) somam-se a este teste final de operador antes de fechar a frente.
+
+## 10. Sessão não derruba o operador trabalhando
+
+- **Atividade real conta como uso**: mouse, teclado, rolagem, toque e foco
+  mantêm a sessão do painel (renovação silenciosa antes de expirar), não só
+  clique em botão ou chamada à API. Preencher formulário longo nunca pode
+  terminar em logout com perda do que foi digitado.
+- Sem atividade, **avisar antes** de expirar; o idle de segurança do backend
+  continua valendo (inatividade real expira).
+- Envio rejeitado só por sessão expirada deve renovar e repetir uma única
+  vez (a requisição não foi executada), preservando o formulário.

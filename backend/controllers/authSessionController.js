@@ -75,7 +75,7 @@ function criarAuthSessionController({ sessionService, cfg }) {
     }
     if (!refreshToken) return res.status(401).json({ error: 'RefreshInvalid', message: 'Sessão ausente. Faça login novamente.' });
     try {
-      const { accessToken, refreshDelivery } = await sessionService.rotacionarRefresh({ refreshToken, request_id: req.requestId || null, origin: req.headers && req.headers.origin });
+      const { accessToken, refreshDelivery } = await sessionService.rotacionarRefresh({ refreshToken, request_id: req.requestId || null, origin: req.headers && req.headers.origin, client_type: 'web' });
       setRefreshCookie(res, refreshDelivery);   // novo refresh só no cookie
       return res.status(200).json({ token: accessToken }); // NUNCA refresh no JSON web
     } catch (e) {
@@ -91,7 +91,7 @@ function criarAuthSessionController({ sessionService, cfg }) {
     const refreshToken = req.body && req.body.refresh_token;
     if (!refreshValido(refreshToken)) return res.status(400).json({ error: 'PayloadInvalido', message: 'refresh_token ausente ou inválido.' });
     try {
-      const { accessToken, refreshDelivery } = await sessionService.rotacionarRefresh({ refreshToken, request_id: req.requestId || null, origin: req.headers && req.headers.origin });
+      const { accessToken, refreshDelivery } = await sessionService.rotacionarRefresh({ refreshToken, request_id: req.requestId || null, origin: req.headers && req.headers.origin, client_type: 'mobile' });
       return res.status(200).json({ token: accessToken, refresh_token: refreshDelivery.reveal(), expires_at: refreshDelivery.expiresAt });
     } catch (e) { return respErro(res, e); }
   }
