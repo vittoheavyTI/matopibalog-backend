@@ -2,10 +2,11 @@
 
 const supabase = require('../config/supabase');
 const fleet = require('../services/fleet/fleetService');
+const pendencias = require('../services/pendencias/pendenciasService');
 const { buildCorrelationContext } = require('../services/verifiability/correlationContext');
 
 function responderErro(res, error) {
-  if (error instanceof fleet.FleetError) {
+  if (error instanceof fleet.FleetError || error instanceof pendencias.PendenciaError) {
     return res.status(error.status).json({ message: error.message, code: error.code });
   }
   console.error('[fleetController] erro:', error?.message || error);
@@ -299,6 +300,17 @@ const relatorioFrota = async (req, res) => {
   try { return res.json(await fleet.getFleetReport(supabase, { empresaId: req.empresa_id, operationalScope: req.operationalScope })); }
   catch (error) { return responderErro(res, error); }
 };
+const listarPendencias = async (req, res) => {
+  try { return res.json(await pendencias.listPendencias(supabase, { empresaId: req.empresa_id, operationalScope: req.operationalScope })); }
+  catch (error) { return responderErro(res, error); }
+};
+const atualizarPendencia = async (req, res) => {
+  try {
+    return res.json(await pendencias.updatePendencia(supabase, {
+      empresaId: req.empresa_id, user: req.user, key: req.params.key, body: req.body || {}, operationalScope: req.operationalScope,
+    }));
+  } catch (error) { return responderErro(res, error); }
+};
 const arquivarRegistro = (table, status) => async (req, res) => {
   try { return res.json(await fleet.archiveFleetRecord(supabase, { empresaId: req.empresa_id, user: req.user, table, id: req.params.id, status })); }
   catch (error) { return responderErro(res, error); }
@@ -334,6 +346,8 @@ module.exports = {
   urlDocumentoAtivo,
   auditoriaFrota,
   relatorioFrota,
+  listarPendencias,
+  atualizarPendencia,
   arquivarAtivo: arquivarRegistro('fleet_assets', 'archived'),
   arquivarComposicao: arquivarRegistro('vehicle_compositions', 'archived'),
   cancelarManutencao: arquivarRegistro('maintenance_events', 'cancelled'),

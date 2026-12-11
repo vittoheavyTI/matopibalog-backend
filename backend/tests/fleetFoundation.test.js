@@ -212,6 +212,8 @@ test('fleet router is protected by auth, tenant, plan and effective permissions'
     arquivarComposicao: function arquivarComposicao(_req, res) { res.json({}); },
     atualizarManutencao: function atualizarManutencao(_req, res) { res.json({}); },
     cancelarManutencao: function cancelarManutencao(_req, res) { res.json({}); },
+    listarPendencias: function listarPendencias(_req, res) { res.json({}); },
+    atualizarPendencia: function atualizarPendencia(_req, res) { res.json({}); },
   };
 
   Module._load = function (request, parent, isMain) {
@@ -274,6 +276,11 @@ test('fleet router is protected by auth, tenant, plan and effective permissions'
   const getDocumentUrl = router.stack.find((layer) => layer.route?.path === '/assets/:id/documents/:documentId/url' && layer.route.methods.get).route;
   assert.equal(getDocumentUrl.stack[0].handle.permissionKey, 'fleet.view');
   assert.equal(getDocumentUrl.stack[1].handle, controller.urlDocumentoAtivo);
+
+  const getPendencias = router.stack.find((layer) => layer.route?.path === '/pendencias' && layer.route.methods.get).route;
+  assert.equal(getPendencias.stack[0].handle.permissionKey, 'fleet.view');
+  const patchPendencia = router.stack.find((layer) => layer.route?.path === '/pendencias/:key' && layer.route.methods.patch).route;
+  assert.equal(patchPendencia.stack[0].handle.permissionKey, 'fleet.manage');
 
   assert.ok(permissions.includes('fleet.view'));
   assert.ok(permissions.includes('fleet.manage'));
