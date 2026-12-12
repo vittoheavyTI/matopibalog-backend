@@ -15,6 +15,14 @@ describe('Avatar do cabeçalho', () => {
     expect(css).toContain('var(--tema-acento');
   });
 
+  it('cabeçalho harmoniza com a sidebar flutuante (margem, raio, borda)', () => {
+    expect(layout).toContain('cabecalho-superior-matopiba');
+    expect(layout).not.toContain('border-b border-gray-200 flex items-center justify-between');
+    expect(css).toContain('.cabecalho-superior-matopiba');
+    expect(css).toContain('margin: 10px 10px 0 0;');
+    expect(css).toContain('border-radius: 24px;');
+  });
+
   it('menu do usuário acessível e responsivo', () => {
     expect(layout).toContain('aria-haspopup="menu"');
     expect(layout).toContain('aria-expanded={isDropdownOpen}');
