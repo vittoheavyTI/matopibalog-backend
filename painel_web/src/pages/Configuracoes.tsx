@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2, Save, Check, Image,
-  Palette, X, Upload, Trash2, Move, Settings, FileText, UserCircle, Network, Plug, ShieldCheck, Monitor, Tablet, Smartphone, RotateCcw
+  Palette, X, Upload, Trash2, Move, Settings, FileText, UserCircle, Network, Plug, ShieldCheck, Monitor, Tablet, Smartphone 
 } from 'lucide-react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { maskPhone, maskCNPJ, maskCEP } from '../utils/masks';
@@ -34,6 +34,40 @@ interface CompanyData {
 }
 
 
+
+
+// Pré-visualização de UM setor da Aparência, ao lado dos controles dele e
+// rolando junto com a página (sem painel fixo). Mesmo componente do login
+// real, em viewport virtual por dispositivo, escalado para a coluna.
+function PreviaSetorLogin({ rotulo, config, tema, viewport }: {
+  rotulo: string; config: any; tema: any; viewport: { largura: number; altura: number };
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [largura, setLargura] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(() => setLargura(el.clientWidth));
+    obs.observe(el); setLargura(el.clientWidth);
+    return () => obs.disconnect();
+  }, []);
+  const escala = largura > 0 ? largura / viewport.largura : 0;
+  return (
+    <div className="min-w-0" aria-label={`Pré-visualização: ${rotulo}`}>
+      <p className="mb-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+        Pré-visualização — {rotulo}
+      </p>
+      <div ref={ref} className="w-full overflow-hidden rounded-xl border"
+        style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', height: escala > 0 ? `${Math.round(viewport.altura * escala)}px` : '320px' }}>
+        {escala > 0 && (
+          <div style={{ transform: `scale(${escala})`, transformOrigin: 'top left', width: `${viewport.largura}px`, height: `${viewport.altura}px` }}>
+            <TelaLoginVisual config={config} tema={tema} modo="previa" larguraPalco={viewport.largura} alturaPalco={viewport.altura} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export const Configuracoes: React.FC = () => {
   const location = useLocation();
@@ -95,8 +129,6 @@ export const Configuracoes: React.FC = () => {
   const [loginSubtitulo, setLoginSubtitulo] = useState(() => localStorage.getItem(`${PREFIX}login_subtitulo`) || SUBTITULO_LOGIN_PADRAO);
   const [loginUsarTema, setLoginUsarTema] = useState(() => localStorage.getItem(`${PREFIX}login_usar_tema`) !== 'false');
   const [dispositivoPrevia, setDispositivoPrevia] = useState<'desktop' | 'tablet' | 'celular'>('desktop');
-  const previaRef = useRef<HTMLDivElement>(null);
-  const [larguraPrevia, setLarguraPrevia] = useState(0);
 
   // Posição customizada do card
   const [cardOffsetX, setCardOffsetX] = useState(() => Number(localStorage.getItem(`${PREFIX}card_offset_x`)) || 0);
@@ -107,6 +139,7 @@ export const Configuracoes: React.FC = () => {
   const [tempImg, setTempImg] = useState<string | null>(null);
   const [tempScale, setTempScale] = useState(100);
   const [tempY, setTempY] = useState(0);
+  const [tempX, setTempX] = useState(0);
 
   const logoFileRef = useRef<HTMLInputElement>(null);
   const bgFileRef = useRef<HTMLInputElement>(null);
@@ -262,6 +295,7 @@ export const Configuracoes: React.FC = () => {
       cardOffsetY,
       loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
       loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
+      loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
       loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
       loginBgY: Number(localStorage.getItem(`${PREFIX}login_bg_y`)) || 0,
       // Sidebar logo — persiste ao backend para sobreviver troca de dispositivo/localStorage
@@ -399,6 +433,7 @@ export const Configuracoes: React.FC = () => {
       setTempImg(event.target?.result as string);
       setTempScale(Number(localStorage.getItem(`${PREFIX}login_${target}_scale`)) || 100);
       setTempY(Number(localStorage.getItem(`${PREFIX}login_${target}_y`)) || 0);
+      setTempX(Number(localStorage.getItem(`${PREFIX}login_${target}_x`)) || 0);
       setEditingTarget(target);
     };
     reader.readAsDataURL(file);
@@ -411,6 +446,7 @@ export const Configuracoes: React.FC = () => {
       setTempImg(current);
       setTempScale(Number(localStorage.getItem(`${PREFIX}login_${target}_scale`)) || 100);
       setTempY(Number(localStorage.getItem(`${PREFIX}login_${target}_y`)) || 0);
+      setTempX(Number(localStorage.getItem(`${PREFIX}login_${target}_x`)) || 0);
       setEditingTarget(target);
     } else {
       // Sem imagem → abre seletor de arquivo diretamente
@@ -425,6 +461,7 @@ export const Configuracoes: React.FC = () => {
     localStorage.setItem(prefix, tempImg);
     localStorage.setItem(`${prefix}_scale`, tempScale.toString());
     localStorage.setItem(`${prefix}_y`, tempY.toString());
+    localStorage.setItem(`${prefix}_x`, tempX.toString());
     if (editingTarget === 'logo') setLoginLogo(tempImg);
     else setLoginBg(tempImg);
     setEditingTarget(null);
@@ -438,6 +475,7 @@ export const Configuracoes: React.FC = () => {
     localStorage.removeItem(prefix);
     localStorage.removeItem(`${prefix}_scale`);
     localStorage.removeItem(`${prefix}_y`);
+    localStorage.removeItem(`${prefix}_x`);
     if (editingTarget === 'logo') setLoginLogo(null);
     else setLoginBg(null);
     setEditingTarget(null);
@@ -473,6 +511,7 @@ export const Configuracoes: React.FC = () => {
   const configPrevia = {
     loginLogo, loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
     loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
+      loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
     loginBg, loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
     loginBgY: Number(localStorage.getItem(`${PREFIX}login_bg_y`)) || 0,
     loginTemplate: selectedTemplate, loginTitulo, loginSubtitulo, loginUsarTema,
@@ -483,15 +522,6 @@ export const Configuracoes: React.FC = () => {
   const viewportPrevia = dispositivoPrevia === 'desktop'
     ? { largura: 1280, altura: 800 }
     : dispositivoPrevia === 'tablet' ? { largura: 834, altura: 1112 } : { largura: 390, altura: 844 };
-  const escalaPrevia = larguraPrevia > 0 ? larguraPrevia / viewportPrevia.largura : 0;
-  useEffect(() => {
-    const el = previaRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const obs = new ResizeObserver(() => setLarguraPrevia(el.clientWidth));
-    obs.observe(el);
-    setLarguraPrevia(el.clientWidth);
-    return () => obs.disconnect();
-  }, [activeTab, dispositivoPrevia]);
   const ehAdministrador = user?.is_super_admin === true || user?.role === 'admin' || user?.role === 'administrador';
   const podeGerenciarEmpresa = user?.is_super_admin === true || governanca?.permissoes?.empresa !== false;
   // ERP/SSO só aparecem como opção quando o plano dá direito comercial (Growth+),
@@ -880,8 +910,9 @@ export const Configuracoes: React.FC = () => {
                   <Palette size={20} className="mr-2" /> Aparência da página de login
                 </h3>
                 <p className="mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                  Esta subpágina edita <strong>somente a tela de entrada</strong>: título, subtítulo,
-                  logomarca, imagem de fundo, card e rodapé. As cores gerais vêm da{' '}
+                  Esta subpágina edita <strong>somente a tela de entrada</strong>:
+                  logomarca, imagem de fundo, card e rodapé. Cada setor tem a própria
+                  pré-visualização ao lado dos controles, rolando junto com a página. As cores gerais vêm da{' '}
                   <Link to="/configuracoes/interface" className="font-semibold underline underline-offset-2" style={{ color: 'var(--tema-acento, #1f6630)' }}>
                     Edição da Interface
                   </Link>{' '}
@@ -906,45 +937,35 @@ export const Configuracoes: React.FC = () => {
                 independentes do tema da plataforma.
               </p>
             )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm font-semibold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Pré-visualizar como:</span>
+                <div className="flex gap-1" role="group" aria-label="Dispositivo da pré-visualização">
+                  {([
+                    { id: 'desktop', rotulo: 'Computador', Icone: Monitor },
+                    { id: 'tablet', rotulo: 'Tablet', Icone: Tablet },
+                    { id: 'celular', rotulo: 'Celular', Icone: Smartphone },
+                  ] as const).map(({ id, rotulo, Icone }) => (
+                    <button key={id} type="button" aria-pressed={dispositivoPrevia === id} title={rotulo}
+                      onClick={() => setDispositivoPrevia(id)}
+                      className="grid h-11 w-11 place-items-center rounded-xl border"
+                      style={{
+                        borderColor: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: dispositivoPrevia === id ? 'var(--tema-fundo, #f6f4ef)' : 'transparent',
+                        color: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
+                      }}>
+                      <Icone size={18} />
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                  Os comandos valem para todos os aparelhos; os botões só mudam o tamanho
+                  simulado nas pré-visualizações ({viewportPrevia.largura}×{viewportPrevia.altura}px).
+                </span>
+              </div>
           </div>
 
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)]">
-            <div className="space-y-6">
-              {/* Título e subtítulo */}
-              <section className="rounded-2xl border p-6 space-y-4" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
-                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Título e subtítulo do login</h4>
-                {([
-                  { rotulo: 'Título', valor: loginTitulo, aplicar: setLoginTitulo, padrao: TITULO_LOGIN_PADRAO, max: 40, chave: 'login_titulo' },
-                  { rotulo: 'Subtítulo', valor: loginSubtitulo, aplicar: setLoginSubtitulo, padrao: SUBTITULO_LOGIN_PADRAO, max: 60, chave: 'login_subtitulo' },
-                ] as const).map((campo) => (
-                  <div key={campo.chave}>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <label htmlFor={`aparencia-${campo.chave}`} className="text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{campo.rotulo}</label>
-                      <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                        {campo.valor.length}/{campo.max}
-                        <button
-                          type="button" title={`Restaurar ${campo.rotulo.toLowerCase()} padrão`}
-                          aria-label={`Restaurar ${campo.rotulo.toLowerCase()} padrão`}
-                          onClick={() => { campo.aplicar(campo.padrao); localStorage.setItem(`${PREFIX}${campo.chave}`, campo.padrao); }}
-                          className="grid h-8 w-8 place-items-center rounded-lg border"
-                          style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', color: 'var(--tema-texto-suave, #57503f)' }}
-                        >
-                          <RotateCcw size={14} />
-                        </button>
-                      </span>
-                    </div>
-                    <input
-                      id={`aparencia-${campo.chave}`} type="text" maxLength={campo.max} value={campo.valor}
-                      onChange={(e) => { campo.aplicar(e.target.value); localStorage.setItem(`${PREFIX}${campo.chave}`, e.target.value); }}
-                      className="w-full rounded-xl border-2 p-3 outline-none"
-                      style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }}
-                    />
-                  </div>
-                ))}
-                <p className="text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                  A cor do título segue “Títulos” e a do subtítulo segue “Texto secundário” da Edição da Interface.
-                </p>
-              </section>
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_440px]">
 
               {/* Upload de imagens */}
               <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
@@ -983,6 +1004,7 @@ export const Configuracoes: React.FC = () => {
                               localStorage.removeItem(`${PREFIX}login_${target}`);
                               localStorage.removeItem(`${PREFIX}login_${target}_scale`);
                               localStorage.removeItem(`${PREFIX}login_${target}_y`);
+                              localStorage.removeItem(`${PREFIX}login_${target}_x`);
                               if (target === 'logo') setLoginLogo(null); else setLoginBg(null);
                               await syncConfigToServer({ [target === 'logo' ? 'loginLogo' : 'loginBg']: '' });
                             }} className="min-h-11 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-100">
@@ -996,13 +1018,14 @@ export const Configuracoes: React.FC = () => {
                 </div>
               </section>
 
+              <PreviaSetorLogin rotulo="imagens do login" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
               {/* Templates */}
               <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Template do card de login</h4>
                 <p className="mb-4 mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
                   Define posição, largura, raio e sombra do card{loginUsarTema ? '; as cores continuam vindo da Edição da Interface' : ' e as cores do card/botão'}.
                 </p>
-                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                <div className="grid auto-rows-fr grid-cols-2 items-stretch gap-4 md:grid-cols-4">
                   {LOGIN_TEMPLATES.map((template) => (
                     <button
                       key={template.id} type="button" aria-pressed={selectedTemplate === template.id}
@@ -1011,25 +1034,26 @@ export const Configuracoes: React.FC = () => {
                         localStorage.setItem(`${PREFIX}login_template`, template.id);
                         syncConfigToServer({ loginTemplate: template.id });
                       }}
-                      className="rounded-xl border-2 p-4 text-center transition-all"
+                      className="flex h-full flex-col items-center justify-start rounded-xl border-2 p-4 text-center transition-all"
                       style={{
                         borderColor: selectedTemplate === template.id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
                         background: selectedTemplate === template.id ? 'var(--tema-fundo, #f6f4ef)' : 'var(--tema-card, #ffffff)',
                       }}
                     >
                       <span style={{
-                        width: '60px', height: '80px', margin: '0 auto 8px', display: 'flex',
+                        width: '60px', height: '80px', margin: '0 auto 8px', display: 'flex', flexShrink: 0,
                         alignItems: 'center', justifyContent: 'center', fontSize: '10px',
                         borderRadius: template.cardBorderRadius, background: template.cardBackground,
                         boxShadow: template.cardShadow, border: template.cardBorder, color: template.fontColor,
                       }}>Login</span>
                       <span className="block text-sm font-bold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{template.nome}</span>
-                      <span className="mt-1 block text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>{template.descricao}</span>
+                      <span className="mt-1 block min-h-8 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>{template.descricao}</span>
                     </button>
                   ))}
                 </div>
               </section>
 
+              <PreviaSetorLogin rotulo="template do card" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
               {/* Geometria precisa */}
               <section className="rounded-2xl border p-6 space-y-5" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
                 <h4 className="flex items-center gap-2 font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>
@@ -1044,6 +1068,7 @@ export const Configuracoes: React.FC = () => {
                   aoMudar={(v) => { setCardOpacity(v); localStorage.setItem(`${PREFIX}card_opacity`, String(v)); }} />
               </section>
 
+              <PreviaSetorLogin rotulo="posição e opacidade" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
               {/* Campos (só sem tema) */}
               <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)', opacity: loginUsarTema ? 0.65 : 1 }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Cores dos campos do login</h4>
@@ -1060,6 +1085,7 @@ export const Configuracoes: React.FC = () => {
                 </div>
               </section>
 
+              <PreviaSetorLogin rotulo="cores dos campos" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
               {/* Rodapé */}
               <section className="rounded-2xl border p-6 space-y-5" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Rodapé da página de login</h4>
@@ -1123,7 +1149,8 @@ export const Configuracoes: React.FC = () => {
                 </div>
               </section>
 
-              <div className="sticky bottom-4 flex justify-end">
+              <PreviaSetorLogin rotulo="rodapé do login" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
+              <div className="sticky bottom-2 flex justify-end xl:col-span-2">
                 <button type="button" onClick={handleSaveFooter}
                   className="inline-flex min-h-11 items-center rounded-xl px-5 py-2.5 text-sm font-bold shadow-lg transition-all"
                   style={{ background: 'var(--tema-botao, #185428)', color: 'var(--tema-botao-texto, #ffffff)' }}>
@@ -1131,93 +1158,78 @@ export const Configuracoes: React.FC = () => {
                   {showSaved ? 'Salvo!' : 'Salvar aparência do login'}
                 </button>
               </div>
-            </div>
-
-            {/* Prévia fiel em tempo real */}
-            <section className="rounded-2xl border p-4 xl:sticky xl:top-4" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
-                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Pré-visualização em tempo real</h4>
-                <div className="flex gap-1" role="group" aria-label="Dispositivo da pré-visualização">
-                  {([
-                    { id: 'desktop', rotulo: 'Computador', Icone: Monitor },
-                    { id: 'tablet', rotulo: 'Tablet', Icone: Tablet },
-                    { id: 'celular', rotulo: 'Celular', Icone: Smartphone },
-                  ] as const).map(({ id, rotulo, Icone }) => (
-                    <button key={id} type="button" aria-pressed={dispositivoPrevia === id} title={rotulo}
-                      onClick={() => setDispositivoPrevia(id)}
-                      className="grid h-11 w-11 place-items-center rounded-xl border"
-                      style={{
-                        borderColor: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
-                        background: dispositivoPrevia === id ? 'var(--tema-fundo, #f6f4ef)' : 'transparent',
-                        color: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
-                      }}>
-                      <Icone size={18} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="mb-3 px-1 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                Mesmo componente, medidas e cores do login real, em {viewportPrevia.largura}×{viewportPrevia.altura}px
-                {escalaPrevia > 0 ? ` (escala ${Math.round(escalaPrevia * 100)}% para caber aqui)` : ''}.
-              </p>
-              <div ref={previaRef} className="w-full overflow-hidden rounded-xl border" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', height: escalaPrevia > 0 ? `${Math.round(viewportPrevia.altura * escalaPrevia)}px` : '420px' }}>
-                {escalaPrevia > 0 && (
-                  <div style={{ transform: `scale(${escalaPrevia})`, transformOrigin: 'top left', width: `${viewportPrevia.largura}px`, height: `${viewportPrevia.altura}px` }}>
-                    <TelaLoginVisual
-                      config={configPrevia} tema={temaAtual} modo="previa"
-                      larguraPalco={viewportPrevia.largura} alturaPalco={viewportPrevia.altura}
-                    />
-                  </div>
-                )}
-              </div>
-            </section>
           </div>
         </div>
       )}
 
-      {/* Modal de ajuste de imagem */}
+      {/* Modal de ajuste de imagem: controles à esquerda, card de login
+          inteiro à direita para posicionar no espaço real. */}
       {editingTarget && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) setEditingTarget(null); }}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden text-gray-800">
+          <div role="dialog" aria-modal="true" aria-label={`Ajustar ${editingTarget === 'logo' ? 'Logomarca' : 'Imagem de Fundo'}`}
+            className="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[92vh] overflow-y-auto text-gray-800">
             <div className="flex justify-between items-center p-4 border-b border-gray-100">
               <h3 className="font-bold text-lg">Ajustar {editingTarget === 'logo' ? 'Logomarca' : 'Imagem de Fundo'}</h3>
-              <button onClick={() => setEditingTarget(null)} className="p-1 hover:bg-gray-100 rounded"><X size={20} className="text-gray-500" /></button>
+              <button onClick={() => setEditingTarget(null)} aria-label="Fechar ajuste" className="grid h-11 w-11 place-items-center hover:bg-gray-100 rounded"><X size={20} className="text-gray-500" /></button>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="bg-gray-100 rounded-lg w-full h-48 flex items-center justify-center overflow-hidden border-2 border-dashed border-gray-300">
+            <div className="grid gap-6 p-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+              <div className="space-y-4">
+                <p className="text-sm text-gray-600">
+                  {editingTarget === 'logo'
+                    ? 'Veja a logomarca andando no card de login inteiro, no espaço real de posicionamento.'
+                    : 'Veja a imagem de fundo atrás do card de login inteiro.'}
+                </p>
+                {tempImg && (
+                  <div className="space-y-4">
+                    <div>
+                      <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Escala</span><span className="text-gray-500">{tempScale}%</span></div>
+                      <input type="range" min="10" max="200" value={tempScale} aria-label="Escala da imagem" onChange={e => setTempScale(Number(e.target.value))} className="w-full accent-green-700" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Posição horizontal</span><span className="text-gray-500">{tempX}px</span></div>
+                      <input type="range" min="-160" max="160" value={tempX} aria-label="Posição horizontal da imagem" onChange={e => setTempX(Number(e.target.value))} className="w-full accent-green-700" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Posição vertical</span><span className="text-gray-500">{tempY}px</span></div>
+                      <input type="range" min="-100" max="100" value={tempY} aria-label="Posição vertical da imagem" onChange={e => setTempY(Number(e.target.value))} className="w-full accent-green-700" />
+                    </div>
+                    <button type="button" onClick={() => { setTempScale(100); setTempX(0); setTempY(0); }}
+                      className="min-h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                      Centralizar e restaurar escala
+                    </button>
+                  </div>
+                )}
+                <input type="file" accept="image/*" className="hidden" id="modalFileInput" onChange={(e) => { const file = e.target.files?.[0]; if (file && editingTarget) processFile(file, editingTarget); e.target.value = ''; }} />
+                <button onClick={() => document.getElementById('modalFileInput')?.click()} className="w-full min-h-11 px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-green-500 hover:text-green-700 transition-colors text-sm font-medium">
+                  <Upload size={16} className="inline mr-1" /> Selecionar outra imagem
+                </button>
+              </div>
+              <div className="min-w-0">
                 {tempImg ? (
-                  <img src={tempImg} alt="Preview" style={{ transform: `scale(${tempScale / 100}) translateY(${tempY}px)`, transformOrigin: 'center' }} className={editingTarget === 'logo' ? 'max-w-full max-h-full object-contain' : 'w-full h-full object-cover'} />
+                  <PreviaSetorLogin
+                    rotulo={editingTarget === 'logo' ? 'logomarca no card de login' : 'fundo no card de login'}
+                    tema={temaAtual} viewport={viewportPrevia}
+                    config={{
+                      ...configPrevia,
+                      ...(editingTarget === 'logo'
+                        ? { loginLogo: tempImg, loginLogoScale: tempScale, loginLogoX: tempX, loginLogoY: tempY }
+                        : { loginBg: tempImg, loginBgScale: tempScale, loginBgY: tempY }),
+                    }}
+                  />
                 ) : (
-                  <div className="text-center text-gray-400"><Upload size={32} className="mx-auto mb-2" /><p className="text-sm">Selecione uma imagem</p></div>
+                  <div className="flex h-64 items-center justify-center rounded-xl border-2 border-dashed border-gray-300 text-center text-gray-400">
+                    <div><Upload size={32} className="mx-auto mb-2" /><p className="text-sm">Selecione uma imagem</p></div>
+                  </div>
                 )}
               </div>
-
-              {tempImg && (
-                <div className="space-y-3">
-                  <div>
-                    <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Escala</span><span className="text-gray-500">{tempScale}%</span></div>
-                    <input type="range" min="10" max="200" value={tempScale} onChange={e => setTempScale(Number(e.target.value))} className="w-full accent-green-700" />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Posição vertical</span><span className="text-gray-500">{tempY}px</span></div>
-                    <input type="range" min="-100" max="100" value={tempY} onChange={e => setTempY(Number(e.target.value))} className="w-full accent-green-700" />
-                  </div>
-                </div>
-              )}
-
-              <input type="file" accept="image/*" className="hidden" id="modalFileInput" onChange={(e) => { const file = e.target.files?.[0]; if (file && editingTarget) processFile(file, editingTarget); e.target.value = ''; }} />
-              <button onClick={() => document.getElementById('modalFileInput')?.click()} className="w-full px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-green-500 hover:text-green-700 transition-colors text-sm font-medium">
-                <Upload size={16} className="inline mr-1" /> Selecionar outra imagem
-              </button>
             </div>
-
-            <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-between items-center">
-              <button onClick={removeImage} className="flex items-center space-x-2 px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors text-sm font-medium">
+            <div className="p-4 bg-gray-50 border-t border-gray-100 flex flex-wrap justify-between items-center gap-2">
+              <button onClick={removeImage} className="flex min-h-11 items-center space-x-2 px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors text-sm font-medium">
                 <Trash2 size={16} /><span>Excluir imagem</span>
               </button>
               <div className="flex space-x-2">
-                <button onClick={() => setEditingTarget(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg transition-colors text-sm font-medium">Cancelar</button>
-                <button onClick={saveImageSettings} disabled={!tempImg} className="flex items-center space-x-2 px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-300 text-white rounded-lg transition-colors text-sm font-medium">
+                <button onClick={() => setEditingTarget(null)} className="min-h-11 px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg transition-colors text-sm font-medium">Cancelar</button>
+                <button onClick={saveImageSettings} disabled={!tempImg} className="flex min-h-11 items-center space-x-2 px-4 py-2 bg-green-700 hover:bg-green-800 disabled:bg-gray-300 text-white rounded-lg transition-colors text-sm font-medium">
                   <Check size={16} /><span>Salvar</span>
                 </button>
               </div>

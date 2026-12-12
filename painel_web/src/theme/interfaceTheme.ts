@@ -32,7 +32,8 @@ export interface TemaInterface {
   sidebarTextoSuave: string;
   sidebarAtivo: string; // fundo do item ativo
   sidebarAtivoTexto: string;
-  sidebarHover: string;
+  sidebarHover: string; // fundo do item sob o cursor
+  sidebarHoverTexto: string;
   sidebarBorda: string;
   sidebarLargura: number; // px, aberta (recolhida continua 72)
   // Cards (seção separada)
@@ -63,11 +64,12 @@ export interface DefinicaoCampo {
 export const CAMPOS_TEMA: DefinicaoCampo[] = [
   // Sidebar primeiro: seção própria, separada das outras.
   { campo: 'sidebarFundo', rotulo: 'Fundo da sidebar', ajuda: 'Cor uniforme em toda a altura do menu lateral', secao: 'sidebar' },
-  { campo: 'sidebarTexto', rotulo: 'Texto da sidebar', ajuda: 'Itens do menu lateral', secao: 'sidebar' },
+  { campo: 'sidebarTexto', rotulo: 'Fonte normal da sidebar', ajuda: 'Letra dos itens do menu lateral', secao: 'sidebar' },
   { campo: 'sidebarTextoSuave', rotulo: 'Texto secundário da sidebar', ajuda: 'Títulos de grupo e legendas do menu', secao: 'sidebar' },
-  { campo: 'sidebarAtivo', rotulo: 'Item ativo da sidebar', ajuda: 'Fundo da página atual no menu', secao: 'sidebar' },
-  { campo: 'sidebarAtivoTexto', rotulo: 'Texto do item ativo', ajuda: 'Letra da página atual no menu', secao: 'sidebar' },
-  { campo: 'sidebarHover', rotulo: 'Passar o mouse na sidebar', ajuda: 'Fundo do item sob o cursor/toque', secao: 'sidebar' },
+  { campo: 'sidebarAtivo', rotulo: 'Fundo do item selecionado', ajuda: 'Fundo da página atual no menu', secao: 'sidebar' },
+  { campo: 'sidebarAtivoTexto', rotulo: 'Fonte do item selecionado', ajuda: 'Letra da página atual no menu', secao: 'sidebar' },
+  { campo: 'sidebarHover', rotulo: 'Fundo ao passar o mouse', ajuda: 'Fundo do item sob o cursor/toque', secao: 'sidebar' },
+  { campo: 'sidebarHoverTexto', rotulo: 'Fonte ao passar o mouse', ajuda: 'Letra do item sob o cursor/toque', secao: 'sidebar' },
   { campo: 'sidebarBorda', rotulo: 'Borda da sidebar', ajuda: 'Contorno do menu lateral', secao: 'sidebar' },
   // Tela e superfícies
   { campo: 'fundo', rotulo: 'Fundo da tela', ajuda: 'Área atrás dos cards, por completo', secao: 'tela' },
@@ -114,6 +116,7 @@ export function completarTema(base: BaseTema): TemaInterface {
     sidebarAtivo: misturarCores(base.acento, base.card, 18),
     sidebarAtivoTexto: base.acento,
     sidebarHover: misturarCores(base.card, base.menu, 60),
+    sidebarHoverTexto: base.texto,
     sidebarBorda: base.borda,
     sidebarLargura: 232,
     cardBorda: base.borda,
@@ -233,6 +236,7 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   s.setProperty('--tema-sidebar-ativo', tema.sidebarAtivo);
   s.setProperty('--tema-sidebar-ativo-texto', tema.sidebarAtivoTexto);
   s.setProperty('--tema-sidebar-hover', tema.sidebarHover);
+  s.setProperty('--tema-sidebar-hover-texto', tema.sidebarHoverTexto);
   s.setProperty('--tema-sidebar-borda', tema.sidebarBorda);
   s.setProperty('--tema-sidebar-largura', `${tema.sidebarLargura}px`);
   s.setProperty('--tema-card-borda', tema.cardBorda);
@@ -363,7 +367,8 @@ export function avisosContraste(tema: TemaInterface): AvisoContraste[] {
     ['Texto secundário nos cards', tema.textoSuave, tema.card],
     ['Texto na sidebar', tema.sidebarTexto, tema.sidebarFundo],
     ['Texto secundário na sidebar', tema.sidebarTextoSuave, tema.sidebarFundo],
-    ['Item ativo da sidebar', tema.sidebarAtivoTexto, tema.sidebarAtivo],
+    ['Item selecionado da sidebar', tema.sidebarAtivoTexto, tema.sidebarAtivo],
+    ['Item da sidebar ao passar o mouse', tema.sidebarHoverTexto, tema.sidebarHover],
     ['Texto nos botões', tema.botaoTexto, tema.botao],
     ['Acento nos cards', tema.acento, tema.card],
   ];

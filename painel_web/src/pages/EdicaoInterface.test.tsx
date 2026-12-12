@@ -62,6 +62,23 @@ describe('Edição da Interface v2 — sidebar separada', () => {
     expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo-solido')).toBe('#eef5ee');
   });
 
+  test('sidebar: fundo/fonte do selecionado, fundo/fonte do hover e fonte normal separados', () => {
+    render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Escolher cor: Fonte normal da sidebar'), { target: { value: '#111111' } });
+    fireEvent.change(screen.getByLabelText('Escolher cor: Fundo do item selecionado'), { target: { value: '#222222' } });
+    fireEvent.change(screen.getByLabelText('Escolher cor: Fonte do item selecionado'), { target: { value: '#333333' } });
+    fireEvent.change(screen.getByLabelText('Escolher cor: Fundo ao passar o mouse'), { target: { value: '#444444' } });
+    fireEvent.change(screen.getByLabelText('Escolher cor: Fonte ao passar o mouse'), { target: { value: '#555555' } });
+    const estilo = document.documentElement.style;
+    expect(estilo.getPropertyValue('--tema-sidebar-texto')).toBe('#111111');
+    expect(estilo.getPropertyValue('--tema-sidebar-ativo')).toBe('#222222');
+    expect(estilo.getPropertyValue('--tema-sidebar-ativo-texto')).toBe('#333333');
+    expect(estilo.getPropertyValue('--tema-sidebar-hover')).toBe('#444444');
+    expect(estilo.getPropertyValue('--tema-sidebar-hover-texto')).toBe('#555555');
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Fonte ao passar o mouse' }));
+    expect(estilo.getPropertyValue('--tema-sidebar-hover-texto')).toBe('#1c2b22');
+  });
+
   test('RGB/HSL editam a cor e restaurar individual volta ao padrão', () => {
     render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('R de Texto principal'), { target: { value: '255' } });

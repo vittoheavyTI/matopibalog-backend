@@ -22,7 +22,7 @@ describe('Login — padrão da plataforma', () => {
   it('mostra marca, rótulos ligados aos campos e modal fecha com Escape', () => {
     render(<MemoryRouter><Login /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Matopiba Log' })).toBeTruthy();
-    expect(screen.getByText('Operação sob controle')).toBeTruthy();
+    expect(screen.queryByText('Operação sob controle')).toBeNull(); // sem título/subtítulo visíveis: a logomarca identifica
     expect(screen.getByLabelText('E-mail')).toBeTruthy();
     expect(screen.getByLabelText('Senha')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Esqueceu a senha?' }));

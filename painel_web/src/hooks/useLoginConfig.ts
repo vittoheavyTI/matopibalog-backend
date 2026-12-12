@@ -5,6 +5,7 @@ export interface LoginConfig {
   loginLogo: string | null;
   loginLogoScale: number;
   loginLogoY: number;
+  loginLogoX: number;
   loginBg: string | null;
   loginBgScale: number;
   loginBgY: number;
@@ -78,6 +79,7 @@ export function readFromLS(): LoginConfig {
     loginLogo: localStorage.getItem(`${PREFIX}login_logo`) || null,
     loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
     loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
+    loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
     loginBg: localStorage.getItem(`${PREFIX}login_bg`) || null,
     loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
     loginBgY: Number(localStorage.getItem(`${PREFIX}login_bg_y`)) || 0,
@@ -110,6 +112,7 @@ export function writeToLS(data: Record<string, unknown>) {
     loginLogo: `${PREFIX}login_logo`,
     loginLogoScale: `${PREFIX}login_logo_scale`,
     loginLogoY: `${PREFIX}login_logo_y`,
+    loginLogoX: `${PREFIX}login_logo_x`,
     loginBg: `${PREFIX}login_bg`,
     loginBgScale: `${PREFIX}login_bg_scale`,
     loginBgY: `${PREFIX}login_bg_y`,
