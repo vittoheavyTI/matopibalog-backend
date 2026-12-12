@@ -98,6 +98,10 @@ const PERMISSIONS = Object.freeze([
   // ── FINANCE SaaS (faturas da própria empresa) ──────────────────────────────
   { key: 'finance.saas.view', category: CATEGORIES.finance_saas, label: 'Ver faturas SaaS da empresa', scoped: false },
 
+  // ── FINANCE TRIBUTÁRIO (reforma tributária: perfil, parâmetros, simulador) ─
+  { key: 'finance.tax.view', category: CATEGORIES.finance_operational, label: 'Ver preparo da reforma tributária', scoped: false },
+  { key: 'finance.tax.manage', category: CATEGORIES.finance_operational, label: 'Gerenciar perfil e parâmetros tributários', scoped: false },
+
   // ── REPORTS ────────────────────────────────────────────────────────────────
   { key: 'reports.operational.view', category: CATEGORIES.reports, label: 'Relatórios operacionais', scoped: true, legacyMenuKey: 'relatorios' },
   { key: 'reports.financial.view', category: CATEGORIES.reports, label: 'Relatórios financeiros', scoped: true },
@@ -199,6 +203,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'finance.operational.view', 'finance.operational.manage',
+    'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
     'reports.operational.view', 'reports.financial.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
@@ -215,6 +220,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'finance.operational.view', 'finance.operational.manage',
+    'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
     'reports.operational.view', 'reports.financial.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
@@ -275,6 +281,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'launch.view',
     'documents.view',
     'finance.operational.view', 'finance.operational.manage',
+    'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
     'reports.operational.view', 'reports.financial.view',
   ),
@@ -290,7 +297,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view',
     'fleet.view',
     'campaign.view', 'campaign.create', 'campaign.plan',
-    'finance.operational.view',
+    'finance.operational.view', 'finance.tax.view',
     'reports.operational.view',
     'partner_network.view',
   ),

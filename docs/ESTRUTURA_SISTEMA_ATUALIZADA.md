@@ -1,6 +1,6 @@
 # Matopiba Log — Estrutura do sistema atualizada
 
-> Atualizado em 2026-12-11, no fechamento da macrofrente Frota.
+> Atualizado em 2026-12-12, no fechamento da macrofrente Reforma Tributária (preparo jan/2027).
 > Este é o documento de estrutura vigente para guardar na pasta do sistema.
 > Ele resume o que existe e o que ainda falta; não substitui o código,
 > as migrations nem os documentos históricos de cada frente.
@@ -143,37 +143,35 @@ Fora do fechamento (planejamento, não pendência desta macrofrente):
   antes de declarar a configuração pronta em produção.
   Ver `docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`.
 
-## 6. Planejamento restante (só o que falta)
+## 6. Reforma Tributária — preparo para jan/2027 (2026-12-12)
 
-- **Usuários/motoristas:** documentos obrigatórios no primeiro acesso ao
-  app, com lista padrão do gestor, ajuste por motorista/lote, uso
-  obrigatório e liberação configurável pela empresa (padrão recomendado:
-  após aprovação do operador; exceção urgente auditada).
-  Ver `docs/PLANEJAMENTO_USUARIOS_DOCUMENTOS_MOTORISTAS.md`.
-- **Alertas padrão de vencimento** para documentos e demais prazos, com
-  responsável, escalonamento e anti-spam.
-  Ver `docs/PLANEJAMENTO_ALERTAS_VENCIMENTO.md`.
-- **Importação em massa** (CSV/XLSX/XML/PDF/Word) com mapeamento, prévia,
-  validação, duplicidades, relatório de erros e idempotência; **OCR** por
-  foto/documento com conferência humana; **assistente de IA** guiado.
-  Ver `docs/PLANEJAMENTO_IMPORTACAO_OCR_IA.md`.
-- **UX:** redesign com os templates de Jordão (barra inferior no app,
-  botões/interações, menos visual genérico) e decisão da sidebar do PR
-  #217 — depois da prioridade de funcionamento.
-- **Performance:** reduzir latência percebida sem VPS (paralelizar/cache,
-  payload, skeleton, atualização otimista).
-- **Backup PostgreSQL** em Drive com restauração testada; **VPS** só com
-  receita. Ver `docs/INFRA_VPS_BACKLOG.md`.
-- **Validações físicas:** câmera/scanner, GPS e push em aparelho real
-  (emulador em CI cobre abertura até o login).
-- **Gates comerciais/fiscais:** Asaas em produção, NFS-e (entidade
-  jurídica/CNAE), provedor ERP real, preço/adjudicação da rede de
-  parceiros e demais relatórios-alvo (espelho, histórico, consumo).
-- **Limpeza de tenants/usuários de teste:** somente após Jordão validar
-  quais usa; preservar o tenant de evidência e os dados
-  `TESTE-FROTA-20261211` até instrução contrária.
+Página Financeiro → Reforma Tributária (`/financeiro/reforma-tributaria`):
+perfil fiscal da empresa (regime, CNAE, UF/município, documentos que
+emite), parâmetros tributários editáveis por vigência (referência CBS
+2027 do TCU, IBS 2029+, carga atual, créditos, split payment), simulador
+de impacto no frete/margem rotulado como estimativa, calendário/alertas
+da transição com fontes oficiais e destaque CBS/IBS preparado para
+CT-e/MDF-e/NF-e **sem emitir nada** (gate fiscal/homologação fechado).
+Backend `/fiscal/reforma-tributaria` com permissões `finance.tax.view` /
+`finance.tax.manage`, auditoria antes/depois e notificação aos
+administradores; migration 096 aditiva com fallback pré-migration
+(leitura/simulador funcionam, escrita 503). Detalhes, cronograma, lacunas
+e fontes: `docs/REFORMA_TRIBUTARIA_2027.md`.
 
-## 7. Como manter este documento
+## 7. Planejamento restante (só o que falta)
+
+O mapa único de frentes — ordem de macrofrentes, dependências, gates,
+critérios de pronto e estado produção x planejado — vive em
+`docs/PLANEJAMENTO_COMPLETO.md` (atualizado em 2026-12-12). Resumo da
+fila: fechar o aberto (migration 096/validação do tributário, 093/094,
+restore do backup) → páginas por perfil etapas 4–7 → fluxo de frete
+ponta a ponta (Rota Inteligente na criação, portal Embarcador) →
+Estrutura Operacional/filiais → rede de parceiras/transbordo → fiscal
+CT-e/MDF-e/CIOT após homologação → documentos de motoristas e alertas →
+importação/OCR/IA → aparelho físico e limpeza de tenants de teste.
+Detalhe de cada frente no documento próprio linkado no planejamento.
+
+## 8. Como manter este documento
 
 Ao fechar cada macrofrente: atualizar esta estrutura, o roadmap/ledger e
 os planejamentos afetados; remover do planejamento o que foi concluído;

@@ -31,7 +31,11 @@ test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {
   assert.doesNotMatch(sql, /UPDATE[^;]*is_super_admin\s*=\s*true/i);
   assert.doesNotMatch(sql, /campaign\.dispatch_respond'/);
   // Todas as chaves do baseline aparecem na migration (paridade registro/SQL).
+  // Chaves finance.tax.* nasceram depois, seedadas pela migration 096.
+  const sql096 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '096_reforma_tributaria_preparo.sql'), 'utf8');
   for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR]) {
-    assert.ok(sql.includes(`'${chave}'`), `migration sem ${chave}`);
+    const fonte = chave.startsWith('finance.tax.') ? sql096 : sql;
+    assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });
