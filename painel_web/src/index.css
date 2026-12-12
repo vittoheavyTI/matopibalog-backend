@@ -340,4 +340,45 @@
     background-color: var(--tema-sidebar-ativo, #e4f0e4);
     color: var(--tema-sidebar-ativo-texto, #185428);
   }
+
+  /* Avatar do cabeçalho: alto-relevo sutil só no avatar/nome — sem campo
+     retangular de fundo no hover (pedido de Jordão). */
+  .avatar-header-botao {
+    background: transparent;
+    border: none;
+  }
+  .avatar-header-foto {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.55),
+      inset 0 -2px 5px rgb(16 59 52 / 0.18),
+      0 3px 8px rgb(16 59 52 / 0.20),
+      0 0 0 2px var(--tema-card, #ffffff),
+      0 0 0 3px var(--tema-card-borda, #ddd6c6);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+  .avatar-header-botao:hover .avatar-header-foto,
+  .avatar-header-botao:focus-visible .avatar-header-foto,
+  .avatar-header-botao[aria-expanded="true"] .avatar-header-foto {
+    transform: translateY(-1px) scale(1.04);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.65),
+      inset 0 -2px 5px rgb(16 59 52 / 0.16),
+      0 7px 16px rgb(16 59 52 / 0.24),
+      0 0 0 2px var(--tema-card, #ffffff),
+      0 0 0 4px var(--tema-acento, #1f6630);
+  }
+  .avatar-header-nome { transition: color 160ms ease; }
+  .avatar-header-botao:hover .avatar-header-nome,
+  .avatar-header-botao:focus-visible .avatar-header-nome {
+    color: var(--tema-acento, #1f6630);
+  }
+  .avatar-header-botao:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--tema-acento, #1f6630) 55%, transparent);
+    outline-offset: 3px;
+    border-radius: 999px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .avatar-header-foto, .avatar-header-nome { transition: none; }
+    .avatar-header-botao:hover .avatar-header-foto { transform: none; }
+  }
 }
