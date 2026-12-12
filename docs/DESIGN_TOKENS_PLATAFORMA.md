@@ -212,3 +212,6 @@ esmaecia até o rodapé. Correção e ampliação:
 - Abas de Configurações: botões separados nos tokens do tema, sem fundo
   forte atrás do conjunto, uma linha só no desktop e rolagem horizontal
   discreta no mobile; aba ativa evidente (fundo do item ativo + borda de acento).
+- Edição da Interface usa a largura toda: setores de controles titulados à
+  esquerda e prévias de referência de cada setor à direita (sticky no
+  desktop), aproveitando o espaço que ficava morto — sem encurtar a página.

@@ -432,7 +432,7 @@ export const EdicaoInterface: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 pb-24">
+    <div className="w-full space-y-5 pb-24">
       <div className="flex flex-wrap items-start gap-3">
         <Link
           to="/configuracoes"
@@ -463,6 +463,10 @@ export const EdicaoInterface: React.FC = () => {
         </p>
       )}
 
+      {/* Layout equilibrado: controles à esquerda em setores titulados,
+          prévias de referência à direita, fixas (sticky) no desktop. */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(380px,520px)]">
+        <div className="min-w-0 space-y-5">
       {/* Temas prontos */}
       <section aria-labelledby="temas-prontos" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <h3 id="temas-prontos" className="text-base font-bold text-gray-900">Temas modernos prontos</h3>
@@ -497,83 +501,13 @@ export const EdicaoInterface: React.FC = () => {
         </div>
       </section>
 
-      {/* Sidebar separada, em destaque, antes das demais áreas */}
-      {secaoControles('sidebar')}
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="space-y-5">
+          {/* Sidebar separada, em destaque, antes das demais áreas */}
+          {secaoControles('sidebar')}
           {secaoControles('tela')}
           {secaoControles('cards')}
           {secaoControles('campos')}
           {secaoControles('textos')}
           {secaoControles('acoes')}
-        </div>
-
-        <div className="space-y-5">
-          {/* Prévia fiel à sidebar real */}
-          <section aria-labelledby="previa" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-            <h3 id="previa" className="text-base font-bold text-gray-900">Pré-visualização</h3>
-            <div
-              className="mt-4 flex overflow-hidden rounded-2xl border"
-              style={{ background: rascunho.fundo, borderColor: rascunho.borda, color: rascunho.texto }}
-            >
-              <div
-                className="relative shrink-0 p-3"
-                style={{
-                  width: Math.min(rascunho.sidebarLargura, 180),
-                  // Mesma regra da sidebar real: cor uniforme, transparência única.
-                  background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`,
-                  borderRight: `1px solid ${rascunho.sidebarBorda}`,
-                  color: rascunho.sidebarTexto,
-                }}
-              >
-                <span
-                  className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full"
-                  style={{ background: rascunho.sidebarHover, color: rascunho.sidebarTextoSuave, border: `1px solid ${rascunho.sidebarBorda}` }}
-                  aria-hidden="true"
-                >
-                  <Pin size={14} />
-                </span>
-                <span className="grid h-10 w-10 place-items-center rounded-full font-extrabold" style={{ background: rascunho.botao, color: rascunho.botaoTexto }}>
-                  ML
-                </span>
-                <p className="mt-2 text-sm font-bold leading-tight">Matopiba Log</p>
-                <p className="text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Operação sob controle</p>
-                <p className="mt-3 text-[10px] font-bold uppercase tracking-widest" style={{ color: rascunho.sidebarTextoSuave }}>Operação</p>
-                <p className="mt-1 rounded-full px-3 py-2 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>
-                  Dashboard
-                </p>
-                <p className="rounded-full px-3 py-2 text-xs" style={{ background: rascunho.sidebarHover }}>Frota</p>
-                <p className="px-3 py-2 text-xs">Fretes</p>
-              </div>
-              <div className="min-w-0 flex-1 p-3 min-[480px]:p-4">
-                <p className="flex items-center gap-2 font-bold" style={{ color: rascunho.textoTitulo }}>
-                  <Truck size={18} aria-hidden="true" style={{ color: rascunho.acento }} /> Viagens de hoje
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {[['Em andamento', '12'], ['Pendências', '4']].map(([rotulo, valor]) => (
-                    <div key={rotulo} className="rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
-                      <p className="text-xs" style={{ color: rascunho.textoSuave }}>{rotulo}</p>
-                      <p className="text-2xl font-bold" style={{ color: rascunho.textoTitulo }}>{valor}</p>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="mt-3 min-h-11 rounded-full px-5 text-sm font-bold"
-                  style={{ background: rascunho.botao, color: rascunho.botaoTexto }}
-                  onClick={() => setMensagem('Prévia: é assim que os botões principais vão ficar.')}
-                >
-                  Novo frete
-                </button>
-              </div>
-            </div>
-            <p className="mt-3 text-sm text-gray-600">
-              A cor da sidebar agora é uniforme em toda a altura do menu — sem esmaecer de cima
-              para baixo. A transparência é controlada só pela barra da seção da sidebar.
-            </p>
-          </section>
-
           {/* Misturador preciso */}
           <section aria-labelledby="misturador" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
             <h3 id="misturador" className="text-base font-bold text-gray-900">Misturar cores com precisão</h3>
@@ -675,6 +609,112 @@ export const EdicaoInterface: React.FC = () => {
             </div>
           </section>
 
+        </div>
+
+        <aside className="min-w-0 space-y-5 xl:sticky xl:top-4" aria-label="Pré-visualizações do tema">
+          {/* Prévia fiel à sidebar real */}
+          <section aria-labelledby="previa" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+            <h3 id="previa" className="text-base font-bold text-gray-900">Pré-visualização</h3>
+            <div
+              className="mt-4 flex overflow-hidden rounded-2xl border"
+              style={{ background: rascunho.fundo, borderColor: rascunho.borda, color: rascunho.texto }}
+            >
+              <div
+                className="relative shrink-0 p-3"
+                style={{
+                  width: Math.min(rascunho.sidebarLargura, 180),
+                  // Mesma regra da sidebar real: cor uniforme, transparência única.
+                  background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`,
+                  borderRight: `1px solid ${rascunho.sidebarBorda}`,
+                  color: rascunho.sidebarTexto,
+                }}
+              >
+                <span
+                  className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full"
+                  style={{ background: rascunho.sidebarHover, color: rascunho.sidebarTextoSuave, border: `1px solid ${rascunho.sidebarBorda}` }}
+                  aria-hidden="true"
+                >
+                  <Pin size={14} />
+                </span>
+                <span className="grid h-10 w-10 place-items-center rounded-full font-extrabold" style={{ background: rascunho.botao, color: rascunho.botaoTexto }}>
+                  ML
+                </span>
+                <p className="mt-2 text-sm font-bold leading-tight">Matopiba Log</p>
+                <p className="text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Operação sob controle</p>
+                <p className="mt-3 text-[10px] font-bold uppercase tracking-widest" style={{ color: rascunho.sidebarTextoSuave }}>Operação</p>
+                <p className="mt-1 rounded-full px-3 py-2 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>
+                  Dashboard
+                </p>
+                <p className="rounded-full px-3 py-2 text-xs" style={{ background: rascunho.sidebarHover }}>Frota</p>
+                <p className="px-3 py-2 text-xs">Fretes</p>
+              </div>
+              <div className="min-w-0 flex-1 p-3 min-[480px]:p-4">
+                <p className="flex items-center gap-2 font-bold" style={{ color: rascunho.textoTitulo }}>
+                  <Truck size={18} aria-hidden="true" style={{ color: rascunho.acento }} /> Viagens de hoje
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {[['Em andamento', '12'], ['Pendências', '4']].map(([rotulo, valor]) => (
+                    <div key={rotulo} className="rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
+                      <p className="text-xs" style={{ color: rascunho.textoSuave }}>{rotulo}</p>
+                      <p className="text-2xl font-bold" style={{ color: rascunho.textoTitulo }}>{valor}</p>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="mt-3 min-h-11 rounded-full px-5 text-sm font-bold"
+                  style={{ background: rascunho.botao, color: rascunho.botaoTexto }}
+                  onClick={() => setMensagem('Prévia: é assim que os botões principais vão ficar.')}
+                >
+                  Novo frete
+                </button>
+              </div>
+            </div>
+            <p className="mt-3 text-sm text-gray-600">
+              A cor da sidebar agora é uniforme em toda a altura do menu — sem esmaecer de cima
+              para baixo. A transparência é controlada só pela barra da seção da sidebar.
+            </p>
+          </section>
+
+
+          {/* Prévias de referência de cada setor */}
+          <section aria-labelledby="previas-setores" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+            <h3 id="previas-setores" className="text-base font-bold text-gray-900">Prévia de cada setor</h3>
+            <p className="mt-1 text-sm text-gray-600">Referência rápida do que cada setor de controles altera.</p>
+            <div className="mt-4 space-y-4">
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Sidebar</p>
+                <div className="rounded-xl border p-3" style={{ background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto }}>
+                  <p className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>Item ativo</p>
+                  <p className="px-3 py-1.5 text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Texto secundário · largura {rascunho.sidebarLargura}px · transparência {rascunho.sidebarTransparencia}%</p>
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Tela e cards</p>
+                <div className="rounded-xl border p-3" style={{ background: rascunho.fundo, borderColor: rascunho.borda }}>
+                  <div style={{ background: rascunho.card, border: `${rascunho.cardBordaEspessura}px solid ${rascunho.cardBorda}`, borderRadius: rascunho.cardRaio, padding: 12 }}>
+                    <p className="text-sm font-bold" style={{ color: rascunho.textoTitulo }}>Título do card</p>
+                    <p className="text-xs" style={{ color: rascunho.textoSuave }}>Texto secundário sobre o fundo da tela.</p>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Campos</p>
+                <input type="text" readOnly value="Texto digitado" aria-label="Prévia do campo"
+                  className="h-11 w-full px-3 text-sm outline-none"
+                  style={{ background: rascunho.campoFundo, border: `${rascunho.campoBordaEspessura}px solid ${rascunho.campoBorda}`, borderRadius: rascunho.campoRaio, color: rascunho.campoTexto }} />
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Textos, acento e botões</p>
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
+                  <span className="text-sm" style={{ color: rascunho.texto }}>Texto principal</span>
+                  <span className="text-sm font-semibold underline underline-offset-2" style={{ color: rascunho.acento }}>Link de acento</span>
+                  <button type="button" className="min-h-11 rounded-full px-4 text-sm font-bold" style={{ background: rascunho.botao, color: rascunho.botaoTexto }}>Botão principal</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Contraste */}
           <section aria-labelledby="contraste" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
             <h3 id="contraste" className="text-base font-bold text-gray-900">Legibilidade (contraste AA)</h3>
@@ -703,7 +743,7 @@ export const EdicaoInterface: React.FC = () => {
               Com transparência alta na sidebar, o contraste real também depende do fundo da tela atrás do menu.
             </p>
           </section>
-        </div>
+        </aside>
       </div>
 
       {/* Ações */}
