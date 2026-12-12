@@ -111,6 +111,24 @@ export default function PortalInicio() {
         </Link>
       </div>
 
+
+      {!semNada && (
+        <nav aria-label="Resumo dos seus pedidos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { rotulo: 'Precisam de atenção', valor: dados.contadores.precisam_atencao, href: '#portal-atencao', destaque: true },
+            { rotulo: 'Em andamento', valor: dados.contadores.em_andamento, href: '#portal-andamento', destaque: false },
+            { rotulo: 'Comprovantes', valor: dados.contadores.comprovantes_disponiveis, href: '#portal-comprovantes', destaque: false },
+            { rotulo: 'Total de pedidos', valor: dados.contadores.total, href: '/portal/embarcador/pedidos', destaque: false },
+          ].map((c) => (
+            <a key={c.rotulo} href={c.href}
+              className={`rounded-2xl border p-4 ${c.destaque && c.valor > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-white'} ${FOCO_CLARO}`}>
+              <span className="block text-2xl font-bold tabular-nums text-slate-900">{c.valor}</span>
+              <span className="mt-1 block text-xs font-medium text-slate-500">{c.rotulo}</span>
+            </a>
+          ))}
+        </nav>
+      )}
+
       {semNada && (
         <Vazio
           titulo="Você ainda não pediu nenhum transporte"
@@ -127,7 +145,7 @@ export default function PortalInicio() {
       )}
 
       {dados.precisam_atencao.length > 0 && (
-        <Cartao tom="atencao">
+        <><span id="portal-atencao" /><Cartao tom="atencao">
           <h2 className="text-sm font-semibold text-amber-900">Precisa da sua atenção</h2>
           <p className="mt-1 text-xs text-amber-800">
             A transportadora pediu ajustes nestes pedidos. Depois de corrigir, eles voltam para análise.
@@ -135,20 +153,20 @@ export default function PortalInicio() {
           <ul className="mt-2">
             {dados.precisam_atencao.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
-        </Cartao>
+        </Cartao></>
       )}
 
       {dados.comprovantes_disponiveis.length > 0 && (
-        <Cartao tom="sucesso">
+        <><span id="portal-comprovantes" /><Cartao tom="sucesso">
           <h2 className="text-sm font-semibold text-emerald-900">Comprovantes disponíveis</h2>
           <ul className="mt-2">
             {dados.comprovantes_disponiveis.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
-        </Cartao>
+        </Cartao></>
       )}
 
       {dados.em_andamento.length > 0 && (
-        <Cartao tom={temEntregaParcial ? 'atencao' : 'neutro'}>
+        <><span id="portal-andamento" /><Cartao tom={temEntregaParcial ? 'atencao' : 'neutro'}>
           <h2 className={`text-sm font-semibold ${temEntregaParcial ? 'text-amber-900' : 'text-slate-900'}`}>
             Em andamento
           </h2>
@@ -160,7 +178,7 @@ export default function PortalInicio() {
           <ul className="mt-2">
             {dados.em_andamento.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
-        </Cartao>
+        </Cartao></>
       )}
 
       {!semNada && dados.precisam_atencao.length === 0 && dados.em_andamento.length === 0
