@@ -14,8 +14,12 @@ import type { PeriodoPendencias } from './PendenciasDashboardCards';
 // modelos em overlay com seletor de tipo e prévia visual pronta de cada
 // opção, escolher dado + título + cores (seletor padrão da plataforma) +
 // borda, arrastar para posicionar numa grade de 12 colunas, redimensionar
-// pelo canto, editar/duplicar/remover e restaurar. Layout salvo por
-// usuário+empresa neste navegador.
+// pelo canto, editar/duplicar/remover e restaurar. Layout persistido no
+// backend (migration 095): pessoal segue a conta; gestor também define o
+// modelo da empresa (padrão da equipe). Precedência: pessoal > modelo >
+// padrão do sistema. O localStorage vira cache/migração: layout local antigo
+// sobe para o pessoal na primeira leitura sem layout salvo, e sem backend
+// (migration pendente/offline) o painel segue funcionando neste navegador.
 //
 // Performance (relato de Jordão: travava até para digitar): o relógio tem
 // tick próprio isolado (não re-renderiza a grade a cada segundo), cada
@@ -585,6 +589,13 @@ export const DashboardEditavel: React.FC<Props> = ({
     return layoutPadrao();
   });
   const [editando, setEditando] = useState(false);
+  // Escopo em edição: 'pessoal' (segue a conta) ou 'empresa' (modelo da
+  // equipe, só gestor/super-admin). Fonte = de onde veio o layout exibido.
+  const [escopo, setEscopo] = useState<'pessoal' | 'empresa'>('pessoal');
+  const [fonte, setFonte] = useState<'pessoal' | 'empresa' | 'local' | 'padrao'>('local');
+  const [layoutsSalvos, setLayoutsSalvos] = useState<{ pessoal: WidgetDash[] | null; empresa: WidgetDash[] | null }>({ pessoal: null, empresa: null });
+  const [avisoSalvar, setAvisoSalvar] = useState<string | null>(null);
+  const backendDisponivel = useRef(false);
   const [biblioteca, setBiblioteca] = useState(false);
   const [editandoWidget, setEditandoWidget] = useState<string | null>(null);
   const [pend, setPend] = useState({ abertas: 0, slaVencido: 0, vencemSemana: 0, agendadasAdiadas: 0 });
@@ -630,9 +641,89 @@ export const DashboardEditavel: React.FC<Props> = ({
     relogio: new Date().getHours(),
   }), [pend, motoristasEmViagem, motoristasBloqueados, empresasEmFrete]);
 
+  const escopoRef = useRef(escopo);
+  escopoRef.current = escopo;
+  const timerBackend = useRef<number | undefined>(undefined);
   const persistir = useCallback((lista: WidgetDash[]) => {
     try { localStorage.setItem(chave, JSON.stringify(lista)); } catch { /* sem persistência */ }
+    if (!backendDisponivel.current) return;
+    const alvo = escopoRef.current;
+    window.clearTimeout(timerBackend.current);
+    timerBackend.current = window.setTimeout(() => {
+      api.put(`/dashboard/layout/${alvo}`, { widgets: lista })
+        .then(() => {
+          setAvisoSalvar(null);
+          setFonte(alvo);
+          setLayoutsSalvos((atual) => ({ ...atual, [alvo]: lista }));
+        })
+        .catch(() => setAvisoSalvar('Não foi possível salvar na conta agora; o layout ficou neste navegador e será tentado de novo na próxima edição.'));
+    }, 600);
   }, [chave]);
+  useEffect(() => () => window.clearTimeout(timerBackend.current), []);
+
+  // Carga inicial do backend: efetivo (pessoal > modelo) vence o cache local.
+  // Sem layout salvo e com layout neste navegador, migra o local para o
+  // pessoal uma única vez. Sem backend, mantém o comportamento anterior.
+  useEffect(() => {
+    let ativo = true;
+    api.get('/dashboard/layout').then(({ data }) => {
+      if (!ativo || !data?.available) return;
+      backendDisponivel.current = true;
+      const pessoal = Array.isArray(data.pessoal?.widgets) ? data.pessoal.widgets : null;
+      const empresa = Array.isArray(data.empresa?.widgets) ? data.empresa.widgets : null;
+      setLayoutsSalvos({ pessoal, empresa });
+      if (Array.isArray(data.efetivo) && data.efetivo.length) {
+        setWidgets(data.efetivo);
+        setFonte(data.fonte === 'empresa' ? 'empresa' : 'pessoal');
+        try { localStorage.setItem(chave, JSON.stringify(data.efetivo)); } catch { /* cache opcional */ }
+        return;
+      }
+      let local: WidgetDash[] | null = null;
+      try {
+        const bruto = localStorage.getItem(chave);
+        const parsed = bruto ? JSON.parse(bruto) : null;
+        if (Array.isArray(parsed) && parsed.length) local = parsed;
+      } catch { /* sem local */ }
+      if (local) {
+        setFonte('local');
+        api.put('/dashboard/layout/pessoal', { widgets: local })
+          .then(() => { if (ativo) { setFonte('pessoal'); setLayoutsSalvos((a) => ({ ...a, pessoal: local })); } })
+          .catch(() => { /* segue local; próxima edição tenta de novo */ });
+      } else {
+        setFonte('padrao');
+      }
+    }).catch(() => { /* backend indisponível: segue no navegador */ });
+    return () => { ativo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave]);
+
+  const trocarEscopo = useCallback((novo: 'pessoal' | 'empresa') => {
+    setEscopo(novo);
+    escopoRef.current = novo;
+    const salvo = layoutsSalvos[novo];
+    setWidgets(salvo && salvo.length ? salvo : layoutPadrao());
+    setFonte(salvo ? novo : 'padrao');
+  }, [layoutsSalvos]);
+
+  const restaurarPadrao = useCallback(() => {
+    const alvo = escopoRef.current;
+    if (backendDisponivel.current) {
+      api.delete(`/dashboard/layout/${alvo}`).catch(() => {
+        setAvisoSalvar('Não foi possível remover o layout salvo na conta agora.');
+      });
+    }
+    setLayoutsSalvos((atual) => ({ ...atual, [alvo]: null }));
+    if (alvo === 'pessoal' && layoutsSalvos.empresa?.length) {
+      setWidgets(layoutsSalvos.empresa);
+      setFonte('empresa');
+      try { localStorage.setItem(chave, JSON.stringify(layoutsSalvos.empresa)); } catch { /* cache opcional */ }
+    } else {
+      const padrao = layoutPadrao();
+      setWidgets(padrao);
+      try { localStorage.setItem(chave, JSON.stringify(padrao)); } catch { /* cache opcional */ }
+      setFonte('padrao');
+    }
+  }, [chave, layoutsSalvos.empresa]);
 
   const salvar = useCallback((lista: WidgetDash[]) => {
     setWidgets(lista);
@@ -739,9 +830,21 @@ export const DashboardEditavel: React.FC<Props> = ({
                   className="flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-bold text-white" style={{ background: 'var(--tema-botao)' }}>
                   <Plus size={16} /> Adicionar card
                 </button>
-                <button type="button" onClick={() => salvar(layoutPadrao())}
+                <div role="group" aria-label="Escopo do layout" className="flex overflow-hidden rounded-lg border" style={{ borderColor: 'var(--tema-borda)' }}>
+                  <button type="button" onClick={() => trocarEscopo('pessoal')} aria-pressed={escopo === 'pessoal'}
+                    className="min-h-11 px-3 text-sm font-bold"
+                    style={escopo === 'pessoal' ? { background: 'var(--tema-botao)', color: '#fff' } : undefined}>
+                    Meu layout
+                  </button>
+                  <button type="button" onClick={() => trocarEscopo('empresa')} aria-pressed={escopo === 'empresa'}
+                    className="min-h-11 px-3 text-sm font-bold"
+                    style={escopo === 'empresa' ? { background: 'var(--tema-botao)', color: '#fff' } : undefined}>
+                    Modelo da empresa
+                  </button>
+                </div>
+                <button type="button" onClick={restaurarPadrao}
                   className="flex min-h-11 items-center gap-1 rounded-lg border px-3 text-sm font-semibold" style={{ borderColor: 'var(--tema-borda)' }}>
-                  <RotateCcw size={15} /> Restaurar padrão
+                  <RotateCcw size={15} /> {escopo === 'empresa' ? 'Remover modelo' : 'Usar modelo/padrão'}
                 </button>
               </>
             )}
@@ -755,7 +858,10 @@ export const DashboardEditavel: React.FC<Props> = ({
       {editando && (
         <p className="text-xs" style={{ color: 'var(--tema-texto-suave)' }}>
           Arraste pelo título para posicionar, puxe o canto inferior direito para redimensionar.
-          No teclado: setas movem, Shift + setas redimensionam. Tudo salva automaticamente neste navegador.
+          No teclado: setas movem, Shift + setas redimensionam.{' '}
+          {escopo === 'empresa'
+            ? 'Editando o modelo da empresa: vale como padrão para a equipe que não tem layout pessoal.'
+            : 'Editando seu layout pessoal: segue sua conta em qualquer navegador ou aparelho.'}
         </p>
       )}
 
@@ -828,6 +934,16 @@ export const DashboardEditavel: React.FC<Props> = ({
           );
         })}
       </div>
+
+      <p className="text-xs" style={{ color: 'var(--tema-texto-suave)' }} role="status">
+        {avisoSalvar || (fonte === 'pessoal'
+          ? 'Layout pessoal salvo na sua conta.'
+          : fonte === 'empresa'
+            ? 'Mostrando o modelo da empresa (você ainda não tem layout pessoal).'
+            : fonte === 'padrao'
+              ? 'Mostrando o layout padrão do sistema.'
+              : 'Layout salvo neste navegador.')}
+      </p>
 
       {biblioteca && (
         <BibliotecaCards valores={valores} onFechar={() => setBiblioteca(false)} onAplicar={aplicarNovo} />
