@@ -141,6 +141,7 @@ const TEMPLATE_KEYS = Object.freeze({
   GERENTE_NACIONAL: 'gerente_nacional',
   FINANCEIRO: 'financeiro',
   EMBARCADOR: 'embarcador',
+  COMERCIAL: 'comercial',
   MOTORISTA: 'motorista',
 });
 
@@ -152,6 +153,13 @@ const UI_ENABLED_TEMPLATE_KEYS = Object.freeze([
   TEMPLATE_KEYS.GERENTE_FROTA,
   TEMPLATE_KEYS.FINANCEIRO,
   TEMPLATE_KEYS.MOTORISTA,
+  // Macrofrente páginas por perfil (etapa 1): perfis já existentes passam a
+  // ser atribuíveis pela tela; Comercial/Mesa de Frete nasce habilitado.
+  TEMPLATE_KEYS.GERENTE_FILIAL,
+  TEMPLATE_KEYS.GERENTE_REGIONAL,
+  TEMPLATE_KEYS.GERENTE_NACIONAL,
+  TEMPLATE_KEYS.EMBARCADOR,
+  TEMPLATE_KEYS.COMERCIAL,
 ]);
 
 // Mapa tipo-legado (usuarios.tipo) → template baseline. Só 'admin'/'motorista'
@@ -171,7 +179,8 @@ const TEMPLATE_META = Object.freeze({
   [TEMPLATE_KEYS.GERENTE_REGIONAL]: { display_name: 'Gerente Regional', descricao: 'Gestão dentro do escopo regional. Sem financeiro por padrão.' },
   [TEMPLATE_KEYS.GERENTE_NACIONAL]: { display_name: 'Gerente Nacional', descricao: 'Gestão no escopo atribuído. Sem financeiro automático.' },
   [TEMPLATE_KEYS.FINANCEIRO]: { display_name: 'Financeiro', descricao: 'Financeiro operacional e relatórios financeiros. Operação administrativa limitada.' },
-  [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Preparado para planejamento/demanda/documentos (futuro). Sem financeiro por padrão.' },
+  [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Acompanha fretes e documentos da própria demanda. Sem financeiro nem criação direta de frete por padrão.' },
+  [TEMPLATE_KEYS.COMERCIAL]: { display_name: 'Comercial / Mesa de Frete', descricao: 'Fecha frete com o embarcador: estima rota/custos na Mesa de Frete e lança o frete para aprovação. Sem administração, usuários ou financeiro por padrão.' },
   [TEMPLATE_KEYS.MOTORISTA]: { display_name: 'Motorista', descricao: 'Acesso ao próprio contexto no app: fretes atribuídos, documentos e lançamentos.' },
 });
 
@@ -273,6 +282,17 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'freight.view',
     'documents.view',
     'reports.operational.view',
+  ),
+  [TEMPLATE_KEYS.COMERCIAL]: _A(
+    'company.settings.view',
+    'freight.view', 'freight.create', 'freight.manage',
+    'documents.view', 'documents.manage',
+    'drivers.view',
+    'fleet.view',
+    'campaign.view', 'campaign.create', 'campaign.plan',
+    'finance.operational.view',
+    'reports.operational.view',
+    'partner_network.view',
   ),
   [TEMPLATE_KEYS.MOTORISTA]: _A(
     // Motorista: acesso ao próprio contexto (app). freight.create=false por default;

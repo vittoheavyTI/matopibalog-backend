@@ -80,3 +80,18 @@ Fretes, Torre de Controle, Usuários, Configurações, Rentabilidade,
 Contratos e Visão Geral administrativa. Restam cards próprios a migrar
 nas próximas frentes: Frota (resumo/pendências), Relatórios, Minhas
 Faturas, Billing/Planos/Promoções/Funcionalidades e portal do embarcador.
+
+## Execução 2026-12-12 (etapas 1–3, primeira entrega)
+- Etapa 1: Embarcador, Gerente de Filial/Regional/Nacional habilitados na UI
+  (`UI_ENABLED_TEMPLATE_KEYS`), com teste de fronteira do Embarcador.
+- Etapa 2: perfil **Comercial / Mesa de Frete** (`comercial`) + página
+  `/mesa-frete`: Rota Inteligente vira etapa de estimativa dentro do
+  fechamento (rota antiga `/rota` redireciona), lançamento segue para
+  criação/aprovação existente. Migration `094` provisiona o template —
+  **gate**: aplicar no SQL Editor do Supabase (como a 093); até lá o
+  provisionamento tolera RPC ausente e empresas existentes podem não
+  exibir o perfil Comercial.
+- Etapa 3 (início): Portal do Embarcador ganhou cards de resumo clicáveis
+  (atenção/andamento/comprovantes/total) no padrão de métricas.
+- Pendente: aplicar migrations 093/094, validação visual logada, fluxo
+  solicitação→frete fechado, etapas 4–7.

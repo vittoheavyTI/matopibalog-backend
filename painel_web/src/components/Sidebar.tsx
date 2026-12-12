@@ -228,8 +228,8 @@ export const Sidebar: React.FC = () => {
       ...(can('reports.operational.view') ? [
         { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       ] : []),
-      ...(can('freight.view') ? [
-        { to: '/rota', icon: RouteIcon, label: 'Rota inteligente' },
+      ...(can('freight.create') ? [
+        { to: '/mesa-frete', icon: RouteIcon, label: 'Mesa de Frete' },
       ] : []),
       { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
       { to: '/relatorios', icon: FileText, label: 'Relatórios' },
@@ -280,7 +280,7 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/operacional', icon: Network, label: 'Estrutura Operacional' },
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
-      { to: '/rota', icon: RouteIcon, label: 'Rota inteligente' },
+      { to: '/mesa-frete', icon: RouteIcon, label: 'Mesa de Frete' },
       { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
       { to: '/relatorios/acerto-motoristas', icon: Receipt, label: 'Acerto de Motoristas' },
     ] },

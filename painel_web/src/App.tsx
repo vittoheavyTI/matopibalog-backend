@@ -18,7 +18,7 @@ const Relatorios = lazy(() => import('./pages/Relatorios').then(m => ({ default:
 const Rentabilidade = lazy(() => import('./pages/Rentabilidade'));
 const AcertoMotoristas = lazy(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
 const TorreControle = lazy(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
-const RotaInteligente = lazy(() => import('./pages/RotaInteligente').then(m => ({ default: m.RotaInteligente })));
+const MesaFrete = lazy(() => import('./pages/MesaFrete').then(m => ({ default: m.MesaFrete })));
 const GerenciamentoViagens = lazy(() => import('./pages/GerenciamentoViagens').then(m => ({ default: m.GerenciamentoViagens })));
 const ResumoMotorista = lazy(() => import('./pages/ResumoMotorista').then(m => ({ default: m.ResumoMotorista })));
 const Usuarios = lazy(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
@@ -100,7 +100,9 @@ const AppRoutes = () => {
             não tinha a capability via a tela (vazia, porque o backend nega os dados)
             em vez de um "acesso restrito" honesto. Guarda alinhada ao item de menu. */}
         <Route path="relatorios/torre-controle" element={<PermissionRoute permission="reports.operational.view"><TorreControle /></PermissionRoute>} />
-        <Route path="rota" element={<PermissionRoute permission="freight.view"><RotaInteligente /></PermissionRoute>} />
+        <Route path="mesa-frete" element={<PermissionRoute permission="freight.create"><MesaFrete /></PermissionRoute>} />
+        {/* Rota Inteligente virou etapa da Mesa de Frete; rota antiga redireciona. */}
+        <Route path="rota" element={<Navigate to="/mesa-frete" replace />} />
         <Route path="admins" element={<Usuarios />} />
         <Route path="perfis-permissoes" element={<PermissionRoute permission="permissions.manage"><PerfisPermissoes /></PermissionRoute>} />
         <Route path="operacional" element={<Operacional />} />

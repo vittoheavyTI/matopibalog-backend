@@ -31,6 +31,7 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   await ensureOperationCampaignTemplatePermissionsForEmpresa(supabase, empresaId);
   await ensureDispatchV1TemplatePermissionsForEmpresa(supabase, empresaId);
   await ensureGestorTemplateForEmpresa(supabase, empresaId);
+  await ensureComercialTemplateForEmpresa(supabase, empresaId);
   return { ok: true };
 }
 
@@ -105,6 +106,27 @@ async function ensureGestorTemplateForEmpresa(supabase, empresaId) {
   }
 }
 
+// Perfil Comercial/Mesa de Frete (migration 094). Tolerante a RPC ausente
+// enquanto a 094 não é aplicada em produção (gate de migration).
+async function ensureComercialTemplateForEmpresa(supabase, empresaId) {
+  if (!empresaId) return { ok: false, reason: 'no_empresa' };
+  try {
+    const { error } = await supabase.rpc('ensure_comercial_template_for_empresa', {
+      p_empresa_id: empresaId,
+    });
+    if (!error) return { ok: true };
+    if (isMissingRpc(error)) return { ok: false, reason: 'comercial_rpc_absent' };
+    console.error('[permissionProvisioning.ensureComercial]', error.message || error);
+    return { ok: false, reason: 'comercial_rpc_error', message: error.message || String(error) };
+  } catch (err) {
+    if (/ensure_comercial_template_for_empresa/i.test(err?.message || '')) {
+      return { ok: false, reason: 'comercial_rpc_absent' };
+    }
+    console.error('[permissionProvisioning.ensureComercial]', err?.message || err);
+    return { ok: false, reason: 'comercial_rpc_error', message: err?.message || String(err) };
+  }
+}
+
 // Alias histórico (mesma semântica estrita/atômica).
 const provisionTemplatesForEmpresa = ensurePermissionTemplatesForEmpresa;
 
@@ -139,6 +161,7 @@ module.exports = {
   ensureOperationCampaignTemplatePermissionsForEmpresa,
   ensureDispatchV1TemplatePermissionsForEmpresa,
   ensureGestorTemplateForEmpresa,
+  ensureComercialTemplateForEmpresa,
   provisionTemplatesForEmpresa,
   assignTemplateByTipo,
 };
