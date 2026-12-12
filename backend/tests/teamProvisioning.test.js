@@ -23,7 +23,7 @@ Module._load = function (request, parent, isMain) {
   if (parent && /assignableTemplates/.test(parent.filename || '') && request === './permissionResolver') {
     return {
       ...originalLoad.call(this, request, parent, isMain),
-      loadEffectivePermissions: async () => efetivoDoAtorStub,
+      loadEffectivePermissions: async () => ({ permissions: efetivoDoAtorStub }),
       carregarEntitlements: async () => entitlementsStub,
     };
   }
