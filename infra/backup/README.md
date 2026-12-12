@@ -41,3 +41,19 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
 - Custo Railway: execucao curta diaria, dentro do uso incluido do Hobby na
   pratica; acompanhar na fatura.
 - Ao assinar Supabase pago, manter este backup externo como segunda copia.
+
+## Observabilidade, timeout e retry
+
+Correcao do crash silencioso de 2026-12-12 03:19 -03 (pg_dump morreu sem
+mensagem nos logs): o `backup.sh` agora loga cada etapa com timestamp UTC,
+duracao e codigo de saida, captura o stderr de cada comando e o imprime
+redigido (segredos conhecidos viram `***`) em caso de falha. Saida nao-zero
+sempre vem com `ERRO etapa=<etapa> codigo=<n>`; codigos uteis: `124`=timeout,
+`137`=SIGKILL/OOM, `143`=SIGTERM.
+
+`pg_dump` e upload tem timeout e retry com backoff (idempotentes). Ajustaveis
+por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
+`PG_DUMP_ATTEMPTS` (3), `UPLOAD_TIMEOUT_SECONDS` (600), `UPLOAD_ATTEMPTS` (3),
+`BACKUP_RETRY_DELAY_SECONDS` (20), `PGCONNECT_TIMEOUT` (30).
+
+Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh`.
