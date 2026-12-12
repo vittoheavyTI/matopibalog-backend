@@ -152,3 +152,44 @@ botão "Recolher" do rodapé removido e substituído pelo **alfinete no canto**
 Responsivo: grades colapsam em mobile, controles empilham e a barra de
 ações fica fixa embaixo. Persistência é local por navegador nesta etapa
 (sem migration); tema por empresa/usuário no backend fica como evolução.
+
+## Edição da Interface v2 — sidebar separada (2026-12-11)
+
+Jordão pediu mais controle e apontou erro: a cor da sidebar "só aplicava de
+cima para baixo" — era o gradiente de vidro (78% → 58% → cor do card) que
+esmaecia até o rodapé. Correção e ampliação:
+
+- **Sidebar com seção e controles próprios**, separados das outras áreas:
+  fundo, **barra de transparência** (0–90%, opacidade única), texto, texto
+  secundário, fundo/texto do item ativo, hover, borda e **largura**
+  (200–300px; recolhida pelo alfinete continua 72px). Fundo é cor
+  **uniforme em toda a altura**, sem gradiente.
+- **Cores dos textos por área**: principal, títulos, secundário, texto dos
+  botões, além dos textos próprios da sidebar.
+- Cada controle de cor tem seletor + hexadecimal (com rascunho, aceita
+  digitar) + **RGB e HSL numéricos precisos** e **botão de restaurar
+  padrão individual**; cada seção tem "Restaurar seção" e o tema inteiro
+  mantém o restaurar global.
+- **Misturador mais preciso**: proporção com decimal (slider fino + número
+  exato), modo RGB ou HSL (caminho curto do matiz), amostras da cor atual,
+  do resultado e da segunda cor, com RGB/HSL do resultado.
+- Contraste AA agora inclui sidebar, item ativo e texto dos botões.
+- Temas salvos na v1 migram derivando os campos novos das cores antigas;
+  exportação passa a `matopibaLogTema: 2` (importação aceita v1 e v2).
+
+### Adicional (captura de Configurações, mesma data)
+
+- **Configurações organizada**: todos os menus/abas num conjunto só
+  (`config-abas-matopiba`), incluindo **Edição da Interface** como aba do
+  conjunto (saiu o banner separado), tudo nos tokens `--tema-*` para as
+  edições de cor agirem também ali. Cards de contagem grandes removidos:
+  para **administrador não aparecem**; para **operador** viram chips
+  discretos e clicáveis (empresa/perfil/logomarca) que levam à aba certa.
+- **Cards e Campos com controles separados**: cards (fundo, borda,
+  espessura 0–4px, raio 0–36px) e campos/inputs (fundo, borda, texto,
+  placeholder, foco, espessura 0–4px, raio 0–28px), cada um com restaurar
+  padrão individual e de seção. Tokens `--tema-card-*`/`--tema-campo-*`
+  aplicados em `.vidro-matopiba` e nos inputs/selects/textareas globais
+  (especificidade acima das utilitárias para a cor agir de verdade), com
+  campo de exemplo ao vivo na seção Campos. Exportação v3, migração de
+  temas v1/v2 derivando os campos novos.

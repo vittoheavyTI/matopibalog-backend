@@ -86,6 +86,31 @@
   --tema-acento: #1f6630;
   --tema-botao: #185428;
   --tema-borda: #ddd6c6;
+  --tema-texto-titulo: #1c2b22;
+  --tema-botao-texto: #ffffff;
+  /* Sidebar: tokens próprios (seção separada na Edição da Interface).
+     Fundo é cor UNIFORME em toda a altura; transparência vira opacidade
+     única aplicada por aplicarTema() — sem gradiente cima→baixo. */
+  --tema-sidebar-fundo: rgb(238 245 238 / 0.78);
+  --tema-sidebar-fundo-solido: #eef5ee;
+  --tema-sidebar-transparencia: 22;
+  --tema-sidebar-texto: #1c2b22;
+  --tema-sidebar-texto-suave: #57503f;
+  --tema-sidebar-ativo: #d9ecd9;
+  --tema-sidebar-ativo-texto: #1f6630;
+  --tema-sidebar-hover: #f4f8f4;
+  --tema-sidebar-borda: #ddd6c6;
+  --tema-sidebar-largura: 232px;
+  --tema-card-borda: #ddd6c6;
+  --tema-card-borda-espessura: 1px;
+  --tema-card-raio: 22px;
+  --tema-campo-fundo: #ffffff;
+  --tema-campo-borda: #c4bba6;
+  --tema-campo-texto: #1c2b22;
+  --tema-campo-placeholder: #9a9078;
+  --tema-campo-foco: #1f6630;
+  --tema-campo-borda-espessura: 1px;
+  --tema-campo-raio: 12px;
 
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
@@ -102,8 +127,8 @@
     background-color: var(--tema-fundo, var(--color-gray-50));
     /* Curvas de nível sutis: identidade agro sem bloco sólido nem ruído. */
     background-image:
-      radial-gradient(ellipse 90% 55% at 85% -10%, rgb(127 176 105 / 0.14), transparent 60%),
-      radial-gradient(ellipse 70% 50% at -10% 110%, rgb(46 125 70 / 0.10), transparent 60%);
+      radial-gradient(ellipse 90% 55% at 85% -10%, color-mix(in srgb, var(--tema-acento, #1f6630) 14%, transparent), transparent 60%),
+      radial-gradient(ellipse 70% 50% at -10% 110%, color-mix(in srgb, var(--tema-acento, #1f6630) 10%, transparent), transparent 60%);
     background-attachment: fixed;
     color: var(--tinta);
     font-family: var(--font-sans);
@@ -186,14 +211,16 @@
   /* Superfície de vidro da direção clara: translúcida, borda fina, sombra difusa. */
   .vidro-matopiba {
     background: var(--vidro);
-    border: 1px solid var(--vidro-borda);
+    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, var(--vidro-borda));
+    border-radius: var(--tema-card-raio, 22px);
     box-shadow: var(--shadow-lg);
     backdrop-filter: blur(14px) saturate(1.1);
     -webkit-backdrop-filter: blur(14px) saturate(1.1);
   }
   .vidro-forte-matopiba {
     background: var(--vidro-forte);
-    border: 1px solid var(--vidro-borda);
+    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, var(--vidro-borda));
+    border-radius: var(--tema-card-raio, 22px);
     box-shadow: var(--shadow-lg);
     backdrop-filter: blur(16px) saturate(1.12);
     -webkit-backdrop-filter: blur(16px) saturate(1.12);
@@ -226,5 +253,80 @@
       opacity: 1;
       transform: translateY(0);
     }
+  }
+}
+
+@layer utilities {
+  /* Itens da sidebar nos tokens próprios do tema. */
+  .sidebar-link-matopiba {
+    color: var(--tema-sidebar-texto, #1c2b22);
+  }
+  .sidebar-link-matopiba:hover {
+    background-color: var(--tema-sidebar-hover, #f4f8f4);
+    color: var(--tema-sidebar-texto, #1c2b22);
+  }
+  .sidebar-link-ativo-matopiba {
+    background-color: var(--tema-sidebar-ativo, #d9ecd9);
+    color: var(--tema-sidebar-ativo-texto, #1f6630);
+  }
+  .sidebar-link-ativo-matopiba:hover {
+    background-color: var(--tema-sidebar-ativo, #d9ecd9);
+    color: var(--tema-sidebar-ativo-texto, #1f6630);
+  }
+  .sidebar-alfinete-matopiba {
+    color: var(--tema-sidebar-texto-suave, #57503f);
+  }
+  .sidebar-alfinete-matopiba:hover {
+    background-color: var(--tema-sidebar-hover, #f4f8f4);
+    color: var(--tema-sidebar-texto, #1c2b22);
+  }
+}
+
+@layer utilities {
+  /* Campos/inputs nos tokens próprios do tema. Especificidade acima das
+     utilitárias bg-white/border-* para a edição de cores agir de verdade. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]),
+  select,
+  textarea {
+    background-color: var(--tema-campo-fundo, #ffffff);
+    border: var(--tema-campo-borda-espessura, 1px) solid var(--tema-campo-borda, #c4bba6);
+    border-radius: var(--tema-campo-raio, 12px);
+    color: var(--tema-campo-texto, #1c2b22);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--tema-campo-placeholder, #9a9078);
+    opacity: 1;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--tema-campo-foco, #1f6630);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tema-campo-foco, #1f6630) 22%, transparent);
+    outline: none;
+  }
+
+  /* Conjunto de menus/abas de Configurações nos tokens do tema. */
+  .config-abas-matopiba {
+    background-color: var(--tema-menu, #eef5ee);
+    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, #ddd6c6);
+    border-radius: var(--tema-card-raio, 22px);
+  }
+  .config-aba-matopiba {
+    color: var(--tema-texto-suave, #57503f);
+    border-radius: var(--tema-campo-raio, 12px);
+  }
+  .config-aba-matopiba:hover {
+    background-color: var(--tema-sidebar-hover, #f4f8f4);
+    color: var(--tema-texto, #1c2b22);
+  }
+  .config-aba-ativa-matopiba {
+    background-color: var(--tema-card, #ffffff);
+    color: var(--tema-texto-titulo, #1c2b22);
+    box-shadow: 0 2px 10px rgb(16 59 52 / 0.08);
+  }
+  .config-aba-ativa-matopiba:hover {
+    background-color: var(--tema-card, #ffffff);
+    color: var(--tema-texto-titulo, #1c2b22);
   }
 }

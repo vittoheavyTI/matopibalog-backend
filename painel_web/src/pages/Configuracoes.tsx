@@ -9,7 +9,6 @@ import api from '../api';
 import { writeToLS } from '../hooks/useLoginConfig';
 import { useAuth } from '../contexts/AuthContext';
 import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
-import { ResumoCard } from '../components/ResumoCard';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 
 const PREFIX = 'matopibalog_';
@@ -522,6 +521,7 @@ export const Configuracoes: React.FC = () => {
   const footerTextColor = getContrastTextColor(footerColor);
   const footerPaddingHorizontal = Math.round(8 + (footerWidth - 20) * 52 / 80);
   const footerBgWithOpacity = footerColor + Math.round(footerOpacity * 2.55).toString(16).padStart(2, '0');
+  const ehAdministrador = user?.is_super_admin === true || user?.role === 'admin' || user?.role === 'administrador';
   const podeGerenciarEmpresa = user?.is_super_admin === true || governanca?.permissoes?.empresa !== false;
   // ERP/SSO só aparecem como opção quando o plano dá direito comercial (Growth+),
   // ou para super-admin. Start/Essencial (indisponivel) não veem as abas. O status
@@ -565,7 +565,7 @@ export const Configuracoes: React.FC = () => {
       <input ref={bgFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f, 'bg'); e.target.value = ''; }} />
 
       <div className="flex items-center gap-3">
-        <div className="bg-green-700 p-2.5 rounded-xl text-white shadow-sm shadow-green-100">
+        <div className="p-2.5 rounded-xl shadow-sm" style={{ background: 'var(--tema-botao, #185428)', color: 'var(--tema-botao-texto, #ffffff)' }}>
           <Settings size={24} />
         </div>
         <div>
@@ -576,63 +576,63 @@ export const Configuracoes: React.FC = () => {
         </div>
       </div>
 
-      {/* Cards de completude clicáveis: mostram o que falta e levam direto à
-          aba onde se resolve (mesmo padrão das demais telas). */}
-      {(() => {
+      {/* Contagens de completude: discretas e só para o operador — para
+          administrador elas não precisam aparecer (pedido de Jordão). */}
+      {!ehAdministrador && (() => {
         const camposPerfil = [perfil.telefone, perfil.celular, perfil.cep, perfil.cidade, perfil.endereco, perfil.bairro];
         const perfilOk = camposPerfil.filter(v => v?.trim()).length;
         const camposEmpresa = [company.nome, company.cnpj, company.telefone, company.email, company.endereco, company.cep, company.cidade, company.estado];
         const empresaOk = camposEmpresa.filter(v => v?.trim()).length;
+        const chip = "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors";
+        const chipStyle = {
+          background: 'var(--tema-card, #ffffff)',
+          borderColor: 'var(--tema-card-borda, #ddd6c6)',
+          color: 'var(--tema-texto-suave, #57503f)',
+        } as React.CSSProperties;
         return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <ResumoCard ancora label="Dados da empresa" valor={`${empresaOk}/${camposEmpresa.length}`}
-              sub={empresaOk === camposEmpresa.length ? 'Cadastro completo para relatórios e PDFs' : 'Faltam dados usados em relatórios e PDFs'}
-              cor={empresaOk < camposEmpresa.length ? 'text-amber-700' : undefined}
-              acao="Completar empresa" ativo={activeTab === 'empresa'} onClick={() => selecionarAba('empresa')} />
-            <ResumoCard label="Meu perfil" valor={`${perfilOk}/${camposPerfil.length}`}
-              sub={perfilOk === camposPerfil.length ? 'Contato e endereço completos' : 'Complete contato e endereço'}
-              acao="Completar perfil" ativo={activeTab === 'perfil'} onClick={() => selecionarAba('perfil')} />
-            <ResumoCard label="Logomarca da empresa" valor={empresaLogo ? 'Definida' : 'Sem logo'}
-              sub="Aparece nos relatórios e PDFs" acao="Gerenciar logo" ativo={activeTab === 'empresa'}
-              onClick={() => selecionarAba('empresa')} />
-            <ResumoCard label="Abas disponíveis" valor={String(tabs.filter(t => t.show).length)}
-              sub={tabs.filter(t => t.show).map(t => t.label).join(' · ')}
-              acao="Ver configurações" onClick={() => selecionarAba('empresa')} />
+          <div className="flex flex-wrap gap-2" aria-label="Resumo do cadastro">
+            <button type="button" className={chip} style={chipStyle} onClick={() => selecionarAba('empresa')}>
+              Empresa <strong style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>{empresaOk}/{camposEmpresa.length}</strong>
+              {empresaOk < camposEmpresa.length && <span>· completar</span>}
+            </button>
+            <button type="button" className={chip} style={chipStyle} onClick={() => selecionarAba('perfil')}>
+              Meu perfil <strong style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>{perfilOk}/{camposPerfil.length}</strong>
+              {perfilOk < camposPerfil.length && <span>· completar</span>}
+            </button>
+            <button type="button" className={chip} style={chipStyle} onClick={() => selecionarAba('empresa')}>
+              Logomarca <strong style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>{empresaLogo ? 'definida' : 'sem logo'}</strong>
+            </button>
           </div>
         );
       })()}
 
-      {/* Edição da Interface: página dedicada de temas/cores (todos os perfis). */}
-      <Link
-        to="/configuracoes/interface"
-        className="flex min-h-11 flex-wrap items-center gap-3 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-left transition-colors hover:bg-green-100"
-      >
-        <Palette size={22} className="shrink-0 text-green-700" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="block font-bold text-gray-900">Edição da Interface</span>
-          <span className="block text-sm text-gray-600">
-            Temas modernos prontos e mistura de cores para fundo, menus, cards, texto e botões — com prévia ao vivo.
-          </span>
-        </span>
-        <span className="rounded-full bg-green-700 px-4 py-2 text-sm font-bold text-white">Editar interface</span>
-      </Link>
-
-      <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl w-full">
+      {/* Todos os menus/abas num conjunto só — incluindo a Edição da
+          Interface — nos tokens do tema, para as edições de cor agirem
+          também aqui. Responsivo: as abas quebram em linhas no mobile. */}
+      <nav aria-label="Seções de configurações" className="config-abas-matopiba flex flex-wrap gap-1 p-1.5 w-full">
         {tabs
           .filter((tab) => tab.show)
           .map((tab) => {
             const Icon = tab.icon;
             return (
-          <button
-            key={tab.id}
-            onClick={() => selecionarAba(tab.id)}
-            className={`flex-1 min-w-[130px] flex items-center justify-center whitespace-nowrap px-4 py-2.5 rounded-lg font-bold text-sm transition-all ${activeTab === tab.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
-          >
-            <Icon size={18} className="mr-2 shrink-0" />{tab.label}
-          </button>
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => selecionarAba(tab.id)}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+                className={`config-aba-matopiba flex min-h-11 flex-1 min-w-[130px] items-center justify-center whitespace-nowrap px-4 py-2.5 font-bold text-sm transition-colors ${activeTab === tab.id ? 'config-aba-ativa-matopiba' : ''}`}
+              >
+                <Icon size={18} className="mr-2 shrink-0" aria-hidden="true" />{tab.label}
+              </button>
             );
           })}
-      </div>
+        <Link
+          to="/configuracoes/interface"
+          className="config-aba-matopiba flex min-h-11 flex-1 min-w-[160px] items-center justify-center whitespace-nowrap px-4 py-2.5 font-bold text-sm transition-colors"
+        >
+          <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" />Edição da Interface
+        </Link>
+      </nav>
 
       {activeTab === 'perfil' && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 max-w-3xl space-y-5">
