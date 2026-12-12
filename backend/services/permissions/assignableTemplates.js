@@ -116,7 +116,7 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
   if (error) throw error;
 
   const isSuperAdmin = actor?.is_super_admin === true;
-  const efetivoDoAtor = isSuperAdmin ? null : await loadEffectivePermissions(supabase, actor);
+  const efetivoDoAtor = isSuperAdmin ? null : (await loadEffectivePermissions(supabase, actor))?.permissions || {};
   // Os entitlements da EMPRESA-ALVO, não os do ator: é a empresa que contrata
   // funcionalidade, e é nela que o perfil vai valer.
   const entitlements = isSuperAdmin ? null : await carregarEntitlements(supabase, { empresaId, user: actor });
@@ -190,11 +190,12 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
 
   if (actor?.is_super_admin === true) return { ok: true, template };
 
-  const [permissoes, efetivoDoAtor, entitlements] = await Promise.all([
+  const [permissoes, efetivoResolvido, entitlements] = await Promise.all([
     permissoesDoTemplate(supabase, template.id),
     loadEffectivePermissions(supabase, actor),
     carregarEntitlements(supabase, { empresaId, user: actor }),
   ]);
+  const efetivoDoAtor = efetivoResolvido?.permissions || {};
 
   // Mesmo critério da listagem — filtro de tela e regra de gravação não podem
   // divergir, senão a lista oferece o que a gravação recusa.
