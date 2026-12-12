@@ -357,6 +357,19 @@
     color: var(--tema-sidebar-ativo-texto, #185428);
   }
 
+  /* Cabeçalho superior como peça do mesmo conjunto da sidebar flutuante:
+     mesma margem superior (10px), respiro à direita, raio, borda e sombra.
+     Antes ele encostava reto no topo e terminava em ângulo vivo ao lado da
+     sidebar arredondada — com tonalidade escura parecia quebrado (Jordão). */
+  .cabecalho-superior-matopiba {
+    margin: 10px 10px 0 0;
+    border-radius: 24px;
+    border: 1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)));
+    box-shadow: 0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,0.35);
+    backdrop-filter: blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27));
+    -webkit-backdrop-filter: blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27));
+  }
+
   /* Avatar do cabeçalho: alto-relevo sutil só no avatar/nome — sem campo
      retangular de fundo no hover (pedido de Jordão). */
   .avatar-header-botao {
