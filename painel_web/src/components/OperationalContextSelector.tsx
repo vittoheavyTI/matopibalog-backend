@@ -108,7 +108,11 @@ export const OperationalContextSelector: React.FC = () => {
     return unidades.find((u) => u.id === selectedUnit)?.nome || 'Unidade';
   }, [error, grupos, loading, selectedGroup, selectedUnit, unidades]);
 
-  if (!canUse || oculto) return null;
+  // Sem grupo e com no máximo uma unidade não há o que escolher: o card
+  // "Operação / Empresa" só poluía o topo (relato de Jordão). Só aparece
+  // quando existe escolha real ou um erro de contexto para comunicar.
+  const temEscolha = grupos.length > 0 || unidades.length > 1;
+  if (!canUse || oculto || (!temEscolha && !error)) return null;
 
   const handleGroupChange = (value: string) => {
     setSelectedGroup(value);

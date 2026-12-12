@@ -24,9 +24,9 @@ import type { PeriodoPendencias } from './PendenciasDashboardCards';
 // editor/biblioteca e a persistência do arrasto é debounced.
 
 export type TipoWidget =
-  | 'contador' | 'contador-cor' | 'contador-gradiente' | 'contador-anel'
+  | 'contador' | 'contador-cor' | 'contador-gradiente' | 'contador-anel' | 'contador-relogio'
   | 'relogio-analogico' | 'relogio-digital'
-  | 'barras' | 'barras-horizontais' | 'linha' | 'area' | 'donut' | 'medidor' | 'lista';
+  | 'barras' | 'barras-horizontais' | 'linha' | 'area' | 'donut' | 'medidor' | 'velocimetro' | 'lista';
 
 export type CategoriaWidget = 'contadores' | 'graficos' | 'relogios' | 'listas';
 
@@ -74,6 +74,7 @@ export const MODELOS: {
   { tipo: 'contador-cor', categoria: 'contadores', label: 'Contador colorido', descricao: 'Fundo de cor forte, número em destaque', Icon: Hash, w: 3, h: 2, colorido: true },
   { tipo: 'contador-gradiente', categoria: 'contadores', label: 'Contador gradiente', descricao: 'Degradê moderno a partir da cor escolhida', Icon: Sparkles, w: 3, h: 2, colorido: true },
   { tipo: 'contador-anel', categoria: 'contadores', label: 'Contador em anel', descricao: 'Número dentro de um anel de progresso', Icon: CircleGauge, w: 3, h: 3, colorido: false },
+  { tipo: 'contador-relogio', categoria: 'contadores', label: 'Contador relógio', descricao: 'Ponteiro circular contando o indicador (não é hora)', Icon: Clock, w: 3, h: 3, colorido: false },
   { tipo: 'barras', categoria: 'graficos', label: 'Gráfico de barras', descricao: 'Compara os indicadores do grupo', Icon: BarChart3, w: 6, h: 3, colorido: true },
   { tipo: 'barras-horizontais', categoria: 'graficos', label: 'Barras horizontais', descricao: 'Ranking visual com barras deitadas', Icon: AlignHorizontalJustifyCenter, w: 6, h: 3, colorido: false },
   { tipo: 'linha', categoria: 'graficos', label: 'Gráfico de linha', descricao: 'Tendência dos indicadores do grupo', Icon: LineChart, w: 6, h: 3, colorido: false },
@@ -81,7 +82,8 @@ export const MODELOS: {
   { tipo: 'donut', categoria: 'graficos', label: 'Gráfico de rosca', descricao: 'Participação de cada indicador', Icon: PieChart, w: 4, h: 3, colorido: true },
   { tipo: 'relogio-analogico', categoria: 'relogios', label: 'Relógio analógico', descricao: 'Ponteiros ao vivo', Icon: Clock, w: 3, h: 3, colorido: false },
   { tipo: 'relogio-digital', categoria: 'relogios', label: 'Relógio digital', descricao: 'Hora e data grandes', Icon: Clock, w: 3, h: 2, colorido: true },
-  { tipo: 'medidor', categoria: 'listas', label: 'Medidor', descricao: 'Valor em arco, estilo velocímetro', Icon: Gauge, w: 3, h: 3, colorido: false },
+  { tipo: 'medidor', categoria: 'listas', label: 'Medidor', descricao: 'Valor em arco simples', Icon: Gauge, w: 3, h: 3, colorido: false },
+  { tipo: 'velocimetro', categoria: 'listas', label: 'Velocímetro', descricao: 'Ponteiro e escala com zonas, contando o indicador', Icon: Gauge, w: 4, h: 3, colorido: true },
   { tipo: 'lista', categoria: 'listas', label: 'Lista ordenada', descricao: 'Indicadores do grupo em ranking', Icon: ListOrdered, w: 4, h: 3, colorido: false },
 ];
 
@@ -93,7 +95,7 @@ export const layoutPadrao = (): WidgetDash[] => [
   { id: 'padrao-3', tipo: 'contador', metrica: 'vencem-7-dias', titulo: 'Vencem em até 7 dias', cor: CORES_SERIE[2], x: 6, y: 0, w: 3, h: 2 },
   { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
   { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
-  { id: 'padrao-6', tipo: 'relogio-analogico', metrica: 'relogio', titulo: 'Agora', cor: CORES_SERIE[0], x: 6, y: 2, w: 3, h: 3 },
+  { id: 'padrao-6', tipo: 'contador-relogio', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[0], x: 6, y: 2, w: 3, h: 3 },
   { id: 'padrao-7', tipo: 'contador', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[1], x: 9, y: 2, w: 3, h: 2 },
 ];
 
@@ -151,8 +153,16 @@ const RelogioWidget = memo(({ tipo, cor }: { tipo: TipoWidget; cor: string }) =>
   );
 });
 
+// Escala "redonda" do ponteiro: 10, 20, 50, 100... conforme o valor.
+export const escalaGauge = (valor: number) => {
+  if (valor <= 10) return 10;
+  const pot = 10 ** Math.floor(Math.log10(valor));
+  for (const m of [1, 2, 5, 10]) if (valor <= m * pot) return m * pot;
+  return 10 * pot;
+};
+
 /** Conteúdo visual do widget — o mesmo na grade e na prévia da biblioteca. */
-export const ConteudoWidget: React.FC<{ widget: WidgetDash; valores: ValoresDash }> = ({ widget, valores }) => {
+export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; valores: ValoresDash }) => {
   const valor = valores[widget.metrica];
   const serie = serieDe(widget.metrica, valores);
   const max = Math.max(1, ...serie.map((s) => s.valor));
@@ -254,6 +264,54 @@ export const ConteudoWidget: React.FC<{ widget: WidgetDash; valores: ValoresDash
         </div>
       );
     }
+    case 'contador-relogio': {
+      const escala = escalaGauge(valor);
+      const angulo = -135 + Math.min(1, valor / escala) * 270;
+      return (
+        <div className="relative flex h-full items-center justify-center p-4 pt-8">
+          <svg viewBox="0 0 100 100" className="h-full max-h-36" role="img" aria-label={`${widget.titulo}: ${valor} de ${escala}`}>
+            <circle cx="50" cy="50" r="46" fill="var(--tema-card)" stroke={widget.cor} strokeWidth="3" />
+            {Array.from({ length: 11 }).map((_, i) => (
+              <line key={i} x1="50" y1="7" x2="50" y2={i % 5 === 0 ? 15 : 12} stroke="var(--tema-texto-suave)" strokeWidth="2"
+                transform={`rotate(${-135 + i * 27} 50 50)`} />
+            ))}
+            <line x1="50" y1="58" x2="50" y2="18" stroke={widget.cor} strokeWidth="3.5" strokeLinecap="round"
+              transform={`rotate(${angulo} 50 50)`} style={{ transition: 'transform .4s ease' }} />
+            <circle cx="50" cy="50" r="4" fill={widget.cor} />
+          </svg>
+          <span className="absolute bottom-3 text-2xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+        </div>
+      );
+    }
+    case 'velocimetro': {
+      const escala = escalaGauge(valor);
+      const pct = Math.min(1, valor / escala);
+      const angulo = -90 + pct * 180;
+      const arco = (de: number, ate: number, corArco: string) => {
+        const r = 40; const cx = 50; const cy = 52;
+        const p = (t: number) => [cx + r * Math.cos(Math.PI * (1 - t)), cy - r * Math.sin(Math.PI * (1 - t))];
+        const [x1, y1] = p(de); const [x2, y2] = p(ate);
+        return <path d={`M${x1} ${y1} A${r} ${r} 0 0 1 ${x2} ${y2}`} fill="none" stroke={corArco} strokeWidth="7" />;
+      };
+      return (
+        <div className="flex h-full flex-col items-center justify-center p-4 pt-8">
+          <svg viewBox="0 0 100 62" className="w-full max-w-44" role="img" aria-label={`${widget.titulo}: ${valor} de ${escala}`}>
+            {arco(0, 0.6, '#65a30d')}{arco(0.6, 0.85, '#d97706')}{arco(0.85, 1, '#b42318')}
+            {Array.from({ length: 11 }).map((_, i) => {
+              const t = i / 10; const a = Math.PI * (1 - t);
+              return <line key={i} x1={50 + 33 * Math.cos(a)} y1={52 - 33 * Math.sin(a)}
+                x2={50 + 37 * Math.cos(a)} y2={52 - 37 * Math.sin(a)} stroke="var(--tema-texto-suave)" strokeWidth="1.4" />;
+            })}
+            <line x1="50" y1="52" x2="50" y2="20" stroke={widget.cor} strokeWidth="3" strokeLinecap="round"
+              transform={`rotate(${angulo} 50 52)`} style={{ transition: 'transform .4s ease' }} />
+            <circle cx="50" cy="52" r="4" fill={widget.cor} />
+            <text x="8" y="61" fontSize="7" fill="var(--tema-texto-suave)">0</text>
+            <text x="84" y="61" fontSize="7" fill="var(--tema-texto-suave)">{escala}</text>
+          </svg>
+          <span className="-mt-3 text-3xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+        </div>
+      );
+    }
     case 'medidor': {
       const pct = Math.min(1, valor / Math.max(10, max));
       return (
@@ -287,12 +345,32 @@ export const ConteudoWidget: React.FC<{ widget: WidgetDash; valores: ValoresDash
         </div>
       );
   }
-};
+});
 
 interface RascunhoCard {
   tipo: TipoWidget; metrica: MetricaId; titulo: string;
   cor: string; corBorda: string; larguraBorda: number;
 }
+
+const PreviaModelo = memo(({ tipo, metrica, cor, valores }: {
+  tipo: TipoWidget; metrica: MetricaId; cor: string; valores: ValoresDash;
+}) => {
+  const rotulo = METRICAS.find((m) => m.id === metrica)!.label;
+  const exemplo: WidgetDash = {
+    id: '__previa-modelo__', tipo, metrica, titulo: rotulo, cor,
+    x: 0, y: 0, w: 3, h: 2,
+  };
+  return (
+    <span className="pointer-events-none relative block h-32 overflow-hidden" aria-hidden="true">
+      {!['contador', 'contador-cor', 'contador-gradiente'].includes(tipo) && (
+        <span className="absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>
+          {rotulo}
+        </span>
+      )}
+      <ConteudoWidget widget={exemplo} valores={valores} />
+    </span>
+  );
+});
 
 // Biblioteca com estado próprio: digitar o título re-renderiza só ela,
 // nunca a grade atrás do overlay.
@@ -350,10 +428,6 @@ const BibliotecaCards: React.FC<{
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Modelo do card">
           {modelosDaCategoria.map((modelo) => {
             const selecionado = rascunho.tipo === modelo.tipo;
-            const exemplo: WidgetDash = {
-              ...previa, tipo: modelo.tipo,
-              metrica: modelo.tipo.startsWith('relogio') ? 'relogio' : rascunho.metrica === 'relogio' ? 'pendencias-abertas' : rascunho.metrica,
-            };
             return (
               <button key={modelo.tipo} type="button" role="radio" aria-checked={selecionado}
                 aria-label={modelo.label}
@@ -366,14 +440,8 @@ const BibliotecaCards: React.FC<{
                   borderColor: selecionado ? 'var(--tema-acento)' : 'var(--tema-borda)',
                   background: 'var(--tema-fundo)',
                 }}>
-                <span className="pointer-events-none relative block h-32 overflow-hidden" aria-hidden="true">
-                  {!['contador', 'contador-cor', 'contador-gradiente'].includes(modelo.tipo) && (
-                    <span className="absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>
-                      {tituloEfetivo}
-                    </span>
-                  )}
-                  <ConteudoWidget widget={exemplo} valores={valores} />
-                </span>
+                <PreviaModelo tipo={modelo.tipo} cor={rascunho.cor} valores={valores}
+                  metrica={modelo.tipo.startsWith('relogio') ? 'relogio' : rascunho.metrica === 'relogio' ? 'pendencias-abertas' : rascunho.metrica} />
                 <span className="block px-3 pb-3 pt-2">
                   <span className="flex items-center gap-2 text-sm font-bold">
                     <modelo.Icon size={16} style={{ color: rascunho.cor }} aria-hidden="true" /> {modelo.label}
