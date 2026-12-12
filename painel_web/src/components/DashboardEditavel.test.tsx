@@ -2,15 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge } from './DashboardEditavel';
 
-vi.mock('../api', () => ({
-  default: {
-    get: vi.fn(() => Promise.resolve({
-      data: { items: [
+const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
+  getMock: vi.fn((url: string) => Promise.resolve({
+  data: url === '/dashboard/layout'
+    ? { available: true, pessoal: null, empresa: null, efetivo: null, fonte: null }
+    : { items: [
         { status: 'aberta', sla_vencido: true, sla_due_at: new Date().toISOString() },
         { status: 'agendada', sla_vencido: false },
       ] },
-    })),
-  },
+})),
+  putMock: vi.fn(() => Promise.resolve({ data: {} })),
+  deleteMock: vi.fn(() => Promise.resolve({ data: {} })),
+}));
+vi.mock('../api', () => ({
+  default: { get: getMock, put: putMock, delete: deleteMock },
 }));
 vi.mock('../hooks/usePermissions', () => ({
   usePermissions: () => ({ can: () => true, isSuper: true }),
@@ -25,7 +30,7 @@ const props = {
 };
 
 describe('Dashboard editável', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); });
 
   it('modelos incluem relógios, gráficos, medidor e contadores', () => {
     const tipos = MODELOS.map((m) => m.tipo);
@@ -82,7 +87,31 @@ describe('Dashboard editável', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Editar painel/ }));
     fireEvent.click(screen.getAllByRole('button', { name: /Remover/ })[0]);
     expect(screen.getAllByTestId('dashboard-widget').length).toBe(layoutPadrao().length - 1);
-    fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Usar modelo\/padrão/ }));
     expect(screen.getAllByTestId('dashboard-widget').length).toBe(layoutPadrao().length);
+  });
+});
+
+describe('Dashboard editável — layout no backend', () => {
+  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); });
+
+  it('migra o layout deste navegador para o pessoal na primeira leitura', async () => {
+    const local = [{ ...layoutPadrao()[0], titulo: 'Layout antigo do navegador' }];
+    localStorage.setItem('matopiba-dashboard-layout-v1:e1:u1', JSON.stringify(local));
+    render(<DashboardEditavel {...props} />);
+    expect(await screen.findByText('Layout antigo do navegador')).toBeInTheDocument();
+    expect(await screen.findByText(/Layout pessoal salvo na sua conta/)).toBeInTheDocument();
+    expect(putMock).toHaveBeenCalledWith('/dashboard/layout/pessoal', { widgets: local });
+  });
+
+  it('alternar para o modelo da empresa salva no escopo empresa', async () => {
+    render(<DashboardEditavel {...props} />);
+    expect(await screen.findByText(/layout padrão do sistema/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Modelo da empresa/ }));
+    expect(screen.getByText(/Editando o modelo da empresa/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Remover Pendências abertas/ }));
+    await vi.waitFor(() => expect(putMock).toHaveBeenCalledWith(
+      '/dashboard/layout/empresa', expect.objectContaining({ widgets: expect.any(Array) })), { timeout: 3000 });
   });
 });
