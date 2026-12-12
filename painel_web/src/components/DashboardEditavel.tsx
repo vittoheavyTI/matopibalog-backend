@@ -1,22 +1,41 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus, X, Pencil, Trash2, Copy, RotateCcw, Check, GripVertical,
   LayoutDashboard, Clock, BarChart3, LineChart, PieChart, Gauge, ListOrdered, Hash,
+  Sparkles, CircleGauge, ChartArea, AlignHorizontalJustifyCenter,
 } from 'lucide-react';
 import api from '../api';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
+import { SeletorCor } from './SeletorCor';
 import type { PeriodoPendencias } from './PendenciasDashboardCards';
 
-// Dashboard editável fácil (super-admin e gestores): biblioteca de modelos em
-// overlay, escolher dado + título, arrastar para posicionar numa grade de 12
-// colunas, redimensionar pelo canto, editar/duplicar/remover e restaurar.
-// Layout salvo por usuário+empresa neste navegador. Sem complexidade: os
-// widgets mostram dados reais já existentes e clicam para a resolução.
+// Dashboard editável fácil (super-admin e gestor da empresa): biblioteca de
+// modelos em overlay com seletor de tipo e prévia visual pronta de cada
+// opção, escolher dado + título + cores (seletor padrão da plataforma) +
+// borda, arrastar para posicionar numa grade de 12 colunas, redimensionar
+// pelo canto, editar/duplicar/remover e restaurar. Layout salvo por
+// usuário+empresa neste navegador.
+//
+// Performance (relato de Jordão: travava até para digitar): o relógio tem
+// tick próprio isolado (não re-renderiza a grade a cada segundo), cada
+// widget é memoizado, o arrasto usa requestAnimationFrame e só muda de
+// estado quando a célula muda, a digitação do título é estado local do
+// editor/biblioteca e a persistência do arrasto é debounced.
 
 export type TipoWidget =
-  | 'contador' | 'contador-cor' | 'relogio-analogico' | 'relogio-digital'
-  | 'barras' | 'linha' | 'donut' | 'medidor' | 'lista';
+  | 'contador' | 'contador-cor' | 'contador-gradiente' | 'contador-anel'
+  | 'relogio-analogico' | 'relogio-digital'
+  | 'barras' | 'barras-horizontais' | 'linha' | 'area' | 'donut' | 'medidor' | 'lista';
+
+export type CategoriaWidget = 'contadores' | 'graficos' | 'relogios' | 'listas';
+
+export const CATEGORIAS_WIDGET: { id: CategoriaWidget; label: string }[] = [
+  { id: 'contadores', label: 'Contadores' },
+  { id: 'graficos', label: 'Gráficos' },
+  { id: 'relogios', label: 'Relógios' },
+  { id: 'listas', label: 'Listas e medidores' },
+];
 
 export type MetricaId =
   | 'pendencias-abertas' | 'sla-vencido' | 'vencem-7-dias' | 'agendadas-adiadas'
@@ -28,6 +47,8 @@ export interface WidgetDash {
   metrica: MetricaId;
   titulo: string;
   cor: string;
+  corBorda?: string;
+  larguraBorda?: number;
   x: number; y: number; w: number; h: number;
 }
 
@@ -45,28 +66,35 @@ export const METRICAS: { id: MetricaId; label: string; periodo?: PeriodoPendenci
   { id: 'relogio', label: 'Relógio (hora atual)' },
 ];
 
-export const MODELOS: { tipo: TipoWidget; label: string; descricao: string; Icon: typeof Hash; w: number; h: number; colorido: boolean }[] = [
-  { tipo: 'contador', label: 'Contador discreto', descricao: 'Número grande, limpo, no tema', Icon: Hash, w: 3, h: 2, colorido: false },
-  { tipo: 'contador-cor', label: 'Contador colorido', descricao: 'Fundo de cor forte, número em destaque', Icon: Hash, w: 3, h: 2, colorido: true },
-  { tipo: 'relogio-analogico', label: 'Relógio analógico', descricao: 'Ponteiros ao vivo', Icon: Clock, w: 3, h: 3, colorido: false },
-  { tipo: 'relogio-digital', label: 'Relógio digital', descricao: 'Hora e data grandes', Icon: Clock, w: 3, h: 2, colorido: true },
-  { tipo: 'barras', label: 'Gráfico de barras', descricao: 'Compara os indicadores do grupo', Icon: BarChart3, w: 6, h: 3, colorido: true },
-  { tipo: 'linha', label: 'Gráfico de linha', descricao: 'Tendência dos indicadores do grupo', Icon: LineChart, w: 6, h: 3, colorido: false },
-  { tipo: 'donut', label: 'Gráfico de rosca', descricao: 'Participação de cada indicador', Icon: PieChart, w: 4, h: 3, colorido: true },
-  { tipo: 'medidor', label: 'Medidor', descricao: 'Valor em arco, estilo velocímetro', Icon: Gauge, w: 3, h: 3, colorido: false },
-  { tipo: 'lista', label: 'Lista ordenada', descricao: 'Indicadores do grupo em ranking', Icon: ListOrdered, w: 4, h: 3, colorido: false },
+export const MODELOS: {
+  tipo: TipoWidget; categoria: CategoriaWidget; label: string; descricao: string;
+  Icon: typeof Hash; w: number; h: number; colorido: boolean;
+}[] = [
+  { tipo: 'contador', categoria: 'contadores', label: 'Contador discreto', descricao: 'Número grande, limpo, no tema', Icon: Hash, w: 3, h: 2, colorido: false },
+  { tipo: 'contador-cor', categoria: 'contadores', label: 'Contador colorido', descricao: 'Fundo de cor forte, número em destaque', Icon: Hash, w: 3, h: 2, colorido: true },
+  { tipo: 'contador-gradiente', categoria: 'contadores', label: 'Contador gradiente', descricao: 'Degradê moderno a partir da cor escolhida', Icon: Sparkles, w: 3, h: 2, colorido: true },
+  { tipo: 'contador-anel', categoria: 'contadores', label: 'Contador em anel', descricao: 'Número dentro de um anel de progresso', Icon: CircleGauge, w: 3, h: 3, colorido: false },
+  { tipo: 'barras', categoria: 'graficos', label: 'Gráfico de barras', descricao: 'Compara os indicadores do grupo', Icon: BarChart3, w: 6, h: 3, colorido: true },
+  { tipo: 'barras-horizontais', categoria: 'graficos', label: 'Barras horizontais', descricao: 'Ranking visual com barras deitadas', Icon: AlignHorizontalJustifyCenter, w: 6, h: 3, colorido: false },
+  { tipo: 'linha', categoria: 'graficos', label: 'Gráfico de linha', descricao: 'Tendência dos indicadores do grupo', Icon: LineChart, w: 6, h: 3, colorido: false },
+  { tipo: 'area', categoria: 'graficos', label: 'Gráfico de área', descricao: 'Linha com preenchimento suave', Icon: ChartArea, w: 6, h: 3, colorido: true },
+  { tipo: 'donut', categoria: 'graficos', label: 'Gráfico de rosca', descricao: 'Participação de cada indicador', Icon: PieChart, w: 4, h: 3, colorido: true },
+  { tipo: 'relogio-analogico', categoria: 'relogios', label: 'Relógio analógico', descricao: 'Ponteiros ao vivo', Icon: Clock, w: 3, h: 3, colorido: false },
+  { tipo: 'relogio-digital', categoria: 'relogios', label: 'Relógio digital', descricao: 'Hora e data grandes', Icon: Clock, w: 3, h: 2, colorido: true },
+  { tipo: 'medidor', categoria: 'listas', label: 'Medidor', descricao: 'Valor em arco, estilo velocímetro', Icon: Gauge, w: 3, h: 3, colorido: false },
+  { tipo: 'lista', categoria: 'listas', label: 'Lista ordenada', descricao: 'Indicadores do grupo em ranking', Icon: ListOrdered, w: 4, h: 3, colorido: false },
 ];
 
-const CORES = ['#185428', '#0e7490', '#b45309', '#b42318', '#6d28d9', '#be185d', '#334155', '#65a30d'];
+const CORES_SERIE = ['#185428', '#0e7490', '#b45309', '#b42318', '#6d28d9', '#be185d', '#334155', '#65a30d'];
 
 export const layoutPadrao = (): WidgetDash[] => [
-  { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Pendências abertas', cor: CORES[0], x: 0, y: 0, w: 3, h: 2 },
-  { id: 'padrao-2', tipo: 'contador', metrica: 'sla-vencido', titulo: 'SLA vencido', cor: CORES[3], x: 3, y: 0, w: 3, h: 2 },
-  { id: 'padrao-3', tipo: 'contador', metrica: 'vencem-7-dias', titulo: 'Vencem em até 7 dias', cor: CORES[2], x: 6, y: 0, w: 3, h: 2 },
-  { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES[1], x: 9, y: 0, w: 3, h: 2 },
-  { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES[0], x: 0, y: 2, w: 6, h: 3 },
-  { id: 'padrao-6', tipo: 'relogio-analogico', metrica: 'relogio', titulo: 'Agora', cor: CORES[0], x: 6, y: 2, w: 3, h: 3 },
-  { id: 'padrao-7', tipo: 'contador', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES[1], x: 9, y: 2, w: 3, h: 2 },
+  { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Pendências abertas', cor: CORES_SERIE[0], x: 0, y: 0, w: 3, h: 2 },
+  { id: 'padrao-2', tipo: 'contador', metrica: 'sla-vencido', titulo: 'SLA vencido', cor: CORES_SERIE[3], x: 3, y: 0, w: 3, h: 2 },
+  { id: 'padrao-3', tipo: 'contador', metrica: 'vencem-7-dias', titulo: 'Vencem em até 7 dias', cor: CORES_SERIE[2], x: 6, y: 0, w: 3, h: 2 },
+  { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
+  { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
+  { id: 'padrao-6', tipo: 'relogio-analogico', metrica: 'relogio', titulo: 'Agora', cor: CORES_SERIE[0], x: 6, y: 2, w: 3, h: 3 },
+  { id: 'padrao-7', tipo: 'contador', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[1], x: 9, y: 2, w: 3, h: 2 },
 ];
 
 const colide = (a: WidgetDash, b: WidgetDash) =>
@@ -82,6 +110,384 @@ export const posicaoLivre = (widgets: WidgetDash[], w: number, h: number) => {
   return { x: 0, y: widgets.reduce((m, o) => Math.max(m, o.y + o.h), 0) };
 };
 
+export type ValoresDash = Record<MetricaId, number>;
+
+const serieDe = (metrica: MetricaId, valores: ValoresDash) => {
+  const grupoPend: MetricaId[] = ['pendencias-abertas', 'sla-vencido', 'vencem-7-dias', 'agendadas-adiadas'];
+  const grupoMot: MetricaId[] = ['motoristas-em-viagem', 'motoristas-bloqueados', 'empresas-em-frete'];
+  const grupo = grupoPend.includes(metrica) ? grupoPend : grupoMot;
+  return grupo.map((id) => ({ id, label: METRICAS.find((m) => m.id === id)!.label, valor: valores[id] }));
+};
+
+// Relógio isolado: o tick de 1s re-renderiza só este widget, não a grade.
+const RelogioWidget = memo(({ tipo, cor }: { tipo: TipoWidget; cor: string }) => {
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (tipo === 'relogio-digital') {
+    return (
+      <div className="flex h-full flex-col items-center justify-center text-white" style={{ background: cor }}>
+        <span className="text-4xl font-extrabold tabular-nums">{agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+        <span className="text-xs capitalize opacity-90">{agora.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}</span>
+      </div>
+    );
+  }
+  const s = agora.getSeconds() * 6;
+  const m = agora.getMinutes() * 6 + agora.getSeconds() * 0.1;
+  const h = (agora.getHours() % 12) * 30 + agora.getMinutes() * 0.5;
+  return (
+    <svg viewBox="0 0 100 100" className="mx-auto h-full max-h-40" role="img" aria-label={`Hora atual ${agora.toLocaleTimeString('pt-BR')}`}>
+      <circle cx="50" cy="50" r="46" fill="var(--tema-card)" stroke={cor} strokeWidth="3" />
+      {Array.from({ length: 12 }).map((_, i) => (
+        <line key={i} x1="50" y1="8" x2="50" y2={i % 3 === 0 ? 15 : 12} stroke="var(--tema-texto-suave)" strokeWidth="2" transform={`rotate(${i * 30} 50 50)`} />
+      ))}
+      <line x1="50" y1="50" x2="50" y2="26" stroke="var(--tema-texto)" strokeWidth="4" strokeLinecap="round" transform={`rotate(${h} 50 50)`} />
+      <line x1="50" y1="50" x2="50" y2="16" stroke="var(--tema-texto)" strokeWidth="3" strokeLinecap="round" transform={`rotate(${m} 50 50)`} />
+      <line x1="50" y1="56" x2="50" y2="13" stroke={cor} strokeWidth="1.5" strokeLinecap="round" transform={`rotate(${s} 50 50)`} />
+      <circle cx="50" cy="50" r="3" fill={cor} />
+    </svg>
+  );
+});
+
+/** Conteúdo visual do widget — o mesmo na grade e na prévia da biblioteca. */
+export const ConteudoWidget: React.FC<{ widget: WidgetDash; valores: ValoresDash }> = ({ widget, valores }) => {
+  const valor = valores[widget.metrica];
+  const serie = serieDe(widget.metrica, valores);
+  const max = Math.max(1, ...serie.map((s) => s.valor));
+  switch (widget.tipo) {
+    case 'relogio-analogico':
+    case 'relogio-digital':
+      return <RelogioWidget tipo={widget.tipo} cor={widget.cor} />;
+    case 'contador-cor':
+      return (
+        <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: widget.cor }}>
+          <span className="text-xs font-bold uppercase tracking-wide opacity-90">{widget.titulo}</span>
+          <span className="text-5xl font-extrabold tabular-nums">{valor}</span>
+        </div>
+      );
+    case 'contador-gradiente':
+      return (
+        <div className="flex h-full flex-col justify-between p-4 text-white"
+          style={{ background: `linear-gradient(135deg, ${widget.cor} 0%, color-mix(in srgb, ${widget.cor} 45%, #000000) 100%)` }}>
+          <span className="text-xs font-bold uppercase tracking-wide opacity-90">{widget.titulo}</span>
+          <span className="text-5xl font-extrabold tabular-nums">{valor}</span>
+        </div>
+      );
+    case 'contador-anel': {
+      const pct = Math.min(1, valor / Math.max(10, max));
+      const circ = 2 * Math.PI * 42;
+      return (
+        <div className="relative flex h-full items-center justify-center p-4 pt-8">
+          <svg viewBox="0 0 100 100" className="h-full max-h-36" role="img" aria-label={`${widget.titulo}: ${valor}`}>
+            <circle cx="50" cy="50" r="42" fill="none" stroke="var(--tema-borda)" strokeWidth="9" />
+            <circle cx="50" cy="50" r="42" fill="none" stroke={widget.cor} strokeWidth="9" strokeLinecap="round"
+              strokeDasharray={`${pct * circ} ${circ}`} transform="rotate(-90 50 50)" />
+          </svg>
+          <span className="absolute text-3xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+        </div>
+      );
+    }
+    case 'barras':
+      return (
+        <div className="flex h-full items-end gap-2 p-4 pt-8">
+          {serie.map((s, i) => (
+            <div key={s.id} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+              <span className="text-xs font-bold tabular-nums">{s.valor}</span>
+              <div className="w-full rounded-t-md" style={{ height: `${Math.max(6, (s.valor / max) * 70)}%`, minHeight: 6, background: CORES_SERIE[i % CORES_SERIE.length] }} />
+              <span className="w-full truncate text-center text-[10px]" title={s.label}>{s.label}</span>
+            </div>
+          ))}
+        </div>
+      );
+    case 'barras-horizontais':
+      return (
+        <div className="flex h-full flex-col justify-center gap-2.5 p-4 pt-9">
+          {serie.map((s, i) => (
+            <div key={s.id} className="flex items-center gap-2 text-xs">
+              <span className="w-28 shrink-0 truncate" title={s.label}>{s.label}</span>
+              <span className="h-3.5 min-w-0 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--tema-borda)' }}>
+                <span className="block h-full rounded-full" style={{ width: `${Math.max(3, (s.valor / max) * 100)}%`, background: i === 0 ? widget.cor : CORES_SERIE[i % CORES_SERIE.length] }} />
+              </span>
+              <strong className="w-8 shrink-0 text-right tabular-nums">{s.valor}</strong>
+            </div>
+          ))}
+        </div>
+      );
+    case 'linha':
+    case 'area': {
+      const pontos = serie.map((s, i) => `${(i / Math.max(1, serie.length - 1)) * 100},${90 - (s.valor / max) * 75}`).join(' ');
+      return (
+        <div className="h-full p-4 pt-8">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-[75%] w-full" role="img" aria-label={widget.titulo}>
+            {widget.tipo === 'area' && (
+              <polygon points={`0,100 ${pontos} 100,100`} fill={widget.cor} opacity="0.22" />
+            )}
+            <polyline points={pontos} fill="none" stroke={widget.cor} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <div className="flex justify-between text-[10px]">
+            {serie.map((s) => <span key={s.id} className="truncate" title={s.label}>{s.label}: <strong>{s.valor}</strong></span>)}
+          </div>
+        </div>
+      );
+    }
+    case 'donut': {
+      const total = Math.max(1, serie.reduce((a, s) => a + s.valor, 0));
+      let acumulado = 0;
+      const fatias = serie.map((s, i) => {
+        const inicio = (acumulado / total) * 360;
+        acumulado += s.valor;
+        return `${CORES_SERIE[i % CORES_SERIE.length]} ${inicio}deg ${(acumulado / total) * 360}deg`;
+      }).join(', ');
+      return (
+        <div className="flex h-full items-center gap-3 p-4 pt-8">
+          <div className="aspect-square h-full max-h-28 shrink-0 rounded-full" style={{ background: `conic-gradient(${fatias})` }} role="img" aria-label={widget.titulo} />
+          <ul className="min-w-0 space-y-1 text-xs">
+            {serie.map((s, i) => (
+              <li key={s.id} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CORES_SERIE[i % CORES_SERIE.length] }} />
+                <span className="truncate">{s.label}</span><strong className="tabular-nums">{s.valor}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    case 'medidor': {
+      const pct = Math.min(1, valor / Math.max(10, max));
+      return (
+        <div className="flex h-full flex-col items-center justify-center p-4 pt-8">
+          <svg viewBox="0 0 100 60" className="w-full max-w-36" role="img" aria-label={`${widget.titulo}: ${valor}`}>
+            <path d="M10 55 A42 42 0 0 1 90 55" fill="none" stroke="var(--tema-borda)" strokeWidth="9" strokeLinecap="round" />
+            <path d="M10 55 A42 42 0 0 1 90 55" fill="none" stroke={widget.cor} strokeWidth="9" strokeLinecap="round"
+              strokeDasharray={`${pct * 132} 132`} />
+          </svg>
+          <span className="-mt-6 text-3xl font-extrabold tabular-nums">{valor}</span>
+        </div>
+      );
+    }
+    case 'lista':
+      return (
+        <ol className="h-full space-y-2 overflow-auto p-4 pt-9 text-sm">
+          {[...serie].sort((a, b) => b.valor - a.valor).map((s, i) => (
+            <li key={s.id} className="flex items-center gap-2">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: widget.cor }}>{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{s.label}</span>
+              <strong className="tabular-nums">{s.valor}</strong>
+            </li>
+          ))}
+        </ol>
+      );
+    default:
+      return (
+        <div className="flex h-full flex-col justify-between p-4">
+          <span className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</span>
+          <span className="text-5xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+        </div>
+      );
+  }
+};
+
+interface RascunhoCard {
+  tipo: TipoWidget; metrica: MetricaId; titulo: string;
+  cor: string; corBorda: string; larguraBorda: number;
+}
+
+// Biblioteca com estado próprio: digitar o título re-renderiza só ela,
+// nunca a grade atrás do overlay.
+const BibliotecaCards: React.FC<{
+  valores: ValoresDash;
+  onFechar: () => void;
+  onAplicar: (rascunho: RascunhoCard) => void;
+}> = ({ valores, onFechar, onAplicar }) => {
+  const [categoria, setCategoria] = useState<CategoriaWidget>('contadores');
+  const [rascunho, setRascunho] = useState<RascunhoCard>({
+    tipo: 'contador', metrica: 'pendencias-abertas', titulo: '',
+    cor: CORES_SERIE[0], corBorda: '#ddd6c6', larguraBorda: 1,
+  });
+  const modelosDaCategoria = MODELOS.filter((m) => m.categoria === categoria);
+  const tituloEfetivo = rascunho.titulo.trim() || METRICAS.find((m) => m.id === rascunho.metrica)!.label;
+  const previa: WidgetDash = {
+    id: '__previa__', tipo: rascunho.tipo, metrica: rascunho.metrica, titulo: tituloEfetivo,
+    cor: rascunho.cor, corBorda: rascunho.corBorda, larguraBorda: rascunho.larguraBorda,
+    x: 0, y: 0, w: 3, h: 2,
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
+      role="dialog" aria-modal="true" aria-label="Biblioteca de cards do painel"
+      onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-t-3xl p-5 sm:rounded-3xl"
+        style={{ background: 'var(--tema-card)', color: 'var(--tema-texto)' }}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-extrabold">Adicionar ao painel</h3>
+            <p className="text-sm" style={{ color: 'var(--tema-texto-suave)' }}>
+              Escolha o tipo de card, veja como cada opção fica e aplique. Depois arraste para onde quiser.
+            </p>
+          </div>
+          <button type="button" aria-label="Fechar biblioteca" onClick={onFechar}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border" style={{ borderColor: 'var(--tema-borda)' }}><X size={18} /></button>
+        </div>
+
+        <label className="text-sm font-bold">Tipo de card
+          <select value={categoria} aria-label="Tipo de card"
+            onChange={(e) => {
+              const cat = e.target.value as CategoriaWidget;
+              setCategoria(cat);
+              const primeiro = MODELOS.find((m) => m.categoria === cat)!;
+              setRascunho((r) => ({
+                ...r, tipo: primeiro.tipo,
+                metrica: primeiro.tipo.startsWith('relogio') ? 'relogio' : r.metrica === 'relogio' ? 'pendencias-abertas' : r.metrica,
+              }));
+            }}
+            className="mt-1 min-h-11 w-full rounded-lg border px-3 sm:w-72">
+            {CATEGORIAS_WIDGET.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </label>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Modelo do card">
+          {modelosDaCategoria.map((modelo) => {
+            const selecionado = rascunho.tipo === modelo.tipo;
+            const exemplo: WidgetDash = {
+              ...previa, tipo: modelo.tipo,
+              metrica: modelo.tipo.startsWith('relogio') ? 'relogio' : rascunho.metrica === 'relogio' ? 'pendencias-abertas' : rascunho.metrica,
+            };
+            return (
+              <button key={modelo.tipo} type="button" role="radio" aria-checked={selecionado}
+                aria-label={modelo.label}
+                onClick={() => setRascunho((r) => ({
+                  ...r, tipo: modelo.tipo,
+                  metrica: modelo.tipo.startsWith('relogio') ? 'relogio' : r.metrica === 'relogio' ? 'pendencias-abertas' : r.metrica,
+                }))}
+                className="overflow-hidden rounded-2xl border-2 text-left"
+                style={{
+                  borderColor: selecionado ? 'var(--tema-acento)' : 'var(--tema-borda)',
+                  background: 'var(--tema-fundo)',
+                }}>
+                <span className="pointer-events-none relative block h-32 overflow-hidden" aria-hidden="true">
+                  {!['contador', 'contador-cor', 'contador-gradiente'].includes(modelo.tipo) && (
+                    <span className="absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>
+                      {tituloEfetivo}
+                    </span>
+                  )}
+                  <ConteudoWidget widget={exemplo} valores={valores} />
+                </span>
+                <span className="block px-3 pb-3 pt-2">
+                  <span className="flex items-center gap-2 text-sm font-bold">
+                    <modelo.Icon size={16} style={{ color: rascunho.cor }} aria-hidden="true" /> {modelo.label}
+                    {selecionado && <Check size={16} aria-hidden="true" style={{ color: 'var(--tema-acento)' }} />}
+                  </span>
+                  <span className="block text-xs" style={{ color: 'var(--tema-texto-suave)' }}>{modelo.descricao}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-bold">O que mostrar
+            <select value={rascunho.metrica} disabled={rascunho.tipo.startsWith('relogio')}
+              onChange={(e) => setRascunho((r) => ({ ...r, metrica: e.target.value as MetricaId }))}
+              className="mt-1 min-h-11 w-full rounded-lg border px-3">
+              {METRICAS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-bold">Título do card
+            <input value={rascunho.titulo} maxLength={48} placeholder={METRICAS.find((m) => m.id === rascunho.metrica)!.label}
+              onChange={(e) => setRascunho((r) => ({ ...r, titulo: e.target.value }))}
+              className="mt-1 min-h-11 w-full rounded-lg border px-3" />
+          </label>
+        </div>
+
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <SeletorCor rotulo="Cor do card" valor={rascunho.cor}
+            onChange={(cor) => setRascunho((r) => ({ ...r, cor }))} />
+          <div className="space-y-3">
+            <SeletorCor rotulo="Cor da borda" valor={rascunho.corBorda}
+              onChange={(corBorda) => setRascunho((r) => ({ ...r, corBorda }))} />
+            <label className="block rounded-xl border p-3 text-sm font-bold" style={{ borderColor: 'var(--tema-borda)', background: 'var(--tema-fundo)' }}>
+              Largura da borda: {rascunho.larguraBorda}px
+              <input type="range" min={0} max={6} step={1} value={rascunho.larguraBorda}
+                aria-label="Largura da borda do card"
+                onChange={(e) => setRascunho((r) => ({ ...r, larguraBorda: Number(e.target.value) }))}
+                className="mt-2 w-full accent-green-700" />
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>
+            Prévia do card escolhido
+          </p>
+          <div className="relative h-40 overflow-hidden rounded-2xl"
+            style={{
+              background: 'var(--tema-card)',
+              border: `${rascunho.larguraBorda}px solid ${rascunho.corBorda}`,
+            }}>
+            {!['contador', 'contador-cor', 'contador-gradiente'].includes(rascunho.tipo) && (
+              <span className="absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>
+                {tituloEfetivo}
+              </span>
+            )}
+            <ConteudoWidget widget={previa} valores={valores} />
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onFechar} className="min-h-11 rounded-lg border px-4 font-semibold" style={{ borderColor: 'var(--tema-borda)' }}>Cancelar</button>
+          <button type="button" onClick={() => onAplicar(rascunho)} className="flex min-h-11 items-center gap-1 rounded-lg px-4 font-bold text-white" style={{ background: 'var(--tema-botao)' }}>
+            <Plus size={16} /> Aplicar no painel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Editor de um widget: título é estado local e só grava ao confirmar
+// (blur/Enter) — digitar não re-renderiza a grade nem grava a cada tecla.
+const EditorWidget: React.FC<{
+  widget: WidgetDash;
+  onSalvar: (patch: Partial<WidgetDash>) => void;
+}> = ({ widget, onSalvar }) => {
+  const [titulo, setTitulo] = useState(widget.titulo);
+  useEffect(() => { setTitulo(widget.titulo); }, [widget.id, widget.titulo]);
+  const confirmarTitulo = () => {
+    const limpo = titulo.trim();
+    if (limpo && limpo !== widget.titulo) onSalvar({ titulo: limpo });
+    else setTitulo(widget.titulo);
+  };
+  return (
+    <div className="absolute inset-x-2 bottom-2 z-30 max-h-[92%] space-y-2 overflow-auto rounded-xl border bg-white p-3 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <label className="block text-xs font-bold">Título
+        <input value={titulo} maxLength={48}
+          onChange={(e) => setTitulo(e.target.value)}
+          onBlur={confirmarTitulo}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+          className="mt-1 w-full rounded-lg border px-2 py-1.5" />
+      </label>
+      <label className="block text-xs font-bold">Dado mostrado
+        <select value={widget.metrica}
+          onChange={(e) => onSalvar({ metrica: e.target.value as MetricaId })}
+          className="mt-1 w-full rounded-lg border px-2 py-1.5">
+          {METRICAS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+        </select>
+      </label>
+      <SeletorCor rotulo="Cor do card" valor={widget.cor} onChange={(cor) => onSalvar({ cor })} />
+      <SeletorCor rotulo="Cor da borda" valor={widget.corBorda ?? '#ddd6c6'} onChange={(corBorda) => onSalvar({ corBorda })} />
+      <label className="block text-xs font-bold">
+        Largura da borda: {widget.larguraBorda ?? 1}px
+        <input type="range" min={0} max={6} step={1} value={widget.larguraBorda ?? 1}
+          aria-label="Largura da borda do card"
+          onChange={(e) => onSalvar({ larguraBorda: Number(e.target.value) })}
+          className="mt-1 w-full accent-green-700" />
+      </label>
+    </div>
+  );
+};
+
 interface Props {
   motoristasEmViagem: number;
   motoristasBloqueados: number;
@@ -95,7 +501,9 @@ export const DashboardEditavel: React.FC<Props> = ({
 }) => {
   const { can, isSuper } = usePermissions();
   const { user } = useAuth();
-  const podeEditar = isSuper || can('fleet.manage');
+  // Gestor da empresa (e Administrador) editam; super-admin também.
+  // Gerente de frota sozinho não edita o painel da empresa.
+  const podeEditar = isSuper || can('company.settings.manage');
   const chave = `matopiba-dashboard-layout-v1:${user?.empresa_id || 'global'}:${user?.uid || user?.email || 'anon'}`;
 
   const [widgets, setWidgets] = useState<WidgetDash[]>(() => {
@@ -110,25 +518,21 @@ export const DashboardEditavel: React.FC<Props> = ({
   });
   const [editando, setEditando] = useState(false);
   const [biblioteca, setBiblioteca] = useState(false);
-  const [rascunho, setRascunho] = useState<{ tipo: TipoWidget; metrica: MetricaId; titulo: string; cor: string } | null>(null);
   const [editandoWidget, setEditandoWidget] = useState<string | null>(null);
   const [pend, setPend] = useState({ abertas: 0, slaVencido: 0, vencemSemana: 0, agendadasAdiadas: 0 });
-  const [agora, setAgora] = useState(new Date());
   const [largura, setLargura] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
   useEffect(() => {
-    const aoRedimensionar = () => setLargura(window.innerWidth);
+    let quadro = 0;
+    const aoRedimensionar = () => {
+      cancelAnimationFrame(quadro);
+      quadro = requestAnimationFrame(() => setLargura(window.innerWidth));
+    };
     window.addEventListener('resize', aoRedimensionar);
-    return () => window.removeEventListener('resize', aoRedimensionar);
+    return () => { window.removeEventListener('resize', aoRedimensionar); cancelAnimationFrame(quadro); };
   }, []);
-  // Celular: 4 colunas (widgets ocupam a largura toda/metade); tablet: 8; desktop: 12.
   const colunasTela = largura < 640 ? 4 : largura < 1024 ? 8 : COLUNAS;
   const escalaX = colunasTela / COLUNAS;
   const gradeRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const t = setInterval(() => setAgora(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     if (!can('fleet.view')) return;
@@ -147,7 +551,7 @@ export const DashboardEditavel: React.FC<Props> = ({
     return () => { ativo = false; };
   }, [can, refreshKey]);
 
-  const valores: Record<MetricaId, number> = {
+  const valores = useMemo<ValoresDash>(() => ({
     'pendencias-abertas': pend.abertas,
     'sla-vencido': pend.slaVencido,
     'vencem-7-dias': pend.vencemSemana,
@@ -155,26 +559,29 @@ export const DashboardEditavel: React.FC<Props> = ({
     'motoristas-em-viagem': motoristasEmViagem,
     'motoristas-bloqueados': motoristasBloqueados,
     'empresas-em-frete': empresasEmFrete,
-    relogio: agora.getHours(),
-  };
+    relogio: new Date().getHours(),
+  }), [pend, motoristasEmViagem, motoristasBloqueados, empresasEmFrete]);
 
-  const serieDe = (metrica: MetricaId) => {
-    const grupoPend: MetricaId[] = ['pendencias-abertas', 'sla-vencido', 'vencem-7-dias', 'agendadas-adiadas'];
-    const grupoMot: MetricaId[] = ['motoristas-em-viagem', 'motoristas-bloqueados', 'empresas-em-frete'];
-    const grupo = grupoPend.includes(metrica) ? grupoPend : grupoMot;
-    return grupo.map((id) => ({
-      id,
-      label: METRICAS.find((m) => m.id === id)!.label,
-      valor: valores[id],
-    }));
-  };
-
-  const salvar = (lista: WidgetDash[]) => {
-    setWidgets(lista);
+  const persistir = useCallback((lista: WidgetDash[]) => {
     try { localStorage.setItem(chave, JSON.stringify(lista)); } catch { /* sem persistência */ }
-  };
+  }, [chave]);
 
-  const mover = (id: string, patch: Partial<WidgetDash>) => {
+  const salvar = useCallback((lista: WidgetDash[]) => {
+    setWidgets(lista);
+    persistir(lista);
+  }, [persistir]);
+
+  // Persistência debounced do arrasto/redimensionamento.
+  const widgetsRef = useRef(widgets);
+  widgetsRef.current = widgets;
+  const timerPersistir = useRef<number | undefined>(undefined);
+  const persistirDebounced = useCallback(() => {
+    window.clearTimeout(timerPersistir.current);
+    timerPersistir.current = window.setTimeout(() => persistir(widgetsRef.current), 350);
+  }, [persistir]);
+  useEffect(() => () => window.clearTimeout(timerPersistir.current), []);
+
+  const mover = useCallback((id: string, patch: Partial<WidgetDash>) => {
     setWidgets((atual) => {
       const alvo = atual.find((w) => w.id === id);
       if (!alvo) return atual;
@@ -185,16 +592,14 @@ export const DashboardEditavel: React.FC<Props> = ({
       };
       novo.x = Math.min(COLUNAS - novo.w, Math.max(0, novo.x));
       novo.y = Math.max(0, novo.y);
+      if (novo.x === alvo.x && novo.y === alvo.y && novo.w === alvo.w && novo.h === alvo.h) return atual;
       if (atual.some((o) => colide(novo, o))) return atual;
-      const lista = atual.map((w) => (w.id === id ? novo : w));
-      try { localStorage.setItem(chave, JSON.stringify(lista)); } catch { /* ok */ }
-      return lista;
+      return atual.map((w) => (w.id === id ? novo : w));
     });
-  };
+    persistirDebounced();
+  }, [persistirDebounced]);
 
-  // Arrastar (mover) e redimensionar pelo canto, com pointer events.
-  const iniciarArrasto = (e: React.PointerEvent, widget: WidgetDash, modo: 'mover' | 'redimensionar') => {
-    if (!editando) return;
+  const iniciarArrasto = useCallback((e: React.PointerEvent, widget: WidgetDash, modo: 'mover' | 'redimensionar') => {
     e.preventDefault();
     e.stopPropagation();
     const larguraGrade = gradeRef.current?.clientWidth || 1200;
@@ -202,174 +607,55 @@ export const DashboardEditavel: React.FC<Props> = ({
     const inicioX = e.clientX;
     const inicioY = e.clientY;
     const original = { ...widget };
+    let ultimoDx = 0;
+    let ultimoDy = 0;
+    let quadro = 0;
     const aoMover = (ev: PointerEvent) => {
       const dx = Math.round((ev.clientX - inicioX) / unidadeX);
       const dy = Math.round((ev.clientY - inicioY) / (ALTURA_LINHA + 12));
-      if (modo === 'mover') mover(widget.id, { x: original.x + dx, y: original.y + dy });
-      else mover(widget.id, { w: original.w + dx, h: original.h + dy });
+      if (dx === ultimoDx && dy === ultimoDy) return; // mesma célula: nada muda
+      ultimoDx = dx;
+      ultimoDy = dy;
+      cancelAnimationFrame(quadro);
+      quadro = requestAnimationFrame(() => {
+        if (modo === 'mover') mover(widget.id, { x: original.x + dx, y: original.y + dy });
+        else mover(widget.id, { w: original.w + dx, h: original.h + dy });
+      });
     };
     const aoSoltar = () => {
+      cancelAnimationFrame(quadro);
       window.removeEventListener('pointermove', aoMover);
       window.removeEventListener('pointerup', aoSoltar);
+      persistir(widgetsRef.current);
     };
     window.addEventListener('pointermove', aoMover);
     window.addEventListener('pointerup', aoSoltar);
-  };
+  }, [mover, persistir]);
 
-  const teclado = (e: React.KeyboardEvent, widget: WidgetDash) => {
-    if (!editando) return;
-    const passo: Record<string, Partial<WidgetDash>> = e.shiftKey
-      ? { ArrowRight: { w: widget.w + 1 }, ArrowLeft: { w: widget.w - 1 }, ArrowDown: { h: widget.h + 1 }, ArrowUp: { h: widget.h - 1 } }
-      : { ArrowRight: { x: widget.x + 1 }, ArrowLeft: { x: widget.x - 1 }, ArrowDown: { y: widget.y + 1 }, ArrowUp: { y: widget.y - 1 } };
-    if (passo[e.key]) { e.preventDefault(); mover(widget.id, passo[e.key]); }
-  };
-
-  const aplicarNovo = () => {
-    if (!rascunho) return;
+  const aplicarNovo = useCallback((rascunho: RascunhoCard) => {
     const modelo = MODELOS.find((m) => m.tipo === rascunho.tipo)!;
-    const pos = posicaoLivre(widgets, modelo.w, modelo.h);
-    salvar([...widgets, {
-      id: `w-${Date.now()}`, tipo: rascunho.tipo, metrica: rascunho.metrica,
-      titulo: rascunho.titulo.trim() || METRICAS.find((m) => m.id === rascunho.metrica)!.label,
-      cor: rascunho.cor, ...pos, w: modelo.w, h: modelo.h,
-    }]);
-    setRascunho(null);
+    setWidgets((atual) => {
+      const pos = posicaoLivre(atual, modelo.w, modelo.h);
+      const lista = [...atual, {
+        id: `w-${Date.now()}`, tipo: rascunho.tipo, metrica: rascunho.metrica,
+        titulo: rascunho.titulo.trim() || METRICAS.find((m) => m.id === rascunho.metrica)!.label,
+        cor: rascunho.cor, corBorda: rascunho.corBorda, larguraBorda: rascunho.larguraBorda,
+        ...pos, w: modelo.w, h: modelo.h,
+      }];
+      persistir(lista);
+      return lista;
+    });
     setBiblioteca(false);
     setEditando(true);
-  };
+  }, [persistir]);
 
   const linhas = useMemo(() => widgets.reduce((m, w) => Math.max(m, w.y + w.h), 2), [widgets]);
-  // Em telas estreitas os widgets empilham na ordem (y, x), sem sobreposição.
   const posicoesEmpilhadas = useMemo(() => {
     const mapa = new Map<string, number>();
     let linha = 0;
     [...widgets].sort((a, b) => a.y - b.y || a.x - b.x).forEach((w) => { mapa.set(w.id, linha); linha += w.h; });
     return mapa;
   }, [widgets]);
-
-  const conteudo = (widget: WidgetDash) => {
-    const valor = valores[widget.metrica];
-    const serie = serieDe(widget.metrica);
-    const max = Math.max(1, ...serie.map((s) => s.valor));
-    switch (widget.tipo) {
-      case 'relogio-analogico': {
-        const s = agora.getSeconds() * 6;
-        const m = agora.getMinutes() * 6 + agora.getSeconds() * 0.1;
-        const h = (agora.getHours() % 12) * 30 + agora.getMinutes() * 0.5;
-        return (
-          <svg viewBox="0 0 100 100" className="mx-auto h-full max-h-40" role="img" aria-label={`Hora atual ${agora.toLocaleTimeString('pt-BR')}`}>
-            <circle cx="50" cy="50" r="46" fill="var(--tema-card)" stroke={widget.cor} strokeWidth="3" />
-            {Array.from({ length: 12 }).map((_, i) => (
-              <line key={i} x1="50" y1="8" x2="50" y2={i % 3 === 0 ? 15 : 12} stroke="var(--tema-texto-suave)" strokeWidth="2" transform={`rotate(${i * 30} 50 50)`} />
-            ))}
-            <line x1="50" y1="50" x2="50" y2="26" stroke="var(--tema-texto)" strokeWidth="4" strokeLinecap="round" transform={`rotate(${h} 50 50)`} />
-            <line x1="50" y1="50" x2="50" y2="16" stroke="var(--tema-texto)" strokeWidth="3" strokeLinecap="round" transform={`rotate(${m} 50 50)`} />
-            <line x1="50" y1="56" x2="50" y2="13" stroke={widget.cor} strokeWidth="1.5" strokeLinecap="round" transform={`rotate(${s} 50 50)`} />
-            <circle cx="50" cy="50" r="3" fill={widget.cor} />
-          </svg>
-        );
-      }
-      case 'relogio-digital':
-        return (
-          <div className="flex h-full flex-col items-center justify-center text-white" style={{ background: widget.cor }}>
-            <span className="text-4xl font-extrabold tabular-nums">{agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
-            <span className="text-xs capitalize opacity-90">{agora.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}</span>
-          </div>
-        );
-      case 'contador-cor':
-        return (
-          <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: widget.cor }}>
-            <span className="text-xs font-bold uppercase tracking-wide opacity-90">{widget.titulo}</span>
-            <span className="text-5xl font-extrabold tabular-nums">{valor}</span>
-          </div>
-        );
-      case 'barras':
-        return (
-          <div className="flex h-full items-end gap-2 p-4 pt-8">
-            {serie.map((s, i) => (
-              <div key={s.id} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-                <span className="text-xs font-bold tabular-nums">{s.valor}</span>
-                <div className="w-full rounded-t-md transition-all" style={{ height: `${Math.max(6, (s.valor / max) * 70)}%`, minHeight: 6, background: CORES[i % CORES.length] }} />
-                <span className="w-full truncate text-center text-[10px]" title={s.label}>{s.label}</span>
-              </div>
-            ))}
-          </div>
-        );
-      case 'linha': {
-        const pontos = serie.map((s, i) => `${(i / Math.max(1, serie.length - 1)) * 100},${90 - (s.valor / max) * 75}`).join(' ');
-        return (
-          <div className="h-full p-4 pt-8">
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-[75%] w-full" role="img" aria-label={widget.titulo}>
-              <polyline points={pontos} fill="none" stroke={widget.cor} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-            </svg>
-            <div className="flex justify-between text-[10px]">
-              {serie.map((s) => <span key={s.id} className="truncate" title={s.label}>{s.label}: <strong>{s.valor}</strong></span>)}
-            </div>
-          </div>
-        );
-      }
-      case 'donut': {
-        const total = Math.max(1, serie.reduce((a, s) => a + s.valor, 0));
-        let acumulado = 0;
-        const fatias = serie.map((s, i) => {
-          const inicio = (acumulado / total) * 360;
-          acumulado += s.valor;
-          return `${CORES[i % CORES.length]} ${inicio}deg ${(acumulado / total) * 360}deg`;
-        }).join(', ');
-        return (
-          <div className="flex h-full items-center gap-3 p-4 pt-8">
-            <div className="aspect-square h-full max-h-28 shrink-0 rounded-full" style={{ background: `conic-gradient(${fatias})` }} role="img" aria-label={widget.titulo} />
-            <ul className="min-w-0 space-y-1 text-xs">
-              {serie.map((s, i) => (
-                <li key={s.id} className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CORES[i % CORES.length] }} />
-                  <span className="truncate">{s.label}</span><strong className="tabular-nums">{s.valor}</strong>
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      }
-      case 'medidor': {
-        const pct = Math.min(1, valor / Math.max(10, max));
-        return (
-          <div className="flex h-full flex-col items-center justify-center p-4 pt-8">
-            <svg viewBox="0 0 100 60" className="w-full max-w-36" role="img" aria-label={`${widget.titulo}: ${valor}`}>
-              <path d="M10 55 A42 42 0 0 1 90 55" fill="none" stroke="var(--tema-borda)" strokeWidth="9" strokeLinecap="round" />
-              <path d="M10 55 A42 42 0 0 1 90 55" fill="none" stroke={widget.cor} strokeWidth="9" strokeLinecap="round"
-                strokeDasharray={`${pct * 132} 132`} />
-            </svg>
-            <span className="-mt-6 text-3xl font-extrabold tabular-nums">{valor}</span>
-          </div>
-        );
-      }
-      case 'lista':
-        return (
-          <ol className="h-full space-y-2 overflow-auto p-4 pt-9 text-sm">
-            {[...serie].sort((a, b) => b.valor - a.valor).map((s, i) => (
-              <li key={s.id} className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: widget.cor }}>{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate">{s.label}</span>
-                <strong className="tabular-nums">{s.valor}</strong>
-              </li>
-            ))}
-          </ol>
-        );
-      default:
-        return (
-          <div className="flex h-full flex-col justify-between p-4">
-            <span className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</span>
-            <span className="text-5xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
-          </div>
-        );
-    }
-  };
-
-  const clicarWidget = (widget: WidgetDash) => {
-    if (editando) return;
-    const metrica = METRICAS.find((m) => m.id === widget.metrica);
-    if (metrica?.periodo) onAbrirPendencias(metrica.periodo);
-  };
 
   return (
     <section aria-labelledby="dashboard-editavel-titulo" className="space-y-3">
@@ -381,7 +667,7 @@ export const DashboardEditavel: React.FC<Props> = ({
           <div className="flex flex-wrap gap-2">
             {editando && (
               <>
-                <button type="button" onClick={() => { setRascunho({ tipo: 'contador', metrica: 'pendencias-abertas', titulo: '', cor: CORES[0] }); setBiblioteca(true); }}
+                <button type="button" onClick={() => setBiblioteca(true)}
                   className="flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-bold text-white" style={{ background: 'var(--tema-botao)' }}>
                   <Plus size={16} /> Adicionar card
                 </button>
@@ -411,140 +697,72 @@ export const DashboardEditavel: React.FC<Props> = ({
           gridAutoRows: `${ALTURA_LINHA}px`,
           minHeight: (colunasTela < COLUNAS ? widgets.reduce((a, w) => a + w.h, 0) : linhas) * (ALTURA_LINHA + 12),
         }}>
-        {widgets.map((widget) => (
-          <article key={widget.id} data-testid="dashboard-widget" tabIndex={editando ? 0 : undefined}
-            aria-label={`${widget.titulo}. ${editando ? 'Setas movem, Shift e setas redimensionam.' : ''}`}
-            onKeyDown={(e) => teclado(e, widget)}
-            onClick={() => clicarWidget(widget)}
-            className={`relative overflow-hidden rounded-2xl border ${!editando && METRICAS.find((m) => m.id === widget.metrica)?.periodo ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
-            style={{
-              gridColumn: `${Math.min(colunasTela - 1, Math.floor(widget.x * escalaX)) + 1} / span ${Math.max(2, Math.min(colunasTela, Math.round(widget.w * escalaX)))}`,
-              gridRow: `${(colunasTela < COLUNAS ? (posicoesEmpilhadas.get(widget.id) ?? widget.y) : widget.y) + 1} / span ${widget.h}`,
-              background: 'var(--tema-card)', borderColor: 'var(--tema-borda)', color: 'var(--tema-texto)',
-              outlineColor: editando ? 'var(--tema-acento)' : undefined,
-            }}>
-            {widget.tipo !== 'contador' && widget.tipo !== 'contador-cor' && (
-              <h3 className="pointer-events-none absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide"
-                style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</h3>
-            )}
-            <div className="h-full">{conteudo(widget)}</div>
-            {editando && (
-              <>
-                <div role="button" aria-label={`Arrastar ${widget.titulo}`} tabIndex={-1}
-                  onPointerDown={(e) => iniciarArrasto(e, widget, 'mover')}
-                  className="absolute left-1 top-1 z-20 flex h-9 w-9 cursor-grab touch-none items-center justify-center rounded-lg bg-black/10 active:cursor-grabbing">
-                  <GripVertical size={16} />
-                </div>
-                <div className="absolute right-1 top-1 z-20 flex gap-1">
-                  <button type="button" aria-label={`Editar ${widget.titulo}`}
-                    onClick={(e) => { e.stopPropagation(); setEditandoWidget(editandoWidget === widget.id ? null : widget.id); }}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10"><Pencil size={14} /></button>
-                  <button type="button" aria-label={`Duplicar ${widget.titulo}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const pos = posicaoLivre(widgets, widget.w, widget.h);
-                      salvar([...widgets, { ...widget, id: `w-${Date.now()}`, ...pos }]);
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10"><Copy size={14} /></button>
-                  <button type="button" aria-label={`Remover ${widget.titulo}`}
-                    onClick={(e) => { e.stopPropagation(); salvar(widgets.filter((w) => w.id !== widget.id)); }}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10 text-red-700"><Trash2 size={14} /></button>
-                </div>
-                <div role="button" aria-label={`Redimensionar ${widget.titulo}`} tabIndex={-1}
-                  onPointerDown={(e) => iniciarArrasto(e, widget, 'redimensionar')}
-                  className="absolute bottom-0 right-0 z-20 h-8 w-8 cursor-nwse-resize touch-none rounded-tl-xl bg-black/15" />
-                {editandoWidget === widget.id && (
-                  <div className="absolute inset-x-2 bottom-2 z-30 space-y-2 rounded-xl border bg-white p-3 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
-                    <label className="block text-xs font-bold">Título
-                      <input value={widget.titulo} maxLength={48}
-                        onChange={(e) => salvar(widgets.map((w) => w.id === widget.id ? { ...w, titulo: e.target.value } : w))}
-                        className="mt-1 w-full rounded-lg border px-2 py-1.5" />
-                    </label>
-                    <label className="block text-xs font-bold">Dado mostrado
-                      <select value={widget.metrica}
-                        onChange={(e) => salvar(widgets.map((w) => w.id === widget.id ? { ...w, metrica: e.target.value as MetricaId } : w))}
-                        className="mt-1 w-full rounded-lg border px-2 py-1.5">
-                        {METRICAS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                      </select>
-                    </label>
-                    <div className="flex gap-1.5" role="group" aria-label="Cor do card">
-                      {CORES.map((cor) => (
-                        <button key={cor} type="button" aria-label={`Cor ${cor}`} aria-pressed={widget.cor === cor}
-                          onClick={() => salvar(widgets.map((w) => w.id === widget.id ? { ...w, cor } : w))}
-                          className="h-8 w-8 rounded-full border-2" style={{ background: cor, borderColor: widget.cor === cor ? '#111' : 'transparent' }} />
-                      ))}
-                    </div>
+        {widgets.map((widget) => {
+          const teclado = (e: React.KeyboardEvent) => {
+            if (!editando) return;
+            const passo: Record<string, Partial<WidgetDash>> = e.shiftKey
+              ? { ArrowRight: { w: widget.w + 1 }, ArrowLeft: { w: widget.w - 1 }, ArrowDown: { h: widget.h + 1 }, ArrowUp: { h: widget.h - 1 } }
+              : { ArrowRight: { x: widget.x + 1 }, ArrowLeft: { x: widget.x - 1 }, ArrowDown: { y: widget.y + 1 }, ArrowUp: { y: widget.y - 1 } };
+            if (passo[e.key]) { e.preventDefault(); mover(widget.id, passo[e.key]); }
+          };
+          const metrica = METRICAS.find((m) => m.id === widget.metrica);
+          return (
+            <article key={widget.id} data-testid="dashboard-widget" tabIndex={editando ? 0 : undefined}
+              aria-label={`${widget.titulo}. ${editando ? 'Setas movem, Shift e setas redimensionam.' : ''}`}
+              onKeyDown={teclado}
+              onClick={() => { if (!editando && metrica?.periodo) onAbrirPendencias(metrica.periodo); }}
+              className={`relative overflow-hidden rounded-2xl ${!editando && metrica?.periodo ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
+              style={{
+                gridColumn: `${Math.min(colunasTela - 1, Math.floor(widget.x * escalaX)) + 1} / span ${Math.max(2, Math.min(colunasTela, Math.round(widget.w * escalaX)))}`,
+                gridRow: `${(colunasTela < COLUNAS ? (posicoesEmpilhadas.get(widget.id) ?? widget.y) : widget.y) + 1} / span ${widget.h}`,
+                background: 'var(--tema-card)',
+                border: `${widget.larguraBorda ?? 1}px solid ${widget.corBorda ?? 'var(--tema-borda)'}`,
+                color: 'var(--tema-texto)',
+                outlineColor: editando ? 'var(--tema-acento)' : undefined,
+              }}>
+              {!['contador', 'contador-cor', 'contador-gradiente'].includes(widget.tipo) && (
+                <h3 className="pointer-events-none absolute left-4 top-3 z-10 max-w-[80%] truncate text-xs font-bold uppercase tracking-wide"
+                  style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</h3>
+              )}
+              <div className="h-full"><ConteudoWidget widget={widget} valores={valores} /></div>
+              {editando && (
+                <>
+                  <div role="button" aria-label={`Arrastar ${widget.titulo}`} tabIndex={-1}
+                    onPointerDown={(e) => iniciarArrasto(e, widget, 'mover')}
+                    className="absolute left-1 top-1 z-20 flex h-9 w-9 cursor-grab touch-none items-center justify-center rounded-lg bg-black/10 active:cursor-grabbing">
+                    <GripVertical size={16} />
                   </div>
-                )}
-              </>
-            )}
-          </article>
-        ))}
+                  <div className="absolute right-1 top-1 z-20 flex gap-1">
+                    <button type="button" aria-label={`Editar ${widget.titulo}`}
+                      onClick={(e) => { e.stopPropagation(); setEditandoWidget(editandoWidget === widget.id ? null : widget.id); }}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10"><Pencil size={14} /></button>
+                    <button type="button" aria-label={`Duplicar ${widget.titulo}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const pos = posicaoLivre(widgets, widget.w, widget.h);
+                        salvar([...widgets, { ...widget, id: `w-${Date.now()}`, ...pos }]);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10"><Copy size={14} /></button>
+                    <button type="button" aria-label={`Remover ${widget.titulo}`}
+                      onClick={(e) => { e.stopPropagation(); salvar(widgets.filter((w) => w.id !== widget.id)); }}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/10 text-red-700"><Trash2 size={14} /></button>
+                  </div>
+                  <div role="button" aria-label={`Redimensionar ${widget.titulo}`} tabIndex={-1}
+                    onPointerDown={(e) => iniciarArrasto(e, widget, 'redimensionar')}
+                    className="absolute bottom-0 right-0 z-20 h-8 w-8 cursor-nwse-resize touch-none rounded-tl-xl bg-black/15" />
+                  {editandoWidget === widget.id && (
+                    <EditorWidget widget={widget}
+                      onSalvar={(patch) => salvar(widgets.map((w) => w.id === widget.id ? { ...w, ...patch } : w))} />
+                  )}
+                </>
+              )}
+            </article>
+          );
+        })}
       </div>
 
-      {biblioteca && rascunho && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
-          role="dialog" aria-modal="true" aria-label="Biblioteca de cards do painel"
-          onClick={(e) => { if (e.target === e.currentTarget) setBiblioteca(false); }}>
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-t-3xl p-5 sm:rounded-3xl"
-            style={{ background: 'var(--tema-card)', color: 'var(--tema-texto)' }}>
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-extrabold">Adicionar ao painel</h3>
-                <p className="text-sm" style={{ color: 'var(--tema-texto-suave)' }}>Escolha o modelo, o dado e o título. Depois arraste para onde quiser.</p>
-              </div>
-              <button type="button" aria-label="Fechar biblioteca" onClick={() => setBiblioteca(false)}
-                className="flex h-11 w-11 items-center justify-center rounded-lg border" style={{ borderColor: 'var(--tema-borda)' }}><X size={18} /></button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3" role="radiogroup" aria-label="Modelo do card">
-              {MODELOS.map(({ tipo, label, descricao, Icon, colorido }) => (
-                <button key={tipo} type="button" role="radio" aria-checked={rascunho.tipo === tipo}
-                  onClick={() => setRascunho({ ...rascunho, tipo, metrica: tipo.startsWith('relogio') ? 'relogio' : rascunho.metrica === 'relogio' ? 'pendencias-abertas' : rascunho.metrica })}
-                  className="rounded-2xl border-2 p-3 text-left"
-                  style={{
-                    borderColor: rascunho.tipo === tipo ? 'var(--tema-acento)' : 'var(--tema-borda)',
-                    background: colorido ? `${rascunho.cor}18` : 'var(--tema-fundo)',
-                  }}>
-                  <Icon size={22} style={{ color: rascunho.cor }} />
-                  <span className="mt-2 block text-sm font-bold">{label}</span>
-                  <span className="block text-xs" style={{ color: 'var(--tema-texto-suave)' }}>{descricao}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-bold">O que mostrar
-                <select value={rascunho.metrica} disabled={rascunho.tipo.startsWith('relogio')}
-                  onChange={(e) => setRascunho({ ...rascunho, metrica: e.target.value as MetricaId })}
-                  className="mt-1 min-h-11 w-full rounded-lg border px-3">
-                  {METRICAS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                </select>
-              </label>
-              <label className="text-sm font-bold">Título do card
-                <input value={rascunho.titulo} maxLength={48} placeholder={METRICAS.find((m) => m.id === rascunho.metrica)!.label}
-                  onChange={(e) => setRascunho({ ...rascunho, titulo: e.target.value })}
-                  className="mt-1 min-h-11 w-full rounded-lg border px-3" />
-              </label>
-            </div>
-
-            <div className="mt-4 flex items-center gap-2" role="group" aria-label="Cor do card">
-              <span className="text-sm font-bold">Cor:</span>
-              {CORES.map((cor) => (
-                <button key={cor} type="button" aria-label={`Cor ${cor}`} aria-pressed={rascunho.cor === cor}
-                  onClick={() => setRascunho({ ...rascunho, cor })}
-                  className="h-10 w-10 rounded-full border-2" style={{ background: cor, borderColor: rascunho.cor === cor ? '#111' : 'transparent' }} />
-              ))}
-            </div>
-
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setBiblioteca(false)} className="min-h-11 rounded-lg border px-4 font-semibold" style={{ borderColor: 'var(--tema-borda)' }}>Cancelar</button>
-              <button type="button" onClick={aplicarNovo} className="flex min-h-11 items-center gap-1 rounded-lg px-4 font-bold text-white" style={{ background: 'var(--tema-botao)' }}>
-                <Plus size={16} /> Aplicar no painel
-              </button>
-            </div>
-          </div>
-        </div>
+      {biblioteca && (
+        <BibliotecaCards valores={valores} onFechar={() => setBiblioteca(false)} onAplicar={aplicarNovo} />
       )}
     </section>
   );

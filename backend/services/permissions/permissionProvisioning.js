@@ -30,6 +30,7 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   }
   await ensureOperationCampaignTemplatePermissionsForEmpresa(supabase, empresaId);
   await ensureDispatchV1TemplatePermissionsForEmpresa(supabase, empresaId);
+  await ensureGestorTemplateForEmpresa(supabase, empresaId);
   return { ok: true };
 }
 
@@ -82,6 +83,28 @@ function isMissingRpc(error) {
   );
 }
 
+// Perfil Gestor da Empresa (migration 093): todas as permissões da empresa,
+// sem autoridade de super-admin (flag de plataforma, fora dos templates).
+// Tolerante a RPC ausente enquanto a 093 não é aplicada em produção.
+async function ensureGestorTemplateForEmpresa(supabase, empresaId) {
+  if (!empresaId) return { ok: false, reason: 'no_empresa' };
+  try {
+    const { error } = await supabase.rpc('ensure_gestor_template_for_empresa', {
+      p_empresa_id: empresaId,
+    });
+    if (!error) return { ok: true };
+    if (isMissingRpc(error)) return { ok: false, reason: 'gestor_rpc_absent' };
+    console.error('[permissionProvisioning.ensureGestor]', error.message || error);
+    return { ok: false, reason: 'gestor_rpc_error', message: error.message || String(error) };
+  } catch (err) {
+    if (/ensure_gestor_template_for_empresa/i.test(err?.message || '')) {
+      return { ok: false, reason: 'gestor_rpc_absent' };
+    }
+    console.error('[permissionProvisioning.ensureGestor]', err?.message || err);
+    return { ok: false, reason: 'gestor_rpc_error', message: err?.message || String(err) };
+  }
+}
+
 // Alias histórico (mesma semântica estrita/atômica).
 const provisionTemplatesForEmpresa = ensurePermissionTemplatesForEmpresa;
 
@@ -115,6 +138,7 @@ module.exports = {
   ensurePermissionTemplatesForEmpresa,
   ensureOperationCampaignTemplatePermissionsForEmpresa,
   ensureDispatchV1TemplatePermissionsForEmpresa,
+  ensureGestorTemplateForEmpresa,
   provisionTemplatesForEmpresa,
   assignTemplateByTipo,
 };
