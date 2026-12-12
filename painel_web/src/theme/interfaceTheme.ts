@@ -94,7 +94,7 @@ export const CAMPOS_TEMA: DefinicaoCampo[] = [
   { campo: 'sidebarHoverTexto', rotulo: 'Fonte ao passar o mouse', ajuda: 'Letra do item sob o cursor/toque', secao: 'sidebar' },
   { campo: 'sidebarBorda', rotulo: 'Borda da sidebar', ajuda: 'Contorno do menu lateral', secao: 'sidebar' },
   { campo: 'sidebarTituloTexto', rotulo: 'Fonte dos títulos de grupo', ajuda: 'Letra dos títulos que agrupam os menus', secao: 'sidebar' },
-  { campo: 'sidebarTituloFundo', rotulo: 'Fundo dos títulos de grupo', ajuda: 'Campo atrás de cada título de grupo', secao: 'sidebar' },
+  { campo: 'sidebarTituloFundo', rotulo: 'Fundo dos títulos de grupo', ajuda: 'Campo atrás de cada título de grupo — ou sem cor', secao: 'sidebar' },
   // Tela e superfícies
   { campo: 'fundo', rotulo: 'Fundo da tela', ajuda: 'Área atrás dos cards, por completo', secao: 'tela' },
   { campo: 'menu', rotulo: 'Cabeçalho superior', ajuda: 'Barra do topo da tela', secao: 'tela' },
@@ -144,7 +144,7 @@ export function completarTema(base: BaseTema): TemaInterface {
     sidebarBorda: base.borda,
     sidebarLargura: 232,
     sidebarTituloTexto: base.textoSuave,
-    sidebarTituloFundo: misturarCores(base.menu, base.card, 55),
+    sidebarTituloFundo: 'transparent', // sem cor por padrão (pedido de Jordão); cor é opção
     sidebarSubmenus: 'sempre',
     sidebarSubmenuModo: 'unico',
     sidebarAltoRelevo: false,
@@ -218,6 +218,7 @@ export function normalizarTema(bruto: unknown): TemaInterface | null {
   for (const { campo } of CAMPOS_TEMA) {
     if (corValida(o[campo])) base[campo] = (o[campo] as string).toLowerCase();
   }
+  if (o.sidebarTituloFundo === 'transparent') base.sidebarTituloFundo = 'transparent';
   base.sidebarTransparencia = numeroLimitado(o.sidebarTransparencia, 0, 90, base.sidebarTransparencia);
   base.sidebarLargura = numeroLimitado(o.sidebarLargura, 200, 300, base.sidebarLargura);
   base.cardBordaEspessura = numeroLimitado(o.cardBordaEspessura, 0, 4, base.cardBordaEspessura);
@@ -279,6 +280,7 @@ export function normalizarTemaParcial(bruto: unknown): Partial<TemaInterface> | 
   for (const { campo } of CAMPOS_TEMA) {
     if (corValida(o[campo])) parcial[campo] = (o[campo] as string).toLowerCase();
   }
+  if (o.sidebarTituloFundo === 'transparent') parcial.sidebarTituloFundo = 'transparent';
   for (const [campo, min, max] of CAMPOS_NUMERO) {
     if (o[campo] !== undefined && Number.isFinite(Number(o[campo]))) {
       parcial[campo] = numeroLimitado(o[campo], min, max, 0);
@@ -382,8 +384,15 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   // Sidebar: cor UNIFORME em toda a altura (sem gradiente que esmaece de
   // cima para baixo — erro relatado por Jordão). A transparência entra
   // como opacidade única do fundo inteiro.
-  const opacidadeSidebar = 100 - tema.sidebarTransparencia;
+  // Glass precisa APARECER: além do blur, o fundo fica mais translúcido
+  // conforme a intensidade e ganha um véu de brilho diagonal. Sem isso, sobre
+  // um fundo de tela parecido, o efeito era invisível (relato de Jordão).
+  const vidroAtivo = tema.sidebarVidro ? tema.sidebarVidroIntensidade : 0;
+  const opacidadeSidebar = Math.round(Math.max(18, (100 - tema.sidebarTransparencia) - vidroAtivo * 0.45));
   s.setProperty('--tema-sidebar-fundo', mistura(tema.sidebarFundo, 'transparent', opacidadeSidebar));
+  s.setProperty('--tema-sidebar-vidro-veu', vidroAtivo > 0
+    ? `linear-gradient(160deg, rgba(255,255,255,${(vidroAtivo / 100 * 0.38).toFixed(3)}) 0%, rgba(255,255,255,0) 42%, rgba(255,255,255,${(vidroAtivo / 100 * 0.16).toFixed(3)}) 100%)`
+    : 'none');
   s.setProperty('--tema-sidebar-fundo-solido', tema.sidebarFundo);
   s.setProperty('--tema-sidebar-transparencia', String(tema.sidebarTransparencia));
   s.setProperty('--tema-sidebar-texto', tema.sidebarTexto);

@@ -34,6 +34,12 @@ describe('Dashboard editável', () => {
     expect(tipos).toContain('donut');
     expect(tipos).toContain('medidor');
     expect(tipos).toContain('contador-cor');
+    expect(tipos).toContain('contador-gradiente');
+    expect(tipos).toContain('contador-anel');
+    expect(tipos).toContain('barras-horizontais');
+    expect(tipos).toContain('area');
+    // Toda opção pertence a uma categoria do seletor de tipo.
+    expect(MODELOS.every((m) => m.categoria)).toBe(true);
   });
 
   it('posição livre não colide com o layout padrão', () => {
@@ -53,6 +59,10 @@ describe('Dashboard editável', () => {
     fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
     fireEvent.click(screen.getByRole('button', { name: /Adicionar card/ }));
     expect(screen.getByRole('dialog', { name: /Biblioteca de cards/ })).toBeInTheDocument();
+    // Seletor de tipo primeiro; só então aparecem as opções daquele tipo,
+    // cada uma com a prévia visual pronta do card.
+    expect(screen.queryByRole('radio', { name: /Relógio digital/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Tipo de card/), { target: { value: 'relogios' } });
     fireEvent.click(screen.getByRole('radio', { name: /Relógio digital/ }));
     fireEvent.change(screen.getByLabelText(/Título do card/), { target: { value: 'Hora da operação' } });
     fireEvent.click(screen.getByRole('button', { name: /Aplicar no painel/ }));

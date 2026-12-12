@@ -329,6 +329,7 @@ export const Sidebar: React.FC = () => {
           borderRadius: 34,
           border: '1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)))',
           backgroundColor: 'var(--tema-sidebar-fundo, var(--tema-menu, #eef5ee))',
+          backgroundImage: 'var(--tema-sidebar-vidro-veu, none)',
           boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,calc(0.35 + var(--tema-sidebar-vidro-brilho, 0.55) * 0.6)), inset 0 0 0 1px rgba(255,255,255,calc(var(--tema-sidebar-vidro-brilho, 0.55) * 0.35))',
           backdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',
           WebkitBackdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',

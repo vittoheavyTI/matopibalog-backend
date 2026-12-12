@@ -251,15 +251,18 @@ esmaecia até o rodapé. Correção e ampliação:
   atual abre por padrão e recolher manual é respeitado/persistido.
   Alto-relevo opcional de menus e títulos, salto para a frente no hover
   (respeita redução de movimento), arredondamento ajustável, fonte e tamanho
-  dos menus/títulos, cores próprias dos títulos de grupo e **efeito Glass**
-  opcional com intensidade (blur/saturação/brilho de borda) — tudo com
-  controles na seção da sidebar, prévia por setor e contraste AA.
+  dos menus/títulos, cores próprias dos títulos de grupo — fundo com opção
+  **sem cor** (transparente, padrão) — e **efeito Glass** opcional com
+  intensidade (blur/saturação, véu de brilho diagonal e fundo mais
+  translúcido conforme a intensidade, para o efeito aparecer de fato) —
+  tudo com controles na seção da sidebar, prévia por setor e contraste AA.
   Ícones Lucide uniformes (20px, traço 1,8) em todos os itens.
 
 ## Dashboard editável (2026-12-11)
 
-- "Meu painel" no Dashboard: super-admin e gestores (`fleet.manage`) editam; demais perfis veem o layout salvo/padrão.
-- Biblioteca em overlay com modelos: contador discreto/colorido, relógio analógico/digital, barras, linha, rosca, medidor e lista ordenada. Escolhe dado real (pendências/SLA, motoristas em viagem/bloqueados, empresas em frete, relógio), título e cor.
+- "Meu painel" no Dashboard: super-admin e Gestor/Administrador da empresa (`company.settings.manage`) editam; demais perfis veem o layout salvo/padrão. Ver `docs/PERFIL_GESTOR_EMPRESA.md`.
+- Biblioteca em overlay com **seletor de tipo de card** (Contadores, Gráficos, Relógios, Listas e medidores): só as opções do tipo escolhido aparecem, cada uma com **prévia visual pronta** do card com dados reais, e prévia final antes de aplicar. Modelos: contador discreto/colorido/gradiente/em anel, barras verticais/horizontais, linha, área, rosca, relógio analógico/digital, medidor e lista ordenada. Escolhe dado real (pendências/SLA, motoristas em viagem/bloqueados, empresas em frete, relógio), título, cor do card e **cor/largura da borda** pelo seletor de cor padrão da plataforma (amostra + hexadecimal + RGB/HSL).
+- Performance: relógio com tick isolado (não re-renderiza a grade a cada segundo), widgets memoizados, arrasto/redimensionamento com `requestAnimationFrame` só quando a célula muda, título com estado local confirmado no blur/Enter e persistência do arrasto debounced — digitar e adicionar não travam.
 - Grade de 12 colunas: arrastar pelo título posiciona, canto inferior direito redimensiona, teclado com setas (Shift redimensiona), editar/duplicar/remover por card e restaurar padrão. Sem sobreposição.
 - Layout salvo por usuário+empresa no navegador (`matopiba-dashboard-layout-v1:<empresa>:<usuário>`); sincronização por empresa/usuário no backend fica como evolução.
 - Responsivo: tablet 8 colunas, celular 4 com widgets empilhados na ordem. Cards de pendência clicam para a Central de Pendências no período correspondente.

@@ -36,10 +36,12 @@ interface ControleCorProps {
 
 const ControleCor: React.FC<ControleCorProps> = ({ definicao, valor, padrao, onChange, onRestaurar }) => {
   const { campo, rotulo, ajuda } = definicao;
+  const semCor = valor === 'transparent';
+  const corEfetiva = semCor ? (corValida(padrao) ? padrao : '#eef5ee') : valor;
   const [hexRascunho, setHexRascunho] = useState(valor);
   useEffect(() => { setHexRascunho(valor); }, [valor]);
-  const rgb = hexParaRgb(valor);
-  const hsl = hexParaHsl(valor);
+  const rgb = hexParaRgb(corEfetiva);
+  const hsl = hexParaHsl(corEfetiva);
   const alterado = valor !== padrao;
 
   const campoNumero = (
@@ -73,14 +75,14 @@ const ControleCor: React.FC<ControleCorProps> = ({ definicao, valor, padrao, onC
         </label>
         <span
           className="h-11 w-11 shrink-0 rounded-lg border border-gray-300"
-          style={{ background: valor }}
+          style={{ background: semCor ? 'repeating-conic-gradient(#d4d4d8 0% 25%, #ffffff 0% 50%) 50% / 14px 14px' : valor }}
           aria-hidden="true"
-          title={`Amostra: ${valor}`}
+          title={semCor ? 'Amostra: sem cor (transparente)' : `Amostra: ${valor}`}
         />
         <input
           id={`cor-${campo}`}
           type="color"
-          value={valor}
+          value={corEfetiva}
           onChange={(e) => onChange(e.target.value)}
           className="h-11 w-14 shrink-0 cursor-pointer rounded-lg border border-gray-300 bg-white p-1"
           aria-label={`Escolher cor: ${rotulo}`}
@@ -99,6 +101,16 @@ const ControleCor: React.FC<ControleCorProps> = ({ definicao, valor, padrao, onC
           className="h-11 w-28 shrink-0 rounded-lg border border-gray-300 bg-white px-3 font-mono text-sm uppercase text-gray-800"
           aria-label={`Código hexadecimal: ${rotulo}`}
         />
+        {campo === 'sidebarTituloFundo' && (
+          <button
+            type="button"
+            onClick={() => onChange('transparent')}
+            aria-pressed={semCor}
+            className={`inline-flex h-11 shrink-0 items-center rounded-full border px-3 text-sm font-semibold ${semCor ? 'border-green-700 bg-green-700 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'}`}
+          >
+            Sem cor
+          </button>
+        )}
         <button
           type="button"
           onClick={onRestaurar}
@@ -248,7 +260,7 @@ export const EdicaoInterface: React.FC = () => {
   }, []);
 
   const atualizarCor = (campo: CampoCorTema, valor: string) => {
-    if (!corValida(valor)) return;
+    if (!corValida(valor) && !(campo === 'sidebarTituloFundo' && valor === 'transparent')) return;
     setMensagem(null);
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor.toLowerCase() }));
   };
@@ -368,7 +380,7 @@ export const EdicaoInterface: React.FC = () => {
     <div aria-label={`Pré-visualização do setor ${secao}`} className="min-w-0">
       <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Pré-visualização deste setor</p>
       {secao === 'sidebar' && (
-        <div className="rounded-xl border p-3" style={{ background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto, width: Math.min(rascunho.sidebarLargura, 300) }}>
+        <div className="rounded-xl border p-3" style={{ backgroundColor: `color-mix(in srgb, ${rascunho.sidebarFundo} ${Math.max(18, (100 - rascunho.sidebarTransparencia) - (rascunho.sidebarVidro ? rascunho.sidebarVidroIntensidade * 0.45 : 0))}%, transparent)`, backgroundImage: rascunho.sidebarVidro ? `linear-gradient(160deg, rgba(255,255,255,${rascunho.sidebarVidroIntensidade / 100 * 0.38}) 0%, rgba(255,255,255,0) 42%, rgba(255,255,255,${rascunho.sidebarVidroIntensidade / 100 * 0.16}) 100%)` : undefined, backdropFilter: rascunho.sidebarVidro ? `blur(${Math.round(rascunho.sidebarVidroIntensidade * 0.28)}px) saturate(${1 + rascunho.sidebarVidroIntensidade / 200})` : undefined, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto, width: Math.min(rascunho.sidebarLargura, 300) }}>
           <p className="mb-1 flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest" style={{ background: rascunho.sidebarTituloFundo, color: rascunho.sidebarTituloTexto, borderRadius: rascunho.sidebarRaio }}>
             Título do grupo {rascunho.sidebarSubmenus === 'expansivel' && <ChevronDown size={14} aria-hidden="true" />}
           </p>

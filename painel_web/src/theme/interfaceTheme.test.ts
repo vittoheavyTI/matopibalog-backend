@@ -137,9 +137,27 @@ describe('tema personalizável da interface', () => {
     expect(raiz.style.getPropertyValue('--tema-sidebar-raio')).toBe('8px');
     expect(raiz.style.getPropertyValue('--tema-sidebar-fonte')).toContain('Georgia');
     expect(raiz.style.getPropertyValue('--tema-sidebar-vidro-blur')).toBe('22px');
+    // Glass aparece: véu de brilho + fundo mais translúcido que sem Glass.
+    expect(raiz.style.getPropertyValue('--tema-sidebar-vidro-veu')).toContain('linear-gradient');
+    const fundoComGlass = raiz.style.getPropertyValue('--tema-sidebar-fundo');
+    aplicarTema({ ...tema, sidebarVidro: false });
+    expect(raiz.style.getPropertyValue('--tema-sidebar-vidro-veu')).toBe('none');
+    expect(raiz.style.getPropertyValue('--tema-sidebar-fundo')).not.toBe(fundoComGlass);
     // Valores inválidos caem no padrão, sem quebrar tema salvo antigo.
     const antigo = normalizarTema({ ...TEMA_PADRAO, sidebarSubmenus: 'x', sidebarFonte: 'y' })!;
     expect(antigo.sidebarSubmenus).toBe('sempre');
     expect(antigo.sidebarFonte).toBe('sistema');
+  });
+
+  it('fundo dos títulos de grupo: sem cor é o padrão e sobrevive salvar/carregar', () => {
+    expect(TEMA_PADRAO.sidebarTituloFundo).toBe('transparent');
+    const tema = normalizarTema({ ...TEMA_PADRAO, sidebarTituloFundo: 'transparent' })!;
+    expect(tema.sidebarTituloFundo).toBe('transparent');
+    salvarTema(tema, 'desktop');
+    expect(carregarTema('desktop').sidebarTituloFundo).toBe('transparent');
+    aplicarTema(tema);
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-titulo-fundo')).toBe('transparent');
+    // Com cor continua aceito.
+    expect(normalizarTema({ ...TEMA_PADRAO, sidebarTituloFundo: '#abcdef' })!.sidebarTituloFundo).toBe('#abcdef');
   });
 });

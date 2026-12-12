@@ -1,0 +1,37 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  PERMISSION_KEYS, TEMPLATE_KEYS, TEMPLATE_META, TEMPLATE_BASELINE_ALLOW,
+  UI_ENABLED_TEMPLATE_KEYS,
+} = require('../services/permissions/permissionRegistry');
+
+// Gestor da Empresa (2026-12-11): todas as permissões da empresa, menos a
+// parte de super-admin. Super-admin é flag de plataforma (is_super_admin),
+// fora do catálogo — nenhum template a concede.
+test('gestor: todas as chaves do tenant, exceto a resposta do motorista', () => {
+  const gestor = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR];
+  assert.ok(gestor, 'baseline do gestor existe');
+  const faltam = PERMISSION_KEYS.filter((k) => !gestor.includes(k));
+  assert.deepEqual(faltam, ['campaign.dispatch_respond']);
+  // Mesmo conjunto do Administrador; a diferença é a autoridade de
+  // plataforma, que nenhum dos dois templates concede.
+  assert.deepEqual([...gestor].sort(), [...TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR]].sort());
+  assert.ok(UI_ENABLED_TEMPLATE_KEYS.includes(TEMPLATE_KEYS.GESTOR));
+  assert.match(TEMPLATE_META[TEMPLATE_KEYS.GESTOR].descricao, /sem acesso de super-administrador/);
+});
+
+test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '093_perfil_gestor_empresa.sql'), 'utf8');
+  assert.match(sql, /ensure_gestor_template_for_empresa/);
+  assert.match(sql, /'gestor', 'Gestor da Empresa'/);
+  assert.doesNotMatch(sql, /UPDATE[^;]*is_super_admin\s*=\s*true/i);
+  assert.doesNotMatch(sql, /campaign\.dispatch_respond'/);
+  // Todas as chaves do baseline aparecem na migration (paridade registro/SQL).
+  for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR]) {
+    assert.ok(sql.includes(`'${chave}'`), `migration sem ${chave}`);
+  }
+});

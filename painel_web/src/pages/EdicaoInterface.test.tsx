@@ -50,9 +50,11 @@ describe('Edição da Interface v2 — sidebar separada', () => {
     expect(screen.getByRole('heading', { name: /Sidebar \(menu lateral\)/ })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Transparência da sidebar'), { target: { value: '60' } });
-    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('40%');
+    // Glass ligado por padrão reduz ainda mais a opacidade para o efeito
+    // aparecer (60% de transparência + Glass = piso de 18% de opacidade).
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('18%');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Transparência da sidebar' }));
-    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('78%');
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('53%');
 
     fireEvent.change(screen.getByLabelText('Escolher cor: Fundo da sidebar'), { target: { value: '#123456' } });
     expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo-solido')).toBe('#123456');

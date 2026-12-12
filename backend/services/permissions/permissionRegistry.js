@@ -133,6 +133,7 @@ const DRIVER_FINANCIAL_VISIBILITY_MODES = Object.freeze(Object.values(DRIVER_FIN
 // stable_keys dos templates baseline (compat futura Entra App Role → template).
 const TEMPLATE_KEYS = Object.freeze({
   ADMINISTRADOR: 'administrador',
+  GESTOR: 'gestor',
   OPERADOR: 'operador',
   GERENTE_FROTA: 'gerente_frota',
   GERENTE_FILIAL: 'gerente_filial',
@@ -146,6 +147,7 @@ const TEMPLATE_KEYS = Object.freeze({
 // Tipos de usuário atualmente suportados pela UI (os demais ficam "preparados").
 const UI_ENABLED_TEMPLATE_KEYS = Object.freeze([
   TEMPLATE_KEYS.ADMINISTRADOR,
+  TEMPLATE_KEYS.GESTOR,
   TEMPLATE_KEYS.OPERADOR,
   TEMPLATE_KEYS.GERENTE_FROTA,
   TEMPLATE_KEYS.FINANCEIRO,
@@ -162,6 +164,7 @@ const LEGACY_TIPO_TO_TEMPLATE = Object.freeze({
 // Metadados de exibição dos templates baseline.
 const TEMPLATE_META = Object.freeze({
   [TEMPLATE_KEYS.ADMINISTRADOR]: { display_name: 'Administrador', descricao: 'Administra o tenant: usuários, permissões, configurações, operação, relatórios e financeiro.' },
+  [TEMPLATE_KEYS.GESTOR]: { display_name: 'Gestor da Empresa', descricao: 'Todas as permissões da empresa (operação, frota, financeiro, usuários e configurações), sem acesso de super-administrador da plataforma nem a outras empresas.' },
   [TEMPLATE_KEYS.OPERADOR]: { display_name: 'Operador', descricao: 'Operação do dia a dia: fretes, documentos e lançamentos. Sem financeiro nem administração.' },
   [TEMPLATE_KEYS.GERENTE_FROTA]: { display_name: 'Gerente de Frota', descricao: 'Gestão operacional da frota no escopo, incluindo aprovação de lançamentos. Sem financeiro por padrão.' },
   [TEMPLATE_KEYS.GERENTE_FILIAL]: { display_name: 'Gerente de Filial', descricao: 'Gestão dentro do escopo da filial. Sem financeiro por padrão.' },
@@ -177,6 +180,22 @@ const TEMPLATE_META = Object.freeze({
 const _A = (...keys) => Object.freeze(keys);
 const TEMPLATE_BASELINE_ALLOW = Object.freeze({
   [TEMPLATE_KEYS.ADMINISTRADOR]: _A(
+    'company.settings.view', 'company.settings.manage',
+    'users.view', 'users.manage',
+    'permissions.manage',
+    'freight.view', 'freight.create', 'freight.manage', 'freight.finish',
+    'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
+    'documents.view', 'documents.manage',
+    'drivers.view', 'drivers.manage',
+    'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
+    'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
+    'finance.operational.view', 'finance.operational.manage',
+    'finance.saas.view',
+    'reports.operational.view', 'reports.financial.view',
+    'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
+    'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+  ),
+  [TEMPLATE_KEYS.GESTOR]: _A(
     'company.settings.view', 'company.settings.manage',
     'users.view', 'users.manage',
     'permissions.manage',
