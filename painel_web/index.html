@@ -14,7 +14,15 @@
          Nota: frame-ancestors em <meta> é ignorado pelo browser (só vale como
          header HTTP); mantido para documentar a intenção. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.matopibalog.com.br https://matopibalog-backend-production.up.railway.app https://*.supabase.co; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Ícone da aba = logomarca oficial (símbolo ML). ?v=ml1 quebra o
+         cache do antigo ícone roxo do Vite guardado pelos navegadores. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=ml1" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=ml1" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=ml1" />
+    <link rel="shortcut icon" href="/favicon.ico?v=ml1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=ml1" />
+    <link rel="manifest" href="/manifest.webmanifest?v=ml1" />
+    <meta name="theme-color" content="#185428" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Matopiba Log</title>
     <!-- Redirect de SPA (GitHub Pages) — externo para satisfazer script-src 'self'. -->
