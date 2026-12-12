@@ -10,7 +10,8 @@ import api, { newClientRequestId } from '../api';
 import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { PlanoBloqueadoCard } from '../components/PlanoBloqueadoCard';
 import { CentralPendencias } from '../components/CentralPendencias';
-import { PendenciasDashboardCards, type PeriodoPendencias } from '../components/PendenciasDashboardCards';
+import type { PeriodoPendencias } from '../components/PendenciasDashboardCards';
+import { DashboardEditavel } from '../components/DashboardEditavel';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -530,7 +531,13 @@ export const Dashboard: React.FC = () => {
           superfície SaaS dedicada de super-admin, não no dashboard operacional. */}
 
       {!selectedMot && (
-        <PendenciasDashboardCards refreshKey={pendenciasRefresh} onAbrir={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))} />
+        <DashboardEditavel
+          refreshKey={pendenciasRefresh}
+          motoristasEmViagem={motoristasEmViagemFiltrados.length}
+          motoristasBloqueados={motoristasEmViagem.filter((m) => m.statusCadastro === 'bloqueado').length}
+          empresasEmFrete={empresasEmFrete.length}
+          onAbrirPendencias={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))}
+        />
       )}
       {can('fleet.view') && (
         <CentralPendencias
