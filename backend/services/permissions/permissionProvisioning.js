@@ -32,6 +32,7 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   await ensureDispatchV1TemplatePermissionsForEmpresa(supabase, empresaId);
   await ensureGestorTemplateForEmpresa(supabase, empresaId);
   await ensureComercialTemplateForEmpresa(supabase, empresaId);
+  await ensureShipperPortalTemplatePermissionsForEmpresa(supabase, empresaId);
   return { ok: true };
 }
 
@@ -127,6 +128,31 @@ async function ensureComercialTemplateForEmpresa(supabase, empresaId) {
   }
 }
 
+// Portal do Embarcador (migrations 080/081, ampliado na 097): sem isto, empresa
+// NOVA nasce sem shipper_portal.* nos templates e ninguém consegue convidar
+// embarcador (403), embora empresas antigas tenham recebido o seed da migration.
+async function ensureShipperPortalTemplatePermissionsForEmpresa(supabase, empresaId) {
+  if (!empresaId) return { ok: false, reason: 'no_empresa' };
+  for (const rpc of [
+    'ensure_shipper_portal_template_permissions_for_empresa',
+    'ensure_shipper_portal_b_permissions_for_empresa',
+  ]) {
+    try {
+      const { error } = await supabase.rpc(rpc, { p_empresa_id: empresaId });
+      if (error && !isMissingRpc(error)) {
+        console.error('[permissionProvisioning.ensureShipper]', rpc, error.message || error);
+        return { ok: false, reason: 'shipper_rpc_error', message: error.message || String(error) };
+      }
+    } catch (err) {
+      if (!/ensure_shipper_portal/i.test(err?.message || '')) {
+        console.error('[permissionProvisioning.ensureShipper]', rpc, err?.message || err);
+        return { ok: false, reason: 'shipper_rpc_error', message: err?.message || String(err) };
+      }
+    }
+  }
+  return { ok: true };
+}
+
 // Alias histórico (mesma semântica estrita/atômica).
 const provisionTemplatesForEmpresa = ensurePermissionTemplatesForEmpresa;
 
@@ -162,6 +188,7 @@ module.exports = {
   ensureDispatchV1TemplatePermissionsForEmpresa,
   ensureGestorTemplateForEmpresa,
   ensureComercialTemplateForEmpresa,
+  ensureShipperPortalTemplatePermissionsForEmpresa,
   provisionTemplatesForEmpresa,
   assignTemplateByTipo,
 };
