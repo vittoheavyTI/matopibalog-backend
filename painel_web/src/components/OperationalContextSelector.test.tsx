@@ -38,6 +38,14 @@ beforeEach(() => {
 });
 
 describe('OperationalContextSelector', () => {
+  test('sem grupo e sem escolha de unidade o card do topo não aparece', async () => {
+    mockApi.get.mockResolvedValue({ data: { unidades: [unidades[0]], grupos: [] } });
+    const { container } = render(<OperationalContextSelector />);
+    await waitFor(() => expect(mockApi.get).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('Operação')).toBeNull();
+  });
+
   test('sem membership corporativa nao mostra opcao de grupo', async () => {
     mockApi.get.mockResolvedValue({ data: { unidades, grupos: [] } });
 

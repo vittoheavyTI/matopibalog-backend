@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS } from './DashboardEditavel';
+import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge } from './DashboardEditavel';
 
 vi.mock('../api', () => ({
   default: {
@@ -38,6 +38,11 @@ describe('Dashboard editável', () => {
     expect(tipos).toContain('contador-anel');
     expect(tipos).toContain('barras-horizontais');
     expect(tipos).toContain('area');
+    expect(tipos).toContain('contador-relogio');
+    expect(tipos).toContain('velocimetro');
+    expect(escalaGauge(3)).toBe(10);
+    expect(escalaGauge(37)).toBe(50);
+    expect(escalaGauge(120)).toBe(200);
     // Toda opção pertence a uma categoria do seletor de tipo.
     expect(MODELOS.every((m) => m.categoria)).toBe(true);
   });
