@@ -6,7 +6,7 @@ import { TelaLoginVisual, resolverCoresLogin, type AparenciaLogin } from './Logi
 import { TEMA_PADRAO, completarTema } from '../theme/interfaceTheme';
 
 const configBase: AparenciaLogin = {
-  loginLogo: null, loginLogoScale: 100, loginLogoY: 0,
+  loginLogo: 'data:image/png;base64,x', loginLogoScale: 120, loginLogoY: 10, loginLogoX: -24,
   loginBg: null, loginBgScale: 100, loginBgY: 0,
   loginTemplate: 'classico', loginTitulo: 'Minha Transportadora',
   loginSubtitulo: 'Fretes sob controle', loginUsarTema: true,
@@ -18,10 +18,11 @@ const configBase: AparenciaLogin = {
 };
 
 describe('LoginVisual — prévia fiel ao login real', () => {
-  it('prévia usa mesmo componente: título/subtítulo, card 380px, offsets e rodapé', () => {
+  it('prévia usa mesmo componente: sem título/subtítulo visíveis, logo com X/Y/escala, card 380px e rodapé', () => {
     render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
-    expect(screen.getByText('Minha Transportadora')).toBeTruthy();
-    expect(screen.getByText('Fretes sob controle')).toBeTruthy();
+    expect(screen.queryByText('Fretes sob controle')).toBeNull();
+    const logo = screen.getByAltText('Logo');
+    expect(logo.style.transform).toBe('translate(-24px, 10px) scale(1.2)');
     expect(screen.getByText('Rodapé')).toBeTruthy();
     const cartao = screen.getByTestId('cartao-login');
     expect(cartao.style.maxWidth).toBe('380px');
@@ -66,5 +67,26 @@ describe('LoginVisual — prévia fiel ao login real', () => {
     const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Configuracoes.tsx'), 'utf8');
     expect(pagina).toContain('flex-nowrap gap-2 overflow-x-auto');
     expect(pagina).not.toContain('config-abas-matopiba flex flex-wrap');
+  });
+});
+
+describe('prévias por setor e barra de ações', () => {
+  it('Edição da Interface: prévia por setor rolando junto, sem painel fixo, barra rente ao rodapé', () => {
+    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/EdicaoInterface.tsx'), 'utf8');
+    expect(pagina).toContain('Pré-visualização deste setor');
+    expect(pagina).toContain('{previaSecao(secao)}');
+    expect(pagina).not.toContain('xl:sticky');
+    expect(pagina).toContain('sticky bottom-2');
+  });
+
+  it('Aparência: prévia por setor, sem campo título/subtítulo, logo no card inteiro', () => {
+    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Configuracoes.tsx'), 'utf8');
+    expect(pagina).not.toContain('Título e subtítulo do login');
+    expect(pagina).not.toContain('xl:sticky');
+    expect(pagina.match(/<PreviaSetorLogin/g)?.length).toBeGreaterThanOrEqual(6);
+    expect(pagina).toContain('logomarca no card de login');
+    expect(pagina).toContain('Posição horizontal');
+    expect(pagina).toContain('Os comandos valem para todos os aparelhos');
+    expect(pagina).toContain('auto-rows-fr');
   });
 });

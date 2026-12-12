@@ -31,7 +31,7 @@ async function podeEditarEmpresa(req) {
 // bloqueado para montar links wa.me. É só um número de contato — não é segredo.
 // email_suporte/telefone_suporte seguem cobertos por contactEmail/contactPhone.
 const APPEARANCE_KEYS = [
-  'loginLogo', 'loginLogoScale', 'loginLogoY', 'loginBg', 'loginBgScale', 'loginBgY',
+  'loginLogo', 'loginLogoScale', 'loginLogoY', 'loginLogoX', 'loginBg', 'loginBgScale', 'loginBgY',
   'loginTemplate', 'footerText', 'contactPhone', 'contactEmail', 'footerColor',
   'footerOpacity', 'footerFontSize', 'footerBold', 'footerFontFamily', 'footerWidth',
   'footerHeight', 'inputBgColor', 'inputBorderColor', 'whatsapp_suporte',

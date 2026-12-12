@@ -99,6 +99,7 @@
   --tema-sidebar-ativo: #d9ecd9;
   --tema-sidebar-ativo-texto: #1f6630;
   --tema-sidebar-hover: #f4f8f4;
+  --tema-sidebar-hover-texto: #1c2b22;
   --tema-sidebar-borda: #ddd6c6;
   --tema-sidebar-largura: 232px;
   --tema-card-borda: #ddd6c6;
@@ -263,7 +264,7 @@
   }
   .sidebar-link-matopiba:hover {
     background-color: var(--tema-sidebar-hover, #f4f8f4);
-    color: var(--tema-sidebar-texto, #1c2b22);
+    color: var(--tema-sidebar-hover-texto, #1c2b22);
   }
   .sidebar-link-ativo-matopiba {
     background-color: var(--tema-sidebar-ativo, #d9ecd9);
@@ -278,7 +279,7 @@
   }
   .sidebar-alfinete-matopiba:hover {
     background-color: var(--tema-sidebar-hover, #f4f8f4);
-    color: var(--tema-sidebar-texto, #1c2b22);
+    color: var(--tema-sidebar-hover-texto, #1c2b22);
   }
 }
 

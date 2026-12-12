@@ -299,6 +299,59 @@ export const EdicaoInterface: React.FC = () => {
     setMensagem(`Tema “${tema.nome}” importado — confira e salve para manter.`);
   };
 
+
+  // Prévia do setor, ao lado dos controles dele e rolando junto com a página
+  // (sem painel fixo): cada campo mostra o efeito no seu próprio setor.
+  const previaSecao = (secao: DefinicaoCampo['secao']) => (
+    <div aria-label={`Pré-visualização do setor ${secao}`} className="min-w-0">
+      <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Pré-visualização deste setor</p>
+      {secao === 'sidebar' && (
+        <div className="rounded-xl border p-3" style={{ background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto, width: Math.min(rascunho.sidebarLargura, 300) }}>
+          <p className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>Item ativo</p>
+          <p className="rounded-full px-3 py-1.5 text-xs" style={{ background: rascunho.sidebarHover, color: rascunho.sidebarHoverTexto }}>Item ao passar o mouse</p>
+          <p className="px-3 py-1.5 text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Texto secundário · largura {rascunho.sidebarLargura}px · transparência {rascunho.sidebarTransparencia}%</p>
+        </div>
+      )}
+      {secao === 'tela' && (
+        <div className="rounded-xl border p-3" style={{ background: rascunho.fundo, borderColor: rascunho.borda }}>
+          <p className="text-sm font-bold" style={{ color: rascunho.textoTitulo }}>Fundo da tela</p>
+          <p className="text-xs" style={{ color: rascunho.textoSuave }}>É esta cor que aparece atrás de cards e menus.</p>
+        </div>
+      )}
+      {secao === 'cards' && (
+        <div className="rounded-xl border p-3" style={{ background: rascunho.fundo, borderColor: rascunho.borda }}>
+          <div style={{ background: rascunho.card, border: `${rascunho.cardBordaEspessura}px solid ${rascunho.cardBorda}`, borderRadius: rascunho.cardRaio, padding: 12 }}>
+            <p className="text-sm font-bold" style={{ color: rascunho.textoTitulo }}>Título do card</p>
+            <p className="text-xs" style={{ color: rascunho.textoSuave }}>Borda de {rascunho.cardBordaEspessura}px · cantos de {rascunho.cardRaio}px.</p>
+          </div>
+        </div>
+      )}
+      {secao === 'campos' && (
+        <div className="rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
+          <input type="text" readOnly value="Texto digitado" aria-label="Prévia do campo deste setor"
+            className="h-11 w-full px-3 text-sm outline-none"
+            style={{ background: rascunho.campoFundo, border: `${rascunho.campoBordaEspessura}px solid ${rascunho.campoBorda}`, borderRadius: rascunho.campoRaio, color: rascunho.campoTexto }} />
+          <input type="text" readOnly placeholder="Texto de exemplo (placeholder)" aria-label="Prévia do placeholder"
+            className="mt-2 h-11 w-full px-3 text-sm outline-none"
+            style={{ background: rascunho.campoFundo, border: `${rascunho.campoBordaEspessura}px solid ${rascunho.campoFoco}`, borderRadius: rascunho.campoRaio, color: rascunho.campoTexto }} />
+        </div>
+      )}
+      {secao === 'textos' && (
+        <div className="rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
+          <p className="text-base font-bold" style={{ color: rascunho.textoTitulo }}>Título da página</p>
+          <p className="text-sm" style={{ color: rascunho.texto }}>Texto principal da operação.</p>
+          <p className="text-xs" style={{ color: rascunho.textoSuave }}>Texto secundário e de apoio.</p>
+        </div>
+      )}
+      {secao === 'acoes' && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
+          <span className="text-sm font-semibold underline underline-offset-2" style={{ color: rascunho.acento }}>Link de acento</span>
+          <button type="button" className="min-h-11 rounded-full px-4 text-sm font-bold" style={{ background: rascunho.botao, color: rascunho.botaoTexto }}>Botão principal</button>
+        </div>
+      )}
+    </div>
+  );
+
   const secaoControles = (secao: DefinicaoCampo['secao']) => {
     const info = SECOES_TEMA.find((s) => s.id === secao)!;
     return (
@@ -324,7 +377,8 @@ export const EdicaoInterface: React.FC = () => {
             <RotateCcw size={16} aria-hidden="true" /> Restaurar seção
           </button>
         </div>
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-3">
           {CAMPOS_TEMA.filter((c) => c.secao === secao).map((def) => (
             <ControleCor
               key={def.campo}
@@ -426,13 +480,15 @@ export const EdicaoInterface: React.FC = () => {
               </div>
             </>
           )}
+          </div>
+          {previaSecao(secao)}
         </div>
       </section>
     );
   };
 
   return (
-    <div className="w-full space-y-5 pb-24">
+    <div className="w-full space-y-5 pb-6">
       <div className="flex flex-wrap items-start gap-3">
         <Link
           to="/configuracoes"
@@ -446,8 +502,8 @@ export const EdicaoInterface: React.FC = () => {
           </h2>
           <p className="text-sm text-gray-600">
             A sidebar tem controles próprios, separados do resto. Cada cor pode ser ajustada por
-            seletor, hexadecimal, RGB ou HSL, com restaurar padrão individual. A prévia é ao vivo
-            na plataforma inteira; só fica gravada quando você salva.
+            seletor, hexadecimal, RGB ou HSL, com restaurar padrão individual. Cada setor tem a própria pré-visualização ao lado dos controles,
+            rolando junto com a página; só fica gravada quando você salva.
           </p>
         </div>
       </div>
@@ -463,10 +519,9 @@ export const EdicaoInterface: React.FC = () => {
         </p>
       )}
 
-      {/* Layout equilibrado: controles à esquerda em setores titulados,
-          prévias de referência à direita, fixas (sticky) no desktop. */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(380px,520px)]">
-        <div className="min-w-0 space-y-5">
+      {/* Cada setor traz a própria pré-visualização ao lado dos controles,
+          rolando junto com a página — sem painel fixo. */}
+      <div className="min-w-0 space-y-5">
       {/* Temas prontos */}
       <section aria-labelledby="temas-prontos" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <h3 id="temas-prontos" className="text-base font-bold text-gray-900">Temas modernos prontos</h3>
@@ -609,9 +664,7 @@ export const EdicaoInterface: React.FC = () => {
             </div>
           </section>
 
-        </div>
-
-        <aside className="min-w-0 space-y-5 xl:sticky xl:top-4" aria-label="Pré-visualizações do tema">
+        <div className="grid items-start gap-5 xl:grid-cols-2" aria-label="Pré-visualização geral e legibilidade">
           {/* Prévia fiel à sidebar real */}
           <section aria-labelledby="previa" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
             <h3 id="previa" className="text-base font-bold text-gray-900">Pré-visualização</h3>
@@ -645,7 +698,7 @@ export const EdicaoInterface: React.FC = () => {
                 <p className="mt-1 rounded-full px-3 py-2 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>
                   Dashboard
                 </p>
-                <p className="rounded-full px-3 py-2 text-xs" style={{ background: rascunho.sidebarHover }}>Frota</p>
+                <p className="rounded-full px-3 py-2 text-xs" style={{ background: rascunho.sidebarHover, color: rascunho.sidebarHoverTexto }}>Frota</p>
                 <p className="px-3 py-2 text-xs">Fretes</p>
               </div>
               <div className="min-w-0 flex-1 p-3 min-[480px]:p-4">
@@ -677,43 +730,6 @@ export const EdicaoInterface: React.FC = () => {
           </section>
 
 
-          {/* Prévias de referência de cada setor */}
-          <section aria-labelledby="previas-setores" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-            <h3 id="previas-setores" className="text-base font-bold text-gray-900">Prévia de cada setor</h3>
-            <p className="mt-1 text-sm text-gray-600">Referência rápida do que cada setor de controles altera.</p>
-            <div className="mt-4 space-y-4">
-              <div>
-                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Sidebar</p>
-                <div className="rounded-xl border p-3" style={{ background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto }}>
-                  <p className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>Item ativo</p>
-                  <p className="px-3 py-1.5 text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Texto secundário · largura {rascunho.sidebarLargura}px · transparência {rascunho.sidebarTransparencia}%</p>
-                </div>
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Tela e cards</p>
-                <div className="rounded-xl border p-3" style={{ background: rascunho.fundo, borderColor: rascunho.borda }}>
-                  <div style={{ background: rascunho.card, border: `${rascunho.cardBordaEspessura}px solid ${rascunho.cardBorda}`, borderRadius: rascunho.cardRaio, padding: 12 }}>
-                    <p className="text-sm font-bold" style={{ color: rascunho.textoTitulo }}>Título do card</p>
-                    <p className="text-xs" style={{ color: rascunho.textoSuave }}>Texto secundário sobre o fundo da tela.</p>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Campos</p>
-                <input type="text" readOnly value="Texto digitado" aria-label="Prévia do campo"
-                  className="h-11 w-full px-3 text-sm outline-none"
-                  style={{ background: rascunho.campoFundo, border: `${rascunho.campoBordaEspessura}px solid ${rascunho.campoBorda}`, borderRadius: rascunho.campoRaio, color: rascunho.campoTexto }} />
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Textos, acento e botões</p>
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3" style={{ background: rascunho.card, borderColor: rascunho.borda }}>
-                  <span className="text-sm" style={{ color: rascunho.texto }}>Texto principal</span>
-                  <span className="text-sm font-semibold underline underline-offset-2" style={{ color: rascunho.acento }}>Link de acento</span>
-                  <button type="button" className="min-h-11 rounded-full px-4 text-sm font-bold" style={{ background: rascunho.botao, color: rascunho.botaoTexto }}>Botão principal</button>
-                </div>
-              </div>
-            </div>
-          </section>
 
           {/* Contraste */}
           <section aria-labelledby="contraste" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
@@ -743,11 +759,11 @@ export const EdicaoInterface: React.FC = () => {
               Com transparência alta na sidebar, o contraste real também depende do fundo da tela atrás do menu.
             </p>
           </section>
-        </aside>
+        </div>
       </div>
 
       {/* Ações */}
-      <div className="sticky bottom-3 flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+      <div className="sticky bottom-2 flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-white/95 px-3 py-2 shadow-lg backdrop-blur">
         <button
           type="button"
           onClick={salvar}

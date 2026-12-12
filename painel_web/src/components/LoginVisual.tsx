@@ -46,6 +46,7 @@ export interface AparenciaLogin {
   loginLogo: string | null;
   loginLogoScale: number;
   loginLogoY: number;
+  loginLogoX?: number;
   loginBg: string | null;
   loginBgScale: number;
   loginBgY: number;
@@ -141,7 +142,6 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
   const footerBgWithOpacity = config.footerColor + Math.round(config.footerOpacity * 2.55).toString(16).padStart(2, '0');
   const paddingHorizontal = Math.round(8 + (config.footerWidth - 20) * 52 / 80);
   const titulo = config.loginTitulo?.trim() || TITULO_LOGIN_PADRAO;
-  const subtitulo = config.loginSubtitulo?.trim() || SUBTITULO_LOGIN_PADRAO;
   const idEmail = previa ? 'previa-login-email' : 'login-email';
   const idSenha = previa ? 'previa-login-senha' : 'login-senha';
 
@@ -216,12 +216,12 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             transform: `translate(${config.cardOffsetX}px, ${config.cardOffsetY}px)`,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '24px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '20px' }}>
             {config.loginLogo ? (
               <img
                 src={config.loginLogo} alt="Logo"
                 style={{
-                  transform: `scale(${config.loginLogoScale / 100}) translateY(${config.loginLogoY}px)`,
+                  transform: `translate(${config.loginLogoX ?? 0}px, ${config.loginLogoY}px) scale(${config.loginLogoScale / 100})`,
                   transformOrigin: 'center', maxWidth: '100%', maxHeight: '80px', objectFit: 'contain',
                 }}
               />
@@ -232,10 +232,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             )}
           </div>
 
-          <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, color: cores.titulo, margin: 0 }}>{titulo}</h1>
-            <p style={{ fontSize: '13px', color: cores.subtitulo, margin: '4px 0 0' }}>{subtitulo}</p>
-          </div>
+          <h1 style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{titulo}</h1>
 
           {children}
 

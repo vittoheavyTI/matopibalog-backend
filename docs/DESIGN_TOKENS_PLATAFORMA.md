@@ -196,9 +196,11 @@ esmaecia até o rodapé. Correção e ampliação:
 
 ## Aparência do login × Edição da Interface (2026-12-11)
 
-- Configurações → **Aparência** edita somente a página de login (título,
-  subtítulo, logomarca, fundo, template/geometria do card e rodapé), com
-  controles precisos (slider + valor exato, cor + hexadecimal).
+- Configurações → **Aparência** edita somente a página de login (logomarca,
+  fundo, template/geometria do card e rodapé), com controles precisos
+  (slider + valor exato, cor + hexadecimal). Título/subtítulo visíveis foram
+  removidos do login (a logomarca já identifica; dados antigos preservados
+  no backend/localStorage, sem campo de edição).
 - Com “Usar cores da Edição da Interface” ligado (padrão), fundo, card,
   textos, botão e campos do login vêm do tema salvo; desligado, valem as
   cores do template/campos da própria Aparência.
@@ -212,6 +214,16 @@ esmaecia até o rodapé. Correção e ampliação:
 - Abas de Configurações: botões separados nos tokens do tema, sem fundo
   forte atrás do conjunto, uma linha só no desktop e rolagem horizontal
   discreta no mobile; aba ativa evidente (fundo do item ativo + borda de acento).
-- Edição da Interface usa a largura toda: setores de controles titulados à
-  esquerda e prévias de referência de cada setor à direita (sticky no
-  desktop), aproveitando o espaço que ficava morto — sem encurtar a página.
+- Edição da Interface e Aparência: **pré-visualização por setor**, ao lado
+  dos controles de cada setor e rolando junto com a página (sem painel
+  fixo/sticky que só rolava os campos). Barra flutuante de ações rente ao
+  limite inferior (`bottom-2`).
+- Ajuste da logomarca: modal largo com controles à esquerda e o **card de
+  login inteiro** à direita (mesmo componente do login real), escala e
+  posição horizontal/vertical (`loginLogoX`/`loginLogoY`) no espaço real.
+- Sidebar: controles separados de fundo/fonte do item selecionado,
+  fundo/fonte ao passar o mouse (`sidebarHover`/`sidebarHoverTexto`) e
+  fonte normal (`sidebarTexto`), com contraste AA também no hover.
+- Prévia por aparelho (desktop/tablet/celular) só muda o tamanho simulado:
+  os comandos de aparência valem para todos os aparelhos (sem configuração
+  independente por dispositivo nesta etapa).
