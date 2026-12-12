@@ -255,3 +255,11 @@ esmaecia até o rodapé. Correção e ampliação:
   opcional com intensidade (blur/saturação/brilho de borda) — tudo com
   controles na seção da sidebar, prévia por setor e contraste AA.
   Ícones Lucide uniformes (20px, traço 1,8) em todos os itens.
+
+## Dashboard editável (2026-12-11)
+
+- "Meu painel" no Dashboard: super-admin e gestores (`fleet.manage`) editam; demais perfis veem o layout salvo/padrão.
+- Biblioteca em overlay com modelos: contador discreto/colorido, relógio analógico/digital, barras, linha, rosca, medidor e lista ordenada. Escolhe dado real (pendências/SLA, motoristas em viagem/bloqueados, empresas em frete, relógio), título e cor.
+- Grade de 12 colunas: arrastar pelo título posiciona, canto inferior direito redimensiona, teclado com setas (Shift redimensiona), editar/duplicar/remover por card e restaurar padrão. Sem sobreposição.
+- Layout salvo por usuário+empresa no navegador (`matopiba-dashboard-layout-v1:<empresa>:<usuário>`); sincronização por empresa/usuário no backend fica como evolução.
+- Responsivo: tablet 8 colunas, celular 4 com widgets empilhados na ordem. Cards de pendência clicam para a Central de Pendências no período correspondente.
