@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Route as RouteIcon } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -253,13 +253,20 @@ export const Sidebar: React.FC = () => {
     // É o HUB comercial: a aba "Plano e contratação" já vive dentro dele, então com
     // contrato obrigatório pendente o MESMO item ganha indicador âmbar + "Ação
     // necessária" — nunca um segundo item apontando para a mesma rota.
-    ...(can('finance.saas.view') ? [{ titulo: 'Financeiro', itens: [
-      {
+    ...((can('finance.saas.view') || can('finance.tax.view') || can('finance.operational.view')) ? [{ titulo: 'Financeiro', itens: [
+      ...(can('finance.saas.view') ? [{
         to: '/minhas-faturas',
         icon: Receipt,
         label: 'Faturas / Regularização',
         ...(contratacaoPendente ? { badge: 'Ação necessária' } : {}),
-      },
+      }] : []),
+      // Preparo da reforma tributária (jan/2027): permissão própria, com
+      // fallback de leitura do financeiro operacional pré-migration 096.
+      ...((can('finance.tax.view') || can('finance.operational.view')) ? [{
+        to: '/financeiro/reforma-tributaria',
+        icon: Landmark,
+        label: 'Reforma Tributária',
+      }] : []),
     ] }] : []),
     { titulo: 'Configurações', itens: [
       // Configurações da empresa → company.settings.view.
@@ -293,6 +300,7 @@ export const Sidebar: React.FC = () => {
     { titulo: 'Financeiro', itens: [
       { to: '/painel-administrativo/billing', icon: CreditCard, label: 'Billing' },
       { to: '/painel-administrativo/financeiro', icon: DollarSign, label: 'Financeiro' },
+      { to: '/financeiro/reforma-tributaria', icon: Landmark, label: 'Reforma Tributária' },
     ] },
     { titulo: 'Pessoas & Sistema', itens: [
       { to: '/painel-administrativo/usuarios', icon: UserCircle, label: 'Usuários' },

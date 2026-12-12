@@ -179,6 +179,10 @@ app.use('/planos', require('./routes/planos'));
 app.use('/contratacao', require('./routes/contratacao'));
 app.use('/pagamentos', require('./routes/pagamentos'));
 app.use('/notificacoes', notificacoesRoutes);
+// Reforma Tributária (preparo jan/2027): perfil fiscal, parâmetros por
+// vigência, simulador e destaque CBS/IBS preparado. Sem emissão fiscal —
+// gate de homologação/contador continua fechado (migration 096).
+app.use('/fiscal', require('./routes/fiscal'));
 app.use('/push', require('./routes/push'));
 app.use('/termos', termosRoutes);
 // Politica de versao do app (MOBILE-M1-008 / D-053) — rota publica read-only, sem

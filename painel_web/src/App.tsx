@@ -46,6 +46,7 @@ const PlanosPublicos = lazy(() => import('./pages/PlanosPublicos').then(m => ({ 
 const CadastroPublico = lazy(() => import('./pages/CadastroPublico').then(m => ({ default: m.CadastroPublico })));
 const EmailConfirmado = lazy(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
 const MinhasFaturas = lazy(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
+const ReformaTributaria = lazy(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
 const RedefinirSenha = lazy(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
 const TrocarSenhaObrigatoria = lazy(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
 const TermosPendentes = lazy(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
@@ -142,6 +143,10 @@ const AppRoutes = () => {
         <Route path="integracoes" element={<SuperAdminRoute><Integracoes /></SuperAdminRoute>} />
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
         <Route path="minhas-faturas" element={<MinhasFaturas />} />
+        {/* Preparo da reforma tributária (jan/2027): permissão própria
+            finance.tax.view, com fallback de leitura do financeiro
+            operacional enquanto a migration 096 não é aplicada. */}
+        <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
         <Route path="configuracoes" element={<Configuracoes />} />
         <Route path="configuracoes/interface" element={<EdicaoInterface />} />
       </Route>
