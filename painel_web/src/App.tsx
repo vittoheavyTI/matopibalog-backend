@@ -1,4 +1,5 @@
-import { useEffect, lazy, Suspense } from 'react';
+import { useEffect, Suspense } from 'react';
+import { lazyComRecarga } from './utils/lazyComRecarga';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -8,48 +9,48 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { SplashInicial } from './components/SplashInicial';
 import { CarregandoRota } from './components/CarregandoRota';
-const PortalApp = lazy(() => import('./portal/PortalApp'));
-const PartnerApp = lazy(() => import('./partner/PartnerApp'));
-const SolicitacoesEmbarcador = lazy(() => import('./pages/SolicitacoesEmbarcador').then(m => ({ default: m.SolicitacoesEmbarcador })));
-const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
-const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
-const Motoristas = lazy(() => import('./pages/Motoristas').then(m => ({ default: m.Motoristas })));
-const Relatorios = lazy(() => import('./pages/Relatorios').then(m => ({ default: m.Relatorios })));
-const Rentabilidade = lazy(() => import('./pages/Rentabilidade'));
-const AcertoMotoristas = lazy(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
-const TorreControle = lazy(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
-const MesaFrete = lazy(() => import('./pages/MesaFrete').then(m => ({ default: m.MesaFrete })));
-const GerenciamentoViagens = lazy(() => import('./pages/GerenciamentoViagens').then(m => ({ default: m.GerenciamentoViagens })));
-const ResumoMotorista = lazy(() => import('./pages/ResumoMotorista').then(m => ({ default: m.ResumoMotorista })));
-const Usuarios = lazy(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
-const PerfisPermissoes = lazy(() => import('./pages/PerfisPermissoes').then(m => ({ default: m.PerfisPermissoes })));
-const Configuracoes = lazy(() => import('./pages/Configuracoes').then(m => ({ default: m.Configuracoes })));
-const EdicaoInterface = lazy(() => import('./pages/EdicaoInterface').then(m => ({ default: m.EdicaoInterface })));
-const Integracoes = lazy(() => import('./pages/Integracoes').then(m => ({ default: m.Integracoes })));
-const Operacional = lazy(() => import('./pages/Operacional').then(m => ({ default: m.Operacional })));
-const Frota = lazy(() => import('./pages/Frota').then(m => ({ default: m.Frota })));
-const OperationCampaigns = lazy(() => import('./pages/OperationCampaigns').then(m => ({ default: m.OperationCampaigns })));
-const RedeParceiros = lazy(() => import('./pages/RedeParceiros').then(m => ({ default: m.RedeParceiros })));
-const PainelVisaoGeral = lazy(() => import('./pages/PainelVisaoGeral').then(m => ({ default: m.PainelVisaoGeral })));
-const PainelEmpresas = lazy(() => import('./pages/PainelEmpresas').then(m => ({ default: m.PainelEmpresas })));
-const PainelPlanos = lazy(() => import('./pages/PainelPlanos').then(m => ({ default: m.PainelPlanos })));
-const PainelFuncionalidades = lazy(() => import('./pages/PainelFuncionalidades').then(m => ({ default: m.PainelFuncionalidades })));
-const PainelContratos = lazy(() => import('./pages/PainelContratos').then(m => ({ default: m.PainelContratos })));
-const PainelBilling = lazy(() => import('./pages/PainelBilling').then(m => ({ default: m.PainelBilling })));
-const PainelPromocoes = lazy(() => import('./pages/PainelPromocoes').then(m => ({ default: m.PainelPromocoes })));
-const PainelMotoristas = lazy(() => import('./pages/PainelMotoristas').then(m => ({ default: m.PainelMotoristas })));
-const PainelRelatorios = lazy(() => import('./pages/PainelRelatorios').then(m => ({ default: m.PainelRelatorios })));
-const PainelFinanceiro = lazy(() => import('./pages/PainelFinanceiro').then(m => ({ default: m.PainelFinanceiro })));
-const PainelNotificacoes = lazy(() => import('./pages/PainelNotificacoes').then(m => ({ default: m.PainelNotificacoes })));
-const PainelTermosLGPD = lazy(() => import('./pages/PainelTermosLGPD').then(m => ({ default: m.PainelTermosLGPD })));
-const PlanosPublicos = lazy(() => import('./pages/PlanosPublicos').then(m => ({ default: m.PlanosPublicos })));
-const CadastroPublico = lazy(() => import('./pages/CadastroPublico').then(m => ({ default: m.CadastroPublico })));
-const EmailConfirmado = lazy(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
-const MinhasFaturas = lazy(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
-const ReformaTributaria = lazy(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
-const RedefinirSenha = lazy(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
-const TrocarSenhaObrigatoria = lazy(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
-const TermosPendentes = lazy(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
+const PortalApp = lazyComRecarga(() => import('./portal/PortalApp'));
+const PartnerApp = lazyComRecarga(() => import('./partner/PartnerApp'));
+const SolicitacoesEmbarcador = lazyComRecarga(() => import('./pages/SolicitacoesEmbarcador').then(m => ({ default: m.SolicitacoesEmbarcador })));
+const Login = lazyComRecarga(() => import('./pages/Login').then(m => ({ default: m.Login })));
+const Dashboard = lazyComRecarga(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Motoristas = lazyComRecarga(() => import('./pages/Motoristas').then(m => ({ default: m.Motoristas })));
+const Relatorios = lazyComRecarga(() => import('./pages/Relatorios').then(m => ({ default: m.Relatorios })));
+const Rentabilidade = lazyComRecarga(() => import('./pages/Rentabilidade'));
+const AcertoMotoristas = lazyComRecarga(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
+const TorreControle = lazyComRecarga(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
+const MesaFrete = lazyComRecarga(() => import('./pages/MesaFrete').then(m => ({ default: m.MesaFrete })));
+const GerenciamentoViagens = lazyComRecarga(() => import('./pages/GerenciamentoViagens').then(m => ({ default: m.GerenciamentoViagens })));
+const ResumoMotorista = lazyComRecarga(() => import('./pages/ResumoMotorista').then(m => ({ default: m.ResumoMotorista })));
+const Usuarios = lazyComRecarga(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
+const PerfisPermissoes = lazyComRecarga(() => import('./pages/PerfisPermissoes').then(m => ({ default: m.PerfisPermissoes })));
+const Configuracoes = lazyComRecarga(() => import('./pages/Configuracoes').then(m => ({ default: m.Configuracoes })));
+const EdicaoInterface = lazyComRecarga(() => import('./pages/EdicaoInterface').then(m => ({ default: m.EdicaoInterface })));
+const Integracoes = lazyComRecarga(() => import('./pages/Integracoes').then(m => ({ default: m.Integracoes })));
+const Operacional = lazyComRecarga(() => import('./pages/Operacional').then(m => ({ default: m.Operacional })));
+const Frota = lazyComRecarga(() => import('./pages/Frota').then(m => ({ default: m.Frota })));
+const OperationCampaigns = lazyComRecarga(() => import('./pages/OperationCampaigns').then(m => ({ default: m.OperationCampaigns })));
+const RedeParceiros = lazyComRecarga(() => import('./pages/RedeParceiros').then(m => ({ default: m.RedeParceiros })));
+const PainelVisaoGeral = lazyComRecarga(() => import('./pages/PainelVisaoGeral').then(m => ({ default: m.PainelVisaoGeral })));
+const PainelEmpresas = lazyComRecarga(() => import('./pages/PainelEmpresas').then(m => ({ default: m.PainelEmpresas })));
+const PainelPlanos = lazyComRecarga(() => import('./pages/PainelPlanos').then(m => ({ default: m.PainelPlanos })));
+const PainelFuncionalidades = lazyComRecarga(() => import('./pages/PainelFuncionalidades').then(m => ({ default: m.PainelFuncionalidades })));
+const PainelContratos = lazyComRecarga(() => import('./pages/PainelContratos').then(m => ({ default: m.PainelContratos })));
+const PainelBilling = lazyComRecarga(() => import('./pages/PainelBilling').then(m => ({ default: m.PainelBilling })));
+const PainelPromocoes = lazyComRecarga(() => import('./pages/PainelPromocoes').then(m => ({ default: m.PainelPromocoes })));
+const PainelMotoristas = lazyComRecarga(() => import('./pages/PainelMotoristas').then(m => ({ default: m.PainelMotoristas })));
+const PainelRelatorios = lazyComRecarga(() => import('./pages/PainelRelatorios').then(m => ({ default: m.PainelRelatorios })));
+const PainelFinanceiro = lazyComRecarga(() => import('./pages/PainelFinanceiro').then(m => ({ default: m.PainelFinanceiro })));
+const PainelNotificacoes = lazyComRecarga(() => import('./pages/PainelNotificacoes').then(m => ({ default: m.PainelNotificacoes })));
+const PainelTermosLGPD = lazyComRecarga(() => import('./pages/PainelTermosLGPD').then(m => ({ default: m.PainelTermosLGPD })));
+const PlanosPublicos = lazyComRecarga(() => import('./pages/PlanosPublicos').then(m => ({ default: m.PlanosPublicos })));
+const CadastroPublico = lazyComRecarga(() => import('./pages/CadastroPublico').then(m => ({ default: m.CadastroPublico })));
+const EmailConfirmado = lazyComRecarga(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
+const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
+const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
+const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
+const TrocarSenhaObrigatoria = lazyComRecarga(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
+const TermosPendentes = lazyComRecarga(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
 
 
 const AppRoutes = () => {
@@ -163,6 +164,10 @@ const AppRoutes = () => {
 function App() {
   return (
     <Router>
+      {/* ErrorBoundary na raiz: erro de chunk/renderização de qualquer página
+          (inclusive portal/parceiro/login) mostra tela de erro com recarga,
+          nunca página em branco. Dentro do Layout há outro, por rota. */}
+      <ErrorBoundary>
       <Suspense fallback={<CarregandoRota />}>
       <Routes>
         {/* Portal do Embarcador (E3.5). Fica FORA do AuthProvider interno de
@@ -184,6 +189,7 @@ function App() {
         />
       </Routes>
       </Suspense>
+      </ErrorBoundary>
     </Router>
   );
 }

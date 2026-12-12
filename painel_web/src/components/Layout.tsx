@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { CarregandoRota } from './CarregandoRota';
+import { ErrorBoundary } from './ErrorBoundary';
 import { SessionTimeoutWatcher } from './SessionTimeoutWatcher';
 import { NotificacoesDropdown } from './NotificacoesDropdown';
 import { OperationalContextSelector } from './OperationalContextSelector';
@@ -23,6 +24,7 @@ function formatarDataTrial(valor?: string | null) {
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   // §11 — os banners comerciais oferecem CTAs ("Assinar contrato", "Contratar
   // agora") que chamam `/contratacao/*`. Sem autoridade de contratação, esse CTA
   // terminaria em 403: não se oferece um caminho que se sabe fechado.
@@ -307,9 +309,14 @@ export const Layout: React.FC = () => {
         <main className="flex-1 overflow-auto p-4 md:p-8">
           {/* Suspense DENTRO do Layout: sidebar/cabeçalho permanecem enquanto o
               chunk da página carrega; só o conteúdo mostra skeleton. */}
-          <Suspense fallback={<CarregandoRota />}>
-            <Outlet />
-          </Suspense>
+          {/* ErrorBoundary por rota: erro numa página mostra a tela de erro
+              só no conteúdo (sidebar/cabeçalho ficam) e limpa ao trocar de
+              página — nunca página em branco derrubando o painel inteiro. */}
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={<CarregandoRota />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
