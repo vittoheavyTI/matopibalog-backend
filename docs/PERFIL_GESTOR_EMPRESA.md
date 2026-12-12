@@ -49,3 +49,8 @@ alcança nada da plataforma.
   nova (tolerante enquanto a migration não é aplicada em produção).
 - Gate do Dashboard editável: super-admin ou `company.settings.manage`
   (Administrador/Gestor), não mais `fleet.manage` sozinho.
+
+## Estado em 2026-12-12
+
+Código em produção; migration 093 aguardando aplicação pelo gate
+(SQL Editor do Supabase) — passo exato em `FECHAMENTO_FRENTES_2026-12-12.md`.
