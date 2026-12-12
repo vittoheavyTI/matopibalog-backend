@@ -56,5 +56,4 @@ por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
 `PG_DUMP_ATTEMPTS` (3), `UPLOAD_TIMEOUT_SECONDS` (600), `UPLOAD_ATTEMPTS` (3),
 `BACKUP_RETRY_DELAY_SECONDS` (20), `PGCONNECT_TIMEOUT` (30).
 
-Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh`
-(rodam tambem no CI em `.github/workflows/backup-ci.yml`).
+Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh`.
