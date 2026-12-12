@@ -193,3 +193,25 @@ esmaecia até o rodapé. Correção e ampliação:
   (especificidade acima das utilitárias para a cor agir de verdade), com
   campo de exemplo ao vivo na seção Campos. Exportação v3, migração de
   temas v1/v2 derivando os campos novos.
+
+## Aparência do login × Edição da Interface (2026-12-11)
+
+- Configurações → **Aparência** edita somente a página de login (título,
+  subtítulo, logomarca, fundo, template/geometria do card e rodapé), com
+  controles precisos (slider + valor exato, cor + hexadecimal).
+- Com “Usar cores da Edição da Interface” ligado (padrão), fundo, card,
+  textos, botão e campos do login vêm do tema salvo; desligado, valem as
+  cores do template/campos da própria Aparência.
+- Login real e pré-visualização renderizam o **mesmo componente**
+  (`painel_web/src/components/LoginVisual.tsx`), nos mesmos tokens/medidas;
+  a prévia usa viewport virtual por dispositivo (1280×800, 834×1112,
+  390×844) escalado para a coluna — proporções exatas, sem maquete paralela.
+- Splash de atualização/abertura: cartão suave nas cores do tema salvo
+  (`public/splash-tema.js` antes do primeiro paint + `SplashInicial` no
+  React, mesmo desenho), sem verde forte de tela cheia nem flash.
+- Abas de Configurações: botões separados nos tokens do tema, sem fundo
+  forte atrás do conjunto, uma linha só no desktop e rolagem horizontal
+  discreta no mobile; aba ativa evidente (fundo do item ativo + borda de acento).
+- Edição da Interface usa a largura toda: setores de controles titulados à
+  esquerda e prévias de referência de cada setor à direita (sticky no
+  desktop), aproveitando o espaço que ficava morto — sem encurtar a página.

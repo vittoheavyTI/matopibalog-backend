@@ -1,0 +1,70 @@
+import { render, screen } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { TelaLoginVisual, resolverCoresLogin, type AparenciaLogin } from './LoginVisual';
+import { TEMA_PADRAO, completarTema } from '../theme/interfaceTheme';
+
+const configBase: AparenciaLogin = {
+  loginLogo: null, loginLogoScale: 100, loginLogoY: 0,
+  loginBg: null, loginBgScale: 100, loginBgY: 0,
+  loginTemplate: 'classico', loginTitulo: 'Minha Transportadora',
+  loginSubtitulo: 'Fretes sob controle', loginUsarTema: true,
+  footerText: 'Rodapé', contactPhone: '', contactEmail: '',
+  footerColor: '#ffffff', footerOpacity: 70, footerFontSize: 14,
+  footerBold: false, footerFontFamily: 'Arial', footerWidth: 80,
+  inputBgColor: '#ffffff', inputBorderColor: '#e5e7eb',
+  cardOpacity: 100, cardOffsetX: 12, cardOffsetY: -8,
+};
+
+describe('LoginVisual — prévia fiel ao login real', () => {
+  it('prévia usa mesmo componente: título/subtítulo, card 380px, offsets e rodapé', () => {
+    render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
+    expect(screen.getByText('Minha Transportadora')).toBeTruthy();
+    expect(screen.getByText('Fretes sob controle')).toBeTruthy();
+    expect(screen.getByText('Rodapé')).toBeTruthy();
+    const cartao = screen.getByTestId('cartao-login');
+    expect(cartao.style.maxWidth).toBe('380px');
+    expect(cartao.style.transform).toBe('translate(12px, -8px)');
+    const palco = screen.getByTestId('previa-login');
+    expect(palco.style.width).toBe('1280px');
+    expect(palco.style.height).toBe('800px');
+  });
+
+  it('cores vêm da Edição da Interface quando ligado; do template quando desligado', () => {
+    const tema = completarTema({
+      nome: 'Teste', fundo: '#101820', menu: '#16222c', card: '#1d2b38',
+      texto: '#eef4f8', textoSuave: '#a9bcca', acento: '#7db4ff', botao: '#2563eb', borda: '#2c3d4d',
+    });
+    const comTema = resolverCoresLogin(configBase, tema);
+    expect(comTema.fundo).toBe('#101820');
+    expect(comTema.card).toBe('#1d2b38');
+    expect(comTema.botao).toBe('#2563eb');
+    expect(comTema.titulo).toBe(tema.textoTitulo);
+    const semTema = resolverCoresLogin({ ...configBase, loginUsarTema: false }, tema);
+    expect(semTema.botao).toBe('#185428'); // botão do template clássico
+    expect(semTema.campoFundo).toBe('#ffffff');
+  });
+
+  it('splash inicial é suave, usa tema salvo e não tem verde forte de tela cheia', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    const splashTema = readFileSync(resolve(process.cwd(), 'public/splash-tema.js'), 'utf8');
+    expect(html).not.toContain('#103b34');
+    expect(html).toContain('splash-cartao');
+    expect(html).toContain('/splash-tema.js');
+    expect(splashTema).toContain('matopibalog_tema_interface');
+    const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    expect(app).not.toContain('#103b34');
+    expect(app).toContain('SplashInicial');
+  });
+
+  it('abas de Configurações são botões separados, sem fundo forte, uma linha só', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+    const bloco = css.slice(css.indexOf('.config-abas-matopiba'), css.indexOf('.config-aba-matopiba {'));
+    expect(bloco).toContain('background: transparent');
+    expect(bloco).not.toContain('var(--tema-menu');
+    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Configuracoes.tsx'), 'utf8');
+    expect(pagina).toContain('flex-nowrap gap-2 overflow-x-auto');
+    expect(pagina).not.toContain('config-abas-matopiba flex flex-wrap');
+  });
+});

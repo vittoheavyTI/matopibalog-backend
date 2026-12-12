@@ -24,6 +24,11 @@ export interface LoginConfig {
   inputBgColor: string;
   inputBorderColor: string;
   cardOpacity: number;
+  loginTitulo: string;
+  loginSubtitulo: string;
+  loginUsarTema: boolean;
+  cardOffsetX: number;
+  cardOffsetY: number;
 }
 
 // Prefixo padronizado — matopibalog_
@@ -91,6 +96,12 @@ export function readFromLS(): LoginConfig {
     inputBgColor: localStorage.getItem(`${PREFIX}input_bg`) || '#ffffff',
     inputBorderColor: localStorage.getItem(`${PREFIX}input_border`) || '#e5e7eb',
     cardOpacity: Number(localStorage.getItem(`${PREFIX}card_opacity`)) || 100,
+    loginTitulo: localStorage.getItem(`${PREFIX}login_titulo`) || 'Matopiba Log',
+    loginSubtitulo: localStorage.getItem(`${PREFIX}login_subtitulo`) || 'Operação sob controle',
+    // Padrão: cores da Edição da Interface (relação pedida por Jordão).
+    loginUsarTema: localStorage.getItem(`${PREFIX}login_usar_tema`) !== 'false',
+    cardOffsetX: Number(localStorage.getItem(`${PREFIX}card_offset_x`)) || 0,
+    cardOffsetY: Number(localStorage.getItem(`${PREFIX}card_offset_y`)) || 0,
   };
 }
 
@@ -118,6 +129,11 @@ export function writeToLS(data: Record<string, unknown>) {
     inputBgColor: `${PREFIX}input_bg`,
     inputBorderColor: `${PREFIX}input_border`,
     cardOpacity: `${PREFIX}card_opacity`,
+    loginTitulo: `${PREFIX}login_titulo`,
+    loginSubtitulo: `${PREFIX}login_subtitulo`,
+    loginUsarTema: `${PREFIX}login_usar_tema`,
+    cardOffsetX: `${PREFIX}card_offset_x`,
+    cardOffsetY: `${PREFIX}card_offset_y`,
   };
   for (const [key, lsKey] of Object.entries(map)) {
     if (data[key] !== undefined && data[key] !== null) {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2, Save, Check, Image,
-  Palette, X, Upload, Trash2, Truck, Move, Settings, FileText, UserCircle, Network, Plug, ShieldCheck
+  Palette, X, Upload, Trash2, Move, Settings, FileText, UserCircle, Network, Plug, ShieldCheck, Monitor, Tablet, Smartphone, RotateCcw
 } from 'lucide-react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { maskPhone, maskCNPJ, maskCEP } from '../utils/masks';
@@ -10,6 +10,8 @@ import { writeToLS } from '../hooks/useLoginConfig';
 import { useAuth } from '../contexts/AuthContext';
 import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
+import { LOGIN_TEMPLATES, TelaLoginVisual, TITULO_LOGIN_PADRAO, SUBTITULO_LOGIN_PADRAO } from '../components/LoginVisual';
+import { carregarTema } from '../theme/interfaceTheme';
 
 const PREFIX = 'matopibalog_';
 
@@ -24,64 +26,6 @@ function notificarLogoEmpresa() {
   try { window.dispatchEvent(new Event('matopibalog:empresa-logo')); } catch { /* ignore */ }
 }
 
-const LOGIN_TEMPLATES = [
-  {
-    id: 'classico',
-    nome: 'Clássico',
-    descricao: 'Card centralizado com sombra',
-    cardWidth: 380,
-    cardPosition: 'center',
-    fontSize: 14,
-    fontColor: '#333333',
-    cardBackground: '#ffffff',
-    cardShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
-    cardBorder: 'none',
-    cardBorderRadius: '1rem',
-    buttonColor: '#3b82f6',
-  },
-  {
-    id: 'moderno',
-    nome: 'Moderno',
-    descricao: 'Card à esquerda com gradiente',
-    cardWidth: 420,
-    cardPosition: 'left',
-    fontSize: 15,
-    fontColor: '#1f2937',
-    cardBackground: 'rgba(255,255,255,0.95)',
-    cardShadow: '0 10px 40px rgba(0,0,0,0.15)',
-    cardBorder: 'none',
-    cardBorderRadius: '1.5rem',
-    buttonColor: '#6366f1',
-  },
-  {
-    id: 'minimalista',
-    nome: 'Minimalista',
-    descricao: 'Limpo, sem sombra, fundo suave',
-    cardWidth: 360,
-    cardPosition: 'center',
-    fontSize: 14,
-    fontColor: '#4b5563',
-    cardBackground: '#f9fafb',
-    cardShadow: 'none',
-    cardBorder: '1px solid #e5e7eb',
-    cardBorderRadius: '0.75rem',
-    buttonColor: '#10b981',
-  },
-  {
-    id: 'bold',
-    nome: 'Bold',
-    descricao: 'Card com borda grossa e destaque',
-    cardWidth: 400,
-    cardPosition: 'center',
-    fontSize: 16,
-    fontColor: '#111827',
-    cardBackground: '#ffffff',
-    cardShadow: '0 0 0 4px #3b82f6',
-    cardBorder: '2px solid #3b82f6',
-    cardBorderRadius: '1rem',
-    buttonColor: '#ef4444',
-  },
-];
 
 interface CompanyData {
   nome: string; cnpj: string; endereco: string; cep: string;
@@ -90,14 +34,6 @@ interface CompanyData {
 }
 
 
-function getContrastTextColor(hexColor: string): string {
-  const hex = hexColor.replace('#', '');
-  const r = parseInt(hex.substring(0, 2), 16);
-  const g = parseInt(hex.substring(2, 4), 16);
-  const b = parseInt(hex.substring(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.5 ? '#1f2937' : '#ffffff';
-}
 
 export const Configuracoes: React.FC = () => {
   const location = useLocation();
@@ -155,6 +91,12 @@ export const Configuracoes: React.FC = () => {
   const [inputBgColor, setInputBgColor] = useState(() => localStorage.getItem(`${PREFIX}input_bg`) || '#ffffff');
   const [inputBorderColor, setInputBorderColor] = useState(() => localStorage.getItem(`${PREFIX}input_border`) || '#e5e7eb');
   const [cardOpacity, setCardOpacity] = useState(() => Number(localStorage.getItem(`${PREFIX}card_opacity`)) || 100);
+  const [loginTitulo, setLoginTitulo] = useState(() => localStorage.getItem(`${PREFIX}login_titulo`) || TITULO_LOGIN_PADRAO);
+  const [loginSubtitulo, setLoginSubtitulo] = useState(() => localStorage.getItem(`${PREFIX}login_subtitulo`) || SUBTITULO_LOGIN_PADRAO);
+  const [loginUsarTema, setLoginUsarTema] = useState(() => localStorage.getItem(`${PREFIX}login_usar_tema`) !== 'false');
+  const [dispositivoPrevia, setDispositivoPrevia] = useState<'desktop' | 'tablet' | 'celular'>('desktop');
+  const previaRef = useRef<HTMLDivElement>(null);
+  const [larguraPrevia, setLarguraPrevia] = useState(0);
 
   // Posição customizada do card
   const [cardOffsetX, setCardOffsetX] = useState(() => Number(localStorage.getItem(`${PREFIX}card_offset_x`)) || 0);
@@ -247,6 +189,11 @@ export const Configuracoes: React.FC = () => {
         if (d.inputBorderColor) setInputBorderColor(d.inputBorderColor);
         if (d.cardOpacity !== undefined) setCardOpacity(d.cardOpacity);
         if (d.loginTemplate) setSelectedTemplate(d.loginTemplate);
+        if (d.loginTitulo) setLoginTitulo(d.loginTitulo);
+        if (d.loginSubtitulo) setLoginSubtitulo(d.loginSubtitulo);
+        if (d.loginUsarTema !== undefined) setLoginUsarTema(d.loginUsarTema !== false && d.loginUsarTema !== 'false');
+        if (d.cardOffsetX !== undefined) setCardOffsetX(Number(d.cardOffsetX) || 0);
+        if (d.cardOffsetY !== undefined) setCardOffsetY(Number(d.cardOffsetY) || 0);
         // Config. Sistema (aba Sistema): carrega valores globais existentes, se houver.
         setSistema((s) => ({
           nome_sistema: d.nome_sistema ?? s.nome_sistema,
@@ -310,6 +257,7 @@ export const Configuracoes: React.FC = () => {
       inputBorderColor,
       cardOpacity,
       loginTemplate: selectedTemplate,
+      loginTitulo, loginSubtitulo, loginUsarTema,
       cardOffsetX,
       cardOffsetY,
       loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
@@ -512,15 +460,38 @@ export const Configuracoes: React.FC = () => {
     localStorage.setItem(`${PREFIX}card_opacity`, cardOpacity.toString());
     localStorage.setItem(`${PREFIX}card_offset_x`, cardOffsetX.toString());
     localStorage.setItem(`${PREFIX}card_offset_y`, cardOffsetY.toString());
+    localStorage.setItem(`${PREFIX}login_titulo`, loginTitulo);
+    localStorage.setItem(`${PREFIX}login_subtitulo`, loginSubtitulo);
+    localStorage.setItem(`${PREFIX}login_usar_tema`, String(loginUsarTema));
     await syncConfigToServer();
     showSavedFeedback();
   };
 
-  // Derivados para o preview
-  const tmplPreview = LOGIN_TEMPLATES.find(t => t.id === selectedTemplate) || LOGIN_TEMPLATES[0];
-  const footerTextColor = getContrastTextColor(footerColor);
-  const footerPaddingHorizontal = Math.round(8 + (footerWidth - 20) * 52 / 80);
-  const footerBgWithOpacity = footerColor + Math.round(footerOpacity * 2.55).toString(16).padStart(2, '0');
+  // Prévia fiel: mesmo componente/tokens do login real, em viewport virtual
+  // por dispositivo, escalado para caber na coluna (proporções exatas).
+  const temaAtual = carregarTema();
+  const configPrevia = {
+    loginLogo, loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
+    loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
+    loginBg, loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
+    loginBgY: Number(localStorage.getItem(`${PREFIX}login_bg_y`)) || 0,
+    loginTemplate: selectedTemplate, loginTitulo, loginSubtitulo, loginUsarTema,
+    footerText, contactPhone, contactEmail, footerColor, footerOpacity,
+    footerFontSize, footerBold, footerFontFamily, footerWidth,
+    inputBgColor, inputBorderColor, cardOpacity, cardOffsetX, cardOffsetY,
+  };
+  const viewportPrevia = dispositivoPrevia === 'desktop'
+    ? { largura: 1280, altura: 800 }
+    : dispositivoPrevia === 'tablet' ? { largura: 834, altura: 1112 } : { largura: 390, altura: 844 };
+  const escalaPrevia = larguraPrevia > 0 ? larguraPrevia / viewportPrevia.largura : 0;
+  useEffect(() => {
+    const el = previaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const obs = new ResizeObserver(() => setLarguraPrevia(el.clientWidth));
+    obs.observe(el);
+    setLarguraPrevia(el.clientWidth);
+    return () => obs.disconnect();
+  }, [activeTab, dispositivoPrevia]);
   const ehAdministrador = user?.is_super_admin === true || user?.role === 'admin' || user?.role === 'administrador';
   const podeGerenciarEmpresa = user?.is_super_admin === true || governanca?.permissoes?.empresa !== false;
   // ERP/SSO só aparecem como opção quando o plano dá direito comercial (Growth+),
@@ -606,10 +577,10 @@ export const Configuracoes: React.FC = () => {
         );
       })()}
 
-      {/* Todos os menus/abas num conjunto só — incluindo a Edição da
-          Interface — nos tokens do tema, para as edições de cor agirem
-          também aqui. Responsivo: as abas quebram em linhas no mobile. */}
-      <nav aria-label="Seções de configurações" className="config-abas-matopiba flex flex-wrap gap-1 p-1.5 w-full">
+      {/* Abas como botões separados nos tokens do tema (sem fundo forte
+          atrás do conjunto), incluindo a Edição da Interface. Uma linha
+          só no desktop; no mobile, rolagem horizontal discreta. */}
+      <nav aria-label="Seções de configurações" className="config-abas-matopiba flex w-full flex-nowrap gap-2 overflow-x-auto pb-1.5">
         {tabs
           .filter((tab) => tab.show)
           .map((tab) => {
@@ -620,17 +591,19 @@ export const Configuracoes: React.FC = () => {
                 type="button"
                 onClick={() => selecionarAba(tab.id)}
                 aria-current={activeTab === tab.id ? 'page' : undefined}
-                className={`config-aba-matopiba flex min-h-11 flex-1 min-w-[130px] items-center justify-center whitespace-nowrap px-4 py-2.5 font-bold text-sm transition-colors ${activeTab === tab.id ? 'config-aba-ativa-matopiba' : ''}`}
+                title={tab.label}
+                className={`config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1 ${activeTab === tab.id ? 'config-aba-ativa-matopiba' : ''}`}
               >
-                <Icon size={18} className="mr-2 shrink-0" aria-hidden="true" />{tab.label}
+                <Icon size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">{tab.label}</span>
               </button>
             );
           })}
         <Link
           to="/configuracoes/interface"
-          className="config-aba-matopiba flex min-h-11 flex-1 min-w-[160px] items-center justify-center whitespace-nowrap px-4 py-2.5 font-bold text-sm transition-colors"
+          title="Edição da Interface"
+          className="config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1"
         >
-          <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" />Edição da Interface
+          <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">Edição da Interface</span>
         </Link>
       </nav>
 
@@ -897,290 +870,307 @@ export const Configuracoes: React.FC = () => {
         </div>
       )}
 
-      {/* ── ABA APARÊNCIA ── */}
+      {/* ── ABA APARÊNCIA (página de login) ── */}
       {activeTab === 'aparencia' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-6">
-          <h3 className="text-lg font-bold text-gray-800 flex items-center"><Palette size={20} className="mr-2" /> Personalizar Tela de Login</h3>
+        <div className="space-y-6">
+          <div className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-2xl">
+                <h3 className="text-lg font-bold flex items-center" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>
+                  <Palette size={20} className="mr-2" /> Aparência da página de login
+                </h3>
+                <p className="mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                  Esta subpágina edita <strong>somente a tela de entrada</strong>: título, subtítulo,
+                  logomarca, imagem de fundo, card e rodapé. As cores gerais vêm da{' '}
+                  <Link to="/configuracoes/interface" className="font-semibold underline underline-offset-2" style={{ color: 'var(--tema-acento, #1f6630)' }}>
+                    Edição da Interface
+                  </Link>{' '}
+                  (tema atual: <strong>{temaAtual.nome}</strong>) quando a opção abaixo está ligada —
+                  mudar o tema lá muda o login aqui, sem retrabalho.
+                </p>
+              </div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', background: 'var(--tema-fundo, #f6f4ef)' }}>
+                <input
+                  type="checkbox" checked={loginUsarTema}
+                  onChange={(e) => { setLoginUsarTema(e.target.checked); localStorage.setItem(`${PREFIX}login_usar_tema`, String(e.target.checked)); }}
+                  className="h-5 w-5 accent-green-700"
+                />
+                <span className="text-sm font-semibold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>
+                  Usar cores da Edição da Interface
+                </span>
+              </label>
+            </div>
+            {!loginUsarTema && (
+              <p className="mt-3 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', color: 'var(--tema-texto-suave, #57503f)' }}>
+                Com a opção desligada, valem as cores do template do card e dos campos abaixo,
+                independentes do tema da plataforma.
+              </p>
+            )}
+          </div>
 
-          {/* Upload de imagens */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {(['logo', 'bg'] as const).map((target) => {
-              const current = target === 'logo' ? loginLogo : loginBg;
-              const label = target === 'logo' ? 'Logomarca' : 'Imagem de Fundo';
-              return (
-                <div key={target}>
-                  <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">{label} da Página de Login</label>
-                  <div
-                    onClick={() => handleImageAreaClick(target)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) processFile(f, target); }}
-                    className="relative w-full h-40 border-2 border-dashed border-gray-200 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-green-500 hover:bg-green-50/30 transition-all overflow-hidden"
-                  >
-                    {current ? (
-                      <img src={current} alt={label} className={target === 'logo' ? 'max-w-full max-h-full object-contain p-4' : 'w-full h-full object-cover'} />
-                    ) : (
-                      <div className="text-center text-gray-400 pointer-events-none">
-                        <Upload size={32} className="mx-auto mb-2" />
-                        <p className="text-sm font-medium">Clique para adicionar</p>
-                        <p className="text-xs">ou arraste uma imagem</p>
-                      </div>
-                    )}
-                  </div>
-                  {current && (
-                    <div className="flex space-x-2 mt-2">
-                      <button onClick={() => handleImageAreaClick(target)} className="text-xs px-3 py-1.5 bg-green-50 text-green-700 rounded-lg hover:bg-green-100 font-medium transition-colors">
-                        <Image size={14} className="inline mr-1" />Ajustar
-                      </button>
-                      <button onClick={async () => {
-                        localStorage.removeItem(`${PREFIX}login_${target}`);
-                        localStorage.removeItem(`${PREFIX}login_${target}_scale`);
-                        localStorage.removeItem(`${PREFIX}login_${target}_y`);
-                        if (target === 'logo') setLoginLogo(null); else setLoginBg(null);
-                        // Remoção intencional: '' (não null) para apagar no servidor
-                        await syncConfigToServer({ [target === 'logo' ? 'loginLogo' : 'loginBg']: '' });
-                      }} className="text-xs px-3 py-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 font-medium transition-colors">
-                        <Trash2 size={14} className="inline mr-1" />Remover
-                      </button>
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)]">
+            <div className="space-y-6">
+              {/* Título e subtítulo */}
+              <section className="rounded-2xl border p-6 space-y-4" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Título e subtítulo do login</h4>
+                {([
+                  { rotulo: 'Título', valor: loginTitulo, aplicar: setLoginTitulo, padrao: TITULO_LOGIN_PADRAO, max: 40, chave: 'login_titulo' },
+                  { rotulo: 'Subtítulo', valor: loginSubtitulo, aplicar: setLoginSubtitulo, padrao: SUBTITULO_LOGIN_PADRAO, max: 60, chave: 'login_subtitulo' },
+                ] as const).map((campo) => (
+                  <div key={campo.chave}>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label htmlFor={`aparencia-${campo.chave}`} className="text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{campo.rotulo}</label>
+                      <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                        {campo.valor.length}/{campo.max}
+                        <button
+                          type="button" title={`Restaurar ${campo.rotulo.toLowerCase()} padrão`}
+                          aria-label={`Restaurar ${campo.rotulo.toLowerCase()} padrão`}
+                          onClick={() => { campo.aplicar(campo.padrao); localStorage.setItem(`${PREFIX}${campo.chave}`, campo.padrao); }}
+                          className="grid h-8 w-8 place-items-center rounded-lg border"
+                          style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', color: 'var(--tema-texto-suave, #57503f)' }}
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    <input
+                      id={`aparencia-${campo.chave}`} type="text" maxLength={campo.max} value={campo.valor}
+                      onChange={(e) => { campo.aplicar(e.target.value); localStorage.setItem(`${PREFIX}${campo.chave}`, e.target.value); }}
+                      className="w-full rounded-xl border-2 p-3 outline-none"
+                      style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }}
+                    />
+                  </div>
+                ))}
+                <p className="text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                  A cor do título segue “Títulos” e a do subtítulo segue “Texto secundário” da Edição da Interface.
+                </p>
+              </section>
 
-          {/* Preview em tempo real */}
-          <div>
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Pré-visualização em tempo real</label>
-            <div style={{
-              height: '420px',
-              background: loginBg ? `url(${loginBg}) center/cover no-repeat` : '#1a1a2e',
-              borderRadius: '12px',
-              border: '1px solid #e5e7eb',
-              overflow: 'hidden',
-              position: 'relative',
-            }}>
-              {/* Card */}
-              <div style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: tmplPreview.cardPosition === 'left' ? 'flex-start' : 'center',
-                padding: '16px',
-              }}>
-                <div style={{
-                  backgroundColor: `color-mix(in srgb, ${tmplPreview.cardBackground} ${cardOpacity}%, transparent)`,
-                  width: '100%',
-                  maxWidth: `${Math.round(tmplPreview.cardWidth * 0.72)}px`,
-                  borderRadius: tmplPreview.cardBorderRadius,
-                  boxShadow: tmplPreview.cardShadow,
-                  border: tmplPreview.cardBorder,
-                  padding: '20px',
-                  margin: tmplPreview.cardPosition === 'left' ? `${cardOffsetY}px 0 0 ${48 + cardOffsetX}px` : `${cardOffsetY}px auto 0`,
-                  boxSizing: 'border-box',
-                  transition: 'all 0.2s',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-                    {loginLogo ? (
-                      <img src={loginLogo} alt="Logo" style={{ maxHeight: '48px', objectFit: 'contain' }} />
-                    ) : (
-                      <div style={{ background: tmplPreview.buttonColor, padding: '8px', borderRadius: '50%', display: 'flex' }}>
-                        <Truck size={20} color="#fff" />
+              {/* Upload de imagens */}
+              <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+                <h4 className="mb-4 font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Imagens do login</h4>
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  {(['logo', 'bg'] as const).map((target) => {
+                    const current = target === 'logo' ? loginLogo : loginBg;
+                    const label = target === 'logo' ? 'Logomarca' : 'Imagem de fundo';
+                    return (
+                      <div key={target}>
+                        <span className="mb-1.5 ml-1 block text-xs font-bold uppercase" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>{label}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleImageAreaClick(target)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) processFile(f, target); }}
+                          className="relative flex h-40 w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed transition-all"
+                          style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', background: 'var(--tema-fundo, #f6f4ef)' }}
+                        >
+                          {current ? (
+                            <img src={current} alt={label} className={target === 'logo' ? 'max-h-full max-w-full object-contain p-4' : 'h-full w-full object-cover'} />
+                          ) : (
+                            <span className="pointer-events-none text-center" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                              <Upload size={32} className="mx-auto mb-2" />
+                              <span className="block text-sm font-medium">Clique para adicionar</span>
+                              <span className="block text-xs">ou arraste uma imagem</span>
+                            </span>
+                          )}
+                        </button>
+                        {current && (
+                          <div className="mt-2 flex gap-2">
+                            <button type="button" onClick={() => handleImageAreaClick(target)} className="min-h-11 rounded-lg px-3 py-1.5 text-xs font-medium" style={{ background: 'var(--tema-fundo, #f6f4ef)', color: 'var(--tema-acento, #1f6630)' }}>
+                              <Image size={14} className="mr-1 inline" />Ajustar escala e posição
+                            </button>
+                            <button type="button" onClick={async () => {
+                              localStorage.removeItem(`${PREFIX}login_${target}`);
+                              localStorage.removeItem(`${PREFIX}login_${target}_scale`);
+                              localStorage.removeItem(`${PREFIX}login_${target}_y`);
+                              if (target === 'logo') setLoginLogo(null); else setLoginBg(null);
+                              await syncConfigToServer({ [target === 'logo' ? 'loginLogo' : 'loginBg']: '' });
+                            }} className="min-h-11 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-100">
+                              <Trash2 size={14} className="mr-1 inline" />Remover
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Templates */}
+              <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Template do card de login</h4>
+                <p className="mb-4 mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                  Define posição, largura, raio e sombra do card{loginUsarTema ? '; as cores continuam vindo da Edição da Interface' : ' e as cores do card/botão'}.
+                </p>
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                  {LOGIN_TEMPLATES.map((template) => (
+                    <button
+                      key={template.id} type="button" aria-pressed={selectedTemplate === template.id}
+                      onClick={() => {
+                        setSelectedTemplate(template.id);
+                        localStorage.setItem(`${PREFIX}login_template`, template.id);
+                        syncConfigToServer({ loginTemplate: template.id });
+                      }}
+                      className="rounded-xl border-2 p-4 text-center transition-all"
+                      style={{
+                        borderColor: selectedTemplate === template.id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: selectedTemplate === template.id ? 'var(--tema-fundo, #f6f4ef)' : 'var(--tema-card, #ffffff)',
+                      }}
+                    >
+                      <span style={{
+                        width: '60px', height: '80px', margin: '0 auto 8px', display: 'flex',
+                        alignItems: 'center', justifyContent: 'center', fontSize: '10px',
+                        borderRadius: template.cardBorderRadius, background: template.cardBackground,
+                        boxShadow: template.cardShadow, border: template.cardBorder, color: template.fontColor,
+                      }}>Login</span>
+                      <span className="block text-sm font-bold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{template.nome}</span>
+                      <span className="mt-1 block text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>{template.descricao}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* Geometria precisa */}
+              <section className="rounded-2xl border p-6 space-y-5" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+                <h4 className="flex items-center gap-2 font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>
+                  <Move size={16} /> Posição e opacidade do card
+                </h4>
+                <ControleNumero rotulo="Deslocamento horizontal (X)" unidade="px" min={-200} max={200} valor={cardOffsetX}
+                  aoMudar={(v) => { setCardOffsetX(v); localStorage.setItem(`${PREFIX}card_offset_x`, String(v)); }} />
+                <ControleNumero rotulo="Deslocamento vertical (Y)" unidade="px" min={-150} max={150} valor={cardOffsetY}
+                  aoMudar={(v) => { setCardOffsetY(v); localStorage.setItem(`${PREFIX}card_offset_y`, String(v)); }} />
+                <ControleNumero rotulo="Opacidade do card" unidade="%" min={20} max={100} valor={cardOpacity}
+                  ajuda="Ajusta somente o fundo do card; campos, textos e tamanho permanecem inalterados."
+                  aoMudar={(v) => { setCardOpacity(v); localStorage.setItem(`${PREFIX}card_opacity`, String(v)); }} />
+              </section>
+
+              {/* Campos (só sem tema) */}
+              <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)', opacity: loginUsarTema ? 0.65 : 1 }}>
+                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Cores dos campos do login</h4>
+                <p className="mb-4 mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                  {loginUsarTema
+                    ? 'Desativado: fundo e borda dos campos vêm da seção “Campos e entradas” da Edição da Interface.'
+                    : 'Valem porque as cores da Edição da Interface estão desligadas para o login.'}
+                </p>
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <ControleCor rotulo="Cor de fundo dos campos" valor={inputBgColor} desativado={loginUsarTema}
+                    aoMudar={(v) => { setInputBgColor(v); localStorage.setItem(`${PREFIX}input_bg`, v); }} />
+                  <ControleCor rotulo="Cor da borda dos campos" valor={inputBorderColor} desativado={loginUsarTema}
+                    aoMudar={(v) => { setInputBorderColor(v); localStorage.setItem(`${PREFIX}input_border`, v); }} />
+                </div>
+              </section>
+
+              {/* Rodapé */}
+              <section className="rounded-2xl border p-6 space-y-5" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Rodapé da página de login</h4>
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <ControleCor rotulo="Cor de fundo do rodapé" valor={footerColor}
+                    aoMudar={(v) => { setFooterColor(v); localStorage.setItem(`${PREFIX}footer_color`, v); }} />
+                  <ControleNumero rotulo="Opacidade do rodapé" unidade="%" min={0} max={100} valor={footerOpacity}
+                    aoMudar={(v) => { setFooterOpacity(v); localStorage.setItem(`${PREFIX}footer_opacity`, String(v)); }} />
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <ControleNumero rotulo="Tamanho da fonte" unidade="px" min={10} max={24} valor={footerFontSize}
+                    aoMudar={(v) => { setFooterFontSize(v); localStorage.setItem(`${PREFIX}footer_font_size`, String(v)); }} />
+                  <div>
+                    <label htmlFor="aparencia-fonte-rodape" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Fonte</label>
+                    <select id="aparencia-fonte-rodape" value={footerFontFamily}
+                      onChange={(e) => { setFooterFontFamily(e.target.value); localStorage.setItem(`${PREFIX}footer_font_family`, e.target.value); }}
+                      className="min-h-11 w-full rounded-xl border-2 p-2.5 text-sm outline-none"
+                      style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }}>
+                      {['Arial', 'Times New Roman', 'Georgia', 'Verdana', 'Courier New'].map((f) => <option key={f} value={f}>{f}</option>)}
+                    </select>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {['E-mail', 'Senha'].map((lbl) => (
-                      <div key={lbl}>
-                        <div style={{ fontSize: `${Math.round(tmplPreview.fontSize * 0.85)}px`, color: tmplPreview.fontColor, fontWeight: '500', marginBottom: '4px' }}>{lbl}</div>
-                        <div style={{ height: '32px', borderRadius: '6px', border: `2px solid ${inputBorderColor}`, background: inputBgColor }} />
-                      </div>
-                    ))}
-                    <div style={{ height: '32px', background: tmplPreview.buttonColor, borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span style={{ color: '#fff', fontSize: `${Math.round(tmplPreview.fontSize * 0.85)}px`, fontWeight: '600' }}>Entrar</span>
-                    </div>
+                  <div>
+                    <span className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Negrito</span>
+                    <button type="button" aria-pressed={footerBold}
+                      onClick={() => { const v = !footerBold; setFooterBold(v); localStorage.setItem(`${PREFIX}footer_bold`, String(v)); }}
+                      className="min-h-11 w-full rounded-xl border-2 p-2.5 text-sm"
+                      style={{
+                        borderColor: footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: 'var(--tema-fundo, #f6f4ef)', fontWeight: footerBold ? 'bold' : 'normal',
+                        color: footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
+                      }}>
+                      {footerBold ? '✓ Negrito' : 'Normal'}
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              {/* Rodapé do preview */}
-              {(contactPhone || contactEmail || footerText) && (
-                <div style={{
-                  position: 'absolute',
-                  bottom: '10px',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  width: 'fit-content',
-                  maxWidth: '90%',
-                  background: footerBgWithOpacity,
-                  borderRadius: '8px',
-                  padding: `8px ${footerPaddingHorizontal}px`,
-                  textAlign: 'center',
-                }}>
-                  <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    gap: '10px', flexWrap: 'nowrap',
-                    fontSize: `${footerFontSize}px`,
-                    fontWeight: footerBold ? 'bold' : 'normal',
-                    fontFamily: footerFontFamily,
-                    color: footerTextColor,
-                  }}>
-                    {contactPhone && <span style={{ whiteSpace: 'nowrap' }}>{contactPhone}</span>}
-                    {contactEmail && <span style={{ whiteSpace: 'nowrap' }}>{contactEmail}</span>}
-                    {footerText && <span style={{ whiteSpace: 'nowrap' }}>{footerText}</span>}
+                <ControleNumero rotulo="Respiro do rodapé" unidade="" min={20} max={100} valor={footerWidth}
+                  ajuda="Controla o espaço entre o texto e a borda do rodapé."
+                  aoMudar={(v) => { setFooterWidth(v); localStorage.setItem(`${PREFIX}footer_width`, String(v)); }} />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <label htmlFor="aparencia-telefone" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Telefone</label>
+                    <input id="aparencia-telefone" type="text" placeholder="(11) 99999-9999" value={contactPhone}
+                      onChange={(e) => { setContactPhone(e.target.value); localStorage.setItem(`${PREFIX}contact_phone`, e.target.value); }}
+                      className="w-full rounded-xl border-2 p-3 outline-none"
+                      style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
+                  </div>
+                  <div>
+                    <label htmlFor="aparencia-email" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>E-mail</label>
+                    <input id="aparencia-email" type="text" placeholder="contato@transportadora.com" value={contactEmail}
+                      onChange={(e) => { setContactEmail(e.target.value); localStorage.setItem(`${PREFIX}contact_email`, e.target.value); }}
+                      className="w-full rounded-xl border-2 p-3 outline-none"
+                      style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                   </div>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Templates */}
-          <div className="border-t border-gray-100 pt-6">
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-3 ml-1">Template do Card de Login</label>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {LOGIN_TEMPLATES.map(template => (
-                <div
-                  key={template.id}
-                  onClick={() => {
-                    setSelectedTemplate(template.id);
-                    localStorage.setItem(`${PREFIX}login_template`, template.id);
-                    syncConfigToServer();
-                  }}
-                  className={`cursor-pointer rounded-xl p-4 border-2 transition-all text-center ${selectedTemplate === template.id ? 'border-green-600 bg-green-50 shadow-md' : 'border-gray-200 bg-white hover:border-gray-300'}`}
-                >
-                  <div style={{
-                    width: '60px', height: '80px', margin: '0 auto 8px',
-                    borderRadius: template.cardBorderRadius,
-                    background: template.cardBackground,
-                    boxShadow: template.cardShadow,
-                    border: template.cardBorder,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: '10px', color: template.fontColor,
-                  }}>Login</div>
-                  <p className="font-bold text-sm text-gray-800">{template.nome}</p>
-                  <p className="text-xs text-gray-500 mt-1">{template.descricao}</p>
+                <div>
+                  <label htmlFor="aparencia-texto-rodape" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Texto do rodapé</label>
+                  <input id="aparencia-texto-rodape" type="text" placeholder="© 2026 Minha Transportadora. Todos os direitos reservados." value={footerText}
+                    onChange={(e) => { setFooterText(e.target.value); localStorage.setItem(`${PREFIX}login_footer`, e.target.value); }}
+                    className="w-full rounded-xl border-2 p-3 outline-none"
+                    style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                 </div>
-              ))}
-            </div>
-          </div>
+              </section>
 
-          {/* Posição do card */}
-          <div className="border-t border-gray-100 pt-6">
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-3 ml-1 flex items-center gap-2">
-              <Move size={14} /> Posição do Card
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span className="font-medium text-gray-700">Deslocamento Horizontal (X)</span>
-                  <span className="text-gray-500">{cardOffsetX}px</span>
-                </div>
-                <input type="range" min="-200" max="200" value={cardOffsetX} onChange={e => { const v = Number(e.target.value); setCardOffsetX(v); localStorage.setItem(`${PREFIX}card_offset_x`, v.toString()); }} className="w-full accent-green-700" />
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span className="font-medium text-gray-700">Deslocamento Vertical (Y)</span>
-                  <span className="text-gray-500">{cardOffsetY}px</span>
-                </div>
-                <input type="range" min="-150" max="150" value={cardOffsetY} onChange={e => { const v = Number(e.target.value); setCardOffsetY(v); localStorage.setItem(`${PREFIX}card_offset_y`, v.toString()); }} className="w-full accent-green-700" />
-              </div>
-            </div>
-          </div>
-
-          {/* Card */}
-          <div className="border-t border-gray-100 pt-6">
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-3 ml-1">Aparência do Card</label>
-            <div className="max-w-xl">
-              <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Opacidade do card</span><span className="text-gray-500">{cardOpacity}%</span></div>
-              <p className="text-xs text-gray-500 mb-2">Ajusta somente o fundo do card; campos, textos e tamanho permanecem inalterados.</p>
-              <input type="range" min="20" max="100" value={cardOpacity} onChange={e => { const v = Number(e.target.value); setCardOpacity(v); localStorage.setItem(`${PREFIX}card_opacity`, v.toString()); }} className="w-full accent-green-700" />
-            </div>
-          </div>
-
-          {/* Campos */}
-          <div className="border-t border-gray-100 pt-6">
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-3 ml-1">Aparência dos Campos</label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Cor de Fundo</span></div>
-                <div className="flex items-center space-x-3">
-                  <input type="color" value={inputBgColor} onChange={e => { setInputBgColor(e.target.value); localStorage.setItem(`${PREFIX}input_bg`, e.target.value); }} className="w-12 h-12 rounded-lg border border-gray-200 cursor-pointer" />
-                  <span className="text-sm text-gray-500 font-mono">{inputBgColor}</span>
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Cor da Borda</span></div>
-                <div className="flex items-center space-x-3">
-                  <input type="color" value={inputBorderColor} onChange={e => { setInputBorderColor(e.target.value); localStorage.setItem(`${PREFIX}input_border`, e.target.value); }} className="w-12 h-12 rounded-lg border border-gray-200 cursor-pointer" />
-                  <span className="text-sm text-gray-500 font-mono">{inputBorderColor}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Rodapé */}
-          <div className="border-t border-gray-100 pt-6 space-y-6">
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-3 ml-1">Rodapé da Tela de Login</label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <div className="flex justify-between text-sm mb-2"><span className="font-medium text-gray-700">Cor do Fundo</span></div>
-                <div className="flex items-center space-x-3">
-                  <input type="color" value={footerColor} onChange={e => { setFooterColor(e.target.value); localStorage.setItem(`${PREFIX}footer_color`, e.target.value); }} className="w-12 h-12 rounded-lg border border-gray-200 cursor-pointer" />
-                  <span className="text-sm text-gray-500 font-mono">{footerColor}</span>
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Transparência</span><span className="text-gray-500">{footerOpacity}%</span></div>
-                <input type="range" min="0" max="100" value={footerOpacity} onChange={e => { const v = Number(e.target.value); setFooterOpacity(v); localStorage.setItem(`${PREFIX}footer_opacity`, v.toString()); }} className="w-full accent-green-700" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Tamanho da Fonte</span><span className="text-gray-500">{footerFontSize}px</span></div>
-                <input type="range" min="10" max="24" value={footerFontSize} onChange={e => { const v = Number(e.target.value); setFooterFontSize(v); localStorage.setItem(`${PREFIX}footer_font_size`, v.toString()); }} className="w-full accent-green-700" />
-              </div>
-              <div>
-                <div className="text-sm mb-1"><span className="font-medium text-gray-700">Fonte</span></div>
-                <select value={footerFontFamily} onChange={e => { setFooterFontFamily(e.target.value); localStorage.setItem(`${PREFIX}footer_font_family`, e.target.value); }} className="w-full border-2 border-gray-50 rounded-xl p-2.5 outline-none focus:border-green-700 bg-gray-50/50 text-sm">
-                  {['Arial', 'Times New Roman', 'Georgia', 'Verdana', 'Courier New'].map(f => <option key={f} value={f}>{f}</option>)}
-                </select>
-              </div>
-              <div>
-                <div className="text-sm mb-1"><span className="font-medium text-gray-700">Negrito</span></div>
-                <button onClick={() => { const v = !footerBold; setFooterBold(v); localStorage.setItem(`${PREFIX}footer_bold`, v.toString()); }}
-                  style={{ width: '100%', padding: '10px', borderRadius: '12px', border: footerBold ? '2px solid #15803d' : '2px solid #e5e7eb', background: footerBold ? '#f0fdf4' : '#f9fafb', fontWeight: footerBold ? 'bold' : 'normal', color: footerBold ? '#15803d' : '#6b7280', cursor: 'pointer', fontSize: '14px' }}>
-                  {footerBold ? '✓ Negrito' : 'Normal'}
+              <div className="sticky bottom-4 flex justify-end">
+                <button type="button" onClick={handleSaveFooter}
+                  className="inline-flex min-h-11 items-center rounded-xl px-5 py-2.5 text-sm font-bold shadow-lg transition-all"
+                  style={{ background: 'var(--tema-botao, #185428)', color: 'var(--tema-botao-texto, #ffffff)' }}>
+                  {showSaved ? <Check size={18} className="mr-2" /> : <Save size={18} className="mr-2" />}
+                  {showSaved ? 'Salvo!' : 'Salvar aparência do login'}
                 </button>
               </div>
             </div>
 
-            <div>
-              <div className="flex justify-between text-sm mb-1"><span className="font-medium text-gray-700">Respiro do Rodapé</span><span className="text-gray-500">{footerWidth}</span></div>
-              <p className="text-xs text-gray-500 mb-2">Controla o espaço entre o texto e a borda do rodapé.</p>
-              <input type="range" min="20" max="100" value={footerWidth} onChange={e => { const v = Number(e.target.value); setFooterWidth(v); localStorage.setItem(`${PREFIX}footer_width`, v.toString()); }} className="w-full accent-green-700" />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
-                <input type="text" className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" placeholder="(11) 99999-9999" value={contactPhone} onChange={e => { setContactPhone(e.target.value); localStorage.setItem(`${PREFIX}contact_phone`, e.target.value); }} />
+            {/* Prévia fiel em tempo real */}
+            <section className="rounded-2xl border p-4 xl:sticky xl:top-4" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+                <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Pré-visualização em tempo real</h4>
+                <div className="flex gap-1" role="group" aria-label="Dispositivo da pré-visualização">
+                  {([
+                    { id: 'desktop', rotulo: 'Computador', Icone: Monitor },
+                    { id: 'tablet', rotulo: 'Tablet', Icone: Tablet },
+                    { id: 'celular', rotulo: 'Celular', Icone: Smartphone },
+                  ] as const).map(({ id, rotulo, Icone }) => (
+                    <button key={id} type="button" aria-pressed={dispositivoPrevia === id} title={rotulo}
+                      onClick={() => setDispositivoPrevia(id)}
+                      className="grid h-11 w-11 place-items-center rounded-xl border"
+                      style={{
+                        borderColor: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: dispositivoPrevia === id ? 'var(--tema-fundo, #f6f4ef)' : 'transparent',
+                        color: dispositivoPrevia === id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
+                      }}>
+                      <Icone size={18} />
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
-                <input type="text" className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" placeholder="contato@transportadora.com" value={contactEmail} onChange={e => { setContactEmail(e.target.value); localStorage.setItem(`${PREFIX}contact_email`, e.target.value); }} />
+              <p className="mb-3 px-1 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+                Mesmo componente, medidas e cores do login real, em {viewportPrevia.largura}×{viewportPrevia.altura}px
+                {escalaPrevia > 0 ? ` (escala ${Math.round(escalaPrevia * 100)}% para caber aqui)` : ''}.
+              </p>
+              <div ref={previaRef} className="w-full overflow-hidden rounded-xl border" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', height: escalaPrevia > 0 ? `${Math.round(viewportPrevia.altura * escalaPrevia)}px` : '420px' }}>
+                {escalaPrevia > 0 && (
+                  <div style={{ transform: `scale(${escalaPrevia})`, transformOrigin: 'top left', width: `${viewportPrevia.largura}px`, height: `${viewportPrevia.altura}px` }}>
+                    <TelaLoginVisual
+                      config={configPrevia} tema={temaAtual} modo="previa"
+                      larguraPalco={viewportPrevia.largura} alturaPalco={viewportPrevia.altura}
+                    />
+                  </div>
+                )}
               </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Texto do Rodapé</label>
-              <input type="text" className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" placeholder="© 2026 Minha Transportadora. Todos os direitos reservados." value={footerText} onChange={e => { setFooterText(e.target.value); localStorage.setItem(`${PREFIX}login_footer`, e.target.value); }} />
-            </div>
-
-            <button onClick={handleSaveFooter} className={`inline-flex items-center px-4 py-2.5 rounded-xl font-medium text-sm shadow-sm transition-all ${showSaved ? 'bg-green-600 text-white' : 'bg-green-700 text-white hover:bg-green-800'}`}>
-              {showSaved ? <Check size={18} className="mr-2" /> : <Save size={18} className="mr-2" />}
-              {showSaved ? 'Salvo!' : 'Salvar Aparência'}
-            </button>
+            </section>
           </div>
         </div>
       )}
@@ -1239,6 +1229,54 @@ export const Configuracoes: React.FC = () => {
     </div>
   );
 };
+
+function ControleNumero({ rotulo, unidade, min, max, valor, ajuda, aoMudar }: {
+  rotulo: string; unidade: string; min: number; max: number; valor: number;
+  ajuda?: string; aoMudar: (v: number) => void;
+}) {
+  const limitar = (v: number) => Math.min(max, Math.max(min, Math.round(v) || 0));
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <span className="text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{rotulo}</span>
+        <span className="flex items-center gap-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
+          <input
+            type="number" min={min} max={max} step={1} value={valor} aria-label={`${rotulo} (valor exato)`}
+            onChange={(e) => aoMudar(limitar(Number(e.target.value)))}
+            className="w-20 rounded-lg border px-2 py-1 text-right tabular-nums outline-none"
+            style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }}
+          />
+          {unidade}
+        </span>
+      </div>
+      {ajuda && <p className="mb-2 text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>{ajuda}</p>}
+      <input type="range" min={min} max={max} step={1} value={valor} aria-label={rotulo}
+        onChange={(e) => aoMudar(limitar(Number(e.target.value)))} className="w-full accent-green-700" />
+    </div>
+  );
+}
+
+function ControleCor({ rotulo, valor, desativado = false, aoMudar }: {
+  rotulo: string; valor: string; desativado?: boolean; aoMudar: (v: string) => void;
+}) {
+  const hexValido = /^#[0-9a-fA-F]{6}$/.test(valor);
+  return (
+    <div>
+      <span className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>{rotulo}</span>
+      <div className="flex items-center gap-3">
+        <input type="color" value={hexValido ? valor : '#ffffff'} disabled={desativado} aria-label={rotulo}
+          onChange={(e) => aoMudar(e.target.value)}
+          className="h-12 w-12 cursor-pointer rounded-lg border disabled:cursor-not-allowed"
+          style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)' }} />
+        <input type="text" value={valor} disabled={desativado} aria-label={`${rotulo} (hexadecimal)`}
+          onChange={(e) => { const v = e.target.value.trim(); if (/^#[0-9a-fA-F]{6}$/.test(v)) aoMudar(v.toLowerCase()); }}
+          className="w-28 rounded-lg border px-2 py-2 font-mono text-sm uppercase outline-none disabled:opacity-60"
+          style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
+      </div>
+    </div>
+  );
+}
+
 
 function InfoPerfil({ label, value }: { label: string; value: string }) {
   return (

@@ -34,7 +34,11 @@ const APPEARANCE_KEYS = [
   'loginLogo', 'loginLogoScale', 'loginLogoY', 'loginBg', 'loginBgScale', 'loginBgY',
   'loginTemplate', 'footerText', 'contactPhone', 'contactEmail', 'footerColor',
   'footerOpacity', 'footerFontSize', 'footerBold', 'footerFontFamily', 'footerWidth',
-  'footerHeight', 'inputBgColor', 'inputBorderColor', 'whatsapp_suporte'
+  'footerHeight', 'inputBgColor', 'inputBorderColor', 'whatsapp_suporte',
+  // Título/subtítulo do login, relação com a Edição da Interface e geometria
+  // do card — sem isto a prévia (admin) divergia do login público real.
+  'loginTitulo', 'loginSubtitulo', 'loginUsarTema', 'cardOpacity',
+  'cardOffsetX', 'cardOffsetY'
 ];
 
 // Campos extras que o admin logado usa (preview + empresa + impressoras + sidebar)
