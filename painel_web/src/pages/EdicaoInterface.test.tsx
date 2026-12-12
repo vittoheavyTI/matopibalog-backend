@@ -15,21 +15,21 @@ describe('Edição da Interface', () => {
     expect(screen.getByRole('heading', { name: /Edição da Interface/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Petróleo noturno/ }));
     expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#0a2e29');
-    fireEvent.click(screen.getByRole('button', { name: 'Salvar tema' }));
-    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').nome).toBe('Petróleo noturno');
+    fireEvent.click(screen.getByRole('button', { name: /Salvar tema do/ }));
+    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').tablet?.nome).toBe('Petróleo noturno');
     expect(screen.getByRole('status')).toHaveTextContent('salvo neste navegador');
   });
 
   test('misturar cores, descartar e restaurar padrão funcionam', () => {
     render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: /Aplicar mistura/ }));
-    expect(screen.getByRole('button', { name: 'Salvar tema' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Salvar tema do/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Descartar alterações' }));
     expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#f6f4ef');
     fireEvent.click(screen.getByRole('button', { name: /Azul noite/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão' }));
+    fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão do/ }));
     expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#f6f4ef');
-    expect(localStorage.getItem(CHAVE_TEMA)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').tablet).toBeUndefined();
   });
 
   test('avisa quando o contraste fica abaixo do AA', () => {
@@ -111,5 +111,42 @@ describe('Edição da Interface v3 — cards e campos separados', () => {
     expect(document.documentElement.style.getPropertyValue('--tema-card-raio')).toBe('4px');
     fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão da seção Cards/ }));
     expect(document.documentElement.style.getPropertyValue('--tema-card-raio')).toBe('22px');
+  });
+});
+
+describe('Edição da Interface — aparelhos independentes', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute('style');
+  });
+
+  test('indicador do aparelho, herança e restaurar por aparelho', () => {
+    render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
+    // jsdom tem 1024px = Tablet, herdando do Computador.
+    expect(screen.getByRole('heading', { name: /Editando: Tablet/ })).toBeInTheDocument();
+    expect(screen.getByText('herdando do Computador')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Celular/ }));
+    expect(screen.getByRole('heading', { name: /Editando: Celular/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Azul noite/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Salvar tema do Celular/ }));
+    const salvo = JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}');
+    expect(salvo.celular?.nome).toBe('Azul noite');
+    expect(salvo.desktop?.nome).toBe('Clara Matopiba'); // base intacta
+    fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão do Celular/ }));
+    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').celular).toBeUndefined();
+  });
+
+  test('controles novos da sidebar: submenus, Glass, alto-relevo e salto', () => {
+    render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
+    expect(screen.getByLabelText('Submenus por título de grupo')).toBeInTheDocument();
+    expect(screen.getByLabelText('Comportamento ao abrir um submenu')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Submenus por título de grupo'), { target: { value: 'expansivel' } });
+    expect(screen.getByLabelText('Comportamento ao abrir um submenu')).toBeEnabled();
+    expect(screen.getByLabelText(/Efeito Glass/)).toBeChecked();
+    expect(screen.getByLabelText('Intensidade do efeito Glass')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/alto-relevo/));
+    expect(document.documentElement.dataset.sidebarAltoRelevo).toBe('1');
+    fireEvent.click(screen.getByLabelText(/Saltar para a frente/));
+    expect(document.documentElement.dataset.sidebarHoverSalto).toBe('1');
   });
 });

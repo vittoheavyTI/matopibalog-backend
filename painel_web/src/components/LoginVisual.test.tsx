@@ -86,7 +86,7 @@ describe('prévias por setor e barra de ações', () => {
     expect(pagina.match(/<PreviaSetorLogin/g)?.length).toBeGreaterThanOrEqual(6);
     expect(pagina).toContain('logomarca no card de login');
     expect(pagina).toContain('Posição horizontal');
-    expect(pagina).toContain('Os comandos valem para todos os aparelhos');
+    expect(pagina).toContain('Configurações independentes por aparelho');
     expect(pagina).toContain('auto-rows-fr');
   });
 });

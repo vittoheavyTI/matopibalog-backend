@@ -2,11 +2,23 @@
 // bundle montar — sem tela verde forte nem flash. Externo para satisfazer a
 // CSP (script-src 'self'). Só aceita hex válido; qualquer falha mantém o
 // padrão claro suave definido no index.html.
+// v4: tema por aparelho — Computador é a base, Tablet/Celular guardam só as
+// diferenças; aqui vale o tema efetivo da largura atual.
 (function () {
   try {
     var bruto = localStorage.getItem('matopibalog_tema_interface');
     if (!bruto) return;
-    var tema = JSON.parse(bruto);
+    var salvo = JSON.parse(bruto);
+    var tema = salvo;
+    if (salvo && salvo.desktop) {
+      var largura = window.innerWidth || 1280;
+      var aparelho = largura < 768 ? 'celular' : largura < 1200 ? 'tablet' : 'desktop';
+      tema = {};
+      var base = salvo.desktop || {};
+      var dif = (aparelho !== 'desktop' && salvo[aparelho]) || {};
+      for (var k in base) tema[k] = base[k];
+      for (var d in dif) tema[d] = dif[d];
+    }
     var hex = /^#[0-9a-fA-F]{6}$/;
     var raiz = document.documentElement.style;
     var mapa = {

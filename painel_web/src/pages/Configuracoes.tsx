@@ -6,12 +6,15 @@ import {
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { maskPhone, maskCNPJ, maskCEP } from '../utils/masks';
 import api from '../api';
-import { writeToLS } from '../hooks/useLoginConfig';
+import {
+  writeToLS, normalizarLoginDispositivos,
+  type LoginDispositivos, type CampoLoginDispositivo,
+} from '../hooks/useLoginConfig';
 import { useAuth } from '../contexts/AuthContext';
 import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 import { LOGIN_TEMPLATES, TelaLoginVisual, TITULO_LOGIN_PADRAO, SUBTITULO_LOGIN_PADRAO } from '../components/LoginVisual';
-import { carregarTema } from '../theme/interfaceTheme';
+import { carregarTema, DISPOSITIVOS, type Dispositivo } from '../theme/interfaceTheme';
 
 const PREFIX = 'matopibalog_';
 
@@ -128,7 +131,12 @@ export const Configuracoes: React.FC = () => {
   const [loginTitulo, setLoginTitulo] = useState(() => localStorage.getItem(`${PREFIX}login_titulo`) || TITULO_LOGIN_PADRAO);
   const [loginSubtitulo, setLoginSubtitulo] = useState(() => localStorage.getItem(`${PREFIX}login_subtitulo`) || SUBTITULO_LOGIN_PADRAO);
   const [loginUsarTema, setLoginUsarTema] = useState(() => localStorage.getItem(`${PREFIX}login_usar_tema`) !== 'false');
-  const [dispositivoPrevia, setDispositivoPrevia] = useState<'desktop' | 'tablet' | 'celular'>('desktop');
+  const [dispositivoPrevia, setDispositivoPrevia] = useState<Dispositivo>('desktop');
+  // Diferenças por aparelho (tablet/celular) sobre a base do Computador.
+  const [loginDispositivos, setLoginDispositivos] = useState<LoginDispositivos>(() => {
+    try { return normalizarLoginDispositivos(JSON.parse(localStorage.getItem(`${PREFIX}login_dispositivos`) || '{}')); }
+    catch { return {}; }
+  });
 
   // Posição customizada do card
   const [cardOffsetX, setCardOffsetX] = useState(() => Number(localStorage.getItem(`${PREFIX}card_offset_x`)) || 0);
@@ -225,6 +233,7 @@ export const Configuracoes: React.FC = () => {
         if (d.loginTitulo) setLoginTitulo(d.loginTitulo);
         if (d.loginSubtitulo) setLoginSubtitulo(d.loginSubtitulo);
         if (d.loginUsarTema !== undefined) setLoginUsarTema(d.loginUsarTema !== false && d.loginUsarTema !== 'false');
+        if (d.loginDispositivos !== undefined) setLoginDispositivos(normalizarLoginDispositivos(d.loginDispositivos));
         if (d.cardOffsetX !== undefined) setCardOffsetX(Number(d.cardOffsetX) || 0);
         if (d.cardOffsetY !== undefined) setCardOffsetY(Number(d.cardOffsetY) || 0);
         // Config. Sistema (aba Sistema): carrega valores globais existentes, se houver.
@@ -293,6 +302,7 @@ export const Configuracoes: React.FC = () => {
       loginTitulo, loginSubtitulo, loginUsarTema,
       cardOffsetX,
       cardOffsetY,
+      loginDispositivos,
       loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
       loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
       loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
@@ -431,9 +441,9 @@ export const Configuracoes: React.FC = () => {
     const reader = new FileReader();
     reader.onload = (event) => {
       setTempImg(event.target?.result as string);
-      setTempScale(Number(localStorage.getItem(`${PREFIX}login_${target}_scale`)) || 100);
-      setTempY(Number(localStorage.getItem(`${PREFIX}login_${target}_y`)) || 0);
-      setTempX(Number(localStorage.getItem(`${PREFIX}login_${target}_x`)) || 0);
+      setTempScale(efetivoLogin[target === 'logo' ? 'loginLogoScale' : 'loginBgScale']);
+      setTempY(efetivoLogin[target === 'logo' ? 'loginLogoY' : 'loginBgY']);
+      setTempX(efetivoLogin.loginLogoX);
       setEditingTarget(target);
     };
     reader.readAsDataURL(file);
@@ -444,9 +454,9 @@ export const Configuracoes: React.FC = () => {
     if (current) {
       // Já tem imagem → abre modal de ajuste
       setTempImg(current);
-      setTempScale(Number(localStorage.getItem(`${PREFIX}login_${target}_scale`)) || 100);
-      setTempY(Number(localStorage.getItem(`${PREFIX}login_${target}_y`)) || 0);
-      setTempX(Number(localStorage.getItem(`${PREFIX}login_${target}_x`)) || 0);
+      setTempScale(efetivoLogin[target === 'logo' ? 'loginLogoScale' : 'loginBgScale']);
+      setTempY(efetivoLogin[target === 'logo' ? 'loginLogoY' : 'loginBgY']);
+      setTempX(efetivoLogin.loginLogoX);
       setEditingTarget(target);
     } else {
       // Sem imagem → abre seletor de arquivo diretamente
@@ -458,14 +468,15 @@ export const Configuracoes: React.FC = () => {
   const saveImageSettings = async () => {
     if (!editingTarget || !tempImg) return;
     const prefix = `${PREFIX}login_${editingTarget}`;
+    // A imagem é global; escala/posição valem para o aparelho em edição.
     localStorage.setItem(prefix, tempImg);
-    localStorage.setItem(`${prefix}_scale`, tempScale.toString());
-    localStorage.setItem(`${prefix}_y`, tempY.toString());
-    localStorage.setItem(`${prefix}_x`, tempX.toString());
     if (editingTarget === 'logo') setLoginLogo(tempImg);
     else setLoginBg(tempImg);
+    let dispositivos = definirLogin(editingTarget === 'logo' ? 'loginLogoScale' : 'loginBgScale', tempScale);
+    dispositivos = definirLogin(editingTarget === 'logo' ? 'loginLogoY' : 'loginBgY', tempY, dispositivos);
+    if (editingTarget === 'logo') dispositivos = definirLogin('loginLogoX', tempX, dispositivos);
     setEditingTarget(null);
-    await syncConfigToServer();
+    await syncConfigToServer(dispositivoPrevia === 'desktop' ? {} : { loginDispositivos: dispositivos });
   };
 
   const removeImage = async () => {
@@ -505,20 +516,82 @@ export const Configuracoes: React.FC = () => {
     showSavedFeedback();
   };
 
-  // Prévia fiel: mesmo componente/tokens do login real, em viewport virtual
-  // por dispositivo, escalado para caber na coluna (proporções exatas).
-  const temaAtual = carregarTema();
-  const configPrevia = {
-    loginLogo, loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
+  // ── Independência por aparelho ──────────────────────────────────────────
+  // Os estados acima são a BASE do Computador. Editando Tablet/Celular, os
+  // controles mostram o valor efetivo (base + diferenças) e gravam só a
+  // diferença; voltar ao valor da base apaga a diferença (volta a herdar).
+  const baseLogin: Record<string, any> = {
+    loginLogoScale: Number(localStorage.getItem(`${PREFIX}login_logo_scale`)) || 100,
     loginLogoY: Number(localStorage.getItem(`${PREFIX}login_logo_y`)) || 0,
-      loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
-    loginBg, loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
+    loginLogoX: Number(localStorage.getItem(`${PREFIX}login_logo_x`)) || 0,
+    loginBgScale: Number(localStorage.getItem(`${PREFIX}login_bg_scale`)) || 100,
     loginBgY: Number(localStorage.getItem(`${PREFIX}login_bg_y`)) || 0,
     loginTemplate: selectedTemplate, loginTitulo, loginSubtitulo, loginUsarTema,
     footerText, contactPhone, contactEmail, footerColor, footerOpacity,
     footerFontSize, footerBold, footerFontFamily, footerWidth,
     inputBgColor, inputBorderColor, cardOpacity, cardOffsetX, cardOffsetY,
   };
+  const efetivoLogin: Record<string, any> = dispositivoPrevia === 'desktop'
+    ? baseLogin
+    : { ...baseLogin, ...(loginDispositivos[dispositivoPrevia] ?? {}) };
+  const settersBase: Record<string, [(v: any) => void, string]> = {
+    loginTemplate: [setSelectedTemplate, `${PREFIX}login_template`],
+    loginUsarTema: [setLoginUsarTema, `${PREFIX}login_usar_tema`],
+    footerText: [setFooterText, `${PREFIX}login_footer`],
+    contactPhone: [setContactPhone, `${PREFIX}contact_phone`],
+    contactEmail: [setContactEmail, `${PREFIX}contact_email`],
+    footerColor: [setFooterColor, `${PREFIX}footer_color`],
+    footerOpacity: [setFooterOpacity, `${PREFIX}footer_opacity`],
+    footerFontSize: [setFooterFontSize, `${PREFIX}footer_font_size`],
+    footerBold: [setFooterBold, `${PREFIX}footer_bold`],
+    footerFontFamily: [setFooterFontFamily, `${PREFIX}footer_font_family`],
+    footerWidth: [setFooterWidth, `${PREFIX}footer_width`],
+    inputBgColor: [setInputBgColor, `${PREFIX}input_bg`],
+    inputBorderColor: [setInputBorderColor, `${PREFIX}input_border`],
+    cardOpacity: [setCardOpacity, `${PREFIX}card_opacity`],
+    cardOffsetX: [setCardOffsetX, `${PREFIX}card_offset_x`],
+    cardOffsetY: [setCardOffsetY, `${PREFIX}card_offset_y`],
+    loginLogoScale: [() => {}, `${PREFIX}login_logo_scale`],
+    loginLogoY: [() => {}, `${PREFIX}login_logo_y`],
+    loginLogoX: [() => {}, `${PREFIX}login_logo_x`],
+    loginBgScale: [() => {}, `${PREFIX}login_bg_scale`],
+    loginBgY: [() => {}, `${PREFIX}login_bg_y`],
+  };
+  /** Grava um campo no aparelho em edição; devolve as diferenças atualizadas. */
+  const definirLogin = (campo: CampoLoginDispositivo, valor: any, anteriores: LoginDispositivos = loginDispositivos): LoginDispositivos => {
+    if (dispositivoPrevia === 'desktop') {
+      const [setter, chave] = settersBase[campo];
+      setter(valor);
+      localStorage.setItem(chave, String(valor));
+      return anteriores;
+    }
+    const parcial: Record<string, any> = { ...(anteriores[dispositivoPrevia] ?? {}) };
+    if (valor === baseLogin[campo]) delete parcial[campo];
+    else parcial[campo] = valor;
+    const proximos: LoginDispositivos = { ...anteriores };
+    if (Object.keys(parcial).length > 0) proximos[dispositivoPrevia] = parcial;
+    else delete proximos[dispositivoPrevia];
+    setLoginDispositivos(proximos);
+    localStorage.setItem(`${PREFIX}login_dispositivos`, JSON.stringify(proximos));
+    return proximos;
+  };
+  const restaurarAparelhoLogin = async () => {
+    if (dispositivoPrevia === 'desktop') return;
+    const proximos: LoginDispositivos = { ...loginDispositivos };
+    delete proximos[dispositivoPrevia];
+    setLoginDispositivos(proximos);
+    localStorage.setItem(`${PREFIX}login_dispositivos`, JSON.stringify(proximos));
+    await syncConfigToServer({ loginDispositivos: proximos });
+    showSavedFeedback();
+  };
+  const rotuloAparelho = DISPOSITIVOS.find((d) => d.id === dispositivoPrevia)?.rotulo ?? dispositivoPrevia;
+  const aparelhoPersonalizado = dispositivoPrevia !== 'desktop' && !!loginDispositivos[dispositivoPrevia];
+
+  // Prévia fiel: mesmo componente/tokens do login real, em viewport virtual
+  // por dispositivo, escalado para caber na coluna (proporções exatas).
+  // Tema também é o do aparelho em edição (Edição da Interface por aparelho).
+  const temaAtual = carregarTema(dispositivoPrevia);
+  const configPrevia = { loginLogo, loginBg, ...efetivoLogin };
   const viewportPrevia = dispositivoPrevia === 'desktop'
     ? { largura: 1280, altura: 800 }
     : dispositivoPrevia === 'tablet' ? { largura: 834, altura: 1112 } : { largura: 390, altura: 844 };
@@ -922,8 +995,8 @@ export const Configuracoes: React.FC = () => {
               </div>
               <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', background: 'var(--tema-fundo, #f6f4ef)' }}>
                 <input
-                  type="checkbox" checked={loginUsarTema}
-                  onChange={(e) => { setLoginUsarTema(e.target.checked); localStorage.setItem(`${PREFIX}login_usar_tema`, String(e.target.checked)); }}
+                  type="checkbox" checked={efetivoLogin.loginUsarTema}
+                  onChange={(e) => definirLogin('loginUsarTema', e.target.checked)}
                   className="h-5 w-5 accent-green-700"
                 />
                 <span className="text-sm font-semibold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>
@@ -931,7 +1004,7 @@ export const Configuracoes: React.FC = () => {
                 </span>
               </label>
             </div>
-            {!loginUsarTema && (
+            {!efetivoLogin.loginUsarTema && (
               <p className="mt-3 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', color: 'var(--tema-texto-suave, #57503f)' }}>
                 Com a opção desligada, valem as cores do template do card e dos campos abaixo,
                 independentes do tema da plataforma.
@@ -939,7 +1012,14 @@ export const Configuracoes: React.FC = () => {
             )}
 
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-semibold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Pré-visualizar como:</span>
+                <span className="text-sm font-semibold" style={{ color: 'var(--tema-texto, #1c2b22)' }}>
+                  Editando: {rotuloAparelho}
+                  {dispositivoPrevia !== 'desktop' && (
+                    <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-800">
+                      {aparelhoPersonalizado ? 'personalizado' : 'herdando do Computador'}
+                    </span>
+                  )}
+                </span>
                 <div className="flex gap-1" role="group" aria-label="Dispositivo da pré-visualização">
                   {([
                     { id: 'desktop', rotulo: 'Computador', Icone: Monitor },
@@ -959,9 +1039,16 @@ export const Configuracoes: React.FC = () => {
                   ))}
                 </div>
                 <span className="text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                  Os comandos valem para todos os aparelhos; os botões só mudam o tamanho
-                  simulado nas pré-visualizações ({viewportPrevia.largura}×{viewportPrevia.altura}px).
+                  Configurações independentes por aparelho: o Computador é a base e
+                  Tablet/Celular guardam só as diferenças. Prévia em {viewportPrevia.largura}×{viewportPrevia.altura}px.
                 </span>
+                {dispositivoPrevia !== 'desktop' && aparelhoPersonalizado && (
+                  <button type="button" onClick={restaurarAparelhoLogin}
+                    className="min-h-11 rounded-xl border px-4 text-sm font-semibold"
+                    style={{ borderColor: 'var(--tema-card-borda, #ddd6c6)', color: 'var(--tema-texto, #1c2b22)' }}>
+                    Restaurar {rotuloAparelho} (voltar a herdar)
+                  </button>
+                )}
               </div>
           </div>
 
@@ -1023,21 +1110,22 @@ export const Configuracoes: React.FC = () => {
               <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Template do card de login</h4>
                 <p className="mb-4 mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                  Define posição, largura, raio e sombra do card{loginUsarTema ? '; as cores continuam vindo da Edição da Interface' : ' e as cores do card/botão'}.
+                  Define posição, largura, raio e sombra do card{efetivoLogin.loginUsarTema ? '; as cores continuam vindo da Edição da Interface' : ' e as cores do card/botão'}.
                 </p>
                 <div className="grid auto-rows-fr grid-cols-2 items-stretch gap-4 md:grid-cols-4">
                   {LOGIN_TEMPLATES.map((template) => (
                     <button
-                      key={template.id} type="button" aria-pressed={selectedTemplate === template.id}
+                      key={template.id} type="button" aria-pressed={efetivoLogin.loginTemplate === template.id}
                       onClick={() => {
-                        setSelectedTemplate(template.id);
-                        localStorage.setItem(`${PREFIX}login_template`, template.id);
-                        syncConfigToServer({ loginTemplate: template.id });
+                        const dispositivos = definirLogin('loginTemplate', template.id);
+                        syncConfigToServer(dispositivoPrevia === 'desktop'
+                          ? { loginTemplate: template.id }
+                          : { loginDispositivos: dispositivos });
                       }}
                       className="flex h-full flex-col items-center justify-start rounded-xl border-2 p-4 text-center transition-all"
                       style={{
-                        borderColor: selectedTemplate === template.id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
-                        background: selectedTemplate === template.id ? 'var(--tema-fundo, #f6f4ef)' : 'var(--tema-card, #ffffff)',
+                        borderColor: efetivoLogin.loginTemplate === template.id ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: efetivoLogin.loginTemplate === template.id ? 'var(--tema-fundo, #f6f4ef)' : 'var(--tema-card, #ffffff)',
                       }}
                     >
                       <span style={{
@@ -1059,29 +1147,29 @@ export const Configuracoes: React.FC = () => {
                 <h4 className="flex items-center gap-2 font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>
                   <Move size={16} /> Posição e opacidade do card
                 </h4>
-                <ControleNumero rotulo="Deslocamento horizontal (X)" unidade="px" min={-200} max={200} valor={cardOffsetX}
-                  aoMudar={(v) => { setCardOffsetX(v); localStorage.setItem(`${PREFIX}card_offset_x`, String(v)); }} />
-                <ControleNumero rotulo="Deslocamento vertical (Y)" unidade="px" min={-150} max={150} valor={cardOffsetY}
-                  aoMudar={(v) => { setCardOffsetY(v); localStorage.setItem(`${PREFIX}card_offset_y`, String(v)); }} />
-                <ControleNumero rotulo="Opacidade do card" unidade="%" min={20} max={100} valor={cardOpacity}
+                <ControleNumero rotulo="Deslocamento horizontal (X)" unidade="px" min={-200} max={200} valor={efetivoLogin.cardOffsetX}
+                  aoMudar={(v) => definirLogin('cardOffsetX', v)} />
+                <ControleNumero rotulo="Deslocamento vertical (Y)" unidade="px" min={-150} max={150} valor={efetivoLogin.cardOffsetY}
+                  aoMudar={(v) => definirLogin('cardOffsetY', v)} />
+                <ControleNumero rotulo="Opacidade do card" unidade="%" min={20} max={100} valor={efetivoLogin.cardOpacity}
                   ajuda="Ajusta somente o fundo do card; campos, textos e tamanho permanecem inalterados."
-                  aoMudar={(v) => { setCardOpacity(v); localStorage.setItem(`${PREFIX}card_opacity`, String(v)); }} />
+                  aoMudar={(v) => definirLogin('cardOpacity', v)} />
               </section>
 
               <PreviaSetorLogin rotulo="posição e opacidade" config={configPrevia} tema={temaAtual} viewport={viewportPrevia} />
               {/* Campos (só sem tema) */}
-              <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)', opacity: loginUsarTema ? 0.65 : 1 }}>
+              <section className="rounded-2xl border p-6" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)', opacity: efetivoLogin.loginUsarTema ? 0.65 : 1 }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Cores dos campos do login</h4>
                 <p className="mb-4 mt-1 text-sm" style={{ color: 'var(--tema-texto-suave, #57503f)' }}>
-                  {loginUsarTema
+                  {efetivoLogin.loginUsarTema
                     ? 'Desativado: fundo e borda dos campos vêm da seção “Campos e entradas” da Edição da Interface.'
                     : 'Valem porque as cores da Edição da Interface estão desligadas para o login.'}
                 </p>
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                  <ControleCor rotulo="Cor de fundo dos campos" valor={inputBgColor} desativado={loginUsarTema}
-                    aoMudar={(v) => { setInputBgColor(v); localStorage.setItem(`${PREFIX}input_bg`, v); }} />
-                  <ControleCor rotulo="Cor da borda dos campos" valor={inputBorderColor} desativado={loginUsarTema}
-                    aoMudar={(v) => { setInputBorderColor(v); localStorage.setItem(`${PREFIX}input_border`, v); }} />
+                  <ControleCor rotulo="Cor de fundo dos campos" valor={efetivoLogin.inputBgColor} desativado={efetivoLogin.loginUsarTema}
+                    aoMudar={(v) => definirLogin('inputBgColor', v)} />
+                  <ControleCor rotulo="Cor da borda dos campos" valor={efetivoLogin.inputBorderColor} desativado={efetivoLogin.loginUsarTema}
+                    aoMudar={(v) => definirLogin('inputBorderColor', v)} />
                 </div>
               </section>
 
@@ -1090,18 +1178,18 @@ export const Configuracoes: React.FC = () => {
               <section className="rounded-2xl border p-6 space-y-5" style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}>
                 <h4 className="font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>Rodapé da página de login</h4>
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                  <ControleCor rotulo="Cor de fundo do rodapé" valor={footerColor}
-                    aoMudar={(v) => { setFooterColor(v); localStorage.setItem(`${PREFIX}footer_color`, v); }} />
-                  <ControleNumero rotulo="Opacidade do rodapé" unidade="%" min={0} max={100} valor={footerOpacity}
-                    aoMudar={(v) => { setFooterOpacity(v); localStorage.setItem(`${PREFIX}footer_opacity`, String(v)); }} />
+                  <ControleCor rotulo="Cor de fundo do rodapé" valor={efetivoLogin.footerColor}
+                    aoMudar={(v) => definirLogin('footerColor', v)} />
+                  <ControleNumero rotulo="Opacidade do rodapé" unidade="%" min={0} max={100} valor={efetivoLogin.footerOpacity}
+                    aoMudar={(v) => definirLogin('footerOpacity', v)} />
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <ControleNumero rotulo="Tamanho da fonte" unidade="px" min={10} max={24} valor={footerFontSize}
-                    aoMudar={(v) => { setFooterFontSize(v); localStorage.setItem(`${PREFIX}footer_font_size`, String(v)); }} />
+                  <ControleNumero rotulo="Tamanho da fonte" unidade="px" min={10} max={24} valor={efetivoLogin.footerFontSize}
+                    aoMudar={(v) => definirLogin('footerFontSize', v)} />
                   <div>
                     <label htmlFor="aparencia-fonte-rodape" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Fonte</label>
-                    <select id="aparencia-fonte-rodape" value={footerFontFamily}
-                      onChange={(e) => { setFooterFontFamily(e.target.value); localStorage.setItem(`${PREFIX}footer_font_family`, e.target.value); }}
+                    <select id="aparencia-fonte-rodape" value={efetivoLogin.footerFontFamily}
+                      onChange={(e) => definirLogin('footerFontFamily', e.target.value)}
                       className="min-h-11 w-full rounded-xl border-2 p-2.5 text-sm outline-none"
                       style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }}>
                       {['Arial', 'Times New Roman', 'Georgia', 'Verdana', 'Courier New'].map((f) => <option key={f} value={f}>{f}</option>)}
@@ -1109,41 +1197,41 @@ export const Configuracoes: React.FC = () => {
                   </div>
                   <div>
                     <span className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Negrito</span>
-                    <button type="button" aria-pressed={footerBold}
-                      onClick={() => { const v = !footerBold; setFooterBold(v); localStorage.setItem(`${PREFIX}footer_bold`, String(v)); }}
+                    <button type="button" aria-pressed={efetivoLogin.footerBold}
+                      onClick={() => definirLogin('footerBold', !efetivoLogin.footerBold)}
                       className="min-h-11 w-full rounded-xl border-2 p-2.5 text-sm"
                       style={{
-                        borderColor: footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
-                        background: 'var(--tema-fundo, #f6f4ef)', fontWeight: footerBold ? 'bold' : 'normal',
-                        color: footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
+                        borderColor: efetivoLogin.footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-card-borda, #ddd6c6)',
+                        background: 'var(--tema-fundo, #f6f4ef)', fontWeight: efetivoLogin.footerBold ? 'bold' : 'normal',
+                        color: efetivoLogin.footerBold ? 'var(--tema-acento, #1f6630)' : 'var(--tema-texto-suave, #57503f)',
                       }}>
-                      {footerBold ? '✓ Negrito' : 'Normal'}
+                      {efetivoLogin.footerBold ? '✓ Negrito' : 'Normal'}
                     </button>
                   </div>
                 </div>
-                <ControleNumero rotulo="Respiro do rodapé" unidade="" min={20} max={100} valor={footerWidth}
+                <ControleNumero rotulo="Respiro do rodapé" unidade="" min={20} max={100} valor={efetivoLogin.footerWidth}
                   ajuda="Controla o espaço entre o texto e a borda do rodapé."
-                  aoMudar={(v) => { setFooterWidth(v); localStorage.setItem(`${PREFIX}footer_width`, String(v)); }} />
+                  aoMudar={(v) => definirLogin('footerWidth', v)} />
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
                     <label htmlFor="aparencia-telefone" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Telefone</label>
-                    <input id="aparencia-telefone" type="text" placeholder="(11) 99999-9999" value={contactPhone}
-                      onChange={(e) => { setContactPhone(e.target.value); localStorage.setItem(`${PREFIX}contact_phone`, e.target.value); }}
+                    <input id="aparencia-telefone" type="text" placeholder="(11) 99999-9999" value={efetivoLogin.contactPhone}
+                      onChange={(e) => definirLogin('contactPhone', e.target.value)}
                       className="w-full rounded-xl border-2 p-3 outline-none"
                       style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                   </div>
                   <div>
                     <label htmlFor="aparencia-email" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>E-mail</label>
-                    <input id="aparencia-email" type="text" placeholder="contato@transportadora.com" value={contactEmail}
-                      onChange={(e) => { setContactEmail(e.target.value); localStorage.setItem(`${PREFIX}contact_email`, e.target.value); }}
+                    <input id="aparencia-email" type="text" placeholder="contato@transportadora.com" value={efetivoLogin.contactEmail}
+                      onChange={(e) => definirLogin('contactEmail', e.target.value)}
                       className="w-full rounded-xl border-2 p-3 outline-none"
                       style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                   </div>
                 </div>
                 <div>
                   <label htmlFor="aparencia-texto-rodape" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Texto do rodapé</label>
-                  <input id="aparencia-texto-rodape" type="text" placeholder="© 2026 Minha Transportadora. Todos os direitos reservados." value={footerText}
-                    onChange={(e) => { setFooterText(e.target.value); localStorage.setItem(`${PREFIX}login_footer`, e.target.value); }}
+                  <input id="aparencia-texto-rodape" type="text" placeholder="© 2026 Minha Transportadora. Todos os direitos reservados." value={efetivoLogin.footerText}
+                    onChange={(e) => definirLogin('footerText', e.target.value)}
                     className="w-full rounded-xl border-2 p-3 outline-none"
                     style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                 </div>

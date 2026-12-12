@@ -173,7 +173,7 @@ describe('Sidebar glass aprovada', () => {
     expect(screen.getByText('Matopiba Log')).toBeInTheDocument();
     expect(screen.getByText('Operação sob controle')).toBeInTheDocument();
     const dashboard = screen.getByRole('link', { name: /Dashboard/ });
-    expect(dashboard.className).toContain('rounded-full');
+    expect(dashboard.style.borderRadius).toContain('--tema-sidebar-raio');
     expect(dashboard.className).toContain(CLASSE_ATIVA);
     // Botão Recolher do rodapé saiu: quem recolhe/fixa é o alfinete no canto.
     expect(screen.queryByText('Recolher')).not.toBeInTheDocument();
@@ -181,5 +181,50 @@ describe('Sidebar glass aprovada', () => {
     expect(screen.getByRole('button', { name: 'Fixar menu aberto' })).toBeInTheDocument();
     expect(localStorage.getItem('matopibalog_sidebar_recolhida')).toBe('1');
     expect(screen.getByTitle('Dashboard').getAttribute('href')).toBe('/');
+  });
+});
+
+describe('Sidebar submenus expansíveis', () => {
+  const salvarTemaSidebar = (extra: Record<string, unknown>) => {
+    localStorage.setItem('matopibalog_tema_interface', JSON.stringify({
+      matopibaLogTema: 4,
+      desktop: {
+        nome: 'Teste', fundo: '#f6f4ef', menu: '#eef5ee', card: '#ffffff',
+        texto: '#1c2b22', textoSuave: '#57503f', acento: '#1f6630',
+        botao: '#185428', borda: '#ddd6c6', ...extra,
+      },
+    }));
+  };
+
+  test('ocultos por título: grupo ativo abre, abrir outro recolhe o anterior (único)', () => {
+    authState.user = adminComFinanceiro({ effective_permissions: { 'finance.saas.view': true, 'users.view': true } });
+    salvarTemaSidebar({ sidebarSubmenus: 'expansivel', sidebarSubmenuModo: 'unico' });
+    renderSidebar('/');
+    // Grupo da página atual (Operação/Dashboard) aberto; Cadastros oculto.
+    expect(screen.getByRole('link', { name: /Dashboard/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Usuários/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir submenu Cadastros' }));
+    expect(screen.getByRole('link', { name: /Usuários/ })).toBeInTheDocument();
+    // Único: o anterior recolheu.
+    expect(screen.queryByRole('link', { name: /Dashboard/ })).not.toBeInTheDocument();
+    // Recolher manualmente também funciona.
+    fireEvent.click(screen.getByRole('button', { name: 'Recolher submenu Cadastros' }));
+    expect(screen.queryByRole('link', { name: /Usuários/ })).not.toBeInTheDocument();
+  });
+
+  test('múltiplo: mantém abertos até recolher manualmente', () => {
+    authState.user = adminComFinanceiro({ effective_permissions: { 'finance.saas.view': true, 'users.view': true } });
+    salvarTemaSidebar({ sidebarSubmenus: 'expansivel', sidebarSubmenuModo: 'multiplo' });
+    renderSidebar('/');
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir submenu Cadastros' }));
+    expect(screen.getByRole('link', { name: /Usuários/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Dashboard/ })).toBeInTheDocument();
+  });
+
+  test('sempre visíveis é o padrão (títulos sem botão)', () => {
+    authState.user = adminComFinanceiro({ effective_permissions: { 'finance.saas.view': true, 'users.view': true } });
+    renderSidebar('/');
+    expect(screen.getByRole('link', { name: /Usuários/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /submenu Cadastros/ })).not.toBeInTheDocument();
   });
 });

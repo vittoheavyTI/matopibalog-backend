@@ -1,5 +1,6 @@
 const supabase = require('../config/supabase');
 const { mesclarConfigEmpresa } = require('../utils/configEmpresaMerge');
+const { sanitizarLoginDispositivos } = require('../utils/configDispositivos');
 const { carregarPortalGovernanca, permissaoUsuario, PERMISSOES_PORTAL } = require('../services/portalGovernanceService');
 
 // Autorização de EDIÇÃO dos dados da empresa. O JWT não carrega `permissoes`
@@ -38,7 +39,10 @@ const APPEARANCE_KEYS = [
   // Título/subtítulo do login, relação com a Edição da Interface e geometria
   // do card — sem isto a prévia (admin) divergia do login público real.
   'loginTitulo', 'loginSubtitulo', 'loginUsarTema', 'cardOpacity',
-  'cardOffsetX', 'cardOffsetY'
+  'cardOffsetX', 'cardOffsetY',
+  // Diferenças por aparelho (tablet/celular) sobre a base do Computador.
+  // Vive no mesmo blob JSON de aparência — sem migration.
+  'loginDispositivos'
 ];
 
 // Campos extras que o admin logado usa (preview + empresa + impressoras + sidebar)
@@ -144,6 +148,9 @@ exports.get = async (req, res) => {
 
     // Aparência + preview + empresa + impressoras (nunca os segredos por padrão)
     const resposta = pick(dados, [...APPEARANCE_KEYS, ...ADMIN_EXTRA_KEYS]);
+    if (resposta.loginDispositivos !== undefined) {
+      resposta.loginDispositivos = sanitizarLoginDispositivos(resposta.loginDispositivos);
+    }
 
     // Config de sistema SÓ para super-admin.
     // Não expor integracao_*/segredos aqui; Integrações terá endpoint mascarado próprio.
@@ -169,7 +176,11 @@ exports.getPublic = async (req, res) => {
       return res.status(200).json({});
     }
     // Sem auth → SOMENTE aparência (nada de empresa, impressoras ou segredos)
-    res.json(pick(data?.dados || {}, APPEARANCE_KEYS));
+    const publico = pick(data?.dados || {}, APPEARANCE_KEYS);
+    if (publico.loginDispositivos !== undefined) {
+      publico.loginDispositivos = sanitizarLoginDispositivos(publico.loginDispositivos);
+    }
+    res.json(publico);
   } catch (err) {
     res.status(200).json({});
   }
@@ -209,6 +220,11 @@ exports.update = async (req, res) => {
     const dadosMesclados = { ...dadosAtuais };
     for (const [chave, valor] of Object.entries(req.body || {})) {
       if (valor !== null && valor !== undefined) dadosMesclados[chave] = valor;
+    }
+    // Diferenças por aparelho sempre sanitizadas na escrita (objeto vazio =
+    // restaurar todos os aparelhos menores para herdar do Computador).
+    if (req.body && req.body.loginDispositivos !== undefined && req.body.loginDispositivos !== null) {
+      dadosMesclados.loginDispositivos = sanitizarLoginDispositivos(req.body.loginDispositivos);
     }
 
     const { error } = await supabase
@@ -287,3 +303,4 @@ exports.getPortalGovernanca = async (req, res) => {
     res.status(500).json({ message: 'Erro ao carregar governança do portal.' });
   }
 };
+

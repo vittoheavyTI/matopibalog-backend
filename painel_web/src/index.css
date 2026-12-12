@@ -281,6 +281,21 @@
     background-color: var(--tema-sidebar-hover, #f4f8f4);
     color: var(--tema-sidebar-hover-texto, #1c2b22);
   }
+  /* Alto-relevo opcional de menus e títulos da sidebar (Edição da Interface). */
+  [data-sidebar-alto-relevo='1'] .sidebar-link-matopiba,
+  [data-sidebar-alto-relevo='1'] .sidebar-titulo-matopiba {
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -1px 0 rgba(0,0,0,0.08), 0 3px 8px rgba(16,59,52,0.14);
+    border: 1px solid var(--tema-sidebar-borda, rgba(24,84,40,0.11));
+  }
+  /* Salto opcional para a frente ao passar o mouse (sem movimento reduzido). */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-sidebar-hover-salto='1'] .sidebar-link-matopiba:hover {
+      transform: translateX(4px) scale(1.02);
+      box-shadow: 0 8px 20px rgba(16,59,52,0.20);
+      position: relative;
+      z-index: 1;
+    }
+  }
 }
 
 @layer utilities {

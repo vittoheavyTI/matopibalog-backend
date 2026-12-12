@@ -224,6 +224,34 @@ esmaecia até o rodapé. Correção e ampliação:
 - Sidebar: controles separados de fundo/fonte do item selecionado,
   fundo/fonte ao passar o mouse (`sidebarHover`/`sidebarHoverTexto`) e
   fonte normal (`sidebarTexto`), com contraste AA também no hover.
-- Prévia por aparelho (desktop/tablet/celular) só muda o tamanho simulado:
-  os comandos de aparência valem para todos os aparelhos (sem configuração
-  independente por dispositivo nesta etapa).
+- ~~Prévia por aparelho só muda o tamanho simulado~~ — superado pela seção
+  seguinte (configurações independentes por aparelho).
+
+## Configurações independentes por aparelho + sidebar avançada (2026-12-11)
+
+- **Edição da Interface e Aparência do login** têm configurações
+  independentes para **Computador** (≥1200px), **Tablet** (768–1199px) e
+  **Celular** (<768px). O Computador é a **base**; Tablet/Celular guardam só
+  as **diferenças** — o que não foi mexido no aparelho menor é **herdado** da
+  base (mudar a base reflete no que herda). Indicador “Editando: <aparelho>”
+  com selo personalizado/herdando; **restaurar padrão por aparelho** (menor
+  volta a herdar; Computador volta ao padrão sem apagar diferenças).
+- Tema v4 no mesmo `localStorage` (`{desktop, tablet?, celular?}`); temas
+  v1–v3 viram a base do Computador. Exportar/importar JSON leva os três
+  aparelhos (arquivo antigo continua aceito). Splash lê o tema efetivo da
+  largura atual; cruzar a faixa de aparelho troca o tema sem recarregar.
+- Login: diferenças em `loginDispositivos` no mesmo blob JSON de
+  configurações do backend (**sem migration**), sanitizadas na escrita e na
+  leitura pública (`backend/utils/configDispositivos.js`); imagens são
+  globais, por aparelho mudam escala/posição/template/geometria/rodapé.
+  A tela de login aplica a config efetiva do aparelho real.
+- **Sidebar**: submenus ocultos expansíveis pelo título do grupo
+  (`sidebarSubmenus`), com modo **único** (abrir um recolhe o anterior) ou
+  **múltiplo** (mantém abertos até recolher manualmente); grupo da página
+  atual abre por padrão e recolher manual é respeitado/persistido.
+  Alto-relevo opcional de menus e títulos, salto para a frente no hover
+  (respeita redução de movimento), arredondamento ajustável, fonte e tamanho
+  dos menus/títulos, cores próprias dos títulos de grupo e **efeito Glass**
+  opcional com intensidade (blur/saturação/brilho de borda) — tudo com
+  controles na seção da sidebar, prévia por setor e contraste AA.
+  Ícones Lucide uniformes (20px, traço 1,8) em todos os itens.
