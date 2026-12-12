@@ -11,7 +11,7 @@ import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
 import { resolverEstadoComercial, copyComercial } from '../utils/commercialAccountState';
 import api from '../api';
-import { LogOut, User as UserIcon, ChevronDown, UserCog, AlertTriangle, FileSignature } from 'lucide-react';
+import { LogOut, ChevronDown, UserCog, AlertTriangle, FileSignature } from 'lucide-react';
 
 function formatarDataTrial(valor?: string | null) {
   if (!valor) return null;
@@ -41,6 +41,8 @@ export const Layout: React.FC = () => {
   } = useContratacaoStatus({ enabled: podeContratacao });
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const avatarBotaoRef = useRef<HTMLButtonElement>(null);
+  const iniciais = (user?.nome || 'Usuário').trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || 'U';
   const dataTrial = formatarDataTrial(trialEndsAt);
   const [acaoContratacao, setAcaoContratacao] = useState(false);
 
@@ -108,9 +110,17 @@ export const Layout: React.FC = () => {
         setIsDropdownOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsDropdownOpen(false);
+        avatarBotaoRef.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
     };
   }, []);
 
@@ -132,44 +142,66 @@ export const Layout: React.FC = () => {
           <div className="flex items-center gap-3 ml-auto">
             <NotificacoesDropdown />
             <div className="relative" ref={dropdownRef}>
-            <button 
+            <button
+              ref={avatarBotaoRef}
+              type="button"
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center space-x-3 hover:bg-gray-50 p-2 rounded-lg transition-colors border border-transparent hover:border-gray-200"
+              aria-haspopup="menu"
+              aria-expanded={isDropdownOpen}
+              aria-label={`Menu do usuário: ${user?.nome || 'Usuário'}`}
+              className="avatar-header-botao flex min-h-11 items-center gap-2.5 rounded-full px-1.5 py-1"
             >
-              <div className="bg-blue-100 text-blue-600 rounded-full overflow-hidden w-9 h-9 flex items-center justify-center border border-blue-200">
+              <span
+                className="avatar-header-foto grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-extrabold"
+                style={{ background: 'var(--tema-botao, #185428)', color: 'var(--tema-botao-texto, #ffffff)' }}
+                aria-hidden="true"
+              >
                 {user?.fotoUrl ? (
-                  <img src={user.fotoUrl} alt="Perfil" className="w-full h-full object-cover" />
-                ) : (
-                  <UserIcon size={18} />
-                )}
-              </div>
-              <span className="text-sm font-medium text-gray-700">
+                  <img src={user.fotoUrl} alt="" className="h-full w-full object-cover" />
+                ) : iniciais}
+              </span>
+              <span className="avatar-header-nome hidden max-w-40 truncate text-sm font-semibold min-[480px]:block" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>
                 {user?.nome || 'Usuário'}
               </span>
-              <ChevronDown size={16} className={`text-gray-500 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} style={{ color: 'var(--tema-texto-suave, #57503f)' }} />
             </button>
 
-            {/* Menu Dropdown */}
+            {/* Menu do usuário */}
             {isDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-20 animate-fade-in-down">
-                <div className="px-4 py-2 border-b border-gray-100">
-                  <p className="text-xs text-gray-500">Logado como</p>
-                  <p className="text-sm font-medium text-gray-900 truncate" title={user?.email || ''}>
-                    {user?.email}
-                  </p>
+              <div
+                role="menu"
+                aria-label="Menu do usuário"
+                className="absolute right-0 z-30 mt-2 w-64 max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border p-1.5 shadow-xl animate-fade-in-down"
+                style={{ background: 'var(--tema-card, #ffffff)', borderColor: 'var(--tema-card-borda, #ddd6c6)' }}
+              >
+                <div className="flex items-center gap-3 px-3 py-2.5">
+                  <span className="avatar-header-foto grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full text-sm font-extrabold"
+                    style={{ background: 'var(--tema-botao, #185428)', color: 'var(--tema-botao-texto, #ffffff)' }} aria-hidden="true">
+                    {user?.fotoUrl ? <img src={user.fotoUrl} alt="" className="h-full w-full object-cover" /> : iniciais}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold" style={{ color: 'var(--tema-texto-titulo, #1c2b22)' }}>{user?.nome || 'Usuário'}</span>
+                    <span className="block truncate text-xs" style={{ color: 'var(--tema-texto-suave, #57503f)' }} title={user?.email || ''}>{user?.email}</span>
+                  </span>
                 </div>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--tema-borda, #ddd6c6)' }} />
                 <button
+                  type="button" role="menuitem"
                   onClick={() => { setIsDropdownOpen(false); navigate('/configuracoes?aba=perfil'); }}
-                  className="flex items-center space-x-2 w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors"
+                  style={{ color: 'var(--tema-texto, #1c2b22)' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--tema-sidebar-hover, #f4f8f4)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                 >
-                  <UserCog size={16} />
-                  <span>Editar Perfil</span>
+                  <UserCog size={17} aria-hidden="true" />
+                  <span>Editar perfil</span>
                 </button>
                 <button
+                  type="button" role="menuitem"
                   onClick={handleLogout}
-                  className="flex items-center space-x-2 w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 transition-colors"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
                 >
-                  <LogOut size={16} />
+                  <LogOut size={17} aria-hidden="true" />
                   <span>Sair do sistema</span>
                 </button>
               </div>
