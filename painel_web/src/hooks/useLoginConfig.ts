@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api';
+import { detectarDispositivo, type Dispositivo } from '../theme/interfaceTheme';
 
 export interface LoginConfig {
   loginLogo: string | null;
@@ -30,6 +31,45 @@ export interface LoginConfig {
   loginUsarTema: boolean;
   cardOffsetX: number;
   cardOffsetY: number;
+  // Configurações independentes por aparelho: o Computador é a base (campos
+  // acima); Tablet/Celular guardam só as diferenças. O que não foi mexido no
+  // aparelho menor é herdado da base. Imagens (logo/fundo) são globais — por
+  // aparelho mudam escala/posição, não o arquivo.
+  loginDispositivos: LoginDispositivos;
+}
+
+export type CampoLoginDispositivo = Exclude<keyof LoginConfig, 'loginDispositivos' | 'loginLogo' | 'loginBg' | 'whatsappSuporte'>;
+export type LoginDispositivos = Partial<Record<'tablet' | 'celular', Partial<Pick<LoginConfig, CampoLoginDispositivo>>>>;
+
+export const CAMPOS_LOGIN_DISPOSITIVO: CampoLoginDispositivo[] = [
+  'loginLogoScale', 'loginLogoY', 'loginLogoX', 'loginBgScale', 'loginBgY',
+  'loginTemplate', 'footerText', 'contactPhone', 'contactEmail', 'footerColor',
+  'footerOpacity', 'footerFontSize', 'footerBold', 'footerFontFamily', 'footerWidth',
+  'footerHeight', 'inputBgColor', 'inputBorderColor', 'cardOpacity',
+  'loginTitulo', 'loginSubtitulo', 'loginUsarTema', 'cardOffsetX', 'cardOffsetY',
+];
+
+/** Só diferenças válidas (campos conhecidos, tipos primitivos). */
+export function normalizarLoginDispositivos(bruto: unknown): LoginDispositivos {
+  const saida: LoginDispositivos = {};
+  if (!bruto || typeof bruto !== 'object') return saida;
+  for (const aparelho of ['tablet', 'celular'] as const) {
+    const dif = (bruto as Record<string, unknown>)[aparelho];
+    if (!dif || typeof dif !== 'object') continue;
+    const parcial: Record<string, unknown> = {};
+    for (const campo of CAMPOS_LOGIN_DISPOSITIVO) {
+      const valor = (dif as Record<string, unknown>)[campo];
+      if (['string', 'number', 'boolean'].includes(typeof valor)) parcial[campo] = valor;
+    }
+    if (Object.keys(parcial).length > 0) saida[aparelho] = parcial as LoginDispositivos[typeof aparelho];
+  }
+  return saida;
+}
+
+/** Config que vale num aparelho: base do Computador + diferenças dele. */
+export function configLoginEfetiva<T extends LoginConfig>(config: T, dispositivo: Dispositivo): T {
+  if (dispositivo === 'desktop') return config;
+  return { ...config, ...(config.loginDispositivos?.[dispositivo] ?? {}) };
 }
 
 // Prefixo padronizado — matopibalog_
@@ -73,7 +113,15 @@ function migrateKeys() {
   localStorage.setItem('matopibalog_migrated', 'true');
 }
 
-export function readFromLS(): LoginConfig {
+function lerDispositivosLS(): LoginDispositivos {
+  try {
+    const bruto = localStorage.getItem(`${PREFIX}login_dispositivos`);
+    return bruto ? normalizarLoginDispositivos(JSON.parse(bruto)) : {};
+  } catch { return {}; }
+}
+
+/** Base do Computador + diferenças salvas (sem aplicar o aparelho atual). */
+export function readBaseFromLS(): LoginConfig {
   migrateKeys();
   return {
     loginLogo: localStorage.getItem(`${PREFIX}login_logo`) || null,
@@ -104,7 +152,13 @@ export function readFromLS(): LoginConfig {
     loginUsarTema: localStorage.getItem(`${PREFIX}login_usar_tema`) !== 'false',
     cardOffsetX: Number(localStorage.getItem(`${PREFIX}card_offset_x`)) || 0,
     cardOffsetY: Number(localStorage.getItem(`${PREFIX}card_offset_y`)) || 0,
+    loginDispositivos: lerDispositivosLS(),
   };
+}
+
+/** Config efetiva do aparelho atual (o que a tela de login mostra). */
+export function readFromLS(dispositivo: Dispositivo = detectarDispositivo()): LoginConfig {
+  return configLoginEfetiva(readBaseFromLS(), dispositivo);
 }
 
 export function writeToLS(data: Record<string, unknown>) {
@@ -143,6 +197,10 @@ export function writeToLS(data: Record<string, unknown>) {
       localStorage.setItem(lsKey, String(data[key]));
     }
   }
+  if (data.loginDispositivos !== undefined && data.loginDispositivos !== null) {
+    localStorage.setItem(`${PREFIX}login_dispositivos`,
+      JSON.stringify(normalizarLoginDispositivos(data.loginDispositivos)));
+  }
   if (data.company) localStorage.setItem(`${PREFIX}company`, JSON.stringify(data.company));
   if (data.printers) localStorage.setItem(`${PREFIX}printers`, JSON.stringify(data.printers));
 
@@ -174,6 +232,17 @@ export function useLoginConfig(): LoginConfigResult {
     const handleChange = () => setConfig(readFromLS());
     window.addEventListener('matopibalog:config-changed', handleChange);
     return () => window.removeEventListener('matopibalog:config-changed', handleChange);
+  }, []);
+
+  // Cruzar a faixa de aparelho troca a config efetiva do login.
+  useEffect(() => {
+    let atual = detectarDispositivo();
+    const aoRedimensionar = () => {
+      const proximo = detectarDispositivo();
+      if (proximo !== atual) { atual = proximo; setConfig(readFromLS(proximo)); }
+    };
+    window.addEventListener('resize', aoRedimensionar);
+    return () => window.removeEventListener('resize', aoRedimensionar);
   }, []);
 
   // Reage a mudanças em outras abas (evento nativo do browser)

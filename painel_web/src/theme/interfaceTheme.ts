@@ -36,6 +36,18 @@ export interface TemaInterface {
   sidebarHoverTexto: string;
   sidebarBorda: string;
   sidebarLargura: number; // px, aberta (recolhida continua 72)
+  // Títulos de grupo e comportamento dos submenus (2026-12-11)
+  sidebarTituloTexto: string;
+  sidebarTituloFundo: string;
+  sidebarSubmenus: 'sempre' | 'expansivel'; // itens ocultos até abrir o título
+  sidebarSubmenuModo: 'unico' | 'multiplo'; // abrir um recolhe o anterior ou mantém
+  sidebarAltoRelevo: boolean; // menus e títulos em alto-relevo
+  sidebarHoverSalto: boolean; // item salta para a frente ao passar o mouse
+  sidebarRaio: number; // px, arredondamento de itens e títulos
+  sidebarFonte: string; // família da fonte de menus e títulos
+  sidebarFonteTamanho: number; // px
+  sidebarVidro: boolean; // efeito Glass: vidro fosco com blur e brilho
+  sidebarVidroIntensidade: number; // 0-100: blur, saturação e brilho da borda
   // Cards (seção separada)
   cardBorda: string;
   cardBordaEspessura: number; // px
@@ -50,9 +62,19 @@ export interface TemaInterface {
   campoRaio: number; // px
 }
 
-export type CampoCorTema = Exclude<keyof TemaInterface, 'nome' | CampoNumeroTema>;
-export type CampoNumeroTema = 'sidebarTransparencia' | 'sidebarLargura' | 'cardBordaEspessura' | 'cardRaio' | 'campoBordaEspessura' | 'campoRaio';
-export type CampoTema = CampoCorTema | CampoNumeroTema;
+export type CampoNumeroTema = 'sidebarTransparencia' | 'sidebarLargura' | 'sidebarRaio' | 'sidebarFonteTamanho' | 'sidebarVidroIntensidade' | 'cardBordaEspessura' | 'cardRaio' | 'campoBordaEspessura' | 'campoRaio';
+export type CampoOpcaoTema = 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte';
+export type CampoInterruptorTema = 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro';
+export type CampoCorTema = Exclude<keyof TemaInterface, 'nome' | CampoNumeroTema | CampoOpcaoTema | CampoInterruptorTema>;
+export type CampoTema = CampoCorTema | CampoNumeroTema | CampoOpcaoTema | CampoInterruptorTema;
+
+export const FONTES_SIDEBAR = [
+  { id: 'sistema', rotulo: 'Fonte do sistema', familia: 'inherit' },
+  { id: 'moderna', rotulo: 'Moderna (Segoe UI)', familia: "'Segoe UI', system-ui, sans-serif" },
+  { id: 'classica', rotulo: 'Clássica (Georgia)', familia: "Georgia, 'Times New Roman', serif" },
+  { id: 'redonda', rotulo: 'Redonda (Trebuchet)', familia: "'Trebuchet MS', Verdana, sans-serif" },
+  { id: 'tecnica', rotulo: 'Técnica (Consolas)', familia: "Consolas, 'Courier New', monospace" },
+] as const;
 
 export interface DefinicaoCampo {
   campo: CampoCorTema;
@@ -71,6 +93,8 @@ export const CAMPOS_TEMA: DefinicaoCampo[] = [
   { campo: 'sidebarHover', rotulo: 'Fundo ao passar o mouse', ajuda: 'Fundo do item sob o cursor/toque', secao: 'sidebar' },
   { campo: 'sidebarHoverTexto', rotulo: 'Fonte ao passar o mouse', ajuda: 'Letra do item sob o cursor/toque', secao: 'sidebar' },
   { campo: 'sidebarBorda', rotulo: 'Borda da sidebar', ajuda: 'Contorno do menu lateral', secao: 'sidebar' },
+  { campo: 'sidebarTituloTexto', rotulo: 'Fonte dos títulos de grupo', ajuda: 'Letra dos títulos que agrupam os menus', secao: 'sidebar' },
+  { campo: 'sidebarTituloFundo', rotulo: 'Fundo dos títulos de grupo', ajuda: 'Campo atrás de cada título de grupo', secao: 'sidebar' },
   // Tela e superfícies
   { campo: 'fundo', rotulo: 'Fundo da tela', ajuda: 'Área atrás dos cards, por completo', secao: 'tela' },
   { campo: 'menu', rotulo: 'Cabeçalho superior', ajuda: 'Barra do topo da tela', secao: 'tela' },
@@ -119,6 +143,17 @@ export function completarTema(base: BaseTema): TemaInterface {
     sidebarHoverTexto: base.texto,
     sidebarBorda: base.borda,
     sidebarLargura: 232,
+    sidebarTituloTexto: base.textoSuave,
+    sidebarTituloFundo: misturarCores(base.menu, base.card, 55),
+    sidebarSubmenus: 'sempre',
+    sidebarSubmenuModo: 'unico',
+    sidebarAltoRelevo: false,
+    sidebarHoverSalto: false,
+    sidebarRaio: 24, // >=22 já é pílula na altura do item
+    sidebarFonte: 'sistema',
+    sidebarFonteTamanho: 14,
+    sidebarVidro: true,
+    sidebarVidroIntensidade: 55,
     cardBorda: base.borda,
     cardBordaEspessura: 1,
     cardRaio: 22,
@@ -189,23 +224,143 @@ export function normalizarTema(bruto: unknown): TemaInterface | null {
   base.cardRaio = numeroLimitado(o.cardRaio, 0, 36, base.cardRaio);
   base.campoBordaEspessura = numeroLimitado(o.campoBordaEspessura, 0, 4, base.campoBordaEspessura);
   base.campoRaio = numeroLimitado(o.campoRaio, 0, 28, base.campoRaio);
+  base.sidebarRaio = numeroLimitado(o.sidebarRaio, 0, 40, base.sidebarRaio);
+  base.sidebarFonteTamanho = numeroLimitado(o.sidebarFonteTamanho, 12, 17, base.sidebarFonteTamanho);
+  if (o.sidebarSubmenus === 'expansivel' || o.sidebarSubmenus === 'sempre') base.sidebarSubmenus = o.sidebarSubmenus;
+  if (o.sidebarSubmenuModo === 'multiplo' || o.sidebarSubmenuModo === 'unico') base.sidebarSubmenuModo = o.sidebarSubmenuModo;
+  if (typeof o.sidebarAltoRelevo === 'boolean') base.sidebarAltoRelevo = o.sidebarAltoRelevo;
+  if (typeof o.sidebarHoverSalto === 'boolean') base.sidebarHoverSalto = o.sidebarHoverSalto;
+  if (typeof o.sidebarVidro === 'boolean') base.sidebarVidro = o.sidebarVidro;
+  base.sidebarVidroIntensidade = numeroLimitado(o.sidebarVidroIntensidade, 0, 100, base.sidebarVidroIntensidade);
+  if (FONTES_SIDEBAR.some((f) => f.id === o.sidebarFonte)) base.sidebarFonte = o.sidebarFonte as string;
   return base;
 }
 
-export function carregarTema(): TemaInterface {
+// ── Configurações independentes por aparelho (2026-12-11) ───────────────────
+// O Computador é a base (tema completo). Tablet e Celular guardam só as
+// DIFERENÇAS em relação ao Computador: o que não foi mexido no aparelho menor
+// é herdado da base — mudar a base depois reflete nos aparelhos que herdam.
+// Restaurar um aparelho menor apaga as diferenças dele (volta a herdar);
+// restaurar o Computador volta a base ao padrão sem apagar as diferenças.
+// Temas salvos antigos (v1–v3, tema único) viram a base do Computador.
+export type Dispositivo = 'desktop' | 'tablet' | 'celular';
+
+export const DISPOSITIVOS: { id: Dispositivo; rotulo: string; faixa: string }[] = [
+  { id: 'desktop', rotulo: 'Computador', faixa: 'telas a partir de 1200px' },
+  { id: 'tablet', rotulo: 'Tablet', faixa: 'telas de 768px a 1199px' },
+  { id: 'celular', rotulo: 'Celular', faixa: 'telas até 767px' },
+];
+
+export function detectarDispositivo(largura: number = typeof window !== 'undefined' ? window.innerWidth : 1280): Dispositivo {
+  if (largura < 768) return 'celular';
+  if (largura < 1200) return 'tablet';
+  return 'desktop';
+}
+
+export interface TemasPorDispositivo {
+  desktop: TemaInterface;
+  tablet?: Partial<TemaInterface>;
+  celular?: Partial<TemaInterface>;
+}
+
+const CAMPOS_NUMERO: [CampoNumeroTema, number, number][] = [
+  ['sidebarTransparencia', 0, 90], ['sidebarLargura', 200, 300],
+  ['sidebarRaio', 0, 40], ['sidebarFonteTamanho', 12, 17], ['sidebarVidroIntensidade', 0, 100],
+  ['cardBordaEspessura', 0, 4], ['cardRaio', 0, 36],
+  ['campoBordaEspessura', 0, 4], ['campoRaio', 0, 28],
+];
+
+/** Só campos válidos do tema (diferenças de um aparelho menor). */
+export function normalizarTemaParcial(bruto: unknown): Partial<TemaInterface> | undefined {
+  if (!bruto || typeof bruto !== 'object') return undefined;
+  const o = bruto as Record<string, unknown>;
+  const parcial: Partial<TemaInterface> = {};
+  if (typeof o.nome === 'string' && o.nome.trim()) parcial.nome = o.nome.trim().slice(0, 60);
+  for (const { campo } of CAMPOS_TEMA) {
+    if (corValida(o[campo])) parcial[campo] = (o[campo] as string).toLowerCase();
+  }
+  for (const [campo, min, max] of CAMPOS_NUMERO) {
+    if (o[campo] !== undefined && Number.isFinite(Number(o[campo]))) {
+      parcial[campo] = numeroLimitado(o[campo], min, max, 0);
+    }
+  }
+  if (o.sidebarSubmenus === 'expansivel' || o.sidebarSubmenus === 'sempre') parcial.sidebarSubmenus = o.sidebarSubmenus;
+  if (o.sidebarSubmenuModo === 'multiplo' || o.sidebarSubmenuModo === 'unico') parcial.sidebarSubmenuModo = o.sidebarSubmenuModo;
+  if (typeof o.sidebarAltoRelevo === 'boolean') parcial.sidebarAltoRelevo = o.sidebarAltoRelevo;
+  if (typeof o.sidebarHoverSalto === 'boolean') parcial.sidebarHoverSalto = o.sidebarHoverSalto;
+  if (typeof o.sidebarVidro === 'boolean') parcial.sidebarVidro = o.sidebarVidro;
+  if (FONTES_SIDEBAR.some((f) => f.id === o.sidebarFonte)) parcial.sidebarFonte = o.sidebarFonte as string;
+  return Object.keys(parcial).length > 0 ? parcial : undefined;
+}
+
+export function normalizarTemas(bruto: unknown): TemasPorDispositivo | null {
+  if (!bruto || typeof bruto !== 'object') return null;
+  const o = bruto as Record<string, unknown>;
+  // v4: { desktop, tablet?, celular? } · v1–v3: tema único = base Computador.
+  const desktop = normalizarTema(o.desktop ?? bruto);
+  if (!desktop) return null;
+  const temas: TemasPorDispositivo = { desktop };
+  const tablet = normalizarTemaParcial(o.tablet);
+  const celular = normalizarTemaParcial(o.celular);
+  if (tablet) temas.tablet = tablet;
+  if (celular) temas.celular = celular;
+  return temas;
+}
+
+export function carregarTemas(): TemasPorDispositivo {
   try {
     const salvo = localStorage.getItem(CHAVE_TEMA);
-    if (salvo) return normalizarTema(JSON.parse(salvo)) ?? TEMA_PADRAO;
+    if (salvo) return normalizarTemas(JSON.parse(salvo)) ?? { desktop: TEMA_PADRAO };
   } catch { /* armazenamento indisponível: padrão */ }
-  return TEMA_PADRAO;
+  return { desktop: TEMA_PADRAO };
 }
 
-export function salvarTema(tema: TemaInterface) {
-  try { localStorage.setItem(CHAVE_TEMA, JSON.stringify(tema)); } catch { /* segue aplicado na sessão */ }
+/** Tema que vale num aparelho: base do Computador + diferenças dele. */
+export function temaEfetivo(temas: TemasPorDispositivo, dispositivo: Dispositivo): TemaInterface {
+  if (dispositivo === 'desktop') return temas.desktop;
+  return { ...temas.desktop, ...(temas[dispositivo] ?? {}) };
 }
 
-export function apagarTemaSalvo() {
-  try { localStorage.removeItem(CHAVE_TEMA); } catch { /* noop */ }
+export function carregarTema(dispositivo: Dispositivo = detectarDispositivo()): TemaInterface {
+  return temaEfetivo(carregarTemas(), dispositivo);
+}
+
+export function salvarTemas(temas: TemasPorDispositivo) {
+  try {
+    localStorage.setItem(CHAVE_TEMA, JSON.stringify({ matopibaLogTema: 4, ...temas }));
+  } catch { /* segue aplicado na sessão */ }
+}
+
+/** Diferenças de um tema em relação à base (só o que realmente muda). */
+export function diferencasTema(tema: TemaInterface, base: TemaInterface): Partial<TemaInterface> | undefined {
+  const dif: Partial<TemaInterface> = {};
+  for (const chave of Object.keys(tema) as (keyof TemaInterface)[]) {
+    if (tema[chave] !== base[chave]) (dif as Record<string, unknown>)[chave] = tema[chave];
+  }
+  return Object.keys(dif).length > 0 ? dif : undefined;
+}
+
+export function salvarTema(tema: TemaInterface, dispositivo: Dispositivo = 'desktop') {
+  const temas = carregarTemas();
+  if (dispositivo === 'desktop') temas.desktop = tema;
+  else {
+    const dif = diferencasTema(tema, temas.desktop);
+    if (dif) temas[dispositivo] = dif;
+    else delete temas[dispositivo];
+  }
+  salvarTemas(temas);
+  return temas;
+}
+
+/** Sem aparelho: apaga tudo. Com aparelho: restaura só ele. */
+export function apagarTemaSalvo(dispositivo?: Dispositivo) {
+  try {
+    if (!dispositivo) { localStorage.removeItem(CHAVE_TEMA); return; }
+    const temas = carregarTemas();
+    if (dispositivo === 'desktop') temas.desktop = TEMA_PADRAO;
+    else delete temas[dispositivo];
+    salvarTemas(temas);
+  } catch { /* noop */ }
 }
 
 const mistura = (cor: string, outra: string, pct: number) =>
@@ -239,6 +394,19 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   s.setProperty('--tema-sidebar-hover-texto', tema.sidebarHoverTexto);
   s.setProperty('--tema-sidebar-borda', tema.sidebarBorda);
   s.setProperty('--tema-sidebar-largura', `${tema.sidebarLargura}px`);
+  s.setProperty('--tema-sidebar-titulo-texto', tema.sidebarTituloTexto);
+  s.setProperty('--tema-sidebar-titulo-fundo', tema.sidebarTituloFundo);
+  s.setProperty('--tema-sidebar-raio', `${tema.sidebarRaio}px`);
+  s.setProperty('--tema-sidebar-fonte', FONTES_SIDEBAR.find((f) => f.id === tema.sidebarFonte)?.familia ?? 'inherit');
+  s.setProperty('--tema-sidebar-fonte-tamanho', `${tema.sidebarFonteTamanho}px`);
+  raiz.dataset.sidebarAltoRelevo = tema.sidebarAltoRelevo ? '1' : '0';
+  raiz.dataset.sidebarHoverSalto = tema.sidebarHoverSalto ? '1' : '0';
+  // Glass: intensidade escala blur (0-28px), saturação e brilho da borda.
+  const vidro = tema.sidebarVidro ? tema.sidebarVidroIntensidade : 0;
+  s.setProperty('--tema-sidebar-vidro-blur', `${Math.round(vidro * 0.28)}px`);
+  s.setProperty('--tema-sidebar-vidro-saturacao', String(1 + vidro / 200));
+  s.setProperty('--tema-sidebar-vidro-brilho', String(vidro / 100));
+  raiz.dataset.sidebarVidro = tema.sidebarVidro ? '1' : '0';
   s.setProperty('--tema-card-borda', tema.cardBorda);
   s.setProperty('--tema-card-borda-espessura', `${tema.cardBordaEspessura}px`);
   s.setProperty('--tema-card-raio', `${tema.cardRaio}px`);
@@ -274,11 +442,23 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   s.setProperty('--vidro-borda', mistura(tema.borda, 'transparent', 80));
   s.setProperty('--linha-verde', mistura(tema.acento, 'transparent', 16));
   raiz.dataset.temaInterface = tema.nome;
+  // Sidebar (comportamento dos submenus) reage ao vivo, inclusive no rascunho.
+  try { window.dispatchEvent(new CustomEvent('matopibalog:tema-aplicado', { detail: tema })); } catch { /* noop */ }
 }
 
 export function iniciarTemaInterface() {
   if (typeof document === 'undefined') return;
   aplicarTema(carregarTema());
+  // Cruzar a faixa de aparelho (girar/redimensionar) troca o tema efetivo.
+  // Na página de edição o rascunho manda: ela marca data-editando-tema.
+  let atual = detectarDispositivo();
+  window.addEventListener('resize', () => {
+    const proximo = detectarDispositivo();
+    if (proximo === atual) return;
+    atual = proximo;
+    if (document.documentElement.dataset.editandoTema) return;
+    aplicarTema(carregarTema(proximo));
+  });
 }
 
 // ── Conversões precisas HEX ⇄ RGB ⇄ HSL ────────────────────────────────────
@@ -411,6 +591,16 @@ export function exportarTema(tema: TemaInterface): string {
   return JSON.stringify({ matopibaLogTema: 3, ...tema }, null, 2);
 }
 
+/** Exporta os três aparelhos juntos (v4). */
+export function exportarTemas(temas: TemasPorDispositivo): string {
+  return JSON.stringify({ matopibaLogTema: 4, ...temas }, null, 2);
+}
+
 export function importarTema(texto: string): TemaInterface | null {
   try { return normalizarTema(JSON.parse(texto)); } catch { return null; }
+}
+
+/** Importa v4 (três aparelhos) ou v1–v3 (tema único vira base Computador). */
+export function importarTemas(texto: string): TemasPorDispositivo | null {
+  try { return normalizarTemas(JSON.parse(texto)); } catch { return null; }
 }

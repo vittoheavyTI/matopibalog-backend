@@ -3,6 +3,8 @@ import {
   TEMAS_PRONTOS, TEMA_PADRAO, aplicarTema, avisosContraste, carregarTema,
   exportarTema, hexParaHsl, hexParaRgb, hslParaHex, importarTema, misturarCores,
   misturarCoresHsl, normalizarTema, razaoContraste, rgbParaHex, salvarTema,
+  apagarTemaSalvo, carregarTemas, detectarDispositivo, exportarTemas, importarTemas,
+  temaEfetivo, CHAVE_TEMA,
 } from './interfaceTheme';
 
 describe('tema personalizável da interface', () => {
@@ -67,5 +69,77 @@ describe('tema personalizável da interface', () => {
     expect(misturarCores('#185428', '#ffffff', 100)).toBe('#185428');
     expect(razaoContraste('#000000', '#ffffff')).toBeCloseTo(21, 0);
     expect(razaoContraste('#ffffff', '#ffffff')).toBe(1);
+  });
+
+  it('detecta o aparelho pela largura', () => {
+    expect(detectarDispositivo(390)).toBe('celular');
+    expect(detectarDispositivo(767)).toBe('celular');
+    expect(detectarDispositivo(834)).toBe('tablet');
+    expect(detectarDispositivo(1199)).toBe('tablet');
+    expect(detectarDispositivo(1280)).toBe('desktop');
+  });
+
+  it('tablet/celular guardam só diferenças e herdam o resto do Computador', () => {
+    salvarTema({ ...TEMA_PADRAO, fundo: '#101010' }, 'desktop');
+    salvarTema({ ...TEMA_PADRAO, fundo: '#101010', botao: '#ff0000', sidebarLargura: 260 }, 'celular');
+    const temas = carregarTemas();
+    // Só as diferenças ficam gravadas no celular.
+    expect(temas.celular).toEqual({ botao: '#ff0000', sidebarLargura: 260 });
+    expect(temas.tablet).toBeUndefined();
+    // Efetivo: diferença própria + herança da base.
+    expect(carregarTema('celular').botao).toBe('#ff0000');
+    expect(carregarTema('celular').fundo).toBe('#101010');
+    expect(carregarTema('tablet').fundo).toBe('#101010');
+    // Mudar a base depois reflete no que o celular herda, sem apagar a diferença.
+    salvarTema({ ...TEMA_PADRAO, fundo: '#202020' }, 'desktop');
+    expect(carregarTema('celular').fundo).toBe('#202020');
+    expect(carregarTema('celular').botao).toBe('#ff0000');
+    // Voltar ao valor da base apaga a diferença.
+    salvarTema({ ...carregarTema('celular'), botao: TEMA_PADRAO.botao, sidebarLargura: TEMA_PADRAO.sidebarLargura }, 'celular');
+    expect(carregarTemas().celular).toBeUndefined();
+  });
+
+  it('restaurar é por aparelho e tema antigo vira base do Computador', () => {
+    localStorage.setItem(CHAVE_TEMA, JSON.stringify(TEMAS_PRONTOS[2])); // v3 único
+    expect(carregarTema('desktop').nome).toBe(TEMAS_PRONTOS[2].nome);
+    expect(carregarTema('celular').nome).toBe(TEMAS_PRONTOS[2].nome);
+    salvarTema({ ...TEMAS_PRONTOS[2], botao: '#ff0000' }, 'tablet');
+    apagarTemaSalvo('tablet'); // volta a herdar
+    expect(carregarTemas().tablet).toBeUndefined();
+    expect(carregarTema('desktop').nome).toBe(TEMAS_PRONTOS[2].nome);
+    apagarTemaSalvo('desktop'); // base ao padrão, diferenças ficam
+    expect(carregarTema('desktop').nome).toBe(TEMA_PADRAO.nome);
+  });
+
+  it('exporta/importa os três aparelhos e aceita arquivo antigo', () => {
+    salvarTema({ ...TEMA_PADRAO, botao: '#ff0000' }, 'celular');
+    const temas = importarTemas(exportarTemas(carregarTemas()));
+    expect(temas && temaEfetivo(temas, 'celular').botao).toBe('#ff0000');
+    expect(importarTemas(exportarTema(TEMAS_PRONTOS[1]))?.desktop.nome).toBe(TEMAS_PRONTOS[1].nome);
+  });
+
+  it('sidebar: submenus, alto-relevo, salto, raio, fonte e Glass normalizam e aplicam', () => {
+    const tema = normalizarTema({
+      ...TEMA_PADRAO,
+      sidebarSubmenus: 'expansivel', sidebarSubmenuModo: 'multiplo',
+      sidebarAltoRelevo: true, sidebarHoverSalto: true, sidebarRaio: 8,
+      sidebarFonte: 'classica', sidebarFonteTamanho: 16,
+      sidebarVidro: true, sidebarVidroIntensidade: 80,
+      sidebarTituloTexto: '#123456', sidebarTituloFundo: '#abcdef',
+    })!;
+    expect(tema.sidebarSubmenus).toBe('expansivel');
+    expect(tema.sidebarSubmenuModo).toBe('multiplo');
+    aplicarTema(tema);
+    const raiz = document.documentElement;
+    expect(raiz.dataset.sidebarAltoRelevo).toBe('1');
+    expect(raiz.dataset.sidebarHoverSalto).toBe('1');
+    expect(raiz.dataset.sidebarVidro).toBe('1');
+    expect(raiz.style.getPropertyValue('--tema-sidebar-raio')).toBe('8px');
+    expect(raiz.style.getPropertyValue('--tema-sidebar-fonte')).toContain('Georgia');
+    expect(raiz.style.getPropertyValue('--tema-sidebar-vidro-blur')).toBe('22px');
+    // Valores inválidos caem no padrão, sem quebrar tema salvo antigo.
+    const antigo = normalizarTema({ ...TEMA_PADRAO, sidebarSubmenus: 'x', sidebarFonte: 'y' })!;
+    expect(antigo.sidebarSubmenus).toBe('sempre');
+    expect(antigo.sidebarFonte).toBe('sistema');
   });
 });

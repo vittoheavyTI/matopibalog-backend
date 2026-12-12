@@ -1,16 +1,31 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Route as RouteIcon } from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Route as RouteIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 import api from '../api';
+import { carregarTema, type TemaInterface } from '../theme/interfaceTheme';
 
 const readLocalStorage = (key: string) => (typeof window !== 'undefined' ? localStorage.getItem(key) : null);
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  // Comportamento dos submenus vem do tema (Edição da Interface), ao vivo.
+  const [tema, setTema] = useState<TemaInterface>(() => carregarTema());
+  const [gruposAbertos, setGruposAbertos] = useState<string[]>(() => {
+    try { return JSON.parse(readLocalStorage('matopibalog_sidebar_grupos_abertos') || '[]'); } catch { return []; }
+  });
+  const [gruposFechados, setGruposFechados] = useState<string[]>(() => {
+    try { return JSON.parse(readLocalStorage('matopibalog_sidebar_grupos_fechados') || '[]'); } catch { return []; }
+  });
+  useEffect(() => {
+    const aoAplicar = (e: Event) => setTema((e as CustomEvent<TemaInterface>).detail);
+    window.addEventListener('matopibalog:tema-aplicado', aoAplicar);
+    return () => window.removeEventListener('matopibalog:tema-aplicado', aoAplicar);
+  }, []);
   const [collapsed, setCollapsed] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 || readLocalStorage('matopibalog_sidebar_recolhida') === '1' : false));
   const [isNarrow, setIsNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [logoBase64, setLogoBase64] = useState<string | null>(() => readLocalStorage('matopibalog_logo'));
@@ -298,7 +313,7 @@ export const Sidebar: React.FC = () => {
   // Cores da sidebar vêm dos tokens próprios (--tema-sidebar-*), editáveis
   // na seção separada da Edição da Interface.
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `sidebar-link-matopiba flex min-h-11 items-center gap-3 rounded-full text-sm font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_6px_18px_rgba(24,84,40,0.12)]' : ''}`;
+    `sidebar-link-matopiba flex min-h-11 items-center gap-3 font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_6px_18px_rgba(24,84,40,0.12)]' : ''}`;
 
   return (
     <>
@@ -314,9 +329,9 @@ export const Sidebar: React.FC = () => {
           borderRadius: 34,
           border: '1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)))',
           backgroundColor: 'var(--tema-sidebar-fundo, var(--tema-menu, #eef5ee))',
-          boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,0.8)',
-          backdropFilter: 'blur(18px) saturate(1.15)',
-          WebkitBackdropFilter: 'blur(18px) saturate(1.15)',
+          boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,calc(0.35 + var(--tema-sidebar-vidro-brilho, 0.55) * 0.6)), inset 0 0 0 1px rgba(255,255,255,calc(var(--tema-sidebar-vidro-brilho, 0.55) * 0.35))',
+          backdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',
+          WebkitBackdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',
           color: 'var(--tema-sidebar-texto, var(--tema-texto, #1c2b22))',
           width: compact ? 72 : 'var(--tema-sidebar-largura, 232px)',
           transition: 'width 0.3s ease',
@@ -392,18 +407,60 @@ export const Sidebar: React.FC = () => {
             scrollbarColor: user?.is_super_admin ? 'rgba(24,84,40,0.25) transparent' : undefined,
           }}
         >
-          <nav className="space-y-3">
-            {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => (
+          <nav className="space-y-3" style={{ fontFamily: 'var(--tema-sidebar-fonte, inherit)', fontSize: 'var(--tema-sidebar-fonte-tamanho, 14px)' }}>
+            {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => {
+              const expansivel = !compact && tema.sidebarSubmenus === 'expansivel';
+              const grupoAtivo = grupo.itens.some((i) => location.pathname === i.to || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`)));
+              const aberto = !expansivel || (!gruposFechados.includes(grupo.titulo)
+                && (gruposAbertos.includes(grupo.titulo)
+                  || (grupoAtivo && (tema.sidebarSubmenuModo === 'multiplo' || gruposAbertos.length === 0))));
+              const alternarGrupo = () => {
+                if (aberto) {
+                  // Recolher manual vale mesmo no grupo da página atual.
+                  const fechados = [...new Set([...gruposFechados, grupo.titulo])];
+                  setGruposFechados(fechados);
+                  const abertos = gruposAbertos.filter((t) => t !== grupo.titulo);
+                  setGruposAbertos(abertos);
+                  try {
+                    localStorage.setItem('matopibalog_sidebar_grupos_fechados', JSON.stringify(fechados));
+                    localStorage.setItem('matopibalog_sidebar_grupos_abertos', JSON.stringify(abertos));
+                  } catch { /* noop */ }
+                } else {
+                  const fechados = gruposFechados.filter((t) => t !== grupo.titulo);
+                  setGruposFechados(fechados);
+                  // Único: abrir um recolhe o anterior. Múltiplo: mantém até recolher manualmente.
+                  const abertos = tema.sidebarSubmenuModo === 'unico' ? [grupo.titulo] : [...new Set([...gruposAbertos, grupo.titulo])];
+                  setGruposAbertos(abertos);
+                  try {
+                    localStorage.setItem('matopibalog_sidebar_grupos_fechados', JSON.stringify(fechados));
+                    localStorage.setItem('matopibalog_sidebar_grupos_abertos', JSON.stringify(abertos));
+                  } catch { /* noop */ }
+                }
+              };
+              return (
               <div key={grupo.titulo} className="space-y-1">
-                {!compact && (
-                  <p className="select-none px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: 'var(--tema-sidebar-texto-suave, #57503f)' }}>{grupo.titulo}</p>
-                )}
-                {grupo.itens.map((item) => (
+                {!compact && (expansivel ? (
+                  <button
+                    type="button"
+                    onClick={alternarGrupo}
+                    aria-expanded={aberto}
+                    aria-label={`${aberto ? 'Recolher' : 'Expandir'} submenu ${grupo.titulo}`}
+                    className="sidebar-titulo-matopiba flex min-h-11 w-full select-none items-center justify-between px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-green-600/60"
+                    style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 24px)' }}
+                  >
+                    {grupo.titulo}
+                    <ChevronDown size={16} aria-hidden="true" style={{ transform: aberto ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s ease' }} />
+                  </button>
+                ) : (
+                  <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 24px)' }}>{grupo.titulo}</p>
+                ))}
+                {aberto && grupo.itens.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     end={item.to === '/' || item.to === '/relatorios'}
                     className={linkClass}
+                    style={{ borderRadius: 'var(--tema-sidebar-raio, 24px)' }}
                     title={compact ? (item.badge ? `${item.label} — ${item.badge}` : item.label) : undefined}
                   >
                     <span className="relative flex-shrink-0">
@@ -423,7 +480,8 @@ export const Sidebar: React.FC = () => {
                   </NavLink>
                 ))}
               </div>
-            ))}
+              );
+            })}
           </nav>
         </div>
 

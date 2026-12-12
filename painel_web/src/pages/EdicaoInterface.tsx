@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, Download, Palette, PanelLeft, Pin, RotateCcw, Save, Truck, Upload,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Monitor, Palette, PanelLeft, Pin, RotateCcw, Save, Smartphone, Tablet, Truck, Upload,
 } from 'lucide-react';
 import {
-  CAMPOS_TEMA, SECOES_TEMA, TEMAS_PRONTOS, TEMA_PADRAO, apagarTemaSalvo, aplicarTema,
-  avisosContraste, carregarTema, corValida, exportarTema, hexParaHsl, hexParaRgb,
-  hslParaHex, importarTema, misturarCores, misturarCoresHsl, rgbParaHex, salvarTema,
-  type CampoCorTema, type CampoNumeroTema, type DefinicaoCampo, type TemaInterface,
+  CAMPOS_TEMA, DISPOSITIVOS, FONTES_SIDEBAR, SECOES_TEMA, TEMAS_PRONTOS, TEMA_PADRAO,
+  apagarTemaSalvo, aplicarTema, avisosContraste, carregarTema, carregarTemas, corValida,
+  detectarDispositivo, exportarTemas, hexParaHsl, hexParaRgb, hslParaHex, importarTemas,
+  misturarCores, misturarCoresHsl, rgbParaHex, salvarTema, temaEfetivo,
+  type CampoCorTema, type CampoNumeroTema, type DefinicaoCampo, type Dispositivo,
+  type TemaInterface, type TemasPorDispositivo,
 } from '../theme/interfaceTheme';
 
 // Página dedicada de edição da interface (via Configurações), v2:
@@ -192,8 +194,31 @@ const ControleNumero: React.FC<ControleNumeroProps> = ({
 );
 
 export const EdicaoInterface: React.FC = () => {
-  const [salvo, setSalvo] = useState<TemaInterface>(() => carregarTema());
-  const [rascunho, setRascunho] = useState<TemaInterface>(salvo);
+  // Configurações independentes por aparelho: Computador é a base; Tablet e
+  // Celular guardam só as diferenças (herdam o resto). Cada aparelho tem o
+  // próprio rascunho, para trocar de aparelho sem perder o que estava mexendo.
+  const [dispositivo, setDispositivo] = useState<Dispositivo>(() => detectarDispositivo());
+  const [temasSalvos, setTemasSalvos] = useState<TemasPorDispositivo>(() => carregarTemas());
+  const [rascunhos, setRascunhos] = useState<Record<Dispositivo, TemaInterface>>(() => {
+    const temas = carregarTemas();
+    return {
+      desktop: temaEfetivo(temas, 'desktop'),
+      tablet: temaEfetivo(temas, 'tablet'),
+      celular: temaEfetivo(temas, 'celular'),
+    };
+  });
+  const rascunho = rascunhos[dispositivo];
+  const salvo = temaEfetivo(temasSalvos, dispositivo);
+  const setRascunho = (valor: TemaInterface | ((t: TemaInterface) => TemaInterface)) => {
+    setRascunhos((atuais) => ({
+      ...atuais,
+      [dispositivo]: typeof valor === 'function'
+        ? (valor as (t: TemaInterface) => TemaInterface)(atuais[dispositivo])
+        : valor,
+    }));
+  };
+  const rotuloDispositivo = DISPOSITIVOS.find((d) => d.id === dispositivo)?.rotulo ?? dispositivo;
+  const personalizado = dispositivo !== 'desktop' && !!temasSalvos[dispositivo];
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [erroImportacao, setErroImportacao] = useState<string | null>(null);
   const arquivoRef = useRef<HTMLInputElement>(null);
@@ -214,7 +239,13 @@ export const EdicaoInterface: React.FC = () => {
   const hslMistura = hexParaHsl(corMisturada);
 
   useEffect(() => { aplicarTema(rascunho); }, [rascunho]);
-  useEffect(() => () => { aplicarTema(carregarTema()); }, []);
+  useEffect(() => {
+    document.documentElement.dataset.editandoTema = '1';
+    return () => {
+      delete document.documentElement.dataset.editandoTema;
+      aplicarTema(carregarTema());
+    };
+  }, []);
 
   const atualizarCor = (campo: CampoCorTema, valor: string) => {
     if (!corValida(valor)) return;
@@ -227,7 +258,17 @@ export const EdicaoInterface: React.FC = () => {
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor }));
   };
 
-  const restaurarCampo = (campo: CampoCorTema | CampoNumeroTema) => {
+  const atualizarOpcao = (campo: 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte', valor: string) => {
+    setMensagem(null);
+    setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor }));
+  };
+
+  const atualizarInterruptor = (campo: 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro', valor: boolean) => {
+    setMensagem(null);
+    setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor }));
+  };
+
+  const restaurarCampo = (campo: CampoCorTema | CampoNumeroTema | 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte' | 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro') => {
     setMensagem(null);
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: TEMA_PADRAO[campo] }));
   };
@@ -242,6 +283,15 @@ export const EdicaoInterface: React.FC = () => {
       if (secao === 'sidebar') {
         proximo.sidebarTransparencia = TEMA_PADRAO.sidebarTransparencia;
         proximo.sidebarLargura = TEMA_PADRAO.sidebarLargura;
+        proximo.sidebarRaio = TEMA_PADRAO.sidebarRaio;
+        proximo.sidebarFonteTamanho = TEMA_PADRAO.sidebarFonteTamanho;
+        proximo.sidebarSubmenus = TEMA_PADRAO.sidebarSubmenus;
+        proximo.sidebarSubmenuModo = TEMA_PADRAO.sidebarSubmenuModo;
+        proximo.sidebarAltoRelevo = TEMA_PADRAO.sidebarAltoRelevo;
+        proximo.sidebarHoverSalto = TEMA_PADRAO.sidebarHoverSalto;
+        proximo.sidebarFonte = TEMA_PADRAO.sidebarFonte;
+        proximo.sidebarVidro = TEMA_PADRAO.sidebarVidro;
+        proximo.sidebarVidroIntensidade = TEMA_PADRAO.sidebarVidroIntensidade;
       }
       if (secao === 'cards') {
         proximo.cardBordaEspessura = TEMA_PADRAO.cardBordaEspessura;
@@ -261,25 +311,33 @@ export const EdicaoInterface: React.FC = () => {
   };
 
   const salvar = () => {
-    salvarTema(rascunho);
-    setSalvo(rascunho);
-    setMensagem(`Tema “${rascunho.nome}” salvo neste navegador.`);
+    const temas = salvarTema(rascunho, dispositivo);
+    setTemasSalvos(temas);
+    setMensagem(dispositivo === 'desktop'
+      ? `Tema “${rascunho.nome}” salvo como base do Computador neste navegador.`
+      : `Tema do ${rotuloDispositivo} salvo neste navegador — só as diferenças para o Computador ficam gravadas.`);
   };
 
   const descartar = () => {
     setRascunho(salvo);
-    setMensagem('Alterações descartadas; tema salvo restaurado.');
+    setMensagem(`Alterações do ${rotuloDispositivo} descartadas; tema salvo restaurado.`);
   };
 
+  // Restaurar padrão é POR APARELHO: no Computador volta a base ao padrão
+  // (diferenças dos menores ficam); em Tablet/Celular apaga as diferenças e
+  // o aparelho volta a herdar tudo do Computador.
   const restaurarPadrao = () => {
-    apagarTemaSalvo();
-    setSalvo(TEMA_PADRAO);
-    setRascunho(TEMA_PADRAO);
-    setMensagem('Tema padrão Clara Matopiba restaurado.');
+    apagarTemaSalvo(dispositivo);
+    const temas = carregarTemas();
+    setTemasSalvos(temas);
+    setRascunho(temaEfetivo(temas, dispositivo));
+    setMensagem(dispositivo === 'desktop'
+      ? 'Computador restaurado ao tema padrão Clara Matopiba.'
+      : `${rotuloDispositivo} restaurado: voltou a herdar o tema do Computador.`);
   };
 
   const exportar = () => {
-    const blob = new Blob([exportarTema(rascunho)], { type: 'application/json' });
+    const blob = new Blob([exportarTemas({ ...temasSalvos, [dispositivo]: rascunho })], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -289,14 +347,18 @@ export const EdicaoInterface: React.FC = () => {
   };
 
   const importar = async (arquivo: File) => {
-    const tema = importarTema(await arquivo.text());
-    if (!tema) {
+    const temas = importarTemas(await arquivo.text());
+    if (!temas) {
       setErroImportacao('Arquivo inválido: esperava um tema exportado daqui (JSON com as cores do tema).');
       return;
     }
     setErroImportacao(null);
-    setRascunho(tema);
-    setMensagem(`Tema “${tema.nome}” importado — confira e salve para manter.`);
+    setRascunhos({
+      desktop: temaEfetivo(temas, 'desktop'),
+      tablet: temaEfetivo(temas, 'tablet'),
+      celular: temaEfetivo(temas, 'celular'),
+    });
+    setMensagem(`Tema “${temas.desktop.nome}” importado para os três aparelhos — confira e salve cada aparelho para manter.`);
   };
 
 
@@ -307,9 +369,17 @@ export const EdicaoInterface: React.FC = () => {
       <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-gray-500">Pré-visualização deste setor</p>
       {secao === 'sidebar' && (
         <div className="rounded-xl border p-3" style={{ background: `color-mix(in srgb, ${rascunho.sidebarFundo} ${100 - rascunho.sidebarTransparencia}%, transparent)`, borderColor: rascunho.sidebarBorda, color: rascunho.sidebarTexto, width: Math.min(rascunho.sidebarLargura, 300) }}>
-          <p className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto }}>Item ativo</p>
-          <p className="rounded-full px-3 py-1.5 text-xs" style={{ background: rascunho.sidebarHover, color: rascunho.sidebarHoverTexto }}>Item ao passar o mouse</p>
-          <p className="px-3 py-1.5 text-xs" style={{ color: rascunho.sidebarTextoSuave }}>Texto secundário · largura {rascunho.sidebarLargura}px · transparência {rascunho.sidebarTransparencia}%</p>
+          <p className="mb-1 flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest" style={{ background: rascunho.sidebarTituloFundo, color: rascunho.sidebarTituloTexto, borderRadius: rascunho.sidebarRaio }}>
+            Título do grupo {rascunho.sidebarSubmenus === 'expansivel' && <ChevronDown size={14} aria-hidden="true" />}
+          </p>
+          <p className="px-3 py-1.5 text-xs font-semibold" style={{ background: rascunho.sidebarAtivo, color: rascunho.sidebarAtivoTexto, borderRadius: rascunho.sidebarRaio }}>Item ativo</p>
+          <p className="px-3 py-1.5 text-xs" style={{ background: rascunho.sidebarHover, color: rascunho.sidebarHoverTexto, borderRadius: rascunho.sidebarRaio }}>Item ao passar o mouse</p>
+          <p className="px-3 py-1.5 text-xs" style={{ color: rascunho.sidebarTextoSuave }}>
+            Texto secundário · largura {rascunho.sidebarLargura}px · transparência {rascunho.sidebarTransparencia}%
+            {rascunho.sidebarVidro ? ` · Glass ${rascunho.sidebarVidroIntensidade}%` : ' · sem Glass'}
+            {rascunho.sidebarAltoRelevo ? ' · alto-relevo' : ''}
+            {rascunho.sidebarSubmenus === 'expansivel' ? ` · submenus ${rascunho.sidebarSubmenuModo === 'unico' ? 'um por vez' : 'vários abertos'}` : ''}
+          </p>
         </div>
       )}
       {secao === 'tela' && (
@@ -412,6 +482,97 @@ export const EdicaoInterface: React.FC = () => {
                 unidade="px"
                 onChange={(v) => atualizarNumero('sidebarLargura', v)}
                 onRestaurar={() => restaurarCampo('sidebarLargura')}
+              />
+              <ControleNumero
+                rotulo="Arredondamento dos menus e títulos"
+                ajuda="0 é quadrado; 22 ou mais vira pílula"
+                valor={rascunho.sidebarRaio}
+                padrao={TEMA_PADRAO.sidebarRaio}
+                min={0}
+                max={40}
+                unidade="px"
+                onChange={(v) => atualizarNumero('sidebarRaio', v)}
+                onRestaurar={() => restaurarCampo('sidebarRaio')}
+              />
+              <ControleNumero
+                rotulo="Tamanho da fonte dos menus"
+                ajuda="Letra dos itens e títulos da sidebar"
+                valor={rascunho.sidebarFonteTamanho}
+                padrao={TEMA_PADRAO.sidebarFonteTamanho}
+                min={12}
+                max={17}
+                unidade="px"
+                onChange={(v) => atualizarNumero('sidebarFonteTamanho', v)}
+                onRestaurar={() => restaurarCampo('sidebarFonteTamanho')}
+              />
+              <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-3 space-y-3">
+                <p className="text-sm font-bold text-gray-800">Submenus, fonte e efeitos da sidebar</p>
+                <label className="block text-sm font-semibold text-gray-800">
+                  Submenus por título de grupo
+                  <select
+                    value={rascunho.sidebarSubmenus}
+                    onChange={(e) => atualizarOpcao('sidebarSubmenus', e.target.value)}
+                    className="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800"
+                    aria-label="Submenus por título de grupo"
+                  >
+                    <option value="sempre">Sempre visíveis</option>
+                    <option value="expansivel">Ocultos, expansíveis pelo título</option>
+                  </select>
+                </label>
+                <label className="block text-sm font-semibold text-gray-800">
+                  Ao abrir um submenu
+                  <select
+                    value={rascunho.sidebarSubmenuModo}
+                    disabled={rascunho.sidebarSubmenus !== 'expansivel'}
+                    onChange={(e) => atualizarOpcao('sidebarSubmenuModo', e.target.value)}
+                    className="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 disabled:opacity-50"
+                    aria-label="Comportamento ao abrir um submenu"
+                  >
+                    <option value="unico">Recolher o submenu anterior</option>
+                    <option value="multiplo">Manter abertos até recolher manualmente</option>
+                  </select>
+                </label>
+                <label className="block text-sm font-semibold text-gray-800">
+                  Fonte dos menus e títulos
+                  <select
+                    value={rascunho.sidebarFonte}
+                    onChange={(e) => atualizarOpcao('sidebarFonte', e.target.value)}
+                    className="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800"
+                    aria-label="Fonte dos menus e títulos da sidebar"
+                  >
+                    {FONTES_SIDEBAR.map((f) => <option key={f.id} value={f.id}>{f.rotulo}</option>)}
+                  </select>
+                </label>
+                {([
+                  ['sidebarAltoRelevo', 'Menus e títulos em alto-relevo', 'Sombra e brilho que levantam itens e títulos da sidebar'],
+                  ['sidebarHoverSalto', 'Saltar para a frente ao passar o mouse', 'O item avança e cresce levemente sob o cursor'],
+                  ['sidebarVidro', 'Efeito Glass (vidro fosco)', 'Blur, transparência, borda e brilho de vidro na sidebar'],
+                ] as const).map(([campo, rotulo, ajuda]) => (
+                  <label key={campo} className="flex min-h-11 cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={rascunho[campo]}
+                      onChange={(e) => atualizarInterruptor(campo, e.target.checked)}
+                      className="mt-1 h-5 w-5 accent-green-700"
+                      aria-label={rotulo}
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-gray-800">{rotulo}</span>
+                      <span className="block text-xs text-gray-500">{ajuda}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <ControleNumero
+                rotulo="Intensidade do efeito Glass"
+                ajuda="Controla blur, saturação e brilho da borda do vidro"
+                valor={rascunho.sidebarVidroIntensidade}
+                padrao={TEMA_PADRAO.sidebarVidroIntensidade}
+                min={0}
+                max={100}
+                unidade="%"
+                onChange={(v) => atualizarNumero('sidebarVidroIntensidade', v)}
+                onRestaurar={() => restaurarCampo('sidebarVidroIntensidade')}
               />
             </>
           )}
@@ -518,6 +679,43 @@ export const EdicaoInterface: React.FC = () => {
           <AlertTriangle size={18} aria-hidden="true" /> {erroImportacao}
         </p>
       )}
+
+      {/* Aparelho em edição: Computador é a base; Tablet/Celular herdam. */}
+      <section aria-labelledby="aparelho-editando" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+        <h3 id="aparelho-editando" className="text-base font-bold text-gray-900">
+          Editando: {rotuloDispositivo}
+          {dispositivo !== 'desktop' && (
+            <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-800">
+              {personalizado ? 'personalizado' : 'herdando do Computador'}
+            </span>
+          )}
+        </h3>
+        <p className="mt-1 text-sm text-gray-600">
+          As configurações são independentes por aparelho. O <strong>Computador</strong> é a base;
+          Tablet e Celular guardam só as diferenças — o que você não mexer neles continua
+          herdando do Computador. A pré-visualização ao vivo mostra o aparelho escolhido
+          nesta tela; em cada aparelho real vale a configuração dele.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Aparelho em edição">
+          {DISPOSITIVOS.map(({ id, rotulo, faixa }) => {
+            const Icone = id === 'desktop' ? Monitor : id === 'tablet' ? Tablet : Smartphone;
+            const ativo = dispositivo === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={ativo}
+                onClick={() => { setDispositivo(id); setMensagem(null); }}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border-2 px-4 text-sm font-semibold ${ativo ? 'border-green-600 bg-green-50 text-green-900' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'}`}
+              >
+                <Icone size={18} aria-hidden="true" /> {rotulo}
+                <span className="text-xs font-normal text-gray-500">({faixa})</span>
+                {id !== 'desktop' && temasSalvos[id] && <span className="text-xs font-bold text-green-700">• personalizado</span>}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Cada setor traz a própria pré-visualização ao lado dos controles,
           rolando junto com a página — sem painel fixo. */}
@@ -770,7 +968,7 @@ export const EdicaoInterface: React.FC = () => {
           disabled={!alterado}
           className="inline-flex min-h-11 items-center gap-2 rounded-full bg-green-700 px-5 text-sm font-bold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Save size={18} aria-hidden="true" /> {alterado ? 'Salvar tema' : 'Tema salvo'}
+          <Save size={18} aria-hidden="true" /> {alterado ? `Salvar tema do ${rotuloDispositivo}` : `Tema do ${rotuloDispositivo} salvo`}
         </button>
         <button
           type="button"
@@ -785,7 +983,7 @@ export const EdicaoInterface: React.FC = () => {
           onClick={restaurarPadrao}
           className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
         >
-          <RotateCcw size={18} aria-hidden="true" /> Restaurar padrão
+          <RotateCcw size={18} aria-hidden="true" /> Restaurar padrão do {rotuloDispositivo}
         </button>
         <button
           type="button"
