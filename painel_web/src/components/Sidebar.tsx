@@ -287,7 +287,8 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/operacional', icon: Network, label: 'Estrutura Operacional' },
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
-      { to: '/mesa-frete', icon: RouteIcon, label: 'Mesa de Frete' },
+      // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
+      // (Comercial/Gestor com freight.create, nos gruposCliente).
       { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
       { to: '/relatorios/acerto-motoristas', icon: Receipt, label: 'Acerto de Motoristas' },
     ] },

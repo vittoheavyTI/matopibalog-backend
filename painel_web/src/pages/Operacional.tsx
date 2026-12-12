@@ -48,6 +48,12 @@ type OperationalContext = {
   rollout_mode?: string;
 };
 
+// Resposta da API fora do formato esperado (objeto de erro, null) não pode
+// derrubar a página no .map/.find — vira lista vazia e o toast explica.
+function comoLista<T>(valor: unknown): T[] {
+  return Array.isArray(valor) ? (valor as T[]) : [];
+}
+
 function mensagemErro(error: unknown, fallback: string) {
   if (typeof error === 'object' && error && 'response' in error) {
     const response = (error as { response?: { data?: { message?: string } } }).response;
@@ -117,7 +123,7 @@ export const Operacional: React.FC = () => {
       return;
     }
     const { data } = await api.get('/painel-admin/empresas?includeArchived=true');
-    const lista = (data || []).map((empresa: { id: string; nome?: string; razao_social?: string }) => ({
+    const lista = comoLista<{ id: string; nome?: string; razao_social?: string }>(data).map((empresa: { id: string; nome?: string; razao_social?: string }) => ({
       id: empresa.id,
       nome: empresa.nome || empresa.razao_social || empresa.id,
     }));
@@ -137,11 +143,11 @@ export const Operacional: React.FC = () => {
         api.get('/operacional/memberships', params),
         isSuper ? api.get('/operacional/grupos') : Promise.resolve({ data: [] }),
       ]);
-      setContexto(contextoRes.data?.scope || null);
-      setUnidades(unidadesRes.data || []);
-      setRegioes(regioesRes.data || []);
-      setMemberships(membershipsRes.data || []);
-      setGrupos(gruposRes.data || []);
+      setContexto(contextoRes.data && typeof contextoRes.data === 'object' ? contextoRes.data.scope || null : null);
+      setUnidades(comoLista<Unidade>(unidadesRes.data));
+      setRegioes(comoLista<Regiao>(regioesRes.data));
+      setMemberships(comoLista<Membership>(membershipsRes.data));
+      setGrupos(comoLista<Grupo>(gruposRes.data));
     } catch (error) {
       setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao carregar estrutura operacional.') });
     } finally {

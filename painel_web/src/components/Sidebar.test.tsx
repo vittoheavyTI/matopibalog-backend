@@ -165,6 +165,17 @@ describe('REG-001 — entrada financeira única na Sidebar', () => {
     expect(screen.queryByText('Faturas / Regularização')).not.toBeInTheDocument();
     expect(itensAtivos()).toHaveLength(1); // Dashboard
   });
+
+  test('Mesa de Frete oculta do super-admin, visível com freight.create (Comercial/Gestor)', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true };
+    const { unmount } = renderSidebar('/');
+    expect(screen.queryByText('Mesa de Frete')).not.toBeInTheDocument();
+    unmount();
+
+    authState.user = adminComFinanceiro({ effective_permissions: { 'freight.create': true } });
+    renderSidebar('/');
+    expect(screen.getByRole('link', { name: /Mesa de Frete/ }).getAttribute('href')).toBe('/mesa-frete');
+  });
 });
 
 describe('Sidebar glass aprovada', () => {
