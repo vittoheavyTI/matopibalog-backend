@@ -12,6 +12,8 @@ vi.mock('../hooks/useLoginConfig', () => ({
     cardOpacity: 100, inputBorderColor: '#ddd6c6', inputBgColor: '#ffffff',
     contactPhone: '', contactEmail: '', footerText: '', footerColor: '#103b34', footerOpacity: 90,
     footerWidth: 60, footerFontSize: 12, footerBold: false, footerFontFamily: 'sans-serif',
+    loginTitulo: 'Matopiba Log', loginSubtitulo: 'Operação sob controle', loginUsarTema: true,
+    cardOffsetX: 0, cardOffsetY: 0, loginBgScale: 100, loginBgY: 0,
   }),
 }));
 vi.mock('../api', () => ({ default: { post: vi.fn() } }));

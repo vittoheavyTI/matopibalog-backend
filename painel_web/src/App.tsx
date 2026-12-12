@@ -6,7 +6,7 @@ import { SuperAdminRoute } from './components/SuperAdminRoute';
 import { PermissionRoute } from './components/PermissionRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
-import { Spinner } from './components/Spinner';
+import { SplashInicial } from './components/SplashInicial';
 import { CarregandoRota } from './components/CarregandoRota';
 const PortalApp = lazy(() => import('./portal/PortalApp'));
 const PartnerApp = lazy(() => import('./partner/PartnerApp'));
@@ -62,17 +62,10 @@ const AppRoutes = () => {
     }
   }, [navigate]);
 
-  // Só a restauração inicial mostra splash (na cor da marca, igual ao login —
-  // sem página branca). Pós-login/revalidação mantêm a tela atual montada.
-  if (inicializando) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-emerald-300" style={{ background: '#103b34' }}>
-        <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-full bg-emerald-500/20 text-lg font-extrabold tracking-tight ring-1 ring-emerald-300/30">ML</span>
-        <Spinner size={36} label="Carregando" />
-        <p className="text-sm font-semibold text-white/80">Carregando…</p>
-      </div>
-    );
-  }
+  // Só a restauração inicial mostra splash — mesmo cartão suave do
+  // index.html, nas cores do tema salvo (sem verde forte nem flash).
+  // Pós-login/revalidação mantêm a tela atual montada.
+  if (inicializando) return <SplashInicial />;
 
   return (
     <Suspense fallback={<CarregandoRota />}>

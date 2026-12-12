@@ -19,11 +19,25 @@
     <title>Matopiba Log</title>
     <!-- Redirect de SPA (GitHub Pages) — externo para satisfazer script-src 'self'. -->
     <script src="/spa-redirect.js"></script>
+    <!-- Cores do splash a partir do tema salvo, antes do primeiro paint. -->
+    <script src="/splash-tema.js"></script>
+    <style>
+      :root{--splash-fundo:#f6f4ef;--splash-card:#ffffff;--splash-titulo:#1c2b22;--splash-suave:#57503f;--splash-botao:#185428;--splash-botao-texto:#ffffff;--splash-acento:#1f6630;--splash-borda:#ddd6c6}
+      .splash-inicial{min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--splash-fundo);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;box-sizing:border-box}
+      .splash-cartao{display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--splash-card);border:1px solid var(--splash-borda);border-radius:22px;padding:32px 40px;box-shadow:0 18px 45px rgba(28,43,34,.10);max-width:min(92vw,360px);width:100%;box-sizing:border-box;text-align:center}
+      .splash-ml{display:grid;place-items:center;width:56px;height:56px;border-radius:18px;background:var(--splash-botao);color:var(--splash-botao-texto);font-weight:800;font-size:18px;letter-spacing:.02em}
+      .splash-titulo{font-size:19px;font-weight:800;color:var(--splash-titulo);margin:2px 0 0}
+      .splash-sub{font-size:13px;color:var(--splash-suave);margin:0}
+      .splash-barra{width:160px;max-width:70%;height:4px;border-radius:999px;background:var(--splash-borda);overflow:hidden;margin-top:8px}
+      .splash-barra i{display:block;height:100%;width:42%;border-radius:999px;background:var(--splash-acento);animation:splash-desliza 1.15s ease-in-out infinite alternate}
+      @keyframes splash-desliza{from{transform:translateX(-30%)}to{transform:translateX(175%)}}
+      @media (prefers-reduced-motion:reduce){.splash-barra i{animation:none;width:100%}}
+    </style>
   </head>
-  <body style="background:#103b34">
-    <!-- Splash crítico: fundo da marca + marca ML antes do bundle montar.
-         Sem página branca no primeiro paint; o React substitui ao montar. -->
-    <div id="root"><div role="status" aria-label="Carregando" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#103b34;color:#fff;font-family:system-ui,sans-serif"><span aria-hidden="true" style="display:grid;place-items:center;width:56px;height:56px;border-radius:9999px;background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:800;font-size:18px;box-shadow:inset 0 0 0 1px rgba(110,231,183,.3)">ML</span><span style="font-size:14px;font-weight:600;color:rgba(255,255,255,.8)">Carregando…</span></div></div>
+  <body style="background:#f6f4ef">
+    <!-- Splash inicial suave nas cores do tema salvo (sem verde forte/flash);
+         o React substitui ao montar com o mesmo desenho. -->
+    <div id="root"><div class="splash-inicial" role="status" aria-label="Carregando"><div class="splash-cartao"><span class="splash-ml" aria-hidden="true">ML</span><p class="splash-titulo">Matopiba Log</p><p class="splash-sub">Carregando…</p><span class="splash-barra" aria-hidden="true"><i></i></span></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

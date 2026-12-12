@@ -306,13 +306,23 @@
     outline: none;
   }
 
-  /* Conjunto de menus/abas de Configurações nos tokens do tema. */
+  /* Abas de Configurações: botões SEPARADOS nos tokens do tema, sem
+     quadrado/fundo forte atrás do conjunto (pedido de Jordão). Uma linha
+     só; no mobile rola na horizontal de forma discreta. */
   .config-abas-matopiba {
-    background-color: var(--tema-menu, #eef5ee);
-    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, #ddd6c6);
-    border-radius: var(--tema-card-raio, 22px);
+    background: transparent;
+    border: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--tema-borda, #ddd6c6) transparent;
+  }
+  .config-abas-matopiba::-webkit-scrollbar { height: 6px; }
+  .config-abas-matopiba::-webkit-scrollbar-thumb {
+    background: var(--tema-borda, #ddd6c6);
+    border-radius: 999px;
   }
   .config-aba-matopiba {
+    background-color: var(--tema-card, #ffffff);
+    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, #ddd6c6);
     color: var(--tema-texto-suave, #57503f);
     border-radius: var(--tema-campo-raio, 12px);
   }
@@ -321,12 +331,13 @@
     color: var(--tema-texto, #1c2b22);
   }
   .config-aba-ativa-matopiba {
-    background-color: var(--tema-card, #ffffff);
-    color: var(--tema-texto-titulo, #1c2b22);
-    box-shadow: 0 2px 10px rgb(16 59 52 / 0.08);
+    background-color: var(--tema-sidebar-ativo, #e4f0e4);
+    border-color: var(--tema-acento, #1f6630);
+    color: var(--tema-sidebar-ativo-texto, #185428);
+    box-shadow: 0 2px 10px rgb(16 59 52 / 0.10);
   }
   .config-aba-ativa-matopiba:hover {
-    background-color: var(--tema-card, #ffffff);
-    color: var(--tema-texto-titulo, #1c2b22);
+    background-color: var(--tema-sidebar-ativo, #e4f0e4);
+    color: var(--tema-sidebar-ativo-texto, #185428);
   }
 }
