@@ -41,8 +41,11 @@ test('migration 094 paridade com baseline comercial', () => {
   // Chaves finance.tax.* nasceram depois, seedadas pela migration 096.
   const sql096 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '096_reforma_tributaria_preparo.sql'), 'utf8');
+  // Chaves shipper_portal.* seedadas pela migration 097.
+  const sql097 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '097_portal_embarcador_permissoes_provisionamento.sql'), 'utf8');
   for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.COMERCIAL]) {
-    const fonte = chave.startsWith('finance.tax.') ? sql096 : sql;
+    const fonte = chave.startsWith('finance.tax.') ? sql096 : chave.startsWith('shipper_portal.') ? sql097 : sql;
     assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });

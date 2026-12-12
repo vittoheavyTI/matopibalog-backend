@@ -31,6 +31,7 @@ const CATEGORIES = Object.freeze({
   reports: 'reports',
   governance: 'governance', // estrutura/ERP/SSO — já existem como PERMISSOES_PORTAL
   partner_network: 'partner_network', // E3.6: rede privada de parceiros
+  shipper_portal: 'shipper_portal', // Portal do Embarcador (identidade externa)
 });
 
 /**
@@ -114,6 +115,11 @@ const PERMISSIONS = Object.freeze([
   { key: 'partner_network.manage', category: CATEGORIES.partner_network, label: 'Convidar e revogar parceiros', scoped: false, entitlementCodigo: 'partner_network' },
   { key: 'partner_network.share', category: CATEGORIES.partner_network, label: 'Compartilhar lacuna de capacidade com parceiros', scoped: true, entitlementCodigo: 'partner_network' },
   { key: 'partner_network.respond', category: CATEGORIES.partner_network, label: 'Responder oportunidades recebidas de parceiros', scoped: false, entitlementCodigo: 'partner_network' },
+
+  // ── PORTAL DO EMBARCADOR (política 080/081 + Gestor/Comercial) ─────────────
+  { key: 'shipper_portal.manage', category: CATEGORIES.shipper_portal, label: 'Gerenciar embarcadores e convites do portal', scoped: false },
+  { key: 'shipper_portal.requests.review', category: CATEGORIES.shipper_portal, label: 'Revisar solicitações de embarcadores', scoped: true },
+  { key: 'shipper_portal.documents.share', category: CATEGORIES.shipper_portal, label: 'Compartilhar documentos com embarcadores', scoped: true },
 
   // ── GOVERNANCE (portal — já existiam em PERMISSOES_PORTAL) ──────────────────
   { key: 'estrutura_operacional.gerenciar', category: CATEGORIES.governance, label: 'Gerenciar estrutura operacional', scoped: false, entitlementCodigo: 'estrutura_operacional' },
@@ -208,6 +214,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'reports.operational.view', 'reports.financial.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+    'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.GESTOR]: _A(
     'company.settings.view', 'company.settings.manage',
@@ -225,6 +232,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'reports.operational.view', 'reports.financial.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+    'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.OPERADOR]: _A(
     'company.settings.view',
@@ -247,6 +255,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     // §43: a rede é operacional, então o Gerente de Frota recebe. O Operador NÃO —
     // fica DEFAULT_DENY e a empresa delega depois, se quiser, pelo template editável.
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+    'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.GERENTE_FILIAL]: _A(
     'company.settings.view',
@@ -300,6 +309,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.operational.view', 'finance.tax.view',
     'reports.operational.view',
     'partner_network.view',
+    'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.MOTORISTA]: _A(
     // Motorista: acesso ao próprio contexto (app). freight.create=false por default;
