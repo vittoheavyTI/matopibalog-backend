@@ -295,8 +295,10 @@ export const Sidebar: React.FC = () => {
   // Item de menu uniforme: mesma fonte/peso/tamanho para todos, espaçamento vertical
   // enxuto (py-2) e ícones alinhados. Evita que os itens fiquem soltos.
   const compact = collapsed || isNarrow;
+  // Cores da sidebar vêm dos tokens próprios (--tema-sidebar-*), editáveis
+  // na seção separada da Edição da Interface.
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex min-h-11 items-center gap-3 rounded-full text-sm font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'bg-green-100 text-green-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_6px_18px_rgba(24,84,40,0.12)]' : 'text-gray-600 hover:bg-white/60 hover:text-gray-900'}`;
+    `sidebar-link-matopiba flex min-h-11 items-center gap-3 rounded-full text-sm font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_6px_18px_rgba(24,84,40,0.12)]' : ''}`;
 
   return (
     <>
@@ -310,13 +312,13 @@ export const Sidebar: React.FC = () => {
           margin: 10,
           position: 'relative',
           borderRadius: 34,
-          border: '1px solid var(--tema-borda, rgba(255,255,255,0.75))',
-          background: 'linear-gradient(165deg, color-mix(in srgb, var(--tema-menu, #eef5ee) 78%, transparent), color-mix(in srgb, var(--tema-menu, #eef5ee) 58%, transparent) 55%, color-mix(in srgb, var(--tema-card, #ffffff) 66%, transparent))',
+          border: '1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)))',
+          backgroundColor: 'var(--tema-sidebar-fundo, var(--tema-menu, #eef5ee))',
           boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,0.8)',
           backdropFilter: 'blur(18px) saturate(1.15)',
           WebkitBackdropFilter: 'blur(18px) saturate(1.15)',
-          color: 'var(--tema-texto, #1c2b22)',
-          width: compact ? 72 : 232,
+          color: 'var(--tema-sidebar-texto, var(--tema-texto, #1c2b22))',
+          width: compact ? 72 : 'var(--tema-sidebar-largura, 232px)',
           transition: 'width 0.3s ease',
         }}
       >
@@ -332,13 +334,13 @@ export const Sidebar: React.FC = () => {
           aria-pressed={!compact}
           aria-label={compact ? 'Fixar menu aberto' : 'Recolher menu'}
           title={compact ? 'Fixar menu aberto' : 'Recolher menu'}
-          className="absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center rounded-full text-gray-500 outline-none transition-colors hover:bg-white/70 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-green-600/60"
+          className="sidebar-alfinete-matopiba absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-green-600/60"
         >
           {compact ? <Pin size={18} aria-hidden="true" /> : <PinOff size={18} aria-hidden="true" />}
         </button>
 
         {/* Logo fixo no topo */}
-        <div style={{ flexShrink: 0, padding: compact ? '52px 10px 12px' : '20px 52px 14px 16px', borderBottom: '1px solid rgba(24,84,40,0.11)' }}>
+        <div style={{ flexShrink: 0, padding: compact ? '52px 10px 12px' : '20px 52px 14px 16px', borderBottom: '1px solid var(--tema-sidebar-borda, rgba(24,84,40,0.11))' }}>
           <div
             className={`relative group ${!logoBase64 && user?.is_super_admin ? 'cursor-pointer' : ''}`}
             onClick={() => { if (!logoBase64 && user?.is_super_admin) fileInputRef.current?.click(); }}
@@ -365,7 +367,7 @@ export const Sidebar: React.FC = () => {
                 {!compact && (
                   <span className="min-w-0">
                     <span className="block truncate text-base font-bold leading-tight">Matopiba Log</span>
-                    <span className="block text-xs text-gray-500">Operação sob controle</span>
+                    <span className="block text-xs" style={{ color: 'var(--tema-sidebar-texto-suave, #57503f)' }}>Operação sob controle</span>
                   </span>
                 )}
               </div>
@@ -394,7 +396,7 @@ export const Sidebar: React.FC = () => {
             {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => (
               <div key={grupo.titulo} className="space-y-1">
                 {!compact && (
-                  <p className="select-none px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.14em] text-gray-400">{grupo.titulo}</p>
+                  <p className="select-none px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: 'var(--tema-sidebar-texto-suave, #57503f)' }}>{grupo.titulo}</p>
                 )}
                 {grupo.itens.map((item) => (
                   <NavLink
