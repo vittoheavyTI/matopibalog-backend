@@ -33,7 +33,38 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   await ensureGestorTemplateForEmpresa(supabase, empresaId);
   await ensureComercialTemplateForEmpresa(supabase, empresaId);
   await ensureShipperPortalTemplatePermissionsForEmpresa(supabase, empresaId);
+  const baseline = await ensureBaselineTemplatePermissionsForEmpresa(supabase, empresaId);
+  // Baseline incompleto esconde perfis na atribuição (contenção): o template
+  // Comercial tinha finance.tax.view/partner_network.view e o Administrador
+  // não, então o Comercial sumia de /admin/perfis-acesso. Falha real do
+  // backfill NÃO vira sucesso silencioso; RPC ausente (pré-099) é tolerada.
+  if (!baseline.ok && baseline.reason === 'baseline_rpc_error') {
+    return { ok: false, reason: baseline.reason, message: baseline.message };
+  }
   return { ok: true };
+}
+
+// Backfill das chaves baseline ausentes nos templates da empresa (migration
+// 099). Templates criados antes de uma chave nova entrar no registry nunca a
+// recebiam, e a contenção da atribuição escondia perfis inteiros. Só insere o
+// que falta (ON CONFLICT DO NOTHING na RPC): edição da empresa é preservada.
+async function ensureBaselineTemplatePermissionsForEmpresa(supabase, empresaId) {
+  if (!empresaId) return { ok: false, reason: 'no_empresa' };
+  try {
+    const { error } = await supabase.rpc('ensure_baseline_template_permissions_for_empresa', {
+      p_empresa_id: empresaId,
+    });
+    if (!error) return { ok: true };
+    if (isMissingRpc(error)) return { ok: false, reason: 'baseline_rpc_absent' };
+    console.error('[permissionProvisioning.ensureBaseline]', error.message || error);
+    return { ok: false, reason: 'baseline_rpc_error', message: error.message || String(error) };
+  } catch (err) {
+    if (/ensure_baseline_template_permissions_for_empresa/i.test(err?.message || '')) {
+      return { ok: false, reason: 'baseline_rpc_absent' };
+    }
+    console.error('[permissionProvisioning.ensureBaseline]', err?.message || err);
+    return { ok: false, reason: 'baseline_rpc_error', message: err?.message || String(err) };
+  }
 }
 
 async function ensureOperationCampaignTemplatePermissionsForEmpresa(supabase, empresaId) {
@@ -189,6 +220,7 @@ module.exports = {
   ensureGestorTemplateForEmpresa,
   ensureComercialTemplateForEmpresa,
   ensureShipperPortalTemplatePermissionsForEmpresa,
+  ensureBaselineTemplatePermissionsForEmpresa,
   provisionTemplatesForEmpresa,
   assignTemplateByTipo,
 };

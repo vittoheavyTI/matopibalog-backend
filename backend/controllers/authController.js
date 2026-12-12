@@ -840,7 +840,7 @@ exports.registerEmpresa = async (req, res) => {
 
     // 1. Criar empresa via helper (gera código, trial automático). plano_id tem
     // precedência sobre o alias legado dentro do criarEmpresaCompleta.
-    const { empresa: empresaData, error: empresaError } = await criarEmpresaCompleta({
+    const { empresa: empresaData, error: empresaError, status: empresaStatus } = await criarEmpresaCompleta({
       nome: empresa,
       cnpj,
       email_contato: email,
@@ -854,7 +854,9 @@ exports.registerEmpresa = async (req, res) => {
     });
 
     if (empresaError || !empresaData) {
-      return res.status(500).json({ message: empresaError || 'Erro ao criar empresa.' });
+      // Respeita o status do service (ex.: 409 CNPJ duplicado), como o
+      // fluxo autônomo já fazia; 500 só para falha de infra.
+      return res.status(empresaStatus || 500).json({ message: empresaError || 'Erro ao criar empresa.' });
     }
 
     // 2. Criar usuário admin no Supabase Auth.
