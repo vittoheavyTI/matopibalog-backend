@@ -140,3 +140,26 @@ test('notificação interna avisa super-admin e admin da empresa com dedupe', as
   assert.match(chamadas[0][1].dedupe_key, /^obs:/);
   assert.equal(chamadas[0][1].metadata.link, '/saude-operacao');
 });
+
+test('registrarIncidente com mock isolado não exige SUPABASE_URL/KEY (CI)', async () => {
+  _ultimosAlertas.clear();
+  // Mock completo: insert + busca de destinatários. Sem `notificar` injetado,
+  // o registro NÃO pode carregar notificacaoService/config-supabase, que
+  // exige SUPABASE_URL/KEY e faz process.exit(1) sem elas (quebrava o CI).
+  const supabaseMock = {
+    from: (tabela) => {
+      if (tabela === 'system_incidents') {
+        return { insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'inc-mock' }, error: null }) }) }) };
+      }
+      const q = { select: () => q, eq: () => q, limit: async () => ({ data: [{ id: 'u1' }] }) };
+      return q;
+    },
+  };
+  const r = await registrarIncidente(
+    { kind: 'teste', method: 'POST', path: '/observabilidade/teste', statusCode: 500, message: 'mock isolado' },
+    { supabase: supabaseMock, env: {} },
+  );
+  assert.equal(r.registrado, true);
+  assert.equal(r.id, 'inc-mock');
+  assert.equal(r.notificacao, null);
+});

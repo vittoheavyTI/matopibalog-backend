@@ -188,7 +188,6 @@ async function notificarInterno(incidente, deps = {}) {
       metadata: { link: '/saude-operacao', modulo: 'observabilidade', fingerprint: incidente.fingerprint },
       dedupe_key: dedupe,
     };
-    const notificar = deps.notificar || require('./notificacaoService').criarParaUsuario;
     const destinatarios = new Set();
     const { data: supers } = await client.from('usuarios').select('id')
       .eq('is_super_admin', true).eq('status', 'ativo').limit(20);
@@ -198,6 +197,11 @@ async function notificarInterno(incidente, deps = {}) {
         .eq('empresa_id', incidente.empresa_id).eq('tipo', 'admin').eq('status', 'ativo').limit(20);
       (admins || []).forEach((u) => destinatarios.add(u.id));
     }
+    if (destinatarios.size === 0) return { notificadas: 0, destinatarios: 0 };
+    // Require preguiçoso: notificacaoService carrega config/supabase, que
+    // exige SUPABASE_URL/KEY e encerra o processo sem elas (CI/teste).
+    // Só carregar quando há destinatário real para avisar.
+    const notificar = deps.notificar || require('./notificacaoService').criarParaUsuario;
     let enviadas = 0;
     for (const usuarioId of destinatarios) {
       const r = await notificar(usuarioId, { ...dados, empresa_id: incidente.empresa_id || null });
@@ -232,7 +236,11 @@ async function registrarIncidente(entrada, deps = {}) {
     let notificacao = null;
     if (deps.notificar) {
       notificacao = await notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id });
-    } else {
+    } else if (!deps.supabase) {
+      // Produção (sem cliente injetado): segundo plano com o cliente real.
+      // Cliente injetado sem `notificar` é mock de teste isolado: não
+      // carregar notificacaoService/config-supabase (exige SUPABASE_URL/KEY
+      // e faz process.exit sem elas — quebrava o CI).
       notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id }).catch(() => {});
     }
     return { registrado: true, id: data && data.id, incidente, notificacao };
