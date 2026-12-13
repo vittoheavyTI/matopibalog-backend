@@ -266,3 +266,15 @@ esmaecia até o rodapé. Correção e ampliação:
 - Grade de 12 colunas: arrastar pelo título posiciona, canto inferior direito redimensiona, teclado com setas (Shift redimensiona), editar/duplicar/remover por card e restaurar padrão. Sem sobreposição.
 - Layout persistido no backend (decisão de Jordão em 2026-12-12, migration 095): **pessoal** segue a conta em qualquer navegador/aparelho e **modelo da empresa** é o padrão da equipe definido por quem tem `company.settings.manage`. Precedência: pessoal > modelo da empresa > padrão do sistema. No editor, alternar entre "Meu layout" e "Modelo da empresa"; "Usar modelo/padrão" remove o pessoal e "Remover modelo" apaga o modelo. Auditoria em `dashboard_layout_events` (antes/depois) + middleware global; mudança do modelo notifica os administradores (menos o autor). O `localStorage` (`matopiba-dashboard-layout-v1:<empresa>:<usuário>`) virou cache/migração: layout local antigo sobe para o pessoal na primeira leitura sem layout salvo e, sem backend, o painel segue neste navegador.
 - Responsivo: tablet 8 colunas, celular 4 com widgets empilhados na ordem. Cards de pendência clicam para a Central de Pendências no período correspondente.
+
+## Card de parâmetros/filtros (2026-12-13)
+
+- Padrão único: `painel_web/src/components/CardParametros.tsx` — card branco
+  arredondado com título em caixa alta + ícone de filtro, rótulos em caixa
+  alta, campos grandes (`classeCampoParametro`), opções segmentadas
+  (`OpcoesParametro`, com `aria-pressed`) e ações primária/secundária
+  (`BotaoPrimarioParametro`/`BotaoSecundarioParametro`, alvo mínimo 44px).
+- Origem: card "Parâmetros" da página Relatórios, aprovado por Jordão como
+  padrão para todo o sistema. Aplicado em Relatórios, Rentabilidade, Acerto
+  de Motoristas e Torre de Controle; tela nova com filtros semelhantes usa o
+  componente em vez de montar o card à mão.

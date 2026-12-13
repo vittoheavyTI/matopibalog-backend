@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
-import { AlertTriangle, ChevronDown, ChevronRight, Filter, Info, Receipt, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Info, Receipt, RotateCcw } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
+import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 type Resumo = {
   total_creditos: number;
@@ -186,46 +187,43 @@ export const AcertoMotoristas: React.FC = () => {
         <span>Confira as comissões, os reembolsos, os adiantamentos e os débitos de cada motorista no período. O valor apresentado é uma apuração; ele não confirma que o pagamento foi realizado.</span>
       </p>
 
-      <div className="bg-white rounded-lg border border-gray-100 p-3 mb-3">
-        <div className="flex items-center gap-1 text-[11px] font-bold text-gray-500 uppercase mb-2">
-          <Filter size={12} aria-hidden="true" /> Filtros
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
+      <CardParametros titulo="Filtros" className="mb-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
           {isSuperAdmin && (
-            <label className="text-xs text-gray-600">Empresa
-              <select value={empresaId} onChange={(e) => { setEmpresaId(e.target.value); setMotoristaId(''); }} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+            <CampoParametro label="Empresa">
+              <select value={empresaId} onChange={(e) => { setEmpresaId(e.target.value); setMotoristaId(''); }} className={classeCampoParametro}>
                 {empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
               </select>
-            </label>
+            </CampoParametro>
           )}
-          <label className="text-xs text-gray-600">Início
-            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5" />
-          </label>
-          <label className="text-xs text-gray-600">Fim
-            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5" />
-          </label>
-          <label className="text-xs text-gray-600">Motorista
-            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+          <CampoParametro label="Início">
+            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Fim">
+            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Motorista">
+            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={classeCampoParametro}>
               <option value="">Todos</option>
               {motoristasFiltro.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
             </select>
-          </label>
-          <label className="text-xs text-gray-600">Situação
-            <select value={situacao} onChange={(e) => setSituacao(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+          </CampoParametro>
+          <CampoParametro label="Situação">
+            <select value={situacao} onChange={(e) => setSituacao(e.target.value)} className={classeCampoParametro}>
               <option value="">Todas</option>
               <option value="A pagar ao motorista">A pagar ao motorista</option>
               <option value="Sem saldo">Sem saldo</option>
               <option value="Saldo a compensar">Saldo a compensar</option>
             </select>
-          </label>
+          </CampoParametro>
         </div>
-        <div className="flex items-center gap-3 mt-2">
-          <button onClick={limpar} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:underline">
-            <RotateCcw size={12} aria-hidden="true" /> Limpar filtros
-          </button>
-          <button onClick={carregar} className="text-xs text-blue-700 hover:underline font-semibold">Atualizar</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <BotaoSecundarioParametro larguraTotal={false} onClick={limpar}>
+            <RotateCcw size={16} className="mr-2" aria-hidden="true" /> Limpar filtros
+          </BotaoSecundarioParametro>
+          <BotaoSecundarioParametro larguraTotal={false} onClick={carregar}>Atualizar</BotaoSecundarioParametro>
         </div>
-      </div>
+      </CardParametros>
 
       {carregando ? (
         <p className="text-sm text-gray-400 py-8 text-center">Carregando acerto...</p>
