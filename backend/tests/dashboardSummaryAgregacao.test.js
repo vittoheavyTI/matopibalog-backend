@@ -20,6 +20,13 @@ const criarController = (dados) => {
       gte() { return b; },
       lte() { return b; },
       order() { return b; },
+      // Escopo operacional (Frente B): empresa legada, sem restrição de unidade.
+      maybeSingle() {
+        if (tabela === 'empresas') return Promise.resolve({ data: { id: 'e-1', operational_scope_mode: 'legacy' }, error: null });
+        if (tabela === 'usuarios') return Promise.resolve({ data: { id: 'u-1', empresa_id: 'e-1', tipo: 'admin', status: 'ativo', is_super_admin: false }, error: null });
+        return Promise.resolve({ data: null, error: null });
+      },
+      single() { return b.maybeSingle(); },
       // usuarios pré-Promise resolve por await direto (thenable).
       then(resolve) { return resolve(resolver(st, dados)); },
     };

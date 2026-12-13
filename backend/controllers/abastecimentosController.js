@@ -6,6 +6,8 @@ const workflow = require('../services/lancamentoWorkflow');
 const bus = require('../services/realtimeBus');
 const { executarTransicao } = require('./lancamentoAcoesController');
 const { motoristaNoTenant, validarPatchLancamento } = require('../services/lancamentoGuard');
+const { resolverEscopoLancamentos, filtrarLancamentosNoEscopo, negarLancamentoForaDoEscopo } = require('../services/lancamentoEscopo');
+const { assinarLinhas } = require('../services/comprovanteAssinado');
 
 const papelDe = (req) => (req.user && req.user.is_super_admin === true ? 'super_admin' : (req.user && req.user.role) || 'usuario');
 
@@ -17,6 +19,10 @@ exports.getAll = async (req, res) => {
     const empresaAlvo = isSuperAdmin
       ? (req.query.empresa_id || null)
       : req.empresa_id;
+
+    // Escopo de unidade (Frente B): interno limitado só lista a própria unidade.
+    const escopoLanc = await resolverEscopoLancamentos(req, { empresaId: empresaAlvo, supabase });
+    if (escopoLanc.erro) return res.status(escopoLanc.erro.status).json({ message: escopoLanc.erro.message });
 
     let idsPermitidos = null;
     if (!isAdmin) {
@@ -42,7 +48,7 @@ exports.getAll = async (req, res) => {
 
     const { data, error } = await query.order('data', { ascending: false });
     if (error) throw error;
-    res.status(200).json(data);
+    res.status(200).json(await assinarLinhas(supabase, await filtrarLancamentosNoEscopo(supabase, data, escopoLanc.scope)));
   } catch (error) {
     console.error('Erro ao listar abastecimentos:', error);
     res.status(500).json({ message: 'Erro ao listar abastecimentos.' });
@@ -69,7 +75,7 @@ exports.create = async (req, res) => {
       .eq('client_request_id', clientRequestId)
       .maybeSingle();
     if (!dupError && existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) {
-      return res.status(201).json({ ...existente, idempotent: true });
+      return res.status(201).json({ ...(await assinarLinhas(supabase, existente)), idempotent: true });
     }
   }
 
@@ -80,7 +86,7 @@ exports.create = async (req, res) => {
   const file = req.file;
 
   // Foto opcional
-  let publicUrl = null;
+  let pathComprovante = null; // fase 1 bucket privado: grava path, leitura assina
   if (file) {
     try {
       const fileName = `${motorista_id_final}/abastecimentos/${Date.now()}-${path.basename(file.originalname)}`;
@@ -98,8 +104,7 @@ exports.create = async (req, res) => {
           erro: uploadError.message || String(uploadError),
         });
       } else {
-        const { data: { publicUrl: url } } = supabase.storage.from('comprovantes').getPublicUrl(fileName);
-        publicUrl = url;
+        pathComprovante = fileName;
       }
     } catch (err) {
       // Exceção inesperada — não interrompe o lançamento; foto_url permanece null.
@@ -127,7 +132,7 @@ exports.create = async (req, res) => {
         motorista_id: motorista_id_final, empresa_id: userData.empresa_id, frete_id: freteResolvido.freteId, litros: parseFloat(litros), valor_total: parseFloat(valor_total),
         quem_pagou, arla_litros: arla_litros ? parseFloat(arla_litros) : 0,
         arla_valor: arla_valor ? parseFloat(arla_valor) : 0,
-        posto, observacao, foto_url: publicUrl,
+        posto, observacao, foto_url: pathComprovante,
         status: statusLancamento,
         created_by: req.user.uid,
         client_request_id: clientRequestId
@@ -141,11 +146,11 @@ exports.create = async (req, res) => {
     workflow.registrarCriacao({ entityType: 'abastecimento', row: data, actorId: req.user.uid, actorRole: papelDe(req), source: workflow.detectarOrigem(req) }).catch(() => {});
     notificacaoService.notificarLancamentoCriado(data, 'abastecimento').catch(() => {});
     // Lancamento criado pelo painel (admin): avisa tambem o motorista, que o
-    // fluxo padrao (somenteAdmins / nasce aprovado) nao alcancava.
+    // fluxo padrao (launch.approve / nasce aprovado) nao alcancava.
     if (req.user.role === 'admin') {
       notificacaoService.notificarLancamentoParaMotorista(data, 'abastecimento').catch(() => {});
     }
-    res.status(201).json(data);
+    res.status(201).json(await assinarLinhas(supabase, data));
   } catch (error) {
     // Corrida concorrente: outro request com o mesmo client_request_id inseriu
     // primeiro (violação do índice único parcial → Postgres 23505). Devolve o
@@ -157,7 +162,7 @@ exports.create = async (req, res) => {
         .eq('motorista_id', motorista_id_final)
         .eq('client_request_id', clientRequestId)
         .maybeSingle();
-      if (existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) return res.status(201).json({ ...existente, idempotent: true });
+      if (existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) return res.status(201).json({ ...(await assinarLinhas(supabase, existente)), idempotent: true });
     }
     console.error('[abastecimentosController:create] Erro:', error);
     res.status(500).json({ message: 'Erro ao registrar abastecimento.' });
@@ -183,7 +188,9 @@ exports.getById = async (req, res) => {
         return res.status(403).json({ message: 'Acesso negado.' });
       }
     }
-    res.status(200).json(data);
+    const negadoEscopo = await negarLancamentoForaDoEscopo(supabase, req, data);
+    if (negadoEscopo) return res.status(negadoEscopo.status).json({ message: negadoEscopo.message });
+    res.status(200).json(await assinarLinhas(supabase, data));
   } catch (error) {
     res.status(500).json({ message: 'Erro ao buscar abastecimento.' });
   }
@@ -218,6 +225,9 @@ exports.update = async (req, res) => {
       }
     }
 
+    const negadoEscopoUpdate = await negarLancamentoForaDoEscopo(supabase, req, checkData);
+    if (negadoEscopoUpdate) return res.status(negadoEscopoUpdate.status).json({ message: negadoEscopoUpdate.message });
+
     const guarda = validarPatchLancamento({ role: req.user.role, isSuperAdmin, statusAtual: checkData.status, body: req.body, camposNumericos: { valor_total: 'positivo', litros: 'positivo' } });
     if (!guarda.ok) return res.status(guarda.status).json({ message: guarda.message });
 
@@ -247,7 +257,7 @@ exports.update = async (req, res) => {
         entityId: id, freteId: checkData.frete_id ?? null, version: data?.version ?? null,
       }));
     } catch (_) { /* best-effort */ }
-    res.status(200).json(data);
+    res.status(200).json(await assinarLinhas(supabase, data));
   } catch (error) {
     console.error('[abastecimentosController.update] falha', {
       id: req.params.id,
