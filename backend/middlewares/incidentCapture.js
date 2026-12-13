@@ -44,7 +44,8 @@ function createIncidentCapture({ registrar = registrarIncidente, env = process.e
         Promise.resolve(registrar({
           kind,
           method: req.method,
-          path: req.originalUrl || req.path,
+          // Sem query string: pode carregar termo de busca/token e não é necessária ao diagnóstico.
+          path: (req.originalUrl || req.path || '').split('?')[0],
           statusCode: res.statusCode,
           empresaId: req.empresa_id || user.empresa_id || null,
           actorUserId: user.uid || user.id || null,

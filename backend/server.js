@@ -248,11 +248,11 @@ app.use((err, req, res, next) => {
 // Erro não tratado de rota: registra incidente e responde 500 em pt-BR,
 // nunca derruba o processo nem vaza stack para o cliente.
 app.use((err, req, res, next) => {
-  console.error('[erro-nao-tratado]', req.method, req.originalUrl, err && err.message);
+  console.error('[erro-nao-tratado]', req.method, (req.originalUrl || '').split('?')[0], err && err.message);
   require('./services/observabilidadeService').registrarIncidente({
     kind: 'excecao',
     method: req.method,
-    path: req.originalUrl || req.path,
+    path: (req.originalUrl || req.path || '').split('?')[0],
     statusCode: 500,
     empresaId: req.empresa_id || req.user?.empresa_id || null,
     actorUserId: req.user?.uid || null,
@@ -276,6 +276,25 @@ process.on('uncaughtException', (err) => {
     kind: 'excecao', source: 'processo', statusCode: 500,
     message: `uncaughtException: ${err && err.message}`,
   }).catch(() => {}).finally(() => process.exit(1));
+});
+
+// Rota de API desconhecida responde JSON pt-BR (contrato da API), nunca a
+// página HTML de erro do Express nem o index.html do SPA — o painel lê
+// `message` e o operador precisa de erro dizível (§26). GET de navegação
+// fora dos prefixos de API segue para o fallback do SPA abaixo.
+const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dispatch',
+  '/fretes', '/despesas', '/abastecimentos', '/vales', '/dashboard', '/relatorios',
+  '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
+  '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',
+  '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence',
+  '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health'];
+app.use((req, res, next) => {
+  const caminho = req.path || '';
+  const ehApi = PREFIXOS_API.some((p) => caminho === p || caminho.startsWith(`${p}/`));
+  if (ehApi || req.method !== 'GET') {
+    return res.status(404).json({ message: 'Rota não encontrada.' });
+  }
+  return next();
 });
 
 const path = require('path');
