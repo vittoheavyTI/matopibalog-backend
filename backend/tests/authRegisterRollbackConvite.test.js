@@ -152,3 +152,12 @@ test('convite: empresa em trial aceita e nunca apaga a empresa existente', async
   assert.equal(res.statusCode, 201);
   assert.equal(chamadas.deletes.some((d) => d.tabela === 'empresas'), false);
 });
+
+test('convite: empresa arquivada bloqueia novo motorista', async () => {
+  const { res, chamadas } = await registrar(
+    { nome: 'Motorista', email: 'm@example.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '12345678909' },
+    { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora', arquivada_em: '2026-12-01T00:00:00Z' }] },
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(chamadas.inserts.length, 0);
+});
