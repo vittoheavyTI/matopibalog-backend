@@ -477,12 +477,19 @@ export const Usuarios: React.FC = () => {
           <h2 className="text-2xl font-bold text-gray-800">Usuários {viewUsuarios.atualizando && <span className="ml-1 align-middle text-xs font-medium text-gray-400">Atualizando…</span>}</h2>
           <p className="text-sm text-gray-500">Pessoas que acessam o sistema, vinculadas às contas da plataforma</p>
         </div>
+        <div className="flex items-center gap-3">
+        {podeVerPermissoes && (
+          <Link to="/perfis-permissoes" className="text-sm font-semibold text-gray-500 hover:text-green-700 hover:underline">
+            Perfis e permissões em Configurações
+          </Link>
+        )}
         <button
           onClick={() => { setEditingUser(null); setSomenteLeitura(false); setContaTravada(false); setBannerConta(null); setSelectedEmpresaId(''); setPerfilAcessoId(null); setShowModal(true); }}
           className="inline-flex items-center px-4 py-2.5 bg-green-700 text-white rounded-xl font-medium text-sm shadow-sm hover:bg-green-800 transition-all active:scale-95"
         >
           <UserPlus size={18} className="mr-2" /> Novo Usuário
         </button>
+        </div>
       </div>
 
       <div className={`bg-white p-3 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 gap-3 ${currentUser?.is_super_admin ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,320px)]' : ''}`}>
