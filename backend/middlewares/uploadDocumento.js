@@ -7,6 +7,7 @@
 //    mensagem/limite do upload de imagens no handler global do server.js.
 // NÃO afrouxa nem substitui o upload.js existente.
 const multer = require('multer');
+const { magicBytesConfere } = require('../utils/magicBytes');
 
 const MIME_PERMITIDOS = [
   'application/pdf',
@@ -36,7 +37,13 @@ const _multer = multer({
 function single(field) {
   return (req, res, next) => {
     _multer.single(field)(req, res, (err) => {
-      if (!err) return next();
+      if (!err) {
+        // Magic bytes: conteúdo precisa conferir com o mimetype declarado.
+        if (req.file && !magicBytesConfere(req.file.buffer, req.file.mimetype)) {
+          return res.status(415).json({ message: 'Formato de arquivo não permitido. Use PDF, XML ou imagem (JPEG, PNG, WebP).' });
+        }
+        return next();
+      }
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({ message: `Arquivo muito grande. Limite: ${MAX_UPLOAD_SIZE_MB} MB.` });
       }
