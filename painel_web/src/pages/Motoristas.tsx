@@ -66,7 +66,7 @@ export const Motoristas: React.FC = () => {
   const [newMot, setNewMot] = useState({
     nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '',
     telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '',
-    pagaComissao: true, percentualComissao: '12'
+    pagaComissao: true, percentualComissao: '12', podeFinalizarViagem: false
   });
   const [searchParams] = useSearchParams();
   const [busca, setBusca] = useState(() => searchParams.get('busca') || '');
@@ -154,12 +154,13 @@ export const Motoristas: React.FC = () => {
         cidade: newMot.cidade,
         foto_url: newMot.fotoUrl,
         paga_comissao: newMot.pagaComissao,
-        percentual_comissao: parsePercentualPtBr(newMot.percentualComissao) ?? 12
+        percentual_comissao: parsePercentualPtBr(newMot.percentualComissao) ?? 12,
+        pode_finalizar_viagem: newMot.podeFinalizarViagem
       });
       await loadMotoristas();
       await loadPlanoUso();
       setShowNewModal(false);
-      setNewMot({ nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '', pagaComissao: true, percentualComissao: '12' });
+      setNewMot({ nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '', pagaComissao: true, percentualComissao: '12', podeFinalizarViagem: false });
       alert('Motorista cadastrado e já ativo. Ele troca a senha no primeiro acesso.');
     } catch (error: any) {
       if (import.meta.env.DEV) console.error('[Motoristas] cadastrar falhou', { status: error?.response?.status });
@@ -578,6 +579,13 @@ export const Motoristas: React.FC = () => {
           aoAlterar={(patch) => setNewMot({ ...newMot, ...patch })}
         />
 
+        <ChaveLigaDesliga
+          titulo="Motorista pode finalizar frete pelo app"
+          descricao="Permite que o motorista conclua fretes diretamente no app"
+          ligado={newMot.podeFinalizarViagem}
+          aoAlterar={(ligado) => setNewMot({ ...newMot, podeFinalizarViagem: ligado })}
+        />
+
         <SecaoFormulario
           titulo="Informações adicionais"
           descricao="Foto e endereço. Podem ser preenchidos depois."
@@ -672,6 +680,12 @@ export const Motoristas: React.FC = () => {
                 ajudaAutonomo={editingMot.empresaTipo === 'autonomo'}
                 aoAlterar={(patch) => setEditingMot({ ...editingMot, ...patch })}
               />
+              <ChaveLigaDesliga
+                titulo="Motorista pode finalizar frete pelo app"
+                descricao="Permite que o motorista conclua fretes diretamente no app"
+                ligado={!!editingMot.podeFinalizarViagem}
+                aoAlterar={(ligado) => setEditingMot({ ...editingMot, podeFinalizarViagem: ligado })}
+              />
               <div>
                 <label htmlFor="mot-edit-status" className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Status Cadastro</label>
                 <select id="mot-edit-status" className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white min-h-[44px]" value={editingMot.statusCadastro} onChange={e => setEditingMot({...editingMot, statusCadastro: e.target.value as any})}>
@@ -707,14 +721,6 @@ export const Motoristas: React.FC = () => {
                     cidade: editingMot.cidade || '',
                   }}
                   aoAlterar={(patch) => setEditingMot((prev: any) => ({ ...prev, ...patch }))}
-                />
-              </div>
-              <div className="mt-2">
-                <ChaveLigaDesliga
-                  titulo="Motorista pode finalizar frete pelo app"
-                  descricao="Permite que o motorista conclua fretes diretamente no app"
-                  ligado={!!editingMot.podeFinalizarViagem}
-                  aoAlterar={(ligado) => setEditingMot({ ...editingMot, podeFinalizarViagem: ligado })}
                 />
               </div>
               <p className="text-xs text-gray-400 mt-2">* Administradores agora podem editar todas as informações, exceto o CPF.</p>
