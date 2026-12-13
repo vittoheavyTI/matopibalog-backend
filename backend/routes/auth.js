@@ -47,6 +47,7 @@ router.post('/logout-all', exigirSec1, verifyToken, (req, res) => req.authSessio
 router.get('/sessions', exigirSec1, verifyToken, (req, res) => req.authSessionController.listSessions(req, res));
 router.delete('/sessions/:id', exigirSec1, verifyToken, (req, res) => req.authSessionController.revokeSession(req, res));
 router.get('/me', verifyToken, authController.getMe);
+router.get('/server-time', verifyToken, authController.getServerTime);
 router.patch('/me', verifyToken, authController.updateMe);
 router.post('/me/foto', verifyToken, upload.single('foto'), authController.uploadFotoPerfil);
 router.post('/esqueceu-senha', validate(esqueceuSenhaSchema), authController.esqueceuSenha);

@@ -32,6 +32,11 @@ describe('avaliarErroResposta (interceptor)', () => {
     expect(avaliarErroResposta({ status: 401, url: '/auth/me' }).sessaoExpirada).toBe(false);
   });
 
+  test('401 no relógio do servidor NÃO desloga nem tenta refresh (não-crítico)', () => {
+    expect(avaliarErroResposta({ status: 401, url: '/auth/server-time' }).sessaoExpirada).toBe(false);
+    expect(podeTentarRefresh({ status: 401, url: '/auth/server-time' })).toBe(false);
+  });
+
   test('401 na tela de login NÃO desloga', () => {
     expect(avaliarErroResposta({ status: 401, pathname: '/login' }).sessaoExpirada).toBe(false);
   });
