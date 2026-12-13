@@ -87,7 +87,29 @@ async function listarCaixaDeEntrada(supabase, { empresaId, status = null }) {
   throwDb(error, 'Não foi possível carregar as solicitações recebidas.');
 
   const rows = data || [];
-  if (!rows.length) return { itens: [], resumo: { aguardando_decisao: 0, total: 0 } };
+  // Contrato estável: a caixa vazia tem a MESMA forma da caixa com itens.
+  // Retornar só { itens, resumo } aqui derrubava a tela (caixa.grupos
+  // undefined) justamente na empresa que ainda não recebeu solicitação.
+  if (!rows.length) {
+    return {
+      itens: [],
+      grupos: {
+        novas_solicitacoes: [],
+        ajustes_reenviados: [],
+        conversao_pendente: [],
+        aguardando_embarcador: [],
+        convertidas_em_operacao: [],
+        encerradas: [],
+      },
+      resumo: {
+        aguardando_decisao: 0,
+        novas_solicitacoes: 0,
+        ajustes_reenviados: 0,
+        conversao_pendente: 0,
+        total: 0,
+      },
+    };
+  }
 
   const { data: origens, error: origensError } = await supabase
     .from('shipper_transport_request_origins')

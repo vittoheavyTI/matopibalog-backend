@@ -82,7 +82,27 @@ export function SolicitacoesEmbarcador() {
     setErro(null);
     try {
       const { data: resposta } = await api.get('/shipper-inbox/solicitacoes');
-      setCaixa(resposta);
+      // Normaliza na fronteira: resposta sem grupos/resumo completos (ex.:
+      // caixa vazia de backend antigo) vira caixa vazia, nunca tela quebrada.
+      const grupos = resposta?.grupos ?? {};
+      const lista = (v: unknown): Solicitacao[] => (Array.isArray(v) ? v : []);
+      setCaixa({
+        grupos: {
+          novas_solicitacoes: lista(grupos.novas_solicitacoes),
+          ajustes_reenviados: lista(grupos.ajustes_reenviados),
+          conversao_pendente: lista(grupos.conversao_pendente),
+          aguardando_embarcador: lista(grupos.aguardando_embarcador),
+          convertidas_em_operacao: lista(grupos.convertidas_em_operacao),
+          encerradas: lista(grupos.encerradas),
+        },
+        resumo: {
+          aguardando_decisao: resposta?.resumo?.aguardando_decisao ?? 0,
+          novas_solicitacoes: resposta?.resumo?.novas_solicitacoes ?? 0,
+          ajustes_reenviados: resposta?.resumo?.ajustes_reenviados ?? 0,
+          conversao_pendente: resposta?.resumo?.conversao_pendente ?? 0,
+          total: resposta?.resumo?.total ?? 0,
+        },
+      });
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status;
       if (status === 403) { setSemPermissao(true); setErro(mensagemDeErro(e, 'Você não tem acesso a esta área.')); }
@@ -195,9 +215,9 @@ export function SolicitacoesEmbarcador() {
                     Recebida em {data(s.submitted_at)}
                     {(s.window_start || s.window_end) && <> · período {data(s.window_start)} a {data(s.window_end)}</>}
                   </p>
-                  {s.origins.length > 0 && (
+                  {(s.origins ?? []).length > 0 && (
                     <ul className="mt-2 space-y-0.5 text-xs text-gray-700">
-                      {s.origins.map((o) => (
+                      {(s.origins ?? []).map((o) => (
                         <li key={o.nome}>{o.nome}: {quantidade(o.quantidade, s.quantity_unit)}</li>
                       ))}
                     </ul>
