@@ -213,7 +213,8 @@ exports.register = async (req, res) => {
 
       const { data: empresas, error: empresaError } = await supabase
         .from('empresas')
-        .select('id, nome, codigo_convite, status, tipo, plano_id, trial_ends_at')
+        // `*` deploy-safe: arquivada_em só vem se a coluna existir.
+        .select('*')
         .not('codigo_convite', 'is', null);
 
       if (empresaError) {
@@ -229,7 +230,7 @@ exports.register = async (req, res) => {
         return res.status(400).json({ message: 'Código de empresa inválido. Confira o código recebido e tente novamente.' });
       }
 
-      if (STATUS_EMPRESA_SEM_CONVITE.has(empresa.status)) {
+      if (STATUS_EMPRESA_SEM_CONVITE.has(empresa.status) || empresa.arquivada_em != null) {
         return res.status(400).json({ message: 'Esta empresa está com o plano inativo. Contate o suporte.' });
       }
 
