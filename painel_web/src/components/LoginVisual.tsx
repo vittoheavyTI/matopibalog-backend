@@ -125,6 +125,7 @@ export interface TelaLoginVisualProps {
   entrando?: boolean;
   onCriarConta?: () => void;
   onEsqueceuSenha?: () => void;
+  onCodigoMotorista?: () => void;
   /** Avisos/erros entre o subtítulo e o formulário (só no login real). */
   children?: React.ReactNode;
 }
@@ -132,7 +133,7 @@ export interface TelaLoginVisualProps {
 export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
   config, tema = TEMA_PADRAO, modo = 'real', larguraPalco, alturaPalco,
   carregandoConfig = false, email = '', senha = '', onEmail, onSenha,
-  onEntrar, entrando = false, onCriarConta, onEsqueceuSenha, children,
+  onEntrar, entrando = false, onCriarConta, onEsqueceuSenha, onCodigoMotorista, children,
 }) => {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const previa = modo === 'previa';
@@ -303,6 +304,19 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
                 Esqueceu a senha?
               </button>
             </div>
+
+            <button
+              type="button" tabIndex={previa ? -1 : undefined}
+              onClick={previa ? undefined : onCodigoMotorista}
+              style={{
+                width: '100%', height: '44px', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
+                background: 'transparent', color: cores.botao,
+                border: `1.5px solid ${cores.botao}`, borderRadius: '10px',
+                cursor: previa ? 'default' : 'pointer',
+              }}
+            >
+              Sou motorista — tenho código da empresa
+            </button>
           </form>
         </div>
       )}

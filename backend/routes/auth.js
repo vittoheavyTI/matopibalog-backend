@@ -4,7 +4,8 @@ const authController = require('../controllers/authController');
 const { verifyToken } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const upload = require('../middlewares/upload');
-const { loginSchema, registerSchema, esqueceuSenhaSchema, resetSenhaSchema, registerEmpresaSchema } = require('../schemas/auth');
+const { loginSchema, registerSchema, esqueceuSenhaSchema, resetSenhaSchema, registerEmpresaSchema, validarCodigoMotoristaSchema, reivindicarMotoristaSchema } = require('../schemas/auth');
+const rateLimit = require('express-rate-limit');
 const { getAuthRuntime } = require('../services/auth/authRuntime');
 const { criarAuthSessionController } = require('../controllers/authSessionController');
 
@@ -54,5 +55,19 @@ router.post('/esqueceu-senha', validate(esqueceuSenhaSchema), authController.esq
 router.post('/reenviar-confirmacao', validate(esqueceuSenhaSchema), authController.reenviarConfirmacao);
 router.post('/trocar-senha', verifyToken, validate(resetSenhaSchema), authController.trocarSenha);
 router.post('/register-empresa', validate(registerEmpresaSchema), authController.registerEmpresa);
+
+// Código da empresa é credencial de vínculo: limite estrito por IP nas duas
+// etapas (validar/reivindicar), contando só falhas — força bruta e
+// enumeração do código ficam inviáveis sem punir o uso legítimo.
+const codigoMotoristaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: { message: 'Muitas tentativas com código da empresa. Tente novamente em 15 minutos.' },
+});
+router.post('/motorista/codigo', codigoMotoristaLimiter, validate(validarCodigoMotoristaSchema), authController.validarCodigoMotorista);
+router.post('/motorista/reivindicar', codigoMotoristaLimiter, validate(reivindicarMotoristaSchema), authController.reivindicarMotorista);
 
 module.exports = router;

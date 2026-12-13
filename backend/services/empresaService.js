@@ -1,16 +1,8 @@
 const supabase = require('../config/supabase');
+const { gerarCodigoConvite } = require('../utils/codigoConvite');
 const { conflitoUnico } = require('../utils/pgError');
 const { documentoValido, apenasDigitos } = require('../utils/documento');
 
-// Gera código de convite no formato MATO-XXXXXX
-function gerarCodigoConvite() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let codigo = 'MATO-';
-  for (let i = 0; i < 6; i++) {
-    codigo += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return codigo;
-}
 
 // Aliases curtos vindos do formulário público → nome real do plano no catálogo
 // atual. Os nomes antigos ('Plano Básico' etc.) não existem mais em produção:

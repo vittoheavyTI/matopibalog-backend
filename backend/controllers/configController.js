@@ -1,4 +1,5 @@
 const supabase = require('../config/supabase');
+const { gerarCodigoConvite } = require('../utils/codigoConvite');
 const { mesclarConfigEmpresa } = require('../utils/configEmpresaMerge');
 const { sanitizarLoginDispositivos } = require('../utils/configDispositivos');
 const { carregarPortalGovernanca, permissaoUsuario, PERMISSOES_PORTAL } = require('../services/portalGovernanceService');
@@ -60,14 +61,6 @@ function pick(obj, keys) {
   return out;
 }
 
-function gerarCodigoConvite() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let codigo = 'MATO-';
-  for (let i = 0; i < 6; i++) {
-    codigo += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return codigo;
-}
 
 exports.getCodigoConvite = async (req, res) => {
   try {

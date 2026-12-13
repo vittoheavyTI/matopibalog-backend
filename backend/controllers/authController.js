@@ -11,6 +11,7 @@ const { getAuthRuntime } = require('../services/auth/authRuntime');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
+const motoristaCodigoService = require('../services/motoristaCodigoService');
 
 const REFRESH_COOKIE = 'refresh_token';
 const CLIENT_TYPES = new Set(['web', 'android', 'ios', 'api']);
@@ -344,7 +345,9 @@ exports.register = async (req, res) => {
       // E-mail já cadastrado no Auth → mensagem específica (não vazar texto cru em inglês).
       const authMsg = (authError.message || '').toLowerCase();
       if (authError.status === 422 || authMsg.includes('already') || authMsg.includes('registered')) {
-        return res.status(409).json({ message: 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".' });
+        return res.status(409).json({ message: comConvite
+          ? 'Este e-mail já está cadastrado. Se a empresa já cadastrou você, use "Tenho código da empresa" na tela de entrada.'
+          : 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".' });
       }
       return res.status(400).json({ message: 'Não foi possível criar a conta. Verifique o e-mail informado.' });
     }
@@ -1003,5 +1006,38 @@ exports.registerEmpresa = async (req, res) => {
   } catch (err) {
     console.error('Erro no register-empresa:', err);
     res.status(500).json({ message: 'Erro ao realizar cadastro.' });
+  }
+};
+
+
+// Entrada do motorista vinculado pelo código da empresa (cadastro prévio
+// feito pela empresa). Passo 1: validar código e identificar a empresa.
+exports.validarCodigoMotorista = async (req, res) => {
+  noStoreAuth(res);
+  try {
+    const r = await motoristaCodigoService.validarCodigoEmpresa(supabase, req.body.codigo_convite);
+    if (!r.ok) return res.status(r.status).json({ message: r.message });
+    return res.status(200).json({ empresa_nome: r.empresa_nome });
+  } catch (error) {
+    console.error('[validarCodigoMotorista] Erro:', error.message || error);
+    return res.status(500).json({ message: 'Erro ao validar o código. Tente novamente.' });
+  }
+};
+
+// Passo 2: reivindicar o cadastro prévio (código + e-mail + CPF) e definir
+// a senha do motorista, sem duplicar conta.
+exports.reivindicarMotorista = async (req, res) => {
+  noStoreAuth(res);
+  try {
+    const r = await motoristaCodigoService.reivindicarMotorista(supabase, req.body, notificacaoService);
+    if (!r.ok) return res.status(r.status).json({ message: r.message });
+    return res.status(200).json({
+      message: 'Vínculo concluído. Faça login com seu e-mail e a senha que você definiu.',
+      empresa_nome: r.empresa_nome,
+      nome: r.nome,
+    });
+  } catch (error) {
+    console.error('[reivindicarMotorista] Erro:', error.message || error);
+    return res.status(500).json({ message: 'Erro ao concluir o vínculo. Tente novamente.' });
   }
 };
