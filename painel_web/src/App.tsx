@@ -48,6 +48,7 @@ const CadastroPublico = lazyComRecarga(() => import('./pages/CadastroPublico').t
 const EmailConfirmado = lazyComRecarga(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
 const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
+const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
 const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
 const TrocarSenhaObrigatoria = lazyComRecarga(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
 const TermosPendentes = lazyComRecarga(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
@@ -148,6 +149,7 @@ const AppRoutes = () => {
             finance.tax.view, com fallback de leitura do financeiro
             operacional enquanto a migration 096 não é aplicada. */}
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
+        <Route path="saude-operacao" element={<PermissionRoute permission="company.settings.manage"><SaudeOperacao /></PermissionRoute>} />
         <Route path="configuracoes" element={<Configuracoes />} />
         <Route path="configuracoes/interface" element={<EdicaoInterface />} />
       </Route>

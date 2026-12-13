@@ -1,0 +1,97 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  redigirMensagem,
+  normalizarPath,
+  fingerprintDe,
+  montarIncidente,
+  tentarAlerta,
+  registrarIncidente,
+  _ultimosAlertas,
+} = require('../services/observabilidadeService');
+const { deveCapturar } = require('../middlewares/incidentCapture');
+
+test('redige segredo, CPF e e-mail da mensagem', () => {
+  const msg = redigirMensagem('falha token=abc123 cpf 123.456.789-09 para joao@empresa.com Bearer xyz.123');
+  assert.ok(!msg.includes('abc123'));
+  assert.ok(!msg.includes('123.456.789-09'));
+  assert.ok(!msg.includes('joao@empresa.com'));
+  assert.ok(!msg.includes('xyz.123'));
+});
+
+test('normaliza path e fingerprint agrupa ids diferentes', () => {
+  const a = fingerprintDe({ kind: 'erro_5xx', method: 'GET', path: '/fretes/123?x=1', statusCode: 500 });
+  const b = fingerprintDe({ kind: 'erro_5xx', method: 'GET', path: '/fretes/987', statusCode: 500 });
+  assert.equal(a, b);
+  assert.equal(normalizarPath('/fretes/123/itens'), '/fretes/:id/itens');
+});
+
+test('monta incidente com severidade por tipo', () => {
+  assert.equal(montarIncidente({ kind: 'excecao', message: 'x' }).severity, 'critica');
+  assert.equal(montarIncidente({ kind: 'erro_5xx', statusCode: 503, message: 'x' }).severity, 'alta');
+  assert.equal(montarIncidente({ kind: 'lentidao', message: 'x' }).severity, 'media');
+});
+
+test('captura 5xx e lentidão, ignora health/observabilidade', () => {
+  const req = (path) => ({ originalUrl: path, path });
+  assert.equal(deveCapturar(req('/fretes'), 500, 10, {}), 'erro_5xx');
+  assert.equal(deveCapturar(req('/fretes'), 200, 4000, {}), 'lentidao');
+  assert.equal(deveCapturar(req('/fretes'), 200, 100, {}), null);
+  assert.equal(deveCapturar(req('/health'), 500, 10, {}), null);
+  assert.equal(deveCapturar(req('/observabilidade/resumo'), 500, 10, {}), null);
+});
+
+test('alerta sem destinatário fica sem_configuracao, nunca finge envio', async () => {
+  _ultimosAlertas.clear();
+  const inc = montarIncidente({ kind: 'erro_5xx', method: 'GET', path: '/fretes', statusCode: 500, message: 'x' });
+  const r = await tentarAlerta(inc, { env: {} });
+  assert.equal(r.alert_status, 'sem_configuracao');
+});
+
+test('alerta envia e anti-ruído suprime repetição na janela', async () => {
+  _ultimosAlertas.clear();
+  const inc = montarIncidente({ kind: 'erro_5xx', method: 'GET', path: '/fretes', statusCode: 500, message: 'x' });
+  const env = { OBS_ALERT_EMAILS: 'dono@empresa.com' };
+  const enviarEmail = async () => ({ enviado: true, id: '1' });
+  const primeiro = await tentarAlerta(inc, { env, enviarEmail, agora: 1797120000000 });
+  assert.equal(primeiro.alert_status, 'enviado');
+  const segundo = await tentarAlerta(inc, { env, enviarEmail, agora: 1797120001000 });
+  assert.equal(segundo.alert_status, 'suprimido');
+});
+
+test('lentidão não alerta por e-mail', async () => {
+  const inc = montarIncidente({ kind: 'lentidao', method: 'GET', path: '/fretes', statusCode: 200, message: 'lento' });
+  const r = await tentarAlerta(inc, { env: { OBS_ALERT_EMAILS: 'dono@empresa.com' } });
+  assert.equal(r.alert_status, 'suprimido');
+});
+
+test('registrarIncidente grava com alerta e nunca lança sem tabela', async () => {
+  _ultimosAlertas.clear();
+  const inseridos = [];
+  const supabaseOk = {
+    from: () => ({
+      insert: (row) => ({
+        select: () => ({ single: async () => { inseridos.push(row); return { data: { id: 'inc-1' }, error: null }; } }),
+      }),
+    }),
+  };
+  const ok = await registrarIncidente(
+    { kind: 'teste', method: 'POST', path: '/observabilidade/teste', statusCode: 500, message: 'teste' },
+    { supabase: supabaseOk, env: {} },
+  );
+  assert.equal(ok.registrado, true);
+  assert.equal(inseridos[0].alert_status, 'sem_configuracao');
+
+  const supabaseErro = {
+    from: () => ({
+      insert: () => ({ select: () => ({ single: async () => ({ data: null, error: new Error('relation does not exist') }) }) }),
+    }),
+  };
+  const falho = await registrarIncidente(
+    { kind: 'erro_5xx', method: 'GET', path: '/x', statusCode: 500, message: 'x' },
+    { supabase: supabaseErro, env: {} },
+  );
+  assert.equal(falho.registrado, false);
+});

@@ -1,0 +1,215 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Activity, AlertTriangle, CheckCircle2, HelpCircle, RefreshCw, Siren } from 'lucide-react';
+import api from '../api';
+import { useAuth } from '../contexts/AuthContext';
+
+// Saúde da Operação (Observabilidade Fase 1): semáforo por serviço e
+// incidentes recentes, para saber do problema antes de o cliente ligar.
+// Super-admin vê a plataforma; gestor vê só a própria empresa (backend decide).
+
+type Servico = { chave: string; rotulo: string; status: string; detalhe?: string };
+type Incidente = {
+  id: string;
+  severity: string;
+  kind: string;
+  method?: string | null;
+  path?: string | null;
+  status_code?: number | null;
+  message: string;
+  duration_ms?: number | null;
+  status: string;
+  alert_status: string;
+  alert_detail?: string | null;
+  created_at: string;
+};
+
+const SEVERIDADE: Record<string, { rotulo: string; classe: string }> = {
+  critica: { rotulo: 'Crítica', classe: 'bg-red-100 text-red-800' },
+  alta: { rotulo: 'Alta', classe: 'bg-orange-100 text-orange-800' },
+  media: { rotulo: 'Média', classe: 'bg-amber-100 text-amber-800' },
+};
+
+const ALERTA: Record<string, string> = {
+  enviado: 'Alerta enviado',
+  suprimido: 'Alerta suprimido (anti-ruído)',
+  sem_configuracao: 'Alerta não configurado',
+  erro: 'Falha ao alertar',
+  nao_enviado: 'Sem alerta',
+};
+
+function iconeServico(status: string) {
+  if (status === 'ok') return <CheckCircle2 className="h-5 w-5 text-green-700" aria-hidden />;
+  if (status === 'erro') return <Siren className="h-5 w-5 text-red-700" aria-hidden />;
+  if (status === 'atencao') return <AlertTriangle className="h-5 w-5 text-amber-600" aria-hidden />;
+  return <HelpCircle className="h-5 w-5 text-gray-500" aria-hidden />;
+}
+
+export const SaudeOperacao: React.FC = () => {
+  const { user } = useAuth() as any;
+  const [resumo, setResumo] = useState<any>(null);
+  const [incidentes, setIncidentes] = useState<Incidente[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<'aberto' | 'resolvido' | 'todos'>('aberto');
+
+  const carregar = useCallback(async () => {
+    try {
+      const [r, i] = await Promise.all([
+        api.get('/observabilidade/resumo'),
+        api.get('/observabilidade/incidentes', { params: filtro === 'todos' ? {} : { status: filtro } }),
+      ]);
+      setResumo(r.data);
+      setIncidentes(i.data?.incidentes || []);
+      setErro(null);
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar a saúde da operação.');
+    } finally {
+      setCarregando(false);
+    }
+  }, [filtro]);
+
+  useEffect(() => {
+    carregar();
+    const t = setInterval(carregar, 30000);
+    return () => clearInterval(t);
+  }, [carregar]);
+
+  const alternarStatus = async (inc: Incidente) => {
+    const novo = inc.status === 'aberto' ? 'resolvido' : 'aberto';
+    try {
+      await api.patch(`/observabilidade/incidentes/${inc.id}`, { status: novo });
+      setFeedback(novo === 'resolvido' ? 'Incidente marcado como resolvido.' : 'Incidente reaberto.');
+      await carregar();
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível atualizar o incidente.');
+    }
+  };
+
+  const gerarTeste = async () => {
+    try {
+      const { data } = await api.post('/observabilidade/teste');
+      setFeedback(`Incidente de teste registrado. ${ALERTA[data.alert_status] || data.alert_status}${data.alert_detail ? `: ${data.alert_detail}` : ''}`);
+      setFiltro('aberto');
+      await carregar();
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível gerar o incidente de teste.');
+    }
+  };
+
+  const servicos: Servico[] = resumo?.servicos || [];
+  const ultimas = resumo?.ultimas24h || { total: 0, abertos: 0, porSeveridade: {}, alertasEnviados: 0 };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
+            <Activity className="h-6 w-6 text-green-800" aria-hidden /> Saúde da Operação
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Erros e lentidão em tempo quase real, para agir antes de o cliente ligar.
+            {resumo?.escopo === 'empresa' ? ' Mostrando apenas a sua empresa.' : ' Mostrando a plataforma inteira.'}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={carregar} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+            <RefreshCw className="h-4 w-4" aria-hidden /> Atualizar
+          </button>
+          {user?.is_super_admin === true && (
+            <button type="button" onClick={gerarTeste} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-800 px-4 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:ring-2 focus-visible:ring-green-600/60">
+              <Siren className="h-4 w-4" aria-hidden /> Gerar incidente de teste
+            </button>
+          )}
+        </div>
+      </header>
+
+      {erro && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{erro}</div>}
+      {feedback && <div role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">{feedback}</div>}
+      {resumo && resumo.disponivel === false && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {resumo.aviso || 'Incidentes indisponíveis no momento.'}
+        </div>
+      )}
+
+      <section aria-label="Serviços" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {servicos.map((s) => (
+          <article key={s.chave} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center gap-2">{iconeServico(s.status)}<h2 className="text-sm font-bold text-gray-900">{s.rotulo}</h2></div>
+            <p className="mt-2 text-xs leading-5 text-gray-600">{s.detalhe || '—'}</p>
+          </article>
+        ))}
+      </section>
+
+      <section aria-label="Resumo de 24 horas" className="grid gap-3 sm:grid-cols-4">
+        {[
+          ['Incidentes (24 h)', ultimas.total],
+          ['Abertos', ultimas.abertos],
+          ['Críticos/alta abertos', (ultimas.porSeveridade?.critica || 0) + (ultimas.porSeveridade?.alta || 0)],
+          ['Alertas enviados (24 h)', ultimas.alertasEnviados],
+        ].map(([rotulo, valor]) => (
+          <article key={String(rotulo)} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{rotulo}</p>
+            <p className="mt-1 text-3xl font-bold tabular-nums text-gray-900">{valor as number}</p>
+          </article>
+        ))}
+      </section>
+
+      <section aria-label="Incidentes" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-gray-900">Incidentes</h2>
+          <div className="flex gap-2" role="group" aria-label="Filtrar incidentes">
+            {(['aberto', 'resolvido', 'todos'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filtro === f}
+                onClick={() => setFiltro(f)}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-green-600/60 ${filtro === f ? 'bg-green-800 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+              >
+                {f === 'aberto' ? 'Abertos' : f === 'resolvido' ? 'Resolvidos' : 'Todos'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {carregando ? (
+          <p className="py-8 text-center text-sm text-gray-500">Carregando incidentes…</p>
+        ) : incidentes.length === 0 ? (
+          <p className="py-8 text-center text-sm text-gray-500">Nenhum incidente neste filtro. Operação tranquila por aqui.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {incidentes.map((inc) => (
+              <li key={inc.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${SEVERIDADE[inc.severity]?.classe || 'bg-gray-100 text-gray-700'}`}>
+                      {SEVERIDADE[inc.severity]?.rotulo || inc.severity}
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-gray-900">
+                      {inc.method || ''} {inc.path || inc.kind}{inc.status_code ? ` · ${inc.status_code}` : ''}
+                    </span>
+                    <span className="text-xs text-gray-500">{new Date(inc.created_at).toLocaleString('pt-BR')}</span>
+                  </div>
+                  <p className="mt-1 break-words text-sm text-gray-700">{inc.message}</p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {ALERTA[inc.alert_status] || inc.alert_status}
+                    {inc.duration_ms != null ? ` · ${inc.duration_ms} ms` : ''}
+                    {inc.status === 'resolvido' ? ' · Resolvido' : ' · Aberto'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => alternarStatus(inc)}
+                  className="min-h-11 shrink-0 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60"
+                >
+                  {inc.status === 'aberto' ? 'Marcar resolvido' : 'Reabrir'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+};

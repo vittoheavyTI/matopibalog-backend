@@ -140,6 +140,8 @@ app.use(attachCorrelationContext);
 // Auditoria global de ações de operador (regra §12): registra toda escrita
 // fora de /auth em operator_audit_events, sem bloquear a operação.
 app.use(require('./middlewares/operatorAudit').createOperatorAudit());
+// Observabilidade Fase 1: 5xx/lentidão viram incidente + alerta (fail-open).
+app.use(require('./middlewares/incidentCapture').createIncidentCapture());
 
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'UP', timestamp: new Date().toISOString() });
@@ -183,6 +185,7 @@ app.use('/notificacoes', notificacoesRoutes);
 // vigência, simulador e destaque CBS/IBS preparado. Sem emissão fiscal —
 // gate de homologação/contador continua fechado (migration 096).
 app.use('/fiscal', require('./routes/fiscal'));
+app.use('/observabilidade', require('./routes/observabilidade'));
 app.use('/push', require('./routes/push'));
 app.use('/termos', termosRoutes);
 // Politica de versao do app (MOBILE-M1-008 / D-053) — rota publica read-only, sem
@@ -239,6 +242,39 @@ app.use((err, req, res, next) => {
 // Verificação de trial/inadimplência/suspensão NÃO roda mais aqui (era um
 // setInterval em toda instância). Agora é job one-shot determinístico agendado
 // por cron externo: node jobs/expirarTrials.js (ver backend/railway.cron.suspensao.toml).
+
+// Erro não tratado de rota: registra incidente e responde 500 em pt-BR,
+// nunca derruba o processo nem vaza stack para o cliente.
+app.use((err, req, res, next) => {
+  console.error('[erro-nao-tratado]', req.method, req.originalUrl, err && err.message);
+  require('./services/observabilidadeService').registrarIncidente({
+    kind: 'excecao',
+    method: req.method,
+    path: req.originalUrl || req.path,
+    statusCode: 500,
+    empresaId: req.empresa_id || req.user?.empresa_id || null,
+    actorUserId: req.user?.uid || null,
+    correlationId: req.correlation?.correlation_id || null,
+    message: err && err.message,
+  }).catch(() => {});
+  if (res.headersSent) return next(err);
+  return res.status(500).json({ message: 'Erro interno. A equipe foi avisada pelo painel de saúde da operação.' });
+});
+
+process.on('unhandledRejection', (err) => {
+  console.error('[unhandledRejection]', err && err.message);
+  require('./services/observabilidadeService').registrarIncidente({
+    kind: 'excecao', source: 'processo', statusCode: 500,
+    message: `unhandledRejection: ${err && err.message}`,
+  }).catch(() => {});
+});
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err && err.message);
+  require('./services/observabilidadeService').registrarIncidente({
+    kind: 'excecao', source: 'processo', statusCode: 500,
+    message: `uncaughtException: ${err && err.message}`,
+  }).catch(() => {}).finally(() => process.exit(1));
+});
 
 const path = require('path');
 app.use(express.static(path.join(__dirname, '..', 'painel_web', 'dist')));
