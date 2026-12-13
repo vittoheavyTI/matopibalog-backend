@@ -56,7 +56,7 @@ describe('CampoCepEndereco', () => {
     await waitFor(() => expect(endereco().value).toBe('Av. Brasil'));
     expect(bairro().value).toBe('Centro');
     expect(cidade().value).toBe('Balsas - MA');
-    expect(axiosMock.get).toHaveBeenCalledWith('https://viacep.com.br/ws/65800000/json/');
+    expect(axiosMock.get).toHaveBeenCalledWith('https://viacep.com.br/ws/65800000/json/', { timeout: 8000 });
   });
 
   test('3. o CEP digitado NÃO é apagado quando a consulta responde', async () => {

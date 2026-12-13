@@ -46,14 +46,19 @@ export function CampoCepEndereco({
   const [aviso, setAviso] = useState<string | null>(null);
   // Evita repetir a consulta do mesmo CEP a cada tecla depois do 8º dígito.
   const ultimoConsultado = useRef<string>('');
+  // Sequência da consulta: resposta de CEP antigo não pode sobrescrever o
+  // endereço depois que a pessoa já digitou outro CEP (corrida async).
+  const sequenciaConsulta = useRef(0);
 
   const buscar = async (digitos: string) => {
     if (ultimoConsultado.current === digitos) return;
     ultimoConsultado.current = digitos;
+    const sequencia = ++sequenciaConsulta.current;
     setBuscando(true);
     setAviso(null);
     try {
-      const { data } = await axios.get(`https://viacep.com.br/ws/${digitos}/json/`);
+      const { data } = await axios.get(`https://viacep.com.br/ws/${digitos}/json/`, { timeout: 8000 });
+      if (sequencia !== sequenciaConsulta.current) return; // CEP mudou no meio
       if (data?.erro) {
         // §26: falha precisa ser dizível. Antes, um CEP inexistente não produzia
         // nenhum sinal — a pessoa ficava esperando um preenchimento que nunca vinha.
@@ -68,9 +73,11 @@ export function CampoCepEndereco({
         cidade: data.localidade ? `${data.localidade} - ${data.uf}` : '',
       });
     } catch {
-      setAviso('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
+      if (sequencia === sequenciaConsulta.current) {
+        setAviso('Não foi possível consultar o CEP agora. Preencha o endereço manualmente.');
+      }
     } finally {
-      setBuscando(false);
+      if (sequencia === sequenciaConsulta.current) setBuscando(false);
     }
   };
 
@@ -82,6 +89,7 @@ export function CampoCepEndereco({
       buscar(digitos);
     } else {
       ultimoConsultado.current = '';
+      sequenciaConsulta.current++; // invalida consulta em voo do CEP anterior
       if (aviso) setAviso(null);
     }
   };

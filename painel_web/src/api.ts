@@ -290,8 +290,21 @@ export const GET_CACHE_TTL_MS = 15000;
 type EntradaCache = { expira: number; promessa: Promise<any> };
 const cacheGet = new Map<string, EntradaCache>();
 export function limparCacheGet() { cacheGet.clear(); }
-export function chaveCacheGet(url: string, params?: any): string {
-  return url + '?' + JSON.stringify(params ?? {});
+export function chaveCacheGet(url: string, params?: any, escopo = ''): string {
+  return escopo + '|' + url + '?' + JSON.stringify(params ?? {});
+}
+
+// Escopo do cache: identidade da sessão + contexto operacional. Sem isto, a
+// chave era só url+params e uma troca de conta/contexto na mesma aba (ex.:
+// login em outra aba muda o token do localStorage; troca de unidade
+// operacional) reaproveitava por até 15s a resposta do tenant/contexto
+// anterior. O token entra só como hash curto, nunca cru na chave.
+export function escopoCacheGet(token: string | null, headersOperacionais: Record<string, string> = {}): string {
+  let hash = 0;
+  const texto = token || '';
+  for (let i = 0; i < texto.length; i++) hash = ((hash << 5) - hash + texto.charCodeAt(i)) | 0;
+  const contexto = Object.entries(headersOperacionais).sort().map(([k, v]) => `${k}=${v}`).join('&');
+  return `${texto ? hash.toString(36) : 'anon'}:${contexto}`;
 }
 export function podeCachearGet(url: string): boolean {
   return !url.includes('/auth/');
@@ -301,7 +314,10 @@ const getOriginal = api.get.bind(api);
   if (!podeCachearGet(url) || config?.signal || config?.responseType === 'blob') {
     return getOriginal(url, config);
   }
-  const chave = chaveCacheGet(url, config?.params);
+  const chave = chaveCacheGet(url, config?.params, escopoCacheGet(
+    (() => { try { return localStorage.getItem('auth_token'); } catch { return null; } })(),
+    montarHeadersContextoOperacional(),
+  ));
   const agora = Date.now();
   const entrada = cacheGet.get(chave);
   if (entrada && entrada.expira > agora) return entrada.promessa;
