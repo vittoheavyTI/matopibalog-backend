@@ -701,6 +701,8 @@ export const Configuracoes: React.FC = () => {
               </button>
             );
           })}
+        {/* Edição da Interface: exclusiva do super admin — cliente não vê a aba. */}
+        {user?.is_super_admin === true && (
         <Link
           to="/configuracoes/interface"
           title="Edição da Interface"
@@ -708,6 +710,7 @@ export const Configuracoes: React.FC = () => {
         >
           <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">Edição da Interface</span>
         </Link>
+        )}
       </nav>
 
       {activeTab === 'perfil' && (
