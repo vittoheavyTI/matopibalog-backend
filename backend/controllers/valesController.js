@@ -5,6 +5,7 @@ const { resolverFreteParaLancamento } = require('../services/freteService');
 const workflow = require('../services/lancamentoWorkflow');
 const bus = require('../services/realtimeBus');
 const { executarTransicao } = require('./lancamentoAcoesController');
+const { motoristaNoTenant, validarPatchLancamento } = require('../services/lancamentoGuard');
 
 const papelDe = (req) => (req.user && req.user.is_super_admin === true ? 'super_admin' : (req.user && req.user.role) || 'usuario');
 
@@ -67,7 +68,7 @@ exports.create = async (req, res) => {
       .eq('motorista_id', motorista_id_final)
       .eq('client_request_id', clientRequestId)
       .maybeSingle();
-    if (!dupError && existente) {
+    if (!dupError && existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) {
       return res.status(201).json({ ...existente, idempotent: true });
     }
   }
@@ -92,8 +93,11 @@ exports.create = async (req, res) => {
   }
 
   try {
-    const { data: userData } = await supabase.from('usuarios').select('status, empresa_id').eq('id', motorista_id_final).single();
+    const { data: userData } = await supabase.from('usuarios').select('status, empresa_id, empresas!usuarios_empresa_id_fkey(tipo)').eq('id', motorista_id_final).single();
     if (!userData || userData.status === 'bloqueado') return res.status(403).json({ message: 'Motorista bloqueado. Entre em contato com o administrador.' });
+    if (!motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: userData.empresa_id })) {
+      return res.status(403).json({ message: 'Motorista não pertence a esta empresa.' });
+    }
 
     const { data, error } = await supabase
       .from('vales')
@@ -101,7 +105,7 @@ exports.create = async (req, res) => {
         motorista_id: motorista_id_final, empresa_id: userData.empresa_id, frete_id: freteResolvido.freteId, valor: parseFloat(valor),
         quem_pagou, descricao, posto, litros: litros ? parseFloat(litros) : 0,
         foto_url: publicUrl,
-        status: req.user.role === 'admin' ? 'aprovado' : 'pendente',
+        status: (req.user.role === 'admin' || userData.empresas?.tipo === 'autonomo') ? 'aprovado' : 'pendente',
         created_by: req.user.uid,
         client_request_id: clientRequestId
       })
@@ -130,7 +134,7 @@ exports.create = async (req, res) => {
         .eq('motorista_id', motorista_id_final)
         .eq('client_request_id', clientRequestId)
         .maybeSingle();
-      if (existente) return res.status(201).json({ ...existente, idempotent: true });
+      if (existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) return res.status(201).json({ ...existente, idempotent: true });
     }
     res.status(500).json({ message: 'Erro ao registrar vale.' });
   }
@@ -174,7 +178,7 @@ exports.update = async (req, res) => {
   const { valor, descricao, posto, litros, status, obs_resolucao } = req.body;
 
   try {
-    const { data: checkData, error: checkError } = await supabase.from('vales').select('motorista_id, empresa_id, frete_id').eq('id', id).single();
+    const { data: checkData, error: checkError } = await supabase.from('vales').select('motorista_id, empresa_id, frete_id, status').eq('id', id).single();
     if (checkError || !checkData) {
       return res.status(404).json({ message: 'Vale não encontrado.' });
     }
@@ -190,6 +194,9 @@ exports.update = async (req, res) => {
         return res.status(403).json({ message: 'Acesso negado.' });
       }
     }
+
+    const guarda = validarPatchLancamento({ role: req.user.role, isSuperAdmin, statusAtual: checkData.status, body: req.body, camposNumericos: { valor: 'positivo', litros: 'nao-negativo' } });
+    if (!guarda.ok) return res.status(guarda.status).json({ message: guarda.message });
 
     const updateData = { updated_at: new Date().toISOString() };
     if (valor !== undefined) updateData.valor = parseFloat(valor);
