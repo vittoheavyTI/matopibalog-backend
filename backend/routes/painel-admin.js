@@ -1167,17 +1167,47 @@ router.get('/motoristas', async (req, res) => {
   res.json(data || []);
 });
 
-router.patch('/motoristas/:id/aprovar', async (req, res) => {
-  const { error } = await supabase.from('motoristas').update({ status_cadastro: 'aprovado' }).eq('id', req.params.id);
-  if (error) return res.status(500).json({ message: 'Erro ao aprovar.' });
-  res.json({ message: 'Motorista aprovado.' });
-});
-
-router.patch('/motoristas/:id/reprovar', async (req, res) => {
-  const { error } = await supabase.from('motoristas').update({ status_cadastro: 'reprovado' }).eq('id', req.params.id);
-  if (error) return res.status(500).json({ message: 'Erro ao reprovar.' });
-  res.json({ message: 'Motorista reprovado.' });
-});
+// Aprovar/reprovar cadastro: transição atômica só a partir de 'pendente'
+// (CAS no WHERE). Antes, update cego devolvia sucesso para id inexistente e
+// permitia reprovar motorista já aprovado/bloqueado por chamada direta.
+// Repetição no mesmo estado final é idempotente (duplo clique seguro);
+// estado final diferente é 409. Motorista é notificado (§14), sem notificar
+// o autor; auditoria global §12 já cobre a escrita.
+async function transicionarCadastroMotorista(req, res, destino) {
+  const rotulo = destino === 'aprovado' ? 'aprovado' : 'reprovado';
+  const { data, error } = await supabase.from('motoristas')
+    .update({ status_cadastro: destino })
+    .eq('id', req.params.id)
+    .eq('status_cadastro', 'pendente')
+    .select('id, empresa_id, status_cadastro');
+  if (error) return res.status(500).json({ message: `Erro ao ${destino === 'aprovado' ? 'aprovar' : 'reprovar'}.` });
+  if (!data || data.length === 0) {
+    const { data: atual } = await supabase.from('motoristas')
+      .select('id, status_cadastro').eq('id', req.params.id).maybeSingle();
+    if (!atual) return res.status(404).json({ message: 'Motorista não encontrado.' });
+    if (atual.status_cadastro === destino) {
+      return res.json({ message: `Motorista já estava ${rotulo}.`, idempotent: true });
+    }
+    return res.status(409).json({ message: `Cadastro já resolvido como ${atual.status_cadastro}; atualize a lista.` });
+  }
+  if (req.user.uid !== req.params.id) {
+    const { criarParaUsuario } = require('../services/notificacaoService');
+    criarParaUsuario(req.params.id, {
+      empresa_id: data[0].empresa_id,
+      tipo: `cadastro_${rotulo}`,
+      titulo: destino === 'aprovado' ? 'Cadastro aprovado' : 'Cadastro reprovado',
+      mensagem: destino === 'aprovado'
+        ? 'Seu cadastro de motorista foi aprovado. Você já pode operar.'
+        : 'Seu cadastro de motorista foi reprovado. Fale com a administração.',
+      entidade_tipo: 'motorista',
+      entidade_id: req.params.id,
+      dedupe_key: `cadastro-${destino}-${req.params.id}`,
+    }).catch(() => {});
+  }
+  return res.json({ message: `Motorista ${rotulo}.` });
+}
+router.patch('/motoristas/:id/aprovar', (req, res) => transicionarCadastroMotorista(req, res, 'aprovado'));
+router.patch('/motoristas/:id/reprovar', (req, res) => transicionarCadastroMotorista(req, res, 'reprovado'));
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MEGA-FRENTE Billing Comercial Avançado — endpoints (FASE 3 + FASE 5)
