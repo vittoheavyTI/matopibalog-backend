@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
-import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, Filter, Info, RotateCcw, Search, ShieldAlert, TowerControl } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, Info, RotateCcw, Search, ShieldAlert, TowerControl } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
 import { ResumoCard } from '../components/ResumoCard';
+import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 type Nivel = 'critico' | 'atencao' | 'ok' | 'informativo';
 type Resumo = {
@@ -213,9 +214,9 @@ const EmpresaCombobox: React.FC<{
   };
 
   return (
-    <div ref={ref} className="relative text-xs text-gray-600">
-      <label htmlFor="empresa-torre-combobox">Empresa</label>
-      <div className="relative mt-0.5">
+    <div ref={ref} className="relative">
+      <label htmlFor="empresa-torre-combobox" className="mb-2 block text-xs font-bold uppercase text-gray-500">Empresa</label>
+      <div className="relative">
         <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={13} aria-hidden="true" />
         <input
           id="empresa-torre-combobox"
@@ -248,7 +249,7 @@ const EmpresaCombobox: React.FC<{
               selecionar(filtradas[ativo].id);
             }
           }}
-          className="w-full rounded border border-gray-200 bg-white py-1.5 pl-7 pr-7 text-xs text-gray-700 outline-none focus:border-green-500 focus:ring-1 focus:ring-green-500"
+          className={`${classeCampoParametro} pl-8 pr-8`}
         />
         <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" size={13} aria-hidden="true" />
       </div>
@@ -505,54 +506,51 @@ export const TorreControle: React.FC = () => {
         <span>Acompanhe suas viagens e veja rapidamente quais precisam de atenção.</span>
       </p>
 
-      <div className="mb-3 rounded-lg border border-gray-100 bg-white p-3">
-        <div className="mb-2 flex items-center gap-1 text-[11px] font-bold uppercase text-gray-500">
-          <Filter size={12} aria-hidden="true" /> Filtros
-        </div>
-        <div className="grid grid-cols-2 items-end gap-2 md:grid-cols-6">
+      <CardParametros titulo="Filtros" className="mb-3">
+        <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6">
           {isSuperAdmin && (
             <div className="col-span-2 md:col-span-2">
               <EmpresaCombobox empresas={empresas} value={empresaId} onChange={trocarEmpresa} />
             </div>
           )}
-          <label className="text-xs text-gray-600">Início
-            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1.5 text-xs" />
-          </label>
-          <label className="text-xs text-gray-600">Fim
-            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1.5 text-xs" />
-          </label>
-          <label className="text-xs text-gray-600">Motorista
-            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className="mt-0.5 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-xs">
+          <CampoParametro label="Início">
+            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Fim">
+            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Motorista">
+            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={classeCampoParametro}>
               <option value="">Todos</option>
               {motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
             </select>
-          </label>
-          <label className="text-xs text-gray-600">Status
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-0.5 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-xs">
+          </CampoParametro>
+          <CampoParametro label="Status">
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className={classeCampoParametro}>
               <option value="">Todos</option>
               <option value="em_andamento">Em andamento</option>
               <option value="pendente">Pendente</option>
               <option value="finalizado">Finalizado</option>
               <option value="cancelado">Cancelado</option>
             </select>
-          </label>
-          <label className="text-xs text-gray-600">Prioridade
-            <select value={nivel} onChange={(e) => setNivel(e.target.value)} className="mt-0.5 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-xs">
+          </CampoParametro>
+          <CampoParametro label="Prioridade">
+            <select value={nivel} onChange={(e) => setNivel(e.target.value)} className={classeCampoParametro}>
               <option value="">Todas</option>
               <option value="critico">Crítico</option>
               <option value="atencao">Precisa de atenção</option>
               <option value="ok">Sem alertas</option>
               <option value="informativo">Somente consulta</option>
             </select>
-          </label>
+          </CampoParametro>
         </div>
-        <div className="mt-2 flex items-center gap-3">
-          <button onClick={limpar} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:underline">
-            <RotateCcw size={12} aria-hidden="true" /> Limpar filtros
-          </button>
-          <button onClick={carregar} className="text-xs font-semibold text-blue-700 hover:underline">Atualizar</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <BotaoSecundarioParametro larguraTotal={false} onClick={limpar}>
+            <RotateCcw size={16} className="mr-2" aria-hidden="true" /> Limpar filtros
+          </BotaoSecundarioParametro>
+          <BotaoSecundarioParametro larguraTotal={false} onClick={carregar}>Atualizar</BotaoSecundarioParametro>
         </div>
-      </div>
+      </CardParametros>
 
       {carregando ? (
         <p className="py-8 text-center text-sm text-gray-400">Carregando Torre de Controle...</p>

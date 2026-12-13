@@ -4,10 +4,11 @@ import autoTable from 'jspdf-autotable';
 import { format, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils';
-import { Calendar, FileText, Users, User, Download, Filter, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Calendar, FileText, Users, User, Download, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
 import api from '../api';
 import { freteContaComoReceitaRealizada } from '../utils/fretesFinanceiro';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
+import { CardParametros, CampoParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 const estaVinculadoAFreteCancelado = (item: any, fretesCanceladosIds: Set<any>) =>
   item.frete_id !== null && item.frete_id !== undefined && fretesCanceladosIds.has(item.frete_id);
@@ -883,14 +884,8 @@ export const Relatorios: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Filtros */}
         <div className="lg:col-span-1 space-y-5">
-          <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
-            <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-4 flex items-center">
-              <Filter size={16} className="mr-2" /> Parâmetros
-            </h3>
-            
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Motorista</label>
+          <CardParametros>
+              <CampoParametro label="Motorista">
                 <div className="relative">
                   <Users className="absolute left-3 top-3 text-gray-400" size={18} />
                   {/* PR6: combobox de busca (substitui o select nativo). Filtra só a lista já
@@ -902,7 +897,7 @@ export const Relatorios: React.FC = () => {
                     onFocus={() => { setMotoristaAberto(true); setMotoristaBusca(''); }}
                     onBlur={() => setMotoristaAberto(false)}
                     placeholder="Buscar motorista..."
-                    className="w-full pl-10 pr-4 py-2.5 border rounded-xl bg-white focus:border-blue-500 outline-none"
+                    className={`${classeCampoParametro} pl-10 pr-4`}
                   />
                   {motoristaAberto && (
                     <ul className="absolute z-20 mt-1 w-full max-h-72 overflow-auto bg-white border border-gray-200 rounded-xl shadow-lg">
@@ -953,54 +948,47 @@ export const Relatorios: React.FC = () => {
                     </ul>
                   )}
                 </div>
-              </div>
+              </CampoParametro>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Tipo de Período</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => setReportType('mensal')} className={`p-2 text-xs font-bold rounded-lg border transition-all ${reportType === 'mensal' ? 'bg-blue-50 border-blue-200 text-blue-600' : 'hover:bg-gray-50'}`}>Mensal</button>
-                  <button onClick={() => setReportType('anual')} className={`p-2 text-xs font-bold rounded-lg border transition-all ${reportType === 'anual' ? 'bg-blue-50 border-blue-200 text-blue-600' : 'hover:bg-gray-50'}`}>Anual</button>
-                  <button onClick={() => setReportType('personalizado')} className={`p-2 text-xs font-bold rounded-lg border transition-all col-span-2 ${reportType === 'personalizado' ? 'bg-blue-50 border-blue-200 text-blue-600' : 'hover:bg-gray-50'}`}>Período Personalizado</button>
-                </div>
-              </div>
+              <OpcoesParametro
+                label="Tipo de Período"
+                valor={reportType}
+                onChange={(v) => setReportType(v as typeof reportType)}
+                opcoes={[
+                  { valor: 'mensal', label: 'Mensal' },
+                  { valor: 'anual', label: 'Anual' },
+                  { valor: 'personalizado', label: 'Período Personalizado', larguraTotal: true },
+                ]}
+              />
 
               {reportType === 'mensal' && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Mês de Referência</label>
-                  <input type="month" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="w-full p-2.5 border rounded-xl outline-none focus:border-blue-500" />
-                </div>
+                <CampoParametro label="Mês de Referência">
+                  <input type="month" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className={classeCampoParametro} />
+                </CampoParametro>
               )}
 
               {reportType === 'anual' && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Ano de Referência</label>
-                  <select value={selectedDate.split('-')[0]} onChange={e => setSelectedDate(e.target.value + '-01')} className="w-full p-2.5 border rounded-xl outline-none focus:border-blue-500 bg-white">
+                <CampoParametro label="Ano de Referência">
+                  <select value={selectedDate.split('-')[0]} onChange={e => setSelectedDate(e.target.value + '-01')} className={classeCampoParametro}>
                     {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
                   </select>
-                </div>
+                </CampoParametro>
               )}
 
               {reportType === 'personalizado' && (
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Início</label>
-                    <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full p-2 border rounded-lg text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Fim</label>
-                    <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full p-2 border rounded-lg text-sm" />
-                  </div>
+                  <CampoParametro label="Início">
+                    <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={classeCampoParametro} />
+                  </CampoParametro>
+                  <CampoParametro label="Fim">
+                    <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={classeCampoParametro} />
+                  </CampoParametro>
                 </div>
               )}
 
-              <button 
+              <BotaoPrimarioParametro
                 onClick={generatePDF}
                 disabled={isGenerating || (fretes.length === 0 && despesas.length === 0)}
-                className={`w-full font-bold py-3 rounded-xl shadow-lg transition-all flex items-center justify-center ${
-                  isGenerating || (fretes.length === 0 && despesas.length === 0)
-                  ? 'bg-gray-100 text-gray-400 cursor-not-allowed shadow-none' 
-                  : 'bg-green-700 text-white shadow-green-100 hover:bg-green-800 active:scale-95'
-                }`}
               >
                 {isGenerating ? (
                   <>
@@ -1012,17 +1000,12 @@ export const Relatorios: React.FC = () => {
                     <Download size={18} className="mr-2" /> Gerar Relatório PDF
                   </>
                 )}
-              </button>
+              </BotaoPrimarioParametro>
 
-              <button
-                onClick={limparFiltros}
-                type="button"
-                className="w-full font-bold py-2.5 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50 transition-all flex items-center justify-center active:scale-95"
-              >
+              <BotaoSecundarioParametro onClick={limparFiltros}>
                 <RotateCcw size={16} className="mr-2" /> Limpar filtros
-              </button>
-            </div>
-          </div>
+              </BotaoSecundarioParametro>
+          </CardParametros>
         </div>
 
         {/* Preview / Resumo */}

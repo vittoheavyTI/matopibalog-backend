@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import {
-  TrendingUp, TrendingDown, RotateCcw, AlertTriangle, ChevronDown, ChevronRight, Filter, Info,
+  TrendingUp, TrendingDown, RotateCcw, AlertTriangle, ChevronDown, ChevronRight, Info,
 } from 'lucide-react';
 import { formatCurrency } from '../utils';
 import api from '../api';
 import { ResumoCard as Card } from '../components/ResumoCard';
+import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 // Rentabilidade OPERACIONAL DIRETA por viagem. O BACKEND é a autoridade do
 // cálculo (regra B de receita + comissão canônica); esta tela apenas APRESENTA
@@ -120,40 +121,39 @@ const Rentabilidade: React.FC = () => {
       </p>
 
       {/* Filtros */}
-      <div className="bg-white rounded-xl border border-gray-100 p-3 mb-3">
-        <div className="flex items-center gap-1 text-[11px] font-bold text-gray-500 uppercase mb-2"><Filter size={12} aria-hidden="true" /> Filtros</div>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
-          <label className="text-xs text-gray-600">Início
-            <input type="date" value={inicio} onChange={e => setInicio(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5" />
-          </label>
-          <label className="text-xs text-gray-600">Fim
-            <input type="date" value={fim} onChange={e => setFim(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5" />
-          </label>
-          <label className="text-xs text-gray-600">Motorista
-            <select value={motoristaId} onChange={e => setMotoristaId(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+      <CardParametros titulo="Filtros" className="mb-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+          <CampoParametro label="Início">
+            <input type="date" value={inicio} onChange={e => setInicio(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Fim">
+            <input type="date" value={fim} onChange={e => setFim(e.target.value)} className={classeCampoParametro} />
+          </CampoParametro>
+          <CampoParametro label="Motorista">
+            <select value={motoristaId} onChange={e => setMotoristaId(e.target.value)} className={classeCampoParametro}>
               <option value="">Todos</option>
               {motoristas.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
             </select>
-          </label>
-          <label className="text-xs text-gray-600">Situação
-            <select value={status} onChange={e => setStatus(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+          </CampoParametro>
+          <CampoParametro label="Situação">
+            <select value={status} onChange={e => setStatus(e.target.value)} className={classeCampoParametro}>
               <option value="">Todas</option>
               <option value="finalizado">Finalizado</option>
               <option value="ativo">Em andamento</option>
             </select>
-          </label>
-          <label className="text-xs text-gray-600">Resultado
-            <select value={resultado} onChange={e => setResultado(e.target.value)} className="w-full mt-0.5 text-xs border border-gray-200 rounded px-2 py-1.5 bg-white">
+          </CampoParametro>
+          <CampoParametro label="Resultado">
+            <select value={resultado} onChange={e => setResultado(e.target.value)} className={classeCampoParametro}>
               <option value="">Todos</option>
               <option value="rentavel">Rentável</option>
               <option value="prejuizo">Prejuízo</option>
             </select>
-          </label>
+          </CampoParametro>
         </div>
-        <div className="flex items-center gap-2 mt-2">
-          <button onClick={limpar} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:underline"><RotateCcw size={12} aria-hidden="true" /> Limpar filtros</button>
+        <div className="flex items-center gap-2">
+          <BotaoSecundarioParametro larguraTotal={false} onClick={limpar}><RotateCcw size={16} className="mr-2" aria-hidden="true" /> Limpar filtros</BotaoSecundarioParametro>
         </div>
-      </div>
+      </CardParametros>
 
       {carregando ? (
         <p className="text-sm text-gray-400 py-8 text-center">Carregando rentabilidade…</p>
