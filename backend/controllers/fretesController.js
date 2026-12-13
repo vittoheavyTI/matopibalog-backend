@@ -1,6 +1,23 @@
 const supabase = require('../config/supabase');
 const notificacaoService = require('../services/notificacaoService');
-const { calcularComissao } = require('../utils/comissao');
+const { calcularComissao, carregarFlagsComissao, colunaComissaoAusente } = require('../utils/comissao');
+
+// Percentual + flag de comissão do motorista, tolerante à coluna
+// paga_comissao ainda ausente (pré-migration 104 → flag undefined = legado).
+async function carregarComissaoMotorista(motoristaId) {
+  try {
+    let { data, error } = await supabase.from('motoristas')
+      .select('percentual_comissao, paga_comissao').eq('id', motoristaId).maybeSingle();
+    if (error && colunaComissaoAusente(error)) {
+      ({ data, error } = await supabase.from('motoristas')
+        .select('percentual_comissao').eq('id', motoristaId).maybeSingle());
+    }
+    if (error) return { percentual: null, paga: undefined };
+    return { percentual: data?.percentual_comissao ?? null, paga: data?.paga_comissao };
+  } catch (_) {
+    return { percentual: null, paga: undefined };
+  }
+}
 const { normalizarModalidade, calcularValorToneladaKm } = require('../utils/calculoFrete');
 const { validarLimitesFrete } = require('../utils/limitesFrete');
 const { createFreight, FreightCreationError } = require('../services/freights/freightCreationService');
@@ -355,8 +372,8 @@ exports.getAll = async (req, res) => {
       const eff = await loadEffectivePermissions(supabase, {
         uid: req.user.uid, tipo: 'motorista', empresa_id: req.empresa_id, empresa_tipo: req.user.empresa_tipo,
       });
-      const { data: mot } = await supabase.from('motoristas').select('percentual_comissao').eq('id', req.user.uid).maybeSingle();
-      payload = redactFretesForDriver(data, eff.driverFinancialVisibility, mot?.percentual_comissao ?? null);
+      const comMot = await carregarComissaoMotorista(req.user.uid);
+      payload = redactFretesForDriver(data, eff.driverFinancialVisibility, comMot.percentual, comMot.paga);
     }
     res.status(200).json(payload);
   } catch (error) {
@@ -499,8 +516,8 @@ async function redigirFreteParaMotoristaSeAplicavel(req, frete) {
     const eff = await loadEffectivePermissions(supabase, {
       uid: req.user.uid, tipo: 'motorista', empresa_id: frete.empresa_id, empresa_tipo: req.user.empresa_tipo,
     });
-    const { data: mot } = await supabase.from('motoristas').select('percentual_comissao').eq('id', req.user.uid).maybeSingle();
-    return redactFreteForDriver(frete, eff.driverFinancialVisibility, mot?.percentual_comissao ?? null);
+    const comMot = await carregarComissaoMotorista(req.user.uid);
+    return redactFreteForDriver(frete, eff.driverFinancialVisibility, comMot.percentual, comMot.paga);
   } catch (_) {
     // fail-closed conservador: na dúvida, redige como commission_only.
     try {
@@ -577,12 +594,11 @@ async function redigirEnvelopeSeAplicavel(req, envelope) {
 
     if (isDriver) {
       const { redactFreteForDriver } = require('../services/permissions/driverFinancialRedaction');
-      const { data: mot } = await supabase.from('motoristas').select('percentual_comissao').eq('id', req.user.uid).maybeSingle().catch(() => ({ data: null }));
+      const comMot = await carregarComissaoMotorista(req.user.uid);
       const visibility = eff?.driverFinancialVisibility || 'commission_only';
-      const pct = mot?.percentual_comissao ?? null;
 
-      const redactedSnapshot = redactFreteForDriver(envelope.frete_snapshot, visibility, pct);
-      const redactedFinancial = redactFreteForDriver(envelope.financial_snapshot, visibility, pct);
+      const redactedSnapshot = redactFreteForDriver(envelope.frete_snapshot, visibility, comMot.percentual, comMot.paga);
+      const redactedFinancial = redactFreteForDriver(envelope.financial_snapshot, visibility, comMot.percentual, comMot.paga);
 
       const clone = { ...envelope };
       clone.frete_snapshot = redactedSnapshot;
@@ -767,6 +783,8 @@ exports.getRelatorioFechamento = async (req, res) => {
     const motEmpresaTipo = Array.isArray(motInfo?.empresas) ? motInfo.empresas[0]?.tipo : motInfo?.empresas?.tipo;
     const isAutonomo = motEmpresaTipo === 'autonomo';
     const percentualComissao = Number(motInfo?.percentual_comissao || 0);
+    const flagsFicha = await carregarFlagsComissao(supabase, [freteData.motorista_id]);
+    const pagaComissaoFicha = flagsFicha.get(freteData.motorista_id);
 
     // ── CANONICAL PROFITABILITY & DIRECT COSTS ───────────────────────────
     // Reutiliza calcularRentabilidadeFrete (rentabilidadeFrete.js).
@@ -776,13 +794,14 @@ exports.getRelatorioFechamento = async (req, res) => {
       { abastecimentos: abastecimentosRaw || [], despesas: despesasRaw || [] },
       motEmpresaTipo,
       percentualComissao,
+      pagaComissaoFicha,
     );
 
     // ── CANONICAL DRIVER SETTLEMENT (ACERTO) ─────────────────────────────
     // Reutiliza calcularAcertoMotoristas (acertoMotorista.js).
     const vincularLancamento = (l) => ({ frete_id: freteId, motorista_id: freteData.motorista_id, ...l });
     const acertoRes = calcularAcertoMotoristas({
-      fretes: [freteData],
+      fretes: [{ ...freteData, motoristas: { ...(freteData.motoristas || {}), paga_comissao: pagaComissaoFicha } }],
       despesas: (despesasRaw || []).map(vincularLancamento),
       abastecimentos: (abastecimentosRaw || []).map(vincularLancamento),
       vales: (valesRaw || []).map(vincularLancamento),
@@ -824,6 +843,7 @@ exports.getRelatorioFechamento = async (req, res) => {
       resultado_operacional: rentabilidade.resultado_operacional,
       margem_percentual: rentabilidade.margem_percentual,
       comissao_percentual: isAutonomo ? null : percentualComissao,
+      paga_comissao: pagaComissaoFicha ?? null,
       comissao_valor: rentabilidade.custos.comissao,
       saldo_motorista: saldoMotorista,
       saldo_motorista_situacao: situacaoMotorista,

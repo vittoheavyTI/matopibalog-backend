@@ -116,7 +116,8 @@ export const ResumoMotorista: React.FC = () => {
           return {
             uid: m.id,
             nomeCompleto: m.usuarios?.nome || 'Motorista',
-            percentualComissao: m.percentual_comissao,
+            percentualComissao: m.paga_comissao === false ? 0 : m.percentual_comissao,
+            pagaComissao: m.paga_comissao,
             placa: m.placa_veiculo,
             empresaId: m.usuarios?.empresa_id || m.empresa_id,
             empresaNome: empresa?.nome || m.empresa_nome || 'Conta não identificada',

@@ -28,7 +28,7 @@ const MOTORISTA_BASE = [
   'empresa_tipo', 'created_at', 'updated_at',
 ];
 const MOTORISTA_COMPLETO = ['cpf', 'telefone', 'financial_visibility_mode'];
-const MOTORISTA_FINANCEIRO = ['percentual_comissao'];
+const MOTORISTA_FINANCEIRO = ['percentual_comissao', 'paga_comissao'];
 const USUARIO_MOTORISTA_BASE = ['nome', 'status', 'empresa_id', 'telefone', 'foto_url'];
 const USUARIO_MOTORISTA_COMPLETO = ['email', 'cep', 'endereco', 'bairro', 'cidade'];
 

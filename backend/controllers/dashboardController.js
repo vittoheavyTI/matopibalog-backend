@@ -1,5 +1,5 @@
 const supabase = require('../config/supabase');
-const { calcularComissao } = require('../utils/comissao');
+const { calcularComissao, carregarFlagsComissao } = require('../utils/comissao');
 const {
   STATUS_FRETE_RECEITA_REALIZADA,
   STATUS_FRETE_EXCLUIDOS,
@@ -124,6 +124,7 @@ exports.getSummary = async (req, res) => {
     if (eAbastMot) throw eAbastMot;
     if (eValesMot) throw eValesMot;
 
+    const flagsComissao = await carregarFlagsComissao(supabase, (fretesRaw || []).map(f => f.motorista_id));
     const tipoDe = {};
     (motsTipoRaw || []).forEach(m => {
       const t = Array.isArray(m.empresas) ? m.empresas[0]?.tipo : m.empresas?.tipo;
@@ -170,7 +171,7 @@ exports.getSummary = async (req, res) => {
       // Comissão só para vinculado com tipo conhecido; autônomo/tipo desconhecido → 0
       // (nunca assume 12%). Zera os campos legados (total_comissoes, saldo, comissao
       // por motorista) para autônomo, sem remover os campos do contrato.
-      const comissao = calcularComissao(valor, comissaoPercent, tipoDe[f.motorista_id]);
+      const comissao = calcularComissao(valor, comissaoPercent, tipoDe[f.motorista_id], flagsComissao.get(f.motorista_id));
 
       totalFretes += valor;
       totalComissoes += comissao;

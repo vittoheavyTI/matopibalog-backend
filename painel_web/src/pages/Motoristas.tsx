@@ -1,11 +1,66 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle } from 'lucide-react';
+import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle, Search } from 'lucide-react';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
 import { CampoCepEndereco } from '../components/CampoCepEndereco';
 import api from '../api';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
+import { erroComissao, parsePercentualPtBr, formatarPercentual, pagaComissaoDe, motoristaCorrespondeBusca } from '../utils/comissaoMotorista';
+
+// Seletor "Paga comissão?" Sim/Não + percentual (pt-BR). Ao escolher Não o
+// campo desabilita sem apagar o valor, para religar sem redigitar.
+const CamposComissao: React.FC<{
+  idPrefixo: string;
+  paga: boolean;
+  percentual: string;
+  aoAlterar: (patch: { pagaComissao: boolean; percentualComissao: string }) => void;
+  desabilitado?: boolean;
+  ajudaAutonomo?: boolean;
+}> = ({ idPrefixo, paga, percentual, aoAlterar, desabilitado, ajudaAutonomo }) => (
+  <div className="grid grid-cols-2 gap-4">
+    <div>
+      <span id={`${idPrefixo}-paga-rotulo`} className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Paga comissão?</span>
+      <div role="group" aria-labelledby={`${idPrefixo}-paga-rotulo`} className="flex rounded-xl border border-gray-200 overflow-hidden">
+        {([true, false] as const).map((valor) => (
+          <button
+            key={String(valor)}
+            type="button"
+            aria-pressed={paga === valor}
+            disabled={desabilitado}
+            onClick={() => aoAlterar({ pagaComissao: valor, percentualComissao: percentual })}
+            className={`flex-1 min-h-[44px] px-3 py-2.5 text-sm font-bold transition-colors disabled:opacity-50 ${paga === valor ? 'bg-green-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+          >
+            {valor ? 'Sim' : 'Não'}
+          </button>
+        ))}
+      </div>
+      <p className="text-[11px] text-gray-400 mt-1 ml-1">
+        {ajudaAutonomo
+          ? 'Motorista autônomo não usa comissão percentual. O resultado é faturamento menos gastos.'
+          : paga
+            ? 'A comissão entra no acerto, na rentabilidade e nos relatórios.'
+            : 'Sem comissão nos cálculos. O percentual fica guardado se religar.'}
+      </p>
+    </div>
+    <div>
+      <label htmlFor={`${idPrefixo}-percentual`} className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Comissão (%)</label>
+      <input
+        id={`${idPrefixo}-percentual`}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        disabled={desabilitado || !paga}
+        aria-describedby={`${idPrefixo}-percentual-ajuda`}
+        className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white disabled:bg-gray-100 disabled:text-gray-400 min-h-[44px]"
+        value={percentual}
+        onChange={(e) => aoAlterar({ pagaComissao: paga, percentualComissao: e.target.value.replace(/[^0-9.,]/g, '') })}
+        placeholder="Ex.: 12,5"
+      />
+      <p id={`${idPrefixo}-percentual-ajuda`} className="text-[11px] text-gray-400 mt-1 ml-1">Percentual sobre o valor do frete.</p>
+    </div>
+  </div>
+);
 
 export const Motoristas: React.FC = () => {
   const [motoristas, setMotoristas] = useState<any[]>([]);
@@ -15,11 +70,12 @@ export const Motoristas: React.FC = () => {
   const [showNewModal, setShowNewModal] = useState(false);
   // Mostrar/ocultar o campo "Senha Inicial" do cadastro de motorista.
   const [showSenhaMotorista, setShowSenhaMotorista] = useState(false);
-  const [newMot, setNewMot] = useState({ 
-    nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', 
+  const [newMot, setNewMot] = useState({
+    nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '',
     telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '',
-    percentualComissao: 12 
+    pagaComissao: true, percentualComissao: '12'
   });
+  const [busca, setBusca] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -51,7 +107,8 @@ export const Motoristas: React.FC = () => {
         cidade: m.usuarios.cidade || '',
         fotoUrl: m.usuarios.foto_url || '',
         placaVeiculo: m.placa_veiculo,
-        percentualComissao: m.percentual_comissao,
+        percentualComissao: formatarPercentual(m.percentual_comissao ?? 12),
+        pagaComissao: pagaComissaoDe(m),
         statusCadastro: m.status_cadastro,
         podeFinalizarViagem: m.pode_finalizar_viagem ?? false,
         empresaTipo: m.empresa_tipo
@@ -84,6 +141,8 @@ export const Motoristas: React.FC = () => {
   const limiteAtingido = !!planoUso && !planoUso.ilimitado && planoUso.limite != null && (planoUso.totalAtual ?? 0) >= planoUso.limite;
 
   const handleAddMotorista = async () => {
+    const erro = erroComissao(newMot.pagaComissao, newMot.percentualComissao);
+    if (erro) { alert(erro); return; }
     try {
       setIsSubmitting(true);
       await api.post('/admin/motoristas', {
@@ -98,12 +157,13 @@ export const Motoristas: React.FC = () => {
         bairro: newMot.bairro,
         cidade: newMot.cidade,
         foto_url: newMot.fotoUrl,
-        percentual_comissao: newMot.percentualComissao
+        paga_comissao: newMot.pagaComissao,
+        percentual_comissao: parsePercentualPtBr(newMot.percentualComissao) ?? 12
       });
       await loadMotoristas();
       await loadPlanoUso();
       setShowNewModal(false);
-      setNewMot({ nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '', percentualComissao: 12 });
+      setNewMot({ nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '', pagaComissao: true, percentualComissao: '12' });
       alert('Motorista cadastrado e já ativo. Ele troca a senha no primeiro acesso.');
     } catch (error: any) {
       if (import.meta.env.DEV) console.error('[Motoristas] cadastrar falhou', { status: error?.response?.status });
@@ -123,6 +183,10 @@ export const Motoristas: React.FC = () => {
 
   const handleUpdateMotorista = async () => {
     if (!editingMot) return;
+    const erro = editingMot.empresaTipo === 'autonomo'
+      ? null
+      : erroComissao(editingMot.pagaComissao !== false, editingMot.percentualComissao);
+    if (erro) { alert(erro); return; }
     try {
       setIsSubmitting(true);
       await api.put('/admin/usuarios/' + editingMot.uid, {
@@ -136,7 +200,8 @@ export const Motoristas: React.FC = () => {
       });
 
       await api.put('/admin/motoristas/' + editingMot.uid + '/comissao', {
-        percentual_comissao: editingMot.percentualComissao,
+        paga_comissao: editingMot.empresaTipo === 'autonomo' ? false : editingMot.pagaComissao !== false,
+        percentual_comissao: parsePercentualPtBr(editingMot.percentualComissao) ?? 0,
         placa_veiculo: editingMot.placaVeiculo,
         cpf: editingMot.cpf,
         pode_finalizar_viagem: editingMot.podeFinalizarViagem ?? false
@@ -146,7 +211,8 @@ export const Motoristas: React.FC = () => {
       if (motoristaOriginal && motoristaOriginal.statusCadastro !== editingMot.statusCadastro) {
         if (editingMot.statusCadastro === 'aprovado') {
           await api.patch('/admin/motoristas/' + editingMot.uid + '/approve', {
-            percentual_comissao: editingMot.percentualComissao
+            paga_comissao: editingMot.empresaTipo === 'autonomo' ? false : editingMot.pagaComissao !== false,
+            percentual_comissao: parsePercentualPtBr(editingMot.percentualComissao) ?? 0
           });
         } else if (editingMot.statusCadastro === 'bloqueado' || editingMot.statusCadastro === 'pendente') {
            const status = editingMot.statusCadastro === 'bloqueado' ? 'bloqueado' : 'ativo';
@@ -186,6 +252,10 @@ export const Motoristas: React.FC = () => {
       setIsDeleting(false);
     }
   };
+
+  // Lista completa da empresa já vem do servidor (sem paginação): a busca
+  // filtra sobre todos os motoristas, sem acento/caixa.
+  const motoristasFiltrados = motoristas.filter((m) => motoristaCorrespondeBusca(m, busca));
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -246,7 +316,34 @@ export const Motoristas: React.FC = () => {
       
       {/* SEÇÃO: LISTA DE MOTORISTAS */}
       <section className="space-y-6">
-
+        <div className="relative max-w-xl">
+          <label htmlFor="busca-motorista" className="sr-only">Pesquisar motorista</label>
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" aria-hidden="true" />
+          <input
+            id="busca-motorista"
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setBusca(''); }}
+            placeholder="Pesquisar por nome, CPF, telefone, e-mail ou placa…"
+            className="w-full min-h-[44px] rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-11 outline-none focus:border-blue-500"
+          />
+          {busca && (
+            <button
+              type="button"
+              aria-label="Limpar busca"
+              onClick={() => setBusca('')}
+              className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-gray-700 rounded-lg"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+        {busca && (
+          <p className="text-sm text-gray-500" role="status">
+            {motoristasFiltrados.length} motorista(s) encontrado(s) para “{busca}”.
+          </p>
+        )}
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto">
@@ -259,12 +356,13 @@ export const Motoristas: React.FC = () => {
                     <th className="p-5 border-b">Nome</th>
                     <th className="p-5 border-b">Placa</th>
                     <th className="p-5 border-b">Telefone</th>
+                    <th className="p-5 border-b">Comissão</th>
                     <th className="p-5 border-b">Status Cadastro</th>
                     <th className="p-5 border-b text-center">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {motoristas.map(mot => {
+                  {motoristasFiltrados.map(mot => {
                     const formatWhatsappLink = (phone: string) => {
                       const cleanPhone = (phone || '').replace(/\D/g, '');
                       return `https://wa.me/55${cleanPhone}`;
@@ -281,6 +379,13 @@ export const Motoristas: React.FC = () => {
                         </td>
                         <td className="p-5 text-gray-600">{mot.placaVeiculo}</td>
                         <td className="p-5 text-gray-500 font-mono text-sm">{mot.telefone || 'Não informado'}</td>
+                        <td className="p-5 text-gray-600">
+                          {mot.empresaTipo === 'autonomo'
+                            ? 'Autônomo'
+                            : mot.pagaComissao === false
+                              ? 'Não paga'
+                              : `${mot.percentualComissao}%`}
+                        </td>
                         <td className="p-5">
                           <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider ${
                             mot.statusCadastro === 'aprovado' ? 'bg-green-100 text-green-700' :
@@ -317,9 +422,13 @@ export const Motoristas: React.FC = () => {
                       </tr>
                     );
                   })}
-                  {motoristas.length === 0 && (
+                  {motoristasFiltrados.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-gray-500">Nenhum motorista encontrado.</td>
+                      <td colSpan={6} className="p-8 text-center text-gray-500">
+                        {busca
+                          ? <>Nenhum motorista encontrado para “{busca}”. <button type="button" className="font-bold text-blue-600 hover:underline" onClick={() => setBusca('')}>Limpar busca</button></>
+                          : 'Nenhum motorista cadastrado ainda.'}
+                      </td>
                     </tr>
                   )}
                 </tbody>
@@ -457,6 +566,13 @@ export const Motoristas: React.FC = () => {
           </Campo>
         </div>
 
+        <CamposComissao
+          idPrefixo="mot-novo"
+          paga={newMot.pagaComissao}
+          percentual={newMot.percentualComissao}
+          aoAlterar={(patch) => setNewMot({ ...newMot, ...patch })}
+        />
+
         <SecaoFormulario
           titulo="Informações adicionais"
           descricao="Foto e endereço. Podem ser preenchidos depois."
@@ -543,29 +659,21 @@ export const Motoristas: React.FC = () => {
                   <input type="text" disabled className="w-full border-gray-200 rounded-xl p-2.5 outline-none border bg-gray-100" value={editingMot.cpf} />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                {editingMot?.empresaTipo === 'autonomo' ? (
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Comissão (%)</label>
-                    <input type="number" readOnly className="w-full border-gray-200 rounded-xl p-2.5 outline-none border bg-gray-100 text-gray-500" value={0} />
-                    <p className="text-[10px] text-gray-400 mt-1 ml-1">
-                      Motorista autônomo não usa comissão percentual. O resultado é calculado por faturamento menos gastos.
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Comissão (%)</label>
-                    <input type="number" className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500" value={editingMot.percentualComissao} onChange={e => setEditingMot({...editingMot, percentualComissao: Number(e.target.value)})} />
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Status Cadastro</label>
-                  <select className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white" value={editingMot.statusCadastro} onChange={e => setEditingMot({...editingMot, statusCadastro: e.target.value as any})}>
-                    <option value="aprovado">Aprovado</option>
-                    <option value="pendente">Pendente</option>
-                    <option value="bloqueado">Bloqueado</option>
-                  </select>
-                </div>
+              <CamposComissao
+                idPrefixo="mot-edit"
+                paga={editingMot.empresaTipo === 'autonomo' ? false : editingMot.pagaComissao !== false}
+                percentual={String(editingMot.percentualComissao ?? '')}
+                desabilitado={editingMot.empresaTipo === 'autonomo'}
+                ajudaAutonomo={editingMot.empresaTipo === 'autonomo'}
+                aoAlterar={(patch) => setEditingMot({ ...editingMot, ...patch })}
+              />
+              <div>
+                <label htmlFor="mot-edit-status" className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Status Cadastro</label>
+                <select id="mot-edit-status" className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white min-h-[44px]" value={editingMot.statusCadastro} onChange={e => setEditingMot({...editingMot, statusCadastro: e.target.value as any})}>
+                  <option value="aprovado">Aprovado</option>
+                  <option value="pendente">Pendente</option>
+                  <option value="bloqueado">Bloqueado</option>
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>

@@ -1,5 +1,5 @@
 const supabase = require('../config/supabase');
-const { calcularComissao } = require('../utils/comissao');
+const { calcularComissao, carregarFlagsComissao } = require('../utils/comissao');
 const {
   freteEstaCancelado,
   STATUS_FRETE_RECEITA_REALIZADA,
@@ -172,7 +172,7 @@ exports.getFichaViagem = async (req, res) => {
     const empresaTipo = Array.isArray(motorista.empresas)
       ? motorista.empresas[0]?.tipo
       : motorista.empresas?.tipo;
-    const comissao = calcularComissao(freteBruto, motorista.percentual_comissao, empresaTipo);
+    const comissao = calcularComissao(freteBruto, motorista.percentual_comissao, empresaTipo, motorista.paga_comissao);
 
     // Onda 1 (§15): lançamento CANCELADO nunca compõe o consolidado; REJEITADO nunca
     // conta como válido. PENDENTE mantém a regra atual (compõe a ficha por seleção).
@@ -188,7 +188,8 @@ exports.getFichaViagem = async (req, res) => {
       motorista: {
         nome: motorista.usuarios?.nome || 'Não informado',
         placa: motorista.placa_veiculo,
-        percentual: motorista.percentual_comissao
+        percentual: motorista.percentual_comissao,
+        paga_comissao: motorista.paga_comissao ?? null
       },
       fretes,
       abastecimentos,
@@ -279,6 +280,7 @@ exports.getRentabilidade = async (req, res) => {
     const abastPorFrete = porFrete(abastecimentos);
     const despPorFrete = porFrete(despesas);
 
+    const flagsComissao = await carregarFlagsComissao(supabase, fretes.map((f) => f.motorista_id));
     let itens = fretes.map((f) => {
       const mot = f.motoristas || {};
       const empresaTipo = Array.isArray(mot.empresas) ? mot.empresas[0]?.tipo : mot.empresas?.tipo;
@@ -287,6 +289,7 @@ exports.getRentabilidade = async (req, res) => {
         { abastecimentos: abastPorFrete.get(f.id) || [], despesas: despPorFrete.get(f.id) || [] },
         empresaTipo,
         mot.percentual_comissao,
+        flagsComissao.get(f.motorista_id),
       );
       return {
         ...base,
@@ -393,7 +396,14 @@ exports.getAcertoMotoristas = async (req, res) => {
       vales = vlRes.data || [];
     }
 
-    const acerto = calcularAcertoMotoristas({ fretes, despesas, abastecimentos, vales });
+    const flagsComissaoAcerto = await carregarFlagsComissao(supabase, fretes.map((f) => f.motorista_id));
+    const acerto = calcularAcertoMotoristas({
+      fretes: fretes.map((f) => ({
+        ...f,
+        motoristas: { ...(f.motoristas || {}), paga_comissao: flagsComissaoAcerto.get(f.motorista_id) },
+      })),
+      despesas, abastecimentos, vales,
+    });
 
     res.status(200).json({
       ...acerto,

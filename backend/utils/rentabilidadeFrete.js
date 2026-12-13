@@ -39,7 +39,7 @@ const pendente = (l) => statusDe(l) === 'pendente';
  * @param {string} empresaTipo  tipo da empresa do motorista ('autonomo'|'transportadora'|…)
  * @param {number|string} percentualComissao  percentual cadastrado do motorista
  */
-function calcularRentabilidadeFrete(frete, vinculos = {}, empresaTipo, percentualComissao) {
+function calcularRentabilidadeFrete(frete, vinculos = {}, empresaTipo, percentualComissao, pagaComissao) {
   const abastecimentos = Array.isArray(vinculos.abastecimentos) ? vinculos.abastecimentos : [];
   const despesas = Array.isArray(vinculos.despesas) ? vinculos.despesas : [];
   const realizada = freteContaComoReceita(frete); // só 'finalizado'
@@ -57,7 +57,7 @@ function calcularRentabilidadeFrete(frete, vinculos = {}, empresaTipo, percentua
 
   const receita = realizada ? arred2(num(frete.valor_frete)) : 0;
   // Comissão pela regra canônica (0 p/ autônomo/tipo desconhecido). Só sobre receita realizada.
-  const comissao = realizada ? arred2(calcularComissao(receita, percentualComissao, empresaTipo)) : 0;
+  const comissao = realizada ? arred2(calcularComissao(receita, percentualComissao, empresaTipo, pagaComissao)) : 0;
 
   const custoTotal = arred2(combustivel + pedagio + outras + comissao);
   const resultado = realizada ? arred2(receita - custoTotal) : null;

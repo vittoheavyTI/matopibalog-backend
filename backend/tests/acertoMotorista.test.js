@@ -162,3 +162,11 @@ test('recorte Alfa validado: despesas da empresa não reduzem o saldo do motoris
   assert.equal(r.resumo.total_informativo, 5935);
   assert.equal(r.resumo.saldo_acerto, 5326.92);
 });
+
+test('paga_comissao=false → acerto sem crédito de comissão', () => {
+  const r = calcularAcertoMotoristas({
+    fretes: [frete('f1', 1000, { motoristas: mot({ paga_comissao: false }) })],
+  });
+  assert.equal(r.resumo.total_creditos, 0);
+  assert.equal(r.resumo.saldo_acerto, 0);
+});

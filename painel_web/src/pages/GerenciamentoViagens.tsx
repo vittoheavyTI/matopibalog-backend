@@ -311,7 +311,8 @@ export const GerenciamentoViagens: React.FC = () => {
         uid: m.id,
         nome: m.usuarios?.nome || m.nome,
         placa: m.placa_veiculo || m.placa,
-        comissao: m.percentual_comissao ?? m.comissao ?? m.percentualComissao,
+        comissao: m.paga_comissao === false ? 0 : (m.percentual_comissao ?? m.comissao ?? m.percentualComissao),
+        pagaComissao: m.paga_comissao,
         status: m.usuarios?.status || m.status,
         empresaTipo: m.empresa_tipo || m.empresaTipo
       })));

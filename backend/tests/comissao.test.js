@@ -130,3 +130,42 @@ test('create: tipo de empresa desconhecido → comissao_calculada 0', async () =
 // resultado" são garantidos pelos filtros já existentes do dashboardController
 // (naoCancelado + status IN ['aprovado','finalizado']), inalterados por este PR e
 // cobertos pela regressão do PR #232 — não re-testados aqui para evitar mock pesado.
+
+// ─── Paga comissão? (flag por motorista, migration 104) ─────────────────────
+const { validarComissao, parsePercentual, percentualEfetivo } = require('../utils/comissao');
+
+test('paga_comissao=false → comissão 0 mesmo com percentual preservado', () => {
+  assert.equal(calcularComissao(1000, 12, 'transportadora', false), 0);
+  assert.equal(deveComissionar('transportadora', false), false);
+  assert.equal(percentualEfetivo(12, false), 0);
+});
+
+test('paga_comissao=true/ausente mantém regra histórica', () => {
+  assert.equal(calcularComissao(1000, 12, 'transportadora', true), 120);
+  assert.equal(calcularComissao(1000, 12, 'transportadora', undefined), 120);
+  assert.equal(calcularComissao(1000, 0, 'transportadora', undefined), 0);
+});
+
+test('validarComissao: Sim com percentual pt-BR', () => {
+  assert.deepEqual(validarComissao({ paga_comissao: true, percentual_comissao: '12,5' }),
+    { ok: true, paga_comissao: true, percentual_comissao: 12.5 });
+  assert.equal(parsePercentual('12%'), 12);
+});
+
+test('validarComissao: Não preserva percentual e não exige', () => {
+  assert.deepEqual(validarComissao({ paga_comissao: false, percentual_comissao: 12 }),
+    { ok: true, paga_comissao: false, percentual_comissao: 12 });
+  assert.equal(validarComissao({ paga_comissao: 'não' }).ok, true);
+});
+
+test('validarComissao: Sim sem percentual válido / fora da faixa → erro pt-BR', () => {
+  assert.equal(validarComissao({ paga_comissao: true, percentual_comissao: 0 }).ok, false);
+  assert.equal(validarComissao({ paga_comissao: true, percentual_comissao: 101 }).ok, false);
+  assert.equal(validarComissao({ paga_comissao: true, percentual_comissao: 'abc' }).ok, false);
+  assert.equal(validarComissao({ paga_comissao: 'talvez' }).ok, false);
+});
+
+test('validarComissao: legado sem flag deriva do percentual', () => {
+  assert.equal(validarComissao({ percentual_comissao: 12 }).paga_comissao, true);
+  assert.equal(validarComissao({ percentual_comissao: 0 }).paga_comissao, false);
+});
