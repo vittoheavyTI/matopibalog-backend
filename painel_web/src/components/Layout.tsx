@@ -6,6 +6,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { SessionTimeoutWatcher } from './SessionTimeoutWatcher';
 import { NotificacoesDropdown } from './NotificacoesDropdown';
 import { OperationalContextSelector } from './OperationalContextSelector';
+import { CabecalhoSaudacao, CabecalhoPendencias } from './CabecalhoSaudacao';
 import { AiCopilot } from './AiCopilot';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
@@ -140,8 +141,10 @@ export const Layout: React.FC = () => {
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Cabeçalho Superior */}
         <header className="cabecalho-superior-matopiba h-16 flex items-center justify-between px-3 md:px-6 z-10" style={{ background: 'var(--tema-menu, #ffffff)' }}>
+          <CabecalhoSaudacao />
           <OperationalContextSelector />
           <div className="flex items-center gap-3 ml-auto">
+            <CabecalhoPendencias />
             <NotificacoesDropdown />
             <div className="relative" ref={dropdownRef}>
             <button

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import { formatCurrency } from '../utils';
 import {
@@ -83,6 +83,15 @@ export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const [abrirCentral, setAbrirCentral] = useState<{ n: number; periodo: PeriodoPendencias }>({ n: 0, periodo: 'semana' });
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Atalho do cabeçalho (?pendencias=1): abre a Central e limpa o parâmetro.
+  useEffect(() => {
+    if (searchParams.get('pendencias') !== '1') return;
+    setAbrirCentral((atual) => ({ n: atual.n + 1, periodo: 'todas' }));
+    const proximos = new URLSearchParams(searchParams);
+    proximos.delete('pendencias');
+    setSearchParams(proximos, { replace: true });
+  }, [searchParams, setSearchParams]);
   const [pendenciasRefresh, setPendenciasRefresh] = useState(0);
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
