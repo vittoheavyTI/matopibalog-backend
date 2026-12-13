@@ -49,3 +49,25 @@ test('migration 094 paridade com baseline comercial', () => {
     assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });
+
+test('gerentes filial/regional/nacional: paridade operacional com gerente de frota', () => {
+  const frota = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GERENTE_FROTA];
+  for (const k of [TEMPLATE_KEYS.GERENTE_FILIAL, TEMPLATE_KEYS.GERENTE_REGIONAL, TEMPLATE_KEYS.GERENTE_NACIONAL]) {
+    const b = TEMPLATE_BASELINE_ALLOW[k];
+    for (const chave of frota) assert.ok(b.includes(chave), `${k} sem ${chave}`);
+    for (const chave of ['users.view', 'users.manage', 'permissions.manage', 'finance.operational.manage', 'reports.financial.view']) {
+      assert.ok(!b.includes(chave), `${k} nao deve ter ${chave}`);
+    }
+  }
+});
+
+test('migration 105 paridade com baseline dos gerentes', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '105_gerentes_paridade_operacional.sql'), 'utf8');
+  assert.match(sql, /ON CONFLICT \(template_id, permission_key\) DO NOTHING/);
+  for (const k of [TEMPLATE_KEYS.GERENTE_FILIAL, TEMPLATE_KEYS.GERENTE_REGIONAL, TEMPLATE_KEYS.GERENTE_NACIONAL]) {
+    for (const chave of TEMPLATE_BASELINE_ALLOW[k]) {
+      assert.ok(sql.includes(`('${k}', '${chave}')`), `105 sem ${k}/${chave}`);
+    }
+  }
+});

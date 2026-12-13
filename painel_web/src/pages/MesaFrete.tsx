@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom';
 import { Handshake, Route as RouteIcon, ClipboardCheck, Truck, Plus } from 'lucide-react';
 import { RotaInteligente } from './RotaInteligente';
 import { usePermissions } from '../hooks/usePermissions';
+import { MesaFreteGerencial } from '../components/MesaFreteGerencial';
 
 // Mesa de Frete (Comercial): página de trabalho diário de quem fecha frete
 // com o embarcador. A Rota Inteligente deixa de ser página solta e vira a
 // etapa de estimativa dentro do fechamento; o lançamento segue para o fluxo
 // existente de criação (aprovação do gestor e oferta a motoristas).
 export const MesaFrete: React.FC = () => {
-  const { can } = usePermissions();
+  const { can, isSuper } = usePermissions();
   const [estimativa, setEstimativa] = useState<any>(null);
   const lancar = () => {
     try {
@@ -62,6 +63,11 @@ export const MesaFrete: React.FC = () => {
         </Link>
       )}
     </div>
+
+    {/* Gerente não vê só o card do operador: abaixo, a visão de comando
+        com situação da operação e intervenções. Comercial/operador não
+        têm launch.approve e veem a Mesa exatamente como antes. */}
+    {can('launch.approve') && !isSuper && <MesaFreteGerencial />}
   </div>
   );
 };

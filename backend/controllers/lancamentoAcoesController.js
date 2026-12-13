@@ -17,6 +17,7 @@ const supabase = require('../config/supabase');
 const workflow = require('../services/lancamentoWorkflow');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { negarLancamentoForaDoEscopo } = require('../services/lancamentoEscopo');
+const notificacaoService = require('../services/notificacaoService');
 
 const TABELA = { despesa: 'despesas', abastecimento: 'abastecimentos', vale: 'vales' };
 
@@ -117,6 +118,28 @@ async function executarTransicao(req, res, entityType, novoStatus) {
 
   if (!resultado.ok) {
     return res.status(resultado.http).json({ message: resultado.message, code: resultado.code });
+  }
+  // §14: decisão gerencial notifica responsáveis (launch.approve) e o
+  // motorista afetado, exceto o autor. Best-effort pós-commit: falha de
+  // notificação nunca desfaz nem mascara a transição já gravada.
+  try {
+    const { data: lanc } = await supabase.from(tabela)
+      .select('motorista_id, version').eq('id', id).maybeSingle();
+    const rotulo = { aprovado: 'aprovado', rejeitado: 'rejeitado', cancelado: 'cancelado' }[novoStatus] || novoStatus;
+    notificacaoService.notificarEventoOperacional({
+      empresa_id: empresaAlvo,
+      actor_id: req.user?.uid || null,
+      motorista_id: lanc?.motorista_id || null,
+      tipo: 'lancamento_decidido',
+      titulo: `Lançamento ${rotulo}`,
+      mensagem: motivo ? `Um lançamento foi ${rotulo}. Motivo: ${String(motivo).slice(0, 300)}` : `Um lançamento foi ${rotulo}.`,
+      entidade_tipo: entityType,
+      entidade_id: id,
+      event_key: `lancamento_decidido:${entityType}:${id}:${novoStatus}:${lanc?.version ?? ''}`,
+      link: '/relatorios/viagens',
+    }).catch((e) => console.warn('[lancamentoAcoes] notificacao falhou:', e?.message || e));
+  } catch (e) {
+    console.warn('[lancamentoAcoes] notificacao falhou:', e?.message || e);
   }
   return res.status(200).json(resultado.data);
 }

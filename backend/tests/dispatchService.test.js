@@ -106,11 +106,11 @@ test('permissionRegistry: campaign.dispatch e campaign.dispatch_respond existem 
   assert.equal(PERMISSION_BY_KEY['campaign.dispatch_respond'].entitlementCodigo, 'operation_campaign');
 });
 
-test('permissionRegistry: campaign.dispatch segue a mesma distribuição de campaign.manage (administrador/gerente_frota)', () => {
-  for (const key of [TEMPLATE_KEYS.ADMINISTRADOR, TEMPLATE_KEYS.GERENTE_FROTA]) {
+test('permissionRegistry: campaign.dispatch segue a mesma distribuição de campaign.manage (administrador e gerentes)', () => {
+  for (const key of [TEMPLATE_KEYS.ADMINISTRADOR, TEMPLATE_KEYS.GERENTE_FROTA, TEMPLATE_KEYS.GERENTE_FILIAL, TEMPLATE_KEYS.GERENTE_REGIONAL, TEMPLATE_KEYS.GERENTE_NACIONAL]) {
     assert.ok(TEMPLATE_BASELINE_ALLOW[key].includes('campaign.dispatch'), `${key} deveria ter campaign.dispatch`);
   }
-  for (const key of [TEMPLATE_KEYS.GERENTE_FILIAL, TEMPLATE_KEYS.GERENTE_REGIONAL, TEMPLATE_KEYS.GERENTE_NACIONAL, TEMPLATE_KEYS.OPERADOR, TEMPLATE_KEYS.FINANCEIRO]) {
+  for (const key of [TEMPLATE_KEYS.OPERADOR, TEMPLATE_KEYS.FINANCEIRO, TEMPLATE_KEYS.COMERCIAL]) {
     assert.ok(!TEMPLATE_BASELINE_ALLOW[key].includes('campaign.dispatch'), `${key} NAO deveria ter campaign.dispatch`);
   }
 });

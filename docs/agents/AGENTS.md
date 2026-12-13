@@ -315,3 +315,28 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
   motorista não é opção de edição (não vira ativo em silêncio).
 - Mensagens visíveis ao operador em pt-BR acentuado, inclusive validação
   e 404 da API (JSON pt-BR também no domínio da API).
+
+## 18. Gerentes: acesso à operação e intervenção (2026-12-13)
+
+- Definição de Jordão: gerentes têm acesso a toda a operação nas suas
+  páginas, segundo permissões e escopo, e devem ter opções de **intervir**
+  em todo o sistema — não só visualizar nem ver o mesmo card do operador.
+- Gerente de Filial/Regional/Nacional tem paridade operacional com o
+  Gerente de Frota no baseline (Frota, pendências/SLA, campanhas/dispatch,
+  rede de parceiros, solicitações de embarcador), sem usuários/permissões/
+  financeiro. Migration **105** faz o backfill preservando edição da
+  empresa; escopo de unidade/região continua sendo o limite.
+- Mesa de Frete: comercial/operador mantêm o fluxo de lançamento intacto.
+  Quem pode aprovar lançamento (gerentes) vê abaixo o **Comando da
+  operação**: cards de situação no escopo que filtram a fila e intervenções
+  no local (ocorrência/comprovante pelo componente existente, cancelar
+  frete com motivo auditado e notificado). Torre de Controle idem:
+  "Intervir aqui" sem sair da página.
+- Cancelar frete aceita motivo opcional (compatível com chamadores
+  atuais), grava contexto de auditoria e notifica motorista/responsáveis
+  excluindo o autor; cancelar de novo é idempotente. Decisão de lançamento
+  (aprovar/rejeitar/cancelar) também notifica responsáveis e motorista.
+- Pendente de decisão material: aprovação de frete em si (hoje frete nasce
+  ativo; texto da Mesa promete aprovação), fechar bypass de cancelamento
+  via DELETE/PATCH para comercial/operador, e priorizar/assumir/comentar
+  frete (exige estado novo). Não improvisar sem decisão.
