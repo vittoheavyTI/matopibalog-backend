@@ -11,10 +11,12 @@ export const PainelMotoristas: React.FC = () => {
   const [freteFiltro, setFreteFiltro] = useState('todos');
   const [feedback, setFeedback] = useState<{ kind: 'sucesso' | 'erro'; texto: string } | null>(null);
   const [processando, setProcessando] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(true);
 
   useEffect(() => { carregar(); }, []);
 
   async function carregar() {
+    setCarregando(true);
     try {
     const [response, emFreteResponse] = await Promise.all([
       api.get('/painel-admin/motoristas'),
@@ -33,6 +35,8 @@ export const PainelMotoristas: React.FC = () => {
     }));
     } catch (e: any) {
       setFeedback({ kind: 'erro', texto: e?.response?.data?.message || 'Não foi possível carregar os motoristas. Tente novamente.' });
+    } finally {
+      setCarregando(false);
     }
   }
 
@@ -59,9 +63,9 @@ export const PainelMotoristas: React.FC = () => {
     if (!nova || nova.length < 6) return;
     try {
       await api.post(`/admin/usuarios/${id}/reset-senha`, { nova_senha: nova });
-      alert('Senha resetada com sucesso!');
-    } catch {
-      alert('Erro ao resetar senha.');
+      setFeedback({ kind: 'sucesso', texto: `Senha de ${nome} resetada com sucesso.` });
+    } catch (e: any) {
+      setFeedback({ kind: 'erro', texto: e?.response?.data?.message || 'Erro ao resetar senha.' });
     }
   }
 
@@ -71,7 +75,7 @@ export const PainelMotoristas: React.FC = () => {
       || (m.usuarios?.email || m.email || '').toLowerCase().includes(searchTerm.toLowerCase());
     const porEmpresa = empresaFiltro === 'todas' || m.empresaNome === empresaFiltro;
     const porVinculo = vinculoFiltro === 'todos'
-      || (vinculoFiltro === 'autonomos' ? m.empresaTipo === 'autonomo' : m.empresaTipo !== 'autonomo');
+      || (vinculoFiltro === 'autonomos' ? m.empresaTipo === 'autonomo' : !!m.empresaTipo && m.empresaTipo !== 'autonomo');
     const porStatus = statusFiltro === 'todos' || m.status === statusFiltro;
     const porFrete = freteFiltro === 'todos'
       || (freteFiltro === 'com' ? m.temFreteAtivo : !m.temFreteAtivo);
@@ -128,8 +132,8 @@ export const PainelMotoristas: React.FC = () => {
         </select>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-        <table className="w-full text-left">
+      <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left">
           <thead><tr className="bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider"><th className="px-4 py-2.5 border-b">Motorista</th><th className="px-4 py-2.5 border-b">E-mail</th><th className="px-4 py-2.5 border-b">Empresa/conta</th><th className="px-4 py-2.5 border-b">Status</th><th className="px-4 py-2.5 border-b text-center">Ações</th></tr></thead>
           <tbody className="divide-y divide-gray-50">
             {filtered.map(m => (
@@ -157,7 +161,8 @@ export const PainelMotoristas: React.FC = () => {
                 </td>
               </tr>
             ))}
-            {filtered.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">Nenhum motorista encontrado para os filtros selecionados.</td></tr>}
+            {carregando && <tr><td colSpan={5} className="p-8 text-center text-gray-500">Carregando motoristas…</td></tr>}
+            {!carregando && filtered.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">Nenhum motorista encontrado para os filtros selecionados.</td></tr>}
           </tbody>
         </table>
       </div>

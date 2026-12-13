@@ -71,17 +71,17 @@ export function PerfisPermissoes() {
     return g;
   }, [permissions]);
 
-  const toggle = (key: string) => setDraft((d) => ({ ...d, [key]: !d[key] }));
+  const toggle = (key: string) => { if (selected && !selected.editable) return; setDraft((d) => ({ ...d, [key]: !d[key] })); };
 
   const salvar = async () => {
-    if (!selected) return;
+    if (!selected || !selected.editable) return;
     setSaving(true); setErro(null); setOk(null);
     try {
       await api.put(`/admin/permissions/templates/${selected.id}`, {
         permissions: draft,
         driver_financial_visibility_mode: selected.stable_key === 'motorista' ? draftVis : undefined,
       });
-      setOk('Perfil atualizado. Usuários sem override individual passam a seguir este padrão.');
+      setOk('Perfil atualizado. Usuários sem exceção individual passam a seguir este padrão.');
       await carregar();
       setSelected(null);
     } catch (e: any) {
@@ -100,7 +100,7 @@ export function PerfisPermissoes() {
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         Defina o <strong>padrão de permissões por perfil</strong> da sua empresa. Ao cadastrar um usuário,
         ele herda o perfil — sem marcar permissão por permissão. Exceções individuais são feitas como
-        <em> override</em> na tela do usuário. Entitlements do plano e escopo de filial continuam valendo
+        <em> exceção individual</em> na tela do usuário. Os recursos do plano contratado e o escopo de filial continuam valendo
         acima das permissões.
       </p>
 
@@ -113,7 +113,12 @@ export function PerfisPermissoes() {
         ))}
       </div>
 
-      {erro && <div className="mt-4 rounded bg-red-50 text-red-700 px-4 py-2 text-sm">{erro}</div>}
+      {erro && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded bg-red-50 text-red-700 px-4 py-2 text-sm">
+          <span>{erro}</span>
+          <button type="button" onClick={carregar} className="font-bold underline">Tentar novamente</button>
+        </div>
+      )}
       {ok && <div className="mt-4 rounded bg-green-50 text-green-700 px-4 py-2 text-sm">{ok}</div>}
 
       {tab === 'usuarios' && (
@@ -131,7 +136,7 @@ export function PerfisPermissoes() {
                   <span className="text-xs text-gray-500">{t.user_count} usuário(s)</span>
                 </div>
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t.descricao}</p>
-                <span className="mt-2 inline-block text-xs text-green-700 dark:text-green-400">Editar permissões →</span>
+                <span className="mt-2 inline-block text-xs text-green-700 dark:text-green-400">{t.editable ? 'Editar permissões →' : 'Ver permissões (somente leitura) →'}</span>
               </button>
             ))}
           </div>
@@ -153,11 +158,16 @@ export function PerfisPermissoes() {
           <button onClick={() => setSelected(null)} className="text-sm text-gray-500 hover:text-gray-700">← Voltar aos perfis</button>
           <h2 className="mt-2 text-xl font-semibold text-gray-800 dark:text-gray-100">{selected.display_name}</h2>
           <p className="text-xs text-gray-500">{selected.descricao}</p>
+          {!selected.editable && (
+            <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Este perfil é somente leitura e não pode ser alterado por aqui.
+            </p>
+          )}
 
           {selected.stable_key === 'motorista' && (
             <div className="mt-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4 bg-white dark:bg-gray-800">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Informações financeiras no app (padrão)</label>
-              <select value={draftVis ?? 'commission_only'} onChange={(e) => setDraftVis(e.target.value)}
+              <select disabled={!selected.editable} value={draftVis ?? 'commission_only'} onChange={(e) => setDraftVis(e.target.value)}
                 className="mt-1 rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 text-sm">
                 {(visModes.length ? visModes : Object.keys(VIS_LABEL)).map((m) => (
                   <option key={m} value={m}>{VIS_LABEL[m] || m}</option>
@@ -176,7 +186,7 @@ export function PerfisPermissoes() {
                 <div className="p-3 grid gap-2 sm:grid-cols-2">
                   {perms.map((p) => (
                     <label key={p.key} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
-                      <input type="checkbox" checked={draft[p.key] === true} onChange={() => toggle(p.key)} className="mt-0.5" />
+                      <input type="checkbox" disabled={!selected.editable} checked={draft[p.key] === true} onChange={() => toggle(p.key)} className="mt-0.5" />
                       <span>
                         {p.label}
                         {p.governance && <span className="ml-1 text-[10px] text-amber-600">(governança)</span>}
@@ -190,15 +200,15 @@ export function PerfisPermissoes() {
           </div>
 
           <div className="mt-4 flex gap-2">
-            <button onClick={salvar} disabled={saving}
+            <button onClick={salvar} disabled={saving || !selected.editable}
               className="rounded bg-green-600 text-white px-4 py-2 text-sm font-medium hover:bg-green-700 disabled:opacity-50">
               {saving ? 'Salvando…' : 'Salvar padrão do perfil'}
             </button>
             <button onClick={() => setSelected(null)} className="rounded border px-4 py-2 text-sm">Cancelar</button>
           </div>
           <p className="mt-2 text-xs text-gray-400">
-            Alterar o padrão afeta todos os usuários deste perfil que não tenham override individual.
-            Permissões marcadas como <em>requer plano</em> só valem se o entitlement estiver ativo.
+            Alterar o padrão afeta todos os usuários deste perfil que não tenham exceção individual.
+            Permissões marcadas como <em>requer plano</em> só valem se o recurso estiver ativo no plano contratado.
           </p>
         </div>
       )}

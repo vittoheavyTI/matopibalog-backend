@@ -105,6 +105,7 @@ export const Dashboard: React.FC = () => {
   const [vales, setVales] = useState<any[]>([]);
   // Loading da lista "Motoristas em Frete" (rápida, independente).
   const [loadingEmViagem, setLoadingEmViagem] = useState(true);
+  const [erroEmViagem, setErroEmViagem] = useState(false);
 
   // Dashboard é visão automática do mês atual. O seletor de data foi removido da UI;
   // a consulta por período vive em Relatórios e Histórico de Fretes. Mantemos o valor
@@ -129,9 +130,10 @@ export const Dashboard: React.FC = () => {
     // Motoristas + Em Viagem: a lista "em viagem" é enriquecida com a foto/empresa
     // vinda de /admin/motoristas (fonte de verdade), então essas duas chamadas rápidas
     // andam juntas — mas SEM esperar o /dashboard/summary (lento).
+    setErroEmViagem(false);
     const motoristasEmViagemPromise = Promise.all([
-      api.get('/admin/motoristas').catch(() => ({ data: [] })),
-      api.get('/admin/motoristas/em-viagem').catch(() => ({ data: [] }))
+      api.get('/admin/motoristas'),
+      api.get('/admin/motoristas/em-viagem')
     ]).then(([resMot, resEmViagem]) => {
       const motoristasData = resMot.data || [];
       const emViagemData = resEmViagem.data || [];
@@ -159,6 +161,7 @@ export const Dashboard: React.FC = () => {
       setMotoristasEmViagem(emViagemData.map(mapMotorista));
     }).catch((err) => {
       console.error('Erro ao carregar motoristas/em-viagem', err);
+      setErroEmViagem(true);
     }).finally(() => {
       setLoadingEmViagem(false);
     });
@@ -808,6 +811,13 @@ export const Dashboard: React.FC = () => {
                   <tr>
                     <td colSpan={isSuperAdmin ? 5 : 4} className="py-8 text-center text-gray-600 italic">
                       Carregando motoristas em frete...
+                    </td>
+                  </tr>
+                ) : erroEmViagem ? (
+                  <tr>
+                    <td colSpan={isSuperAdmin ? 5 : 4} className="py-8 text-center text-red-700">
+                      <span role="alert" className="font-semibold">Não foi possível carregar os motoristas em frete.</span>{' '}
+                      <button type="button" onClick={loadDashboardData} className="font-bold underline">Tentar novamente</button>
                     </td>
                   </tr>
                 ) : motoristasEmViagemFiltrados.length === 0 ? (

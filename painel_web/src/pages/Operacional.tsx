@@ -142,7 +142,11 @@ export const Operacional: React.FC = () => {
 
   const isSuper = user?.is_super_admin === true;
   const estruturaLiberada = isSuper || governanca?.entitlements?.estrutura_operacional?.permitido === true;
-  const canManage = estruturaLiberada && (isSuper || user?.role === 'admin');
+  // Mesma regra da API (requirePermission): permissão efetiva, não classe legada.
+  const canManage = estruturaLiberada && (isSuper
+    || (user?.effective_permissions
+      ? user.effective_permissions['estrutura_operacional.gerenciar'] === true
+      : user?.role === 'admin'));
   const selectedEmpresa = empresas.find((e) => e.id === empresaId);
 
   const unidadeById = useMemo(() => {
@@ -323,6 +327,7 @@ export const Operacional: React.FC = () => {
   }
 
   async function revogarMembership(id: string) {
+    if (!window.confirm('Revogar este acesso? A pessoa deixa de enxergar as unidades/regiões concedidas.')) return;
     setSaving(true);
     try {
       await api.patch(`/operacional/memberships/${id}/revogar`, { motivo: 'Revogado pelo painel operacional.' });
