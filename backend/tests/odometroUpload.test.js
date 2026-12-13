@@ -34,9 +34,21 @@ const criarController = (freteBase, storageOverrides = {}) => {
     },
   };
 
+  // Tabelas de permissão/escopo (freteAcesso): sem linhas → baseline do
+  // registry para o admin do cenário e escopo legacy da empresa.
+  const builderVazio = {
+    select() { return builderVazio; },
+    eq() { return builderVazio; },
+    in() { return builderVazio; },
+    order() { return builderVazio; },
+    async single() { return { data: null, error: null }; },
+    async maybeSingle() { return { data: null, error: null }; },
+    then(resolve) { return resolve({ data: [], error: null }); },
+  };
+
   const supabaseMock = {
     from(tabela) {
-      if (tabela !== 'fretes') throw new Error(`Tabela inesperada: ${tabela}`);
+      if (tabela !== 'fretes') return builderVazio;
       return builderFretes;
     },
     storage: { from(bucket) {

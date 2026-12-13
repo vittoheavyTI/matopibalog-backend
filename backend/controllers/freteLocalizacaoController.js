@@ -299,7 +299,7 @@ exports.registrarEstadoSessao = async (req, res) => {
 
 exports.registrar = async (req, res) => {
   try {
-    const frete = await buscarFreteComAcesso(req, res);
+    const frete = await buscarFreteComAcesso(req, res, { escrita: true });
     if (!frete) return null;
 
     if (req.user.role !== 'motorista' || frete.motorista_id !== req.user.uid) {
