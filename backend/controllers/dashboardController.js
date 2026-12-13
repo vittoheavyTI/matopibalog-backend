@@ -6,6 +6,12 @@ const {
   STATUS_LANCAMENTO_EFETIVADO,
   lancamentoVinculadoAFreteCancelado,
 } = require('../utils/agregacaoFinanceiraFretes');
+const {
+  resolverEscopoLancamentos,
+  filtrarLancamentosNoEscopo,
+  unidadePermitidaNoEscopo,
+  escopoRestringeUnidade,
+} = require('../services/lancamentoEscopo');
 
 exports.getSummary = async (req, res) => {
   const { mes, ano } = req.query;
@@ -33,6 +39,12 @@ exports.getSummary = async (req, res) => {
       idsPermitidos = uids.map(u => u.id);
     }
 
+    // Escopo de unidade (Frente B): resumo financeiro de interno limitado só
+    // agrega fretes/lançamentos da própria unidade (ou da unidade selecionada).
+    const escopoDash = await resolverEscopoLancamentos(req, { empresaId: empresaAlvo, supabase });
+    if (escopoDash.erro) return res.status(escopoDash.erro.status).json({ message: escopoDash.erro.message });
+    const scopeDash = escopoDash.scope;
+
     // null → sem filtro | [ids] → filtra | [] → [''] para retornar zero sem vazar
     const comFiltroEmpresa = (query) => {
       if (idsPermitidos === null) return query;
@@ -52,7 +64,7 @@ exports.getSummary = async (req, res) => {
       return query.in('motorista_id', idsPermitidos.length ? idsPermitidos : [UUID_IMPOSSIVEL]);
     };
 
-    let motTipoQuery = supabase.from('motoristas').select('id, empresas!left(tipo)');
+    let motTipoQuery = supabase.from('motoristas').select('id, unidade_operacional_id, empresas!left(tipo)');
     if (idsPermitidos !== null) {
       motTipoQuery = motTipoQuery.in('id', idsPermitidos.length ? idsPermitidos : [UUID_IMPOSSIVEL]);
     }
@@ -129,14 +141,15 @@ exports.getSummary = async (req, res) => {
     // qualquer agregação — os pontos de consumo/somas abaixo permanecem intactos. Lançamentos sem
     // frete_id passam pelo filtro (naoCancelado retorna true). `fretes` não é filtrado: já vem só
     // com status 'finalizado'.
-    const fretes = fretesRaw || [];
-    const despesas = (despesasRaw || []).filter(naoCancelado);
-    const abastecimentosOwner = (abastecimentosOwnerRaw || []).filter(naoCancelado);
-    const allAbastecimentos = (allAbastecimentosRaw || []).filter(naoCancelado);
-    const vales = (valesRaw || []).filter(naoCancelado);
-    const despesasMot = (despesasMotRaw || []).filter(naoCancelado);
-    const abastMot = (abastMotRaw || []).filter(naoCancelado);
-    const valesMot = (valesMotRaw || []).filter(naoCancelado);
+    const fretes = (fretesRaw || [])
+      .filter(f => !escopoRestringeUnidade(scopeDash) || unidadePermitidaNoEscopo(scopeDash, f.unidade_operacional_id || null));
+    const despesas = await filtrarLancamentosNoEscopo(supabase, (despesasRaw || []).filter(naoCancelado), scopeDash);
+    const abastecimentosOwner = await filtrarLancamentosNoEscopo(supabase, (abastecimentosOwnerRaw || []).filter(naoCancelado), scopeDash);
+    const allAbastecimentos = await filtrarLancamentosNoEscopo(supabase, (allAbastecimentosRaw || []).filter(naoCancelado), scopeDash);
+    const vales = await filtrarLancamentosNoEscopo(supabase, (valesRaw || []).filter(naoCancelado), scopeDash);
+    const despesasMot = await filtrarLancamentosNoEscopo(supabase, (despesasMotRaw || []).filter(naoCancelado), scopeDash);
+    const abastMot = await filtrarLancamentosNoEscopo(supabase, (abastMotRaw || []).filter(naoCancelado), scopeDash);
+    const valesMot = await filtrarLancamentosNoEscopo(supabase, (valesMotRaw || []).filter(naoCancelado), scopeDash);
 
     // Cálculos Globais
     let totalFretes = 0;
@@ -250,7 +263,11 @@ exports.getSummary = async (req, res) => {
     });
 
     // [PR2A] escopo (quantos vinculados/autônomos no recorte atual)
-    const tipos = Object.values(tipoDe);
+    // Contagens do recorte respeitam a unidade; tipoDe (cálculo) não é filtrado
+    // para não zerar comissão de frete em escopo cujo motorista mudou de unidade.
+    const tipos = (motsTipoRaw || [])
+      .filter(m => !escopoRestringeUnidade(scopeDash) || unidadePermitidaNoEscopo(scopeDash, m.unidade_operacional_id || null))
+      .map(m => tipoDe[m.id]);
     const scope = {
       tem_vinculados: tipos.some(t => t !== 'autonomo'),
       tem_autonomos:  tipos.some(t => t === 'autonomo'),

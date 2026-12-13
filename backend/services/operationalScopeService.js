@@ -1,4 +1,10 @@
-const supabase = require('../config/supabase');
+// Client preguiçoso: importar este serviço não pode exigir SUPABASE_URL/KEY
+// (testes e controllers com client próprio injetam via options.supabase).
+let supabaseSingleton = null;
+function clientPadrao() {
+  if (!supabaseSingleton) supabaseSingleton = require('../config/supabase');
+  return supabaseSingleton;
+}
 const {
   resolveOperationalScopeState,
   canAccessUnit,
@@ -6,7 +12,7 @@ const {
   deriveUnitForWrite,
 } = require('./operationalScopeDomainService');
 
-async function loadUser(userId) {
+async function loadUser(supabase, userId) {
   if (!userId) return null;
   const query = supabase
     .from('usuarios')
@@ -19,7 +25,7 @@ async function loadUser(userId) {
   return data || null;
 }
 
-async function loadCompany(empresaId) {
+async function loadCompany(supabase, empresaId) {
   if (!empresaId) return null;
   const query = supabase
     .from('empresas')
@@ -32,7 +38,7 @@ async function loadCompany(empresaId) {
   return data || null;
 }
 
-async function loadGroupCompanies(grupoId) {
+async function loadGroupCompanies(supabase, grupoId) {
   if (!grupoId) return [];
   const { data, error } = await supabase
     .from('grupo_empresarial_empresas')
@@ -42,11 +48,11 @@ async function loadGroupCompanies(grupoId) {
   return data || [];
 }
 
-async function loadScopeData({ empresaId, userId, grupoId }) {
+async function loadScopeData(supabase, { empresaId, userId, grupoId }) {
   if (!empresaId && !grupoId) {
     return { units: [], memberships: [], regionalUnitRows: [] };
   }
-  const groupCompanyRows = await loadGroupCompanies(grupoId);
+  const groupCompanyRows = await loadGroupCompanies(supabase, grupoId);
   const empresaIds = grupoId ? groupCompanyRows.map((row) => row.empresa_id).filter(Boolean) : [empresaId].filter(Boolean);
   const emptyUuid = '00000000-0000-0000-0000-000000000000';
   const [unitsRes, membershipsRes, regionalRes] = await Promise.all([
@@ -78,8 +84,9 @@ async function loadScopeData({ empresaId, userId, grupoId }) {
 }
 
 async function resolverEscopoOperacional(req, options = {}) {
+  const supabase = options.supabase || clientPadrao();
   const isSuperAdmin = req.user?.is_super_admin === true;
-  const user = isSuperAdmin ? null : await loadUser(req.user?.uid);
+  const user = isSuperAdmin ? null : await loadUser(supabase, req.user?.uid);
   const requestedEmpresaId = options.empresaId || req.query?.empresa_id || req.body?.empresa_id || null;
   const empresaId = isSuperAdmin
     ? (requestedEmpresaId || req.empresa_id || user?.empresa_id || null)
@@ -95,7 +102,7 @@ async function resolverEscopoOperacional(req, options = {}) {
     || req.query?.unidade_operacional_id
     || (Array.isArray(requestedUnitHeader) ? requestedUnitHeader[0] : requestedUnitHeader)
     || null;
-  const company = await loadCompany(empresaId);
+  const company = await loadCompany(supabase, empresaId);
   if (!grupoId && !requestedUnitId && (company?.operational_scope_mode || 'legacy') === 'legacy') {
     return resolveOperationalScopeState({
       user: {
@@ -113,7 +120,7 @@ async function resolverEscopoOperacional(req, options = {}) {
       groupCompanyRows: [],
     });
   }
-  const data = await loadScopeData({ empresaId, userId: user?.id || req.user?.uid, grupoId });
+  const data = await loadScopeData(supabase, { empresaId, userId: user?.id || req.user?.uid, grupoId });
   return resolveOperationalScopeState({
     user: {
       ...user,

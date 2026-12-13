@@ -16,6 +16,7 @@
 const supabase = require('../config/supabase');
 const workflow = require('../services/lancamentoWorkflow');
 const { ensureEffective } = require('../middlewares/requirePermission');
+const { negarLancamentoForaDoEscopo } = require('../services/lancamentoEscopo');
 
 const TABELA = { despesa: 'despesas', abastecimento: 'abastecimentos', vale: 'vales' };
 
@@ -59,6 +60,25 @@ async function resolverEmpresaAlvo(req, tabela, id) {
   return req.empresa_id || null;
 }
 
+// Escopo de unidade (Frente B): aprovar/rejeitar/cancelar e ver o histórico
+// exigem a unidade do lançamento dentro do escopo do ator — permissão
+// launch.* não amplia unidade. Cross-tenant responde 404 (não confirma
+// existência fora da empresa); fora da unidade, 403.
+async function negarForaDoEscopo(req, tabela, id, { historico = false } = {}) {
+  const { data: row } = await supabase
+    .from(tabela).select('id, empresa_id, motorista_id, frete_id').eq('id', id).maybeSingle();
+  if (!row) return { status: 404, message: 'Lançamento não encontrado.' };
+  const isSuperAdmin = req.user && req.user.is_super_admin === true;
+  if (!isSuperAdmin && row.empresa_id !== req.empresa_id) {
+    return { status: 404, message: 'Lançamento não encontrado.' };
+  }
+  // Histórico é leitura: motorista só vê o do próprio lançamento.
+  if (historico && !isSuperAdmin && req.user?.role !== 'admin' && row.motorista_id !== req.user?.uid) {
+    return { status: 403, message: 'Acesso negado.' };
+  }
+  return negarLancamentoForaDoEscopo(supabase, req, row);
+}
+
 // Executa uma transição de estado (aprovado/rejeitado/cancelado). Usada tanto pelas
 // rotas explícitas quanto pela delegação do PATCH /:id. Motivo aceito por `motivo`,
 // `reason` ou `obs_resolucao` (compat com o fluxo atual do painel).
@@ -79,6 +99,8 @@ async function executarTransicao(req, res, entityType, novoStatus) {
 
   const empresaAlvo = await resolverEmpresaAlvo(req, tabela, id);
   if (!empresaAlvo) return res.status(404).json({ message: 'Lançamento não encontrado.' });
+  const negadoEscopo = await negarForaDoEscopo(req, tabela, id);
+  if (negadoEscopo) return res.status(negadoEscopo.status).json({ message: negadoEscopo.message });
 
   const resultado = await workflow.transicionar({
     entityType,
@@ -111,6 +133,8 @@ async function historicoLancamento(req, res, entityType) {
     if (!isSuperAdmin && empresaAlvo !== req.empresa_id) {
       return res.status(403).json({ message: 'Acesso negado.' });
     }
+    const negadoEscopo = await negarForaDoEscopo(req, tabela, id, { historico: true });
+    if (negadoEscopo) return res.status(negadoEscopo.status).json({ message: negadoEscopo.message });
     const { data: eventos, error } = await supabase
       .from('lancamento_eventos')
       .select('id, action, from_status, to_status, actor_user_id, actor_role, source, reason, occurred_at')

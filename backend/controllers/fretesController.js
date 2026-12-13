@@ -339,8 +339,16 @@ exports.getAll = async (req, res) => {
     const { data, error } = await query.order('data', { ascending: false });
     if (error) throw error;
 
-    // P2 — redação financeira para motorista (visibility policy). Admin/super: sem redação.
+    // P2 — redação financeira: motorista pela visibility policy; interno
+    // (classe admin) sem finance.operational.view NÃO vê valor do frete —
+    // freight.view não é autoridade financeira (Frente B). Super-admin sem redação.
     let payload = data;
+    if (isAdmin && req.user?.is_super_admin !== true && Array.isArray(data) && data.length) {
+      const effInterno = await ensureEffective(req).catch(() => ({ permissions: {} }));
+      if (!(effInterno?.permissions && effInterno.permissions['finance.operational.view'] === true)) {
+        payload = data.map((f) => redactInternalFinancialFields(f));
+      }
+    }
     if (!isAdmin && req.user?.is_super_admin !== true && Array.isArray(data) && data.length) {
       const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
       const { redactFretesForDriver } = require('../services/permissions/driverFinancialRedaction');
@@ -474,11 +482,18 @@ exports.getById = async (req, res) => {
 
 // P2 — VISIBILITY POLICY: se o solicitante é motorista, redige os campos
 // financeiros do frete conforme driver_financial_visibility_mode (segurança de
-// dados no backend, não só no app). Admin/super-admin recebem sem redação.
+// dados no backend, não só no app). Interno só recebe sem redação com
+// finance.operational.view; super-admin é authority separada.
 async function redigirFreteParaMotoristaSeAplicavel(req, frete) {
   try {
     if (!frete) return frete;
-    if (req.user?.is_super_admin === true || req.user?.role === 'admin') return frete;
+    if (req.user?.is_super_admin === true) return frete;
+    // Interno sem finance.operational.view: mesma redação da lista.
+    if (req.user?.role === 'admin' || (req.user?.tipo && req.user.tipo !== 'motorista')) {
+      const effInterno = await ensureEffective(req).catch(() => ({ permissions: {} }));
+      if (effInterno?.permissions && effInterno.permissions['finance.operational.view'] === true) return frete;
+      return redactInternalFinancialFields(frete);
+    }
     const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
     const { redactFreteForDriver } = require('../services/permissions/driverFinancialRedaction');
     const eff = await loadEffectivePermissions(supabase, {
