@@ -282,6 +282,7 @@ export const GerenciamentoViagens: React.FC = () => {
     data: format(new Date(), 'yyyy-MM-dd')
   });
   const [correcaoFinanceiraReason, setCorrecaoFinanceiraReason] = useState('');
+  const [rotaEstimativa, setRotaEstimativa] = useState<any>(null);
   const correcaoFinanceiraRequestRef = useRef<FreteFinancialCorrectionRequestState | null>(null);
   const freightCreationRequestRef = useRef<FreightCreationRequestState | null>(null);
 
@@ -608,10 +609,13 @@ export const GerenciamentoViagens: React.FC = () => {
     selecionarFotoInicial(null);
     setDocumentosNovoFrete([]);
     setTipoDocumentoNovoFrete('cte');
+    let estimativa: any = null;
+    try { estimativa = JSON.parse(sessionStorage.getItem('matopiba:rota-estimativa') || 'null'); } catch { estimativa = null; }
+    setRotaEstimativa(estimativa?.ok ? estimativa : null);
     setFormData({
       motorista_id: motId || '',
-      origem: '',
-      destino: '',
+      origem: estimativa?.origin || '',
+      destino: estimativa?.destination || '',
       modalidade_calculo: 'valor_fixo',
       valor_frete: '',
       toneladas: '',
@@ -822,6 +826,7 @@ export const GerenciamentoViagens: React.FC = () => {
         const createPayload = {
           ...payloadCriacao,
           motorista_id: formData.motorista_id,
+          ...(rotaEstimativa ? { rota_estimativa: rotaEstimativa } : {}),
         };
         currentCreationIntent = await getFreightCreationRequest(
           freightCreationRequestRef,
@@ -845,6 +850,8 @@ export const GerenciamentoViagens: React.FC = () => {
           );
           freightCreationRequestRef.current = currentCreationIntent;
         }
+        try { sessionStorage.removeItem('matopiba:rota-estimativa'); } catch { /* ignore */ }
+        setRotaEstimativa(null);
       }
       if (fotoInicial) {
         try {
@@ -2114,6 +2121,7 @@ export const GerenciamentoViagens: React.FC = () => {
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
+                {rotaEstimativa && !editingFrete && (<div className="col-span-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">Estimativa da Mesa de Frete: <b>{rotaEstimativa.distance_km ?? '—'} km</b>{rotaEstimativa.duration_minutes ? <> · {Math.floor(rotaEstimativa.duration_minutes/60)}h {rotaEstimativa.duration_minutes%60}min</> : null}{rotaEstimativa.cost?.estimated_route_cost != null ? <> · custo estimado <b>{Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b>{rotaEstimativa.cost.partial ? ' (parcial)' : ''}</> : null} · fonte {rotaEstimativa.provider || rotaEstimativa.route_source}. Será salva junto ao frete.</div>)}
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Origem *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.origem} onChange={e => setFormData({...formData, origem: e.target.value})} placeholder="Cidade de origem" /></div>
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Destino *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.destino} onChange={e => setFormData({...formData, destino: e.target.value})} placeholder="Cidade de destino" /></div>
               </div>

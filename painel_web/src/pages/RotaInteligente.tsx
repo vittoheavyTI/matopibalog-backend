@@ -38,7 +38,7 @@ const parseNum = (v: string) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-export const RotaInteligente: React.FC = () => {
+export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => void }> = ({ onEstimate }) => {
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
   const [manualDistance, setManualDistance] = useState('');
@@ -51,7 +51,7 @@ export const RotaInteligente: React.FC = () => {
 
   async function estimar() {
     if (!origin.trim() || !destination.trim()) { setErro('Informe origem e destino.'); return; }
-    setLoading(true); setErro(null); setEst(null);
+    setLoading(true); setErro(null); setEst(null); onEstimate?.(null);
     const payload: Record<string, unknown> = { origin: origin.trim(), destination: destination.trim() };
     const manual: Record<string, number> = {};
     const md = parseNum(manualDistance);
@@ -67,7 +67,7 @@ export const RotaInteligente: React.FC = () => {
     if (Object.keys(params).length) payload.params = params;
     try {
       const { data } = await api.post('/route-intelligence/estimate', payload);
-      setEst(data);
+      setEst(data); onEstimate?.(data);
     } catch (e) {
       const err = e as { response?: { data?: { message?: string } } };
       setErro(err?.response?.data?.message || 'Não foi possível estimar a rota agora.');
