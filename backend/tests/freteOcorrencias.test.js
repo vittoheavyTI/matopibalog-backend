@@ -10,11 +10,11 @@ function carregarController(cenario = {}) {
   const chamadas = { inserts: [], updates: [], uploads: [], signed: [], removes: [] };
 
   function builder(tabela) {
-    const state = { count: false, insert: false, update: false };
+    const state = { count: false, insert: false, update: false, eqs: {} };
     const b = {
       select(_cols, opts) { if (opts && opts.count) state.count = true; return b; },
-      eq() { return b; },
-      neq() { return b; },
+      eq(col, val) { state.eqs[col] = val; return b; },
+      neq(col, val) { state.eqs[col] = val; return b; },
       order() { return b; },
       insert(payload) { state.insert = true; chamadas.inserts.push({ tabela, payload }); return b; },
       update(payload) { state.update = true; chamadas.updates.push({ tabela, payload }); return b; },
@@ -23,6 +23,7 @@ function carregarController(cenario = {}) {
       then(resolve) {
         if (state.count) return resolve({ count: cenario[`${tabela}_count`] ?? 0, error: cenario.countError || null });
         if (tabela === 'frete_ocorrencias') return resolve({ data: cenario.lista ?? [], error: null });
+        if (tabela === 'permission_template_permissions') return resolve({ data: [{ permission_key: 'freight.manage', allowed: true }], error: null });
         return resolve({ data: [], error: null });
       },
     };
@@ -50,6 +51,10 @@ function carregarController(cenario = {}) {
       }
       return { data: cenario.evid ?? null, error: cenario.evid ? null : { message: 'not found' } };
     }
+    // Resolver (Frente B): admin do cenário tem template Administrador da
+    // própria empresa; interno sem template é default-deny.
+    if (tabela === 'usuarios' && String(state.eqs.id || '').startsWith('adm')) return { data: { id: state.eqs.id, tipo: 'admin', empresa_id: 'emp-1', permission_template_id: 'tpl-adm', empresas: { tipo: 'transportadora' } }, error: null };
+    if (tabela === 'permission_templates') return { data: { id: 'tpl-adm', empresa_id: 'emp-1', stable_key: 'administrador', display_name: 'Administrador', driver_financial_visibility_mode: null }, error: null };
     return { data: null, error: null };
   }
 
