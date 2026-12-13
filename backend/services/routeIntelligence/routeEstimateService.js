@@ -74,6 +74,8 @@ async function estimateRoute(input = {}) {
   const manualDistance = num(manual.distance_km);
   const hasManual = manualDistance != null && manualDistance > 0;
 
+  const manualTolls = num(manual.tolls_amount);
+  const manualDuration = num(manual.duration_minutes);
   let route;
   const warnings = [];
   if (hasManual) {
@@ -81,10 +83,14 @@ async function estimateRoute(input = {}) {
       route_source: 'MANUAL',
       provider: null,
       distance_km: round2(manualDistance),
-      duration_minutes: num(manual.duration_minutes),
-      tolls_amount: num(manual.tolls_amount), // null = desconhecido
+      duration_minutes: manualDuration,
+      tolls_amount: manualTolls, // null = desconhecido
+      tolls_source: manualTolls != null ? 'MANUAL' : null,
       truck_restrictions_status: 'UNAVAILABLE',
       availability: 'AVAILABLE',
+      attribution: null,
+      resolved_origin: null,
+      resolved_destination: null,
     };
   } else {
     const mode = resolveMode();
@@ -94,10 +100,16 @@ async function estimateRoute(input = {}) {
         route_source: 'PROVIDER',
         provider: r.provider,
         distance_km: round2(r.distance_km),
-        duration_minutes: r.duration_minutes,
-        tolls_amount: r.tolls_amount ?? null,
+        // Pedágio/duração manuais combinam com a rota automática: o operador
+        // informa só o que o provedor não sabe, sem perder a distância.
+        duration_minutes: manualDuration != null ? manualDuration : r.duration_minutes,
+        tolls_amount: manualTolls != null ? manualTolls : (r.tolls_amount ?? null),
+        tolls_source: manualTolls != null ? 'MANUAL' : (r.tolls_amount != null ? 'PROVIDER' : null),
         truck_restrictions_status: r.truck_restrictions_status || 'UNAVAILABLE',
         availability: 'AVAILABLE',
+        attribution: r.attribution || null,
+        resolved_origin: r.resolved_origin || null,
+        resolved_destination: r.resolved_destination || null,
       };
     } catch (err) {
       const code = err instanceof RouteProviderError ? err.code : ROUTE_PROVIDER_ERROR.UPSTREAM_ERROR;
@@ -111,6 +123,10 @@ async function estimateRoute(input = {}) {
         tolls_amount: null,
         truck_restrictions_status: 'UNAVAILABLE',
         availability: 'UNAVAILABLE',
+        attribution: null,
+        resolved_origin: null,
+        resolved_destination: null,
+        tolls_source: null,
         error_class: code,
         manual_fallback_supported: true, // §76: pode informar manualmente
       };
@@ -133,7 +149,10 @@ async function estimateRoute(input = {}) {
     warnings.push('Duração é estimativa de rota do provedor, não um prazo legal (não considera janelas/descanso).');
   }
   if (route.truck_restrictions_status === 'UNAVAILABLE' && route.availability === 'AVAILABLE') {
-    warnings.push('Restrições para caminhão não confirmadas nesta fonte.');
+    warnings.push('Restrições para caminhão não confirmadas nesta fonte (rota de carro). Confira antes de fechar o frete.');
+  }
+  if (route.availability === 'AVAILABLE' && route.tolls_amount == null) {
+    warnings.push('Pedágio sem fonte automática gratuita: informe o pedágio manual para fechar o custo.');
   }
 
   return {

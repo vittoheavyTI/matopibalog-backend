@@ -94,3 +94,18 @@ test('provider erro (fake failure) → UNAVAILABLE com fallback', async () => {
     assert.equal(r.distance_km, null);
   });
 });
+
+test('pedágio manual combina com rota do provedor (sem perder distância)', async () => {
+  await withMode('fake', async () => {
+    const r = await estimateRoute({
+      origin: 'A', destination: 'B',
+      manual: { tolls_amount: 180 },
+      params: { consumption_km_per_liter: 3, fuel_price_per_liter: 6 },
+    });
+    assert.equal(r.route_source, 'PROVIDER');
+    assert.ok(r.distance_km > 0);
+    assert.equal(r.tolls_amount, 180);
+    assert.equal(r.tolls_source, 'MANUAL');
+    assert.equal(r.cost.partial, false);
+  });
+});

@@ -39,8 +39,31 @@ describe('RotaInteligente', () => {
     fireEvent.change(screen.getByLabelText('Origem'), { target: { value: 'A' } });
     fireEvent.change(screen.getByLabelText('Destino'), { target: { value: 'B' } });
     fireEvent.click(screen.getByText('Estimar rota'));
-    await waitFor(() => expect(screen.getByText(/não está habilitado/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/estimar automaticamente/i)).toBeInTheDocument());
     expect(screen.getAllByText('Indisponível').length).toBeGreaterThan(0);
+  });
+
+  test('virgula decimal e pedagio manual vao no payload', async () => {
+    mockApi.post.mockResolvedValue({ data: {
+      ok: true, origin: 'A', destination: 'B', route_source: 'PROVIDER', provider: 'OpenStreetMap/OSRM', availability: 'AVAILABLE',
+      distance_km: 905, duration_minutes: 900, tolls_amount: 180.5, tolls_source: 'MANUAL', truck_restrictions_status: 'UNAVAILABLE',
+      attribution: 'OpenStreetMap contributors (ODbL) - rota OSRM',
+      fuel: { status: 'KNOWN', liters: 362, cost: 2172 },
+      cost: { fuel_cost: 2172, tolls_cost: 180.5, estimated_route_cost: 2352.5, partial: false },
+      warnings: [],
+    } });
+    render(<RotaInteligente />);
+    fireEvent.change(screen.getByLabelText('Origem'), { target: { value: 'Luis Eduardo Magalhaes/BA' } });
+    fireEvent.change(screen.getByLabelText('Destino'), { target: { value: 'Salvador/BA' } });
+    fireEvent.change(screen.getByLabelText(/Ped/), { target: { value: '180,50' } });
+    fireEvent.change(screen.getByLabelText('Consumo'), { target: { value: '2,5' } });
+    fireEvent.change(screen.getByLabelText(/diesel/i), { target: { value: '6,00' } });
+    fireEvent.click(screen.getByText('Estimar rota'));
+    await waitFor(() => expect(screen.getByText(/OpenStreetMap contributors/)).toBeInTheDocument());
+    expect(mockApi.post).toHaveBeenCalledWith('/route-intelligence/estimate', expect.objectContaining({
+      manual: { tolls_amount: 180.5 },
+      params: { consumption_km_per_liter: 2.5, fuel_price_per_liter: 6 },
+    }));
   });
 
   test('exige origem e destino', async () => {

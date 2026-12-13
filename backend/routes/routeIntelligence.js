@@ -29,7 +29,7 @@ router.get('/capabilities', requirePermission('freight.view'), (req, res) => {
     provider_mode: mode,
     provider_available: providerAvailable(mode),
     manual_supported: true,
-    supports: { distance: true, duration: true, tolls: 'provider_or_manual', fuel: 'input_dependent', truck_restrictions: 'unavailable_v1' },
+    supports: { distance: true, duration: true, tolls: 'manual', fuel: 'input_dependent', truck_restrictions: 'hgv_profile_with_ors_key_else_unavailable' },
     read_only: true,
   });
 });
