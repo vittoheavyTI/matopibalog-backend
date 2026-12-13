@@ -17,7 +17,7 @@ test('aprovar/reprovar: CAS a partir de pendente, 404/409/idempotente e notifica
 test('PainelMotoristas: sem catch vazio, com erro visível e trava de duplo clique', () => {
   const fonte = fs.readFileSync(path.join(__dirname, '..', '..', 'painel_web', 'src', 'pages', 'PainelMotoristas.tsx'), 'utf8');
   assert.doesNotMatch(fonte, /catch \{\}/);
-  assert.match(fonte, /role="alert"/);
+  assert.match(fonte, /role=\{feedback\.kind === 'erro' \? 'alert' : 'status'\}/);
   assert.match(fonte, /processando/);
-  assert.match(fonte, /Total \(filtros atuais\)/);
+  assert.match(fonte, />Total<\/p>/);
 });
