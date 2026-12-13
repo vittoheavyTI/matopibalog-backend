@@ -6,7 +6,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { SessionTimeoutWatcher } from './SessionTimeoutWatcher';
 import { NotificacoesDropdown } from './NotificacoesDropdown';
 import { OperationalContextSelector } from './OperationalContextSelector';
-import { CabecalhoSaudacao, CabecalhoPendencias } from './CabecalhoSaudacao';
+import { CabecalhoSaudacao } from './CabecalhoSaudacao';
 import { AiCopilot } from './AiCopilot';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
@@ -144,7 +144,6 @@ export const Layout: React.FC = () => {
           <CabecalhoSaudacao />
           <OperationalContextSelector />
           <div className="flex items-center gap-3 ml-auto">
-            <CabecalhoPendencias />
             <NotificacoesDropdown />
             <div className="relative" ref={dropdownRef}>
             <button

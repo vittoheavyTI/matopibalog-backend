@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, X } from 'lucide-react';
 import api from '../api';
+import { useAuth } from '../contexts/AuthContext';
 
 // Central de Pendências: card flutuante discreto com contador e painel com
 // todas as pendências juntas (hoje as da Frota), sem bloquear o trabalho.
+// São pendências da operação dos clientes (manutenção, documentos, ativos
+// sem motorista) — não suporte da plataforma. Por isso a Central é oculta
+// para o super-admin e permanece para os usuários das empresas.
 // Resolver continua no fluxo de origem (onResolver leva até ele); aqui o
 // operador assume, agenda a resolução ou adia com motivo, com SLA visível.
 
@@ -100,6 +104,8 @@ export const CentralPendencias: React.FC<{
   abrirSignal?: { n: number; periodo: Periodo };
   onAtualizar?: () => void;
 }> = ({ canManage, canConfigureSla = false, onResolver, refreshKey = 0, abrirSignal, onAtualizar }) => {
+  const { user } = useAuth();
+  const ehSuperAdmin = user?.is_super_admin === true;
   const [aberto, setAberto] = useState(false);
   const [items, setItems] = useState<Pendencia[]>([]);
   const [stateAvailable, setStateAvailable] = useState(true);
@@ -126,7 +132,7 @@ export const CentralPendencias: React.FC<{
     }
   }, []);
 
-  useEffect(() => { void carregar(); }, [carregar, refreshKey]);
+  useEffect(() => { if (!ehSuperAdmin) void carregar(); }, [carregar, refreshKey, ehSuperAdmin]);
 
   useEffect(() => {
     if (!aberto) return undefined;
@@ -221,6 +227,8 @@ export const CentralPendencias: React.FC<{
       setSalvandoSla(false);
     }
   };
+
+  if (ehSuperAdmin) return null;
 
   return (
     <>

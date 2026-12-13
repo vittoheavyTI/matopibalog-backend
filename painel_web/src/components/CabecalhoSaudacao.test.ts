@@ -28,17 +28,25 @@ describe('CabecalhoSaudacao', () => {
     expect(dataPorExtenso(new Date(2026, 11, 12))).toContain('12 de dezembro de 2026');
   });
 
-  it('Layout monta saudação à esquerda e pendências à direita', () => {
+  it('Layout monta só a saudação, sem chip de pendências', () => {
     const layout = readFileSync(join(aqui, 'Layout.tsx'), 'utf8');
     expect(layout).toContain('<CabecalhoSaudacao />');
-    expect(layout).toContain('<CabecalhoPendencias />');
-    expect(layout.indexOf('<CabecalhoSaudacao />')).toBeLessThan(layout.indexOf('<CabecalhoPendencias />'));
+    expect(layout).not.toContain('CabecalhoPendencias');
   });
 
-  it('atalho de pendências abre a Central pelo Dashboard', () => {
+  it('saudação maior, só nome e data, sem resumo redundante', () => {
     const componente = readFileSync(join(aqui, 'CabecalhoSaudacao.tsx'), 'utf8');
-    expect(componente).toContain("navigate('/?pendencias=1')");
-    const dashboard = readFileSync(join(aqui, '..', 'pages', 'Dashboard.tsx'), 'utf8');
-    expect(dashboard).toContain("searchParams.get('pendencias')");
+    expect(componente).not.toContain('resumo da operação');
+    expect(componente).not.toContain('pendências abertas');
+    expect(componente).toContain('text-lg');
+    expect(componente).toContain('{dataPorExtenso(agora)}');
+  });
+
+  it('Central de Pendências é oculta para o super-admin e mantida aos clientes', () => {
+    const central = readFileSync(join(aqui, 'CentralPendencias.tsx'), 'utf8');
+    expect(central).toContain('user?.is_super_admin === true');
+    expect(central).toContain('if (ehSuperAdmin) return null;');
+    // Clientes continuam com o botão flutuante e o painel.
+    expect(central).toContain('Abrir central de pendências');
   });
 });
