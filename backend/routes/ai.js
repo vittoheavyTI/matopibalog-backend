@@ -13,6 +13,7 @@ const router = express.Router();
 const supabase = require('../config/supabase');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { resolverEscopoOperacional } = require('../services/operationalScopeService');
 
@@ -24,7 +25,9 @@ const { runChat } = require('../services/ai/chatOrchestrator');
 registerAllTools(); // idempotente
 
 // Todas as rotas exigem sessão válida + tenant. Sem chat anônimo (§10).
-router.use(verifyToken, verificarEmpresa);
+// verificarPlano: POST /chat consome operação/custo — conta suspensa ou
+// pré-ativação não usa; GET /capabilities e super-admin passam.
+router.use(verifyToken, verificarEmpresa, verificarPlano);
 
 // Contexto de autoridade do servidor (tenant/user/permissões/escopo do servidor,
 // NUNCA do cliente/modelo).

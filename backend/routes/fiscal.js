@@ -3,6 +3,7 @@ const router = express.Router();
 const reformaTributariaController = require('../controllers/reformaTributariaController');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { ensureEffective } = require('../middlewares/requirePermission');
 
 // Reforma Tributária (preparo jan/2027). Permissões próprias
@@ -28,7 +29,9 @@ const podeVer = requireAnyPermission(['finance.tax.view', 'finance.operational.v
 const podeGerenciar = requireAnyPermission(['finance.tax.manage', 'company.settings.manage']);
 
 router.get('/reforma-tributaria', verifyToken, verificarEmpresa, podeVer, reformaTributariaController.obter);
-router.put('/reforma-tributaria', verifyToken, verificarEmpresa, podeGerenciar, reformaTributariaController.salvar);
+// Só o PUT grava: simular/destaque são cálculo read-only (POST) e seguem
+// liberados para consulta mesmo com plano suspenso.
+router.put('/reforma-tributaria', verifyToken, verificarEmpresa, verificarPlano, podeGerenciar, reformaTributariaController.salvar);
 router.post('/reforma-tributaria/simular', verifyToken, verificarEmpresa, podeVer, reformaTributariaController.simular);
 router.post('/reforma-tributaria/destaque-documento', verifyToken, verificarEmpresa, podeVer, reformaTributariaController.destaqueDocumento);
 

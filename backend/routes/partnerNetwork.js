@@ -15,13 +15,16 @@ const router = express.Router();
 const supabase = require('../config/supabase');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { requirePermission } = require('../middlewares/requirePermission');
 const rede = require('../services/partnerNetwork/partnerNetworkService');
 const oportunidades = require('../services/partnerNetwork/partnerOpportunityService');
 const { getCampaignProgress } = require('../services/campaign/campaignProgressService');
 const { resumirRotaDaCampanha } = require('../services/partnerNetwork/partnerRouteSummary');
 
-router.use(verifyToken, verificarEmpresa);
+// verificarPlano: convidar/alterar parceiro é escrita operacional — conta
+// suspensa/pré-ativação não escreve; GET e super-admin passam.
+router.use(verifyToken, verificarEmpresa, verificarPlano);
 
 function responderErro(res, err, contexto) {
   if (err instanceof rede.PartnerNetworkError) {

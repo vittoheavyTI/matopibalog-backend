@@ -3,6 +3,7 @@ const router = express.Router();
 const operacionalController = require('../controllers/operacionalController');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { requirePermission } = require('../middlewares/requirePermission');
 const supabase = require('../config/supabase');
 const { carregarPortalGovernanca } = require('../services/portalGovernanceService');
@@ -11,7 +12,9 @@ const { carregarPortalGovernanca } = require('../services/portalGovernanceServic
 //   1) ENTITLEMENT da empresa (check detalhado abaixo, com 403 informativo);
 //   2) PERMISSÃO EFETIVA estrutura_operacional.gerenciar (delegável por template/override;
 //      o resolver também nega se o entitlement estiver ausente — defesa em profundidade).
-router.use(verifyToken, verificarEmpresa);
+// verificarPlano: escrita bloqueada em conta suspensa/expirada/pré-ativação
+// v2; leitura (GET) e super-admin passam — mesmo gate das demais escritas.
+router.use(verifyToken, verificarEmpresa, verificarPlano);
 
 router.use(async (req, res, next) => {
   if (req.user?.is_super_admin === true) return next();
