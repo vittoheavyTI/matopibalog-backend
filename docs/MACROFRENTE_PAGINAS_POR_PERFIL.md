@@ -62,8 +62,11 @@ venda → rota → aprovação → oferta → documentos → entrega.
    Inteligente dentro da criação (some a página solta).
 3. Portal do Embarcador no padrão visual + solicitação virando frete no
    fluxo (aprovação do gestor, oferta a motoristas/parceiras).
-4. Estrutura Operacional completa (CNPJ filial, centro de custo, escopo)
-   e páginas dos gerentes por escopo.
+4. ✅ Estrutura Operacional completa (2026-12-12): filial com CNPJ validado,
+   endereço/CEP/responsável/país/moeda, centro de custo ligável a unidade ou
+   empresa (migration 101), setup guiado com árvore e escopos LOCAL/REGIONAL/
+   GLOBAL/CORPORATIVO já existentes. Enforcement por domínio e páginas dos
+   gerentes por escopo seguem como evolução com piloto multi-filial.
 5. Portal da Parceira: disponibilidade/agendamento + overflow.
 6. Fiscal no fluxo (ERP API, NF-e/CT-e/MDF-e) após homologação.
 7. Auditoria final páginas × perfis: remover/ fundir página sem dono.

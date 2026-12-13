@@ -186,8 +186,9 @@ medindo viagens transbordadas/mês e economia vs. telefone/agenciador.
 
 ## 8. Ordem de construção sugerida
 
-1. Completar Estrutura Operacional (CNPJ/centro de custo/responsável) +
-   assistente de configuração + piloto multi-filial.
+1. ✅ Estrutura Operacional completada em 2026-12-12 (CNPJ validado da filial,
+   endereço/CEP/responsável/país/moeda, centro de custo, setup guiado com
+   árvore; migration 101). Piloto multi-filial continua pendente.
 2. Enforcement de escopo por domínio com dados reais.
 3. Overflow manual assistido: operador seleciona excedente e oferta a
    parceiras convidadas (fundação partner_network já existe) — validar valor.

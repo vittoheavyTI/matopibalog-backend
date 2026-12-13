@@ -9,11 +9,28 @@ type Unidade = {
   nome: string;
   codigo?: string | null;
   tipo?: string | null;
+  documento?: string | null;
+  endereco?: string | null;
+  cep?: string | null;
   cidade?: string | null;
   uf?: string | null;
+  pais?: string | null;
+  moeda?: string | null;
+  responsavel_nome?: string | null;
   status: string;
   is_default?: boolean;
 };
+
+type CentroCusto = {
+  id: string;
+  codigo: string;
+  nome: string;
+  codigo_erp?: string | null;
+  unidade_operacional_id?: string | null;
+  status: string;
+};
+
+type Setup = { passos: { chave: string; titulo: string; feito: boolean }[]; concluidos: number; total: number };
 
 type Regiao = {
   id: string;
@@ -76,7 +93,8 @@ function modoLabel(valor?: string | null) {
   return 'Padrão da empresa';
 }
 
-const emptyUnit = { nome: '', codigo: '', tipo: 'operacional', cidade: '', uf: '', is_default: false };
+const emptyUnit = { nome: '', codigo: '', tipo: 'operacional', documento: '', endereco: '', cep: '', cidade: '', uf: '', responsavel_nome: '', is_default: false };
+const emptyCentro = { codigo: '', nome: '', codigo_erp: '', unidade_operacional_id: '' };
 const emptyRegion = { nome: '', codigo: '' };
 const emptyMembership = { usuario_id: '', scope_level: 'LOCAL', unidade_operacional_id: '', regiao_operacional_id: '', papel: 'operador' };
 
@@ -99,6 +117,10 @@ export const Operacional: React.FC = () => {
   const [regionUnits, setRegionUnits] = useState<string[]>([]);
   const [membershipForm, setMembershipForm] = useState(emptyMembership);
   const [grupoNome, setGrupoNome] = useState('');
+  const [centros, setCentros] = useState<CentroCusto[]>([]);
+  const [centrosDisponiveis, setCentrosDisponiveis] = useState(true);
+  const [centroForm, setCentroForm] = useState(emptyCentro);
+  const [setup, setSetup] = useState<Setup | null>(null);
 
   const isSuper = user?.is_super_admin === true;
   const estruturaLiberada = isSuper || governanca?.entitlements?.estrutura_operacional?.permitido === true;
@@ -136,18 +158,23 @@ export const Operacional: React.FC = () => {
     setLoading(true);
     try {
       const params = { params: { empresa_id: targetEmpresaId } };
-      const [contextoRes, unidadesRes, regioesRes, membershipsRes, gruposRes] = await Promise.all([
+      const [contextoRes, unidadesRes, regioesRes, membershipsRes, gruposRes, centrosRes, setupRes] = await Promise.all([
         api.get('/operacional/contexto', params),
         api.get('/operacional/unidades', params),
         api.get('/operacional/regioes', params),
         api.get('/operacional/memberships', params),
         isSuper ? api.get('/operacional/grupos') : Promise.resolve({ data: [] }),
+        api.get('/operacional/centros-custo', params).catch(() => ({ data: { available: false, itens: [] } })),
+        api.get('/operacional/setup', params).catch(() => ({ data: null })),
       ]);
       setContexto(contextoRes.data && typeof contextoRes.data === 'object' ? contextoRes.data.scope || null : null);
       setUnidades(comoLista<Unidade>(unidadesRes.data));
       setRegioes(comoLista<Regiao>(regioesRes.data));
       setMemberships(comoLista<Membership>(membershipsRes.data));
       setGrupos(comoLista<Grupo>(gruposRes.data));
+      setCentros(comoLista<CentroCusto>(centrosRes.data?.itens));
+      setCentrosDisponiveis(centrosRes.data?.available !== false);
+      setSetup(setupRes.data && Array.isArray(setupRes.data.passos) ? setupRes.data : null);
     } catch (error) {
       setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao carregar estrutura operacional.') });
     } finally {
@@ -251,6 +278,38 @@ export const Operacional: React.FC = () => {
       await carregarTudo(empresaId);
     } catch (error) {
       setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao revogar acesso.') });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function criarCentroCusto(event: React.FormEvent) {
+    event.preventDefault();
+    if (!empresaId) return;
+    setSaving(true);
+    try {
+      await api.post('/operacional/centros-custo', {
+        ...centroForm, empresa_id: empresaId,
+        unidade_operacional_id: centroForm.unidade_operacional_id || null,
+      });
+      setCentroForm(emptyCentro);
+      setToast({ tipo: 'ok', texto: 'Centro de custo criado.' });
+      await carregarTudo(empresaId);
+    } catch (error) {
+      setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao criar centro de custo.') });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function atualizarCentroCusto(id: string, payload: Record<string, unknown>) {
+    setSaving(true);
+    try {
+      await api.patch(`/operacional/centros-custo/${id}`, payload);
+      setToast({ tipo: 'ok', texto: 'Centro de custo atualizado.' });
+      await carregarTudo(empresaId);
+    } catch (error) {
+      setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao atualizar centro de custo.') });
     } finally {
       setSaving(false);
     }
@@ -412,6 +471,36 @@ export const Operacional: React.FC = () => {
         </div>
       </div>
 
+      {setup && (
+        <section className="rounded-lg border border-gray-200 bg-white p-5" aria-label="Configuração guiada da estrutura">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-gray-900">Configuração guiada</h2>
+            <span className="text-sm font-semibold text-gray-500">{setup.concluidos} de {setup.total} passos</span>
+          </div>
+          <p className="mt-1 text-sm text-gray-500">Tem CNPJ próprio? É empresa do grupo. Não tem? É unidade da empresa. Empresa pequena pode parar no primeiro passo.</p>
+          <ol className="mt-4 grid gap-2 md:grid-cols-5">
+            {setup.passos.map((passo, indice) => (
+              <li key={passo.chave} className={`rounded-lg border px-3 py-2 text-sm ${passo.feito ? 'border-green-200 bg-green-50 text-green-900' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
+                <span className="font-bold">{indice + 1}. {passo.feito ? '✓' : '○'}</span> {passo.titulo}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-4 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-800" aria-label="Árvore da estrutura">
+            <p className="font-bold">{selectedEmpresa?.nome || user?.empresa_nome || 'Empresa'}</p>
+            <ul className="ml-4 mt-1 space-y-1">
+              {unidades.filter((u) => u.status === 'ativo').map((u) => (
+                <li key={u.id}>↳ {u.nome}{u.documento ? ` · CNPJ ${u.documento}` : ' · unidade sem CNPJ próprio'}{u.cidade ? ` · ${u.cidade}/${u.uf || ''}` : ''}
+                  {centros.filter((c) => c.unidade_operacional_id === u.id && c.status === 'ativo').map((c) => (
+                    <span key={c.id} className="block ml-4 text-gray-500">↳ Centro de custo {c.codigo} — {c.nome}</span>
+                  ))}
+                </li>
+              ))}
+              {!unidades.length && <li className="text-gray-500">Nenhuma unidade ainda — crie a matriz ou a primeira unidade abaixo.</li>}
+            </ul>
+          </div>
+        </section>
+      )}
+
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="rounded-lg border border-gray-200 bg-white p-5">
           <div className="flex items-center justify-between gap-3">
@@ -427,7 +516,18 @@ export const Operacional: React.FC = () => {
               <input type="checkbox" checked={unitForm.is_default} onChange={(e) => setUnitForm({ ...unitForm, is_default: e.target.checked })} />
               Padrão
             </label>
-            <button disabled={saving || !empresaId} className="md:col-span-6 inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
+            <select value={unitForm.tipo} onChange={(e) => setUnitForm({ ...unitForm, tipo: e.target.value })} aria-label="Tipo da unidade" className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              <option value="matriz">Matriz</option>
+              <option value="filial">Filial</option>
+              <option value="base">Base</option>
+              <option value="operacional">Operacional</option>
+              <option value="outro">Outro</option>
+            </select>
+            <input value={unitForm.documento} onChange={(e) => setUnitForm({ ...unitForm, documento: e.target.value })} placeholder="CNPJ da filial (opcional)" inputMode="numeric" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={unitForm.endereco} onChange={(e) => setUnitForm({ ...unitForm, endereco: e.target.value })} placeholder="Endereço" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={unitForm.cep} onChange={(e) => setUnitForm({ ...unitForm, cep: e.target.value })} placeholder="CEP" inputMode="numeric" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={unitForm.responsavel_nome} onChange={(e) => setUnitForm({ ...unitForm, responsavel_nome: e.target.value })} placeholder="Responsável pela unidade" className="md:col-span-3 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <button disabled={saving || !empresaId} className="md:col-span-3 inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
               <Plus size={16} /> Criar unidade
             </button>
           </form>
@@ -440,7 +540,7 @@ export const Operacional: React.FC = () => {
                 {unidades.map((unidade) => (
                   <tr key={unidade.id}>
                     <td className="px-3 py-2 font-medium text-gray-900">{unidade.nome}{unidade.is_default && <span className="ml-2 rounded bg-green-50 px-2 py-0.5 text-xs text-green-700">padrão</span>}</td>
-                    <td className="px-3 py-2 text-gray-600">{[unidade.cidade, unidade.uf].filter(Boolean).join(' / ') || '-'}</td>
+                    <td className="px-3 py-2 text-gray-600">{[unidade.cidade, unidade.uf].filter(Boolean).join(' / ') || '-'}{unidade.documento && <span className="block text-xs text-gray-400">CNPJ {unidade.documento}</span>}{unidade.responsavel_nome && <span className="block text-xs text-gray-400">Resp.: {unidade.responsavel_nome}</span>}</td>
                     <td className="px-3 py-2 text-gray-600">{unidade.status}</td>
                     <td className="px-3 py-2 text-right">
                       {!unidade.is_default && unidade.status === 'ativo' && <button type="button" onClick={() => atualizarUnidade(unidade.id, { is_default: true })} className="mr-3 text-sm font-semibold text-green-700">Padrão</button>}
@@ -504,6 +604,38 @@ export const Operacional: React.FC = () => {
           </div>
         </section>
       </div>
+
+      <section className="rounded-lg border border-gray-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-gray-900">Centros de custo</h2>
+          <span className="text-xs font-semibold text-gray-400">{centros.length} registros</span>
+        </div>
+        <p className="mt-1 text-sm text-gray-500">Ligável a uma unidade ou à empresa inteira, com código do ERP/contabilidade para rateio de frete, manutenção e combustível.</p>
+        {!centrosDisponiveis && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Centros de custo aguardam a migration 101 no banco de produção.</p>}
+        <form onSubmit={criarCentroCusto} className="mt-4 grid gap-3 md:grid-cols-5">
+          <input value={centroForm.codigo} onChange={(e) => setCentroForm({ ...centroForm, codigo: e.target.value })} required placeholder="Código" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <input value={centroForm.nome} onChange={(e) => setCentroForm({ ...centroForm, nome: e.target.value })} required placeholder="Nome do centro de custo" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <input value={centroForm.codigo_erp} onChange={(e) => setCentroForm({ ...centroForm, codigo_erp: e.target.value })} placeholder="Código ERP (opcional)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <select value={centroForm.unidade_operacional_id} onChange={(e) => setCentroForm({ ...centroForm, unidade_operacional_id: e.target.value })} aria-label="Unidade do centro de custo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <option value="">Empresa inteira</option>
+            {unidades.filter((u) => u.status === 'ativo').map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+          </select>
+          <button disabled={saving || !empresaId || !centrosDisponiveis} className="md:col-span-5 inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Plus size={16} /> Criar centro de custo</button>
+        </form>
+        <div className="mt-4 grid gap-2 md:grid-cols-2">
+          {centros.map((centro) => (
+            <div key={centro.id} className="flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-sm text-gray-800">
+              <span><strong>{centro.codigo}</strong> — {centro.nome}
+                <span className="block text-xs text-gray-400">{centro.unidade_operacional_id ? unidadeById.get(centro.unidade_operacional_id)?.nome || 'Unidade' : 'Empresa inteira'}{centro.codigo_erp ? ` · ERP ${centro.codigo_erp}` : ''} · {centro.status}</span>
+              </span>
+              <button type="button" onClick={() => atualizarCentroCusto(centro.id, { status: centro.status === 'ativo' ? 'arquivado' : 'ativo' })} className="font-semibold text-gray-700">
+                {centro.status === 'ativo' ? 'Arquivar' : 'Reativar'}
+              </button>
+            </div>
+          ))}
+          {!centros.length && centrosDisponiveis && <p className="py-4 text-center text-sm text-gray-500">Nenhum centro de custo cadastrado.</p>}
+        </div>
+      </section>
 
       <section className="rounded-lg border border-gray-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
