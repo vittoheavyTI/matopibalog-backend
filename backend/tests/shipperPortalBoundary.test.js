@@ -7,7 +7,7 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-shipper-portal';
 
 const {
-  loadPortalContext, requireRelationship, requireOwnedRequest, ShipperPortalError,
+  loadPortalContext, confirmarEstadoPortal, requireRelationship, requireOwnedRequest, ShipperPortalError,
 } = require('../services/shipperPortal/shipperBoundaryService');
 const { emitirTokenPortal, verifyPortalToken } = require('../middlewares/shipperPortalAuth');
 const { snapshotParaObjetivo, projetarParaTransportadora } = require('../services/shipperPortal/shipperRequestReviewService');
@@ -60,6 +60,10 @@ function fixtureBase() {
     shipper_portal_users: [
       { id: USER_X, shipper_org_id: ORG_X, email: 'x@t.test', nome: 'X', status: 'active' },
       { id: USER_Y, shipper_org_id: ORG_Y, email: 'y@t.test', nome: 'Y', status: 'active' },
+    ],
+    shipper_organizations: [
+      { id: ORG_X, status: 'active' },
+      { id: ORG_Y, status: 'active' },
     ],
     shipper_carrier_relationships: [
       { id: 'rel-ax', shipper_org_id: ORG_X, empresa_id: EMP_A, status: 'ACTIVE' },
@@ -410,4 +414,24 @@ test('caixa de entrada vazia mantém o contrato completo (grupos + resumo)', asy
   });
   assert.equal(caixa.resumo.total, 0);
   assert.equal(caixa.resumo.aguardando_decisao, 0);
+});
+
+test('fronteira: organização embarcadora inativa revoga acesso (estado relido)', async () => {
+  const dados = fixtureBase();
+  dados.shipper_organizations[0].status = 'inactive';
+  const supabase = makeSupabase(dados);
+  await assert.rejects(
+    loadPortalContext(supabase, { portalUserId: USER_X }),
+    (err) => err.code === 'shipper_org_inactive' && err.status === 403,
+  );
+});
+
+test('fronteira: claim de organização divergente do banco é recusada', async () => {
+  const supabase = makeSupabase(fixtureBase());
+  await assert.rejects(
+    confirmarEstadoPortal(supabase, { portalUserId: USER_X, shipperOrgId: ORG_Y }),
+    (err) => err.code === 'portal_session_org_mismatch' && err.status === 403,
+  );
+  const ctx = await confirmarEstadoPortal(supabase, { portalUserId: USER_X, shipperOrgId: ORG_X });
+  assert.equal(ctx.shipperOrgId, ORG_X);
 });

@@ -58,6 +58,20 @@ async function loadPortalContext(supabase, { portalUserId }) {
     });
   }
 
+  // Organização embarcadora inativa revoga o acesso mesmo com usuário ativo
+  // e relacionamento ACTIVE (estado relido a cada requisição — Frente B).
+  const { data: org, error: orgError } = await supabase
+    .from('shipper_organizations')
+    .select('id, status')
+    .eq('id', user.shipper_org_id)
+    .maybeSingle();
+  throwDb(orgError, 'Não foi possível carregar seu acesso ao portal.');
+  if (!org || org.status !== 'active') {
+    throw new ShipperPortalError('Seu acesso ao portal está desativado. Fale com a transportadora.', {
+      status: 403, code: 'shipper_org_inactive',
+    });
+  }
+
   const { data: relationships, error: relError } = await supabase
     .from('shipper_carrier_relationships')
     .select('id, empresa_id, shipper_org_id, status')
@@ -123,9 +137,26 @@ async function requireOwnedRequest(supabase, context, requestId) {
   return data;
 }
 
+// Confirma o estado ATUAL da sessão de portal contra o banco: usuário ativo,
+// organização ativa, claim shipper_org_id igual à do banco (token emitido para
+// outra organização — ex.: usuário transferido — não vale) e ao menos um
+// relacionamento ACTIVE. Usado pelo middleware das rotas autenticadas, antes
+// de qualquer serviço; os serviços relêem via loadPortalContext (defesa em
+// profundidade). Revogação vale na requisição seguinte, sem esperar o JWT.
+async function confirmarEstadoPortal(supabase, { portalUserId, shipperOrgId }) {
+  const contexto = await loadPortalContext(supabase, { portalUserId });
+  if (shipperOrgId && contexto.shipperOrgId !== shipperOrgId) {
+    throw new ShipperPortalError('Sua sessão não corresponde ao seu acesso atual. Entre novamente.', {
+      status: 403, code: 'portal_session_org_mismatch',
+    });
+  }
+  return contexto;
+}
+
 module.exports = {
   ShipperPortalError,
   loadPortalContext,
+  confirmarEstadoPortal,
   requireRelationship,
   scopeRequestsQuery,
   requireOwnedRequest,
