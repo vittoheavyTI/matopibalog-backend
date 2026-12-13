@@ -6,6 +6,7 @@ import {
   OpcoesParametro,
   BotaoPrimarioParametro,
   BotaoSecundarioParametro,
+  ComboboxParametro,
   classeCampoParametro,
 } from './CardParametros';
 
@@ -58,5 +59,98 @@ describe('CardParametros (padrão Relatórios para todo o sistema)', () => {
     );
     expect(screen.getByRole('region', { name: 'Filtros' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Gerar' })).toBeDisabled();
+  });
+});
+
+describe('ComboboxParametro (motorista pesquisável, padrão Relatórios/Rentabilidade)', () => {
+  const opcoes = [
+    { valor: '1', label: 'João da Silva' },
+    { valor: '2', label: 'Pedro Motora Bravo' },
+    { valor: '3', label: 'Maria Souza' },
+  ];
+
+  test('mostra Todos os Motoristas, recentes e dica antes de digitar', () => {
+    render(
+      <CampoParametro label="Motorista">
+        <ComboboxParametro
+          valor=""
+          opcoes={opcoes}
+          recentes={[{ valor: '2', label: 'Pedro Motora Bravo' }]}
+          onChange={vi.fn()}
+          rotuloTodos="Todos os Motoristas"
+          placeholder="Buscar motorista..."
+          ariaLabel="Motorista"
+        />
+      </CampoParametro>,
+    );
+    const campo = screen.getByRole('combobox', { name: 'Motorista' });
+    expect(campo).toHaveValue('Todos os Motoristas');
+    fireEvent.focus(campo);
+    expect(screen.getByRole('option', { name: 'Todos os Motoristas' })).toBeInTheDocument();
+    expect(screen.getByText('Recentes')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Pedro Motora Bravo' })).toBeInTheDocument();
+    expect(screen.getByText('Digite para buscar...')).toBeInTheDocument();
+  });
+
+  test('escrever procura sem diferenciar acento/caixa e seleciona', () => {
+    const onChange = vi.fn();
+    render(
+      <ComboboxParametro
+        valor=""
+        opcoes={opcoes}
+        onChange={onChange}
+        rotuloTodos="Todos os Motoristas"
+        placeholder="Buscar motorista..."
+        ariaLabel="Motorista"
+      />,
+    );
+    const campo = screen.getByRole('combobox', { name: 'Motorista' });
+    fireEvent.focus(campo);
+    fireEvent.change(campo, { target: { value: 'JOAO' } });
+    // "Todos" continua visível junto com o resultado da busca.
+    expect(screen.getByRole('option', { name: 'Todos os Motoristas' })).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'João da Silva' }));
+    expect(onChange).toHaveBeenCalledWith('1');
+  });
+
+  test('sem resultado avisa e Todos volta para a lista completa', () => {
+    const onChange = vi.fn();
+    render(
+      <ComboboxParametro
+        valor="2"
+        opcoes={opcoes}
+        onChange={onChange}
+        rotuloTodos="Todos os Motoristas"
+        placeholder="Buscar motorista..."
+        ariaLabel="Motorista"
+      />,
+    );
+    const campo = screen.getByRole('combobox', { name: 'Motorista' });
+    expect(campo).toHaveValue('Pedro Motora Bravo');
+    fireEvent.focus(campo);
+    fireEvent.change(campo, { target: { value: 'xyz' } });
+    expect(screen.getByText('Nenhum resultado encontrado')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Todos os Motoristas' }));
+    expect(onChange).toHaveBeenCalledWith('');
+  });
+
+  test('teclado: seta para baixo e Enter seleciona o destacado', () => {
+    const onChange = vi.fn();
+    render(
+      <ComboboxParametro
+        valor=""
+        opcoes={opcoes}
+        onChange={onChange}
+        rotuloTodos="Todos os Motoristas"
+        placeholder="Buscar motorista..."
+        ariaLabel="Motorista"
+      />,
+    );
+    const campo = screen.getByRole('combobox', { name: 'Motorista' });
+    fireEvent.focus(campo);
+    fireEvent.change(campo, { target: { value: 'maria' } });
+    fireEvent.keyDown(campo, { key: 'ArrowDown' });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('3');
   });
 });

@@ -4,11 +4,11 @@ import autoTable from 'jspdf-autotable';
 import { format, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils';
-import { Calendar, FileText, Users, User, Download, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Calendar, FileText, User, Download, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
 import api from '../api';
 import { freteContaComoReceitaRealizada } from '../utils/fretesFinanceiro';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
-import { CardParametros, CampoParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { CardParametros, CampoParametro, ComboboxParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 const estaVinculadoAFreteCancelado = (item: any, fretesCanceladosIds: Set<any>) =>
   item.frete_id !== null && item.frete_id !== undefined && fretesCanceladosIds.has(item.frete_id);
@@ -134,8 +134,6 @@ export const Relatorios: React.FC = () => {
   const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
 
   // PR6: navegação em escala — combobox de busca, expandir/ocultar grupos e paginação por motorista.
-  const [motoristaBusca, setMotoristaBusca] = useState('');
-  const [motoristaAberto, setMotoristaAberto] = useState(false);
   const [recentMots, setRecentMots] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('matopibalog_relatorios_recent_mot') || '[]'); } catch { return []; }
   });
@@ -268,7 +266,6 @@ export const Relatorios: React.FC = () => {
   // Restaura os filtros ao padrão (mês corrente, todos os motoristas) e limpa a seleção.
   const limparFiltros = () => {
     setSelectedMot('todos');
-    setMotoristaBusca('');
     setReportType('mensal');
     setSelectedDate(format(new Date(), 'yyyy-MM'));
     setStartDate(format(startOfMonth(new Date()), 'yyyy-MM-dd'));
@@ -835,11 +832,10 @@ export const Relatorios: React.FC = () => {
     setPageAuto(1);
   }, [selectedMot, reportType, selectedDate, startDate, endDate, pageSize]);
 
-  // PR6: seleciona um motorista (ou "todos") e registra os últimos 5 usados no localStorage.
+  // Combobox compartilhado (CardParametros): seleciona um motorista (ou
+  // "todos") e registra os últimos 5 usados no localStorage.
   const selecionarMotorista = (uid: string) => {
     setSelectedMot(uid);
-    setMotoristaAberto(false);
-    setMotoristaBusca('');
     if (uid !== 'todos') {
       setRecentMots(prev => {
         const novo = [uid, ...prev.filter(x => x !== uid)].slice(0, 5);
@@ -848,14 +844,6 @@ export const Relatorios: React.FC = () => {
       });
     }
   };
-
-  // PR6: combobox de motorista — filtro só visual da lista já carregada (respeita permissões).
-  const motoristasFiltrados = motoristas.filter(m =>
-    !motoristaBusca.trim() || (m.nomeCompleto || '').toLowerCase().includes(motoristaBusca.trim().toLowerCase())
-  );
-  const nomeMotoristaSelecionado = selectedMot === 'todos'
-    ? 'Todos os Motoristas'
-    : (motoristas.find(m => m.uid === selectedMot)?.nomeCompleto || '');
   const recentMotObjs = recentMots
     .map(uid => motoristas.find(m => m.uid === uid))
     .filter(Boolean) as any[];
@@ -886,68 +874,16 @@ export const Relatorios: React.FC = () => {
         <div className="lg:col-span-1 space-y-5">
           <CardParametros>
               <CampoParametro label="Motorista">
-                <div className="relative">
-                  <Users className="absolute left-3 top-3 text-gray-400" size={18} />
-                  {/* PR6: combobox de busca (substitui o select nativo). Filtra só a lista já
-                      carregada → respeita permissões; "onMouseDown" vence o "onBlur". */}
-                  <input
-                    type="text"
-                    value={motoristaAberto ? motoristaBusca : nomeMotoristaSelecionado}
-                    onChange={e => setMotoristaBusca(e.target.value)}
-                    onFocus={() => { setMotoristaAberto(true); setMotoristaBusca(''); }}
-                    onBlur={() => setMotoristaAberto(false)}
-                    placeholder="Buscar motorista..."
-                    className={`${classeCampoParametro} pl-10 pr-4`}
-                  />
-                  {motoristaAberto && (
-                    <ul className="absolute z-20 mt-1 w-full max-h-72 overflow-auto bg-white border border-gray-200 rounded-xl shadow-lg">
-                      <li
-                        onMouseDown={() => selecionarMotorista('todos')}
-                        className="px-3 py-2 cursor-pointer hover:bg-blue-50 text-sm font-bold text-gray-700"
-                      >
-                        Todos os Motoristas
-                      </li>
-                      {/* PR6: campo vazio → só "Todos" + Recentes (até 5) + dica, sem a lista completa.
-                          Digitando → resultados filtrados limitados a 10, com aviso se houver mais. */}
-                      {!motoristaBusca.trim() ? (
-                        <>
-                          {recentMotObjs.length > 0 && (
-                            <>
-                              <li className="px-3 pt-2 pb-1 text-[9px] font-bold uppercase text-gray-400 tracking-widest">Recentes</li>
-                              {recentMotObjs.map(m => (
-                                <li
-                                  key={`r-${m.uid}`}
-                                  onMouseDown={() => selecionarMotorista(m.uid)}
-                                  className="px-3 py-2 cursor-pointer hover:bg-blue-50 text-sm"
-                                >
-                                  {m.nomeCompleto}
-                                </li>
-                              ))}
-                            </>
-                          )}
-                          <li className="px-3 py-2 text-[11px] text-gray-400 italic border-t border-gray-100">Digite para buscar motorista...</li>
-                        </>
-                      ) : motoristasFiltrados.length === 0 ? (
-                        <li className="px-3 py-2 text-sm text-gray-400">Nenhum motorista encontrado</li>
-                      ) : (
-                        <>
-                          {motoristasFiltrados.slice(0, 10).map(m => (
-                            <li
-                              key={m.uid}
-                              onMouseDown={() => selecionarMotorista(m.uid)}
-                              className="px-3 py-2 cursor-pointer hover:bg-blue-50 text-sm"
-                            >
-                              {m.nomeCompleto}
-                            </li>
-                          ))}
-                          {motoristasFiltrados.length > 10 && (
-                            <li className="px-3 py-2 text-[11px] text-gray-400 italic border-t border-gray-100">Mostrando 10 resultados. Continue digitando para refinar.</li>
-                          )}
-                        </>
-                      )}
-                    </ul>
-                  )}
-                </div>
+                <ComboboxParametro
+                  valor={selectedMot}
+                  valorTodos="todos"
+                  opcoes={motoristas.map((m: any) => ({ valor: m.uid, label: m.nomeCompleto }))}
+                  recentes={recentMotObjs.map((m: any) => ({ valor: m.uid, label: m.nomeCompleto }))}
+                  onChange={selecionarMotorista}
+                  rotuloTodos="Todos os Motoristas"
+                  placeholder="Buscar motorista..."
+                  ariaLabel="Motorista"
+                />
               </CampoParametro>
 
               <OpcoesParametro

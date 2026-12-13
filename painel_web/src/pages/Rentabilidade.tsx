@@ -6,7 +6,7 @@ import {
 import { formatCurrency } from '../utils';
 import api from '../api';
 import { ResumoCard as Card } from '../components/ResumoCard';
-import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { CardParametros, CampoParametro, ComboboxParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 // Rentabilidade OPERACIONAL DIRETA por viagem. O BACKEND é a autoridade do
 // cálculo (regra B de receita + comissão canônica); esta tela apenas APRESENTA
@@ -21,6 +21,7 @@ type Item = {
   data: string | null; origem: string | null; destino: string | null;
   motorista_id: string | null; motorista_nome: string | null;
 };
+type MotoristaApi = { id: string; usuarios?: { nome?: string | null } | null };
 type Resumo = {
   receita_realizada: number; custo_direto: number; resultado_operacional: number;
   margem_percentual: number | null; viagens_finalizadas: number;
@@ -56,7 +57,43 @@ const Rentabilidade: React.FC = () => {
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [itens, setItens] = useState<Item[]>([]);
   const [motoristas, setMotoristas] = useState<{ id: string; nome: string }[]>([]);
+  // Mesmo padrão de Relatórios: últimos motoristas usados neste aparelho.
+  const [recentes, setRecentes] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('matopibalog_relatorios_recent_mot') || '[]'); } catch { return []; }
+  });
   const [expandido, setExpandido] = useState<string | null>(null);
+
+  // Lista completa de motoristas da empresa para a busca do combobox
+  // (mesma fonte de Relatórios/Acerto). Se a chamada falhar, a lista é
+  // completada com os motoristas das viagens carregadas, sem quebrar a tela.
+  useEffect(() => {
+    let vivo = true;
+    api.get('/admin/motoristas')
+      .then((res) => {
+        if (!vivo) return;
+        const lista = ((res.data || []) as MotoristaApi[])
+          .map((m) => ({ id: m.id, nome: m.usuarios?.nome || 'Motorista' }));
+        setMotoristas((prev) => {
+          const mapa = new Map(prev.map((m) => [m.id, m.nome]));
+          lista.forEach((m) => mapa.set(m.id, m.nome));
+          return Array.from(mapa, ([id, nome]) => ({ id, nome }))
+            .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        });
+      })
+      .catch(() => { /* mantém a lista vinda das viagens */ });
+    return () => { vivo = false; };
+  }, []);
+
+  const selecionarMotorista = (id: string) => {
+    setMotoristaId(id);
+    if (id) {
+      setRecentes((prev) => {
+        const novo = [id, ...prev.filter((x) => x !== id)].slice(0, 5);
+        try { localStorage.setItem('matopibalog_relatorios_recent_mot', JSON.stringify(novo)); } catch { /* aparelho sem armazenamento */ }
+        return novo;
+      });
+    }
+  };
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro('');
@@ -70,12 +107,16 @@ const Rentabilidade: React.FC = () => {
       });
       setResumo(data?.resumo ?? null);
       setItens(Array.isArray(data?.itens) ? data.itens : []);
-      // Popula o filtro de motorista a partir do resultado quando "todos".
-      if (!motoristaId) {
-        const mapa = new Map<string, string>();
-        (data?.itens || []).forEach((i: Item) => { if (i.motorista_id) mapa.set(i.motorista_id, i.motorista_nome || 'Motorista'); });
-        setMotoristas(Array.from(mapa, ([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome)));
-      }
+      // Completa a lista do combobox com os motoristas das viagens, para o
+      // nome do selecionado continuar visível mesmo se /admin/motoristas falhar.
+      setMotoristas((prev) => {
+        const mapa = new Map(prev.map((m) => [m.id, m.nome]));
+        (data?.itens || []).forEach((i: Item) => {
+          if (i.motorista_id && !mapa.has(i.motorista_id)) mapa.set(i.motorista_id, i.motorista_nome || 'Motorista');
+        });
+        return Array.from(mapa, ([id, nome]) => ({ id, nome }))
+          .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      });
     } catch (e) {
       const err = e as { response?: { status?: number; data?: { message?: string } } };
       const st = err?.response?.status;
@@ -130,10 +171,18 @@ const Rentabilidade: React.FC = () => {
             <input type="date" value={fim} onChange={e => setFim(e.target.value)} className={classeCampoParametro} />
           </CampoParametro>
           <CampoParametro label="Motorista">
-            <select value={motoristaId} onChange={e => setMotoristaId(e.target.value)} className={classeCampoParametro}>
-              <option value="">Todos</option>
-              {motoristas.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
-            </select>
+            <ComboboxParametro
+              valor={motoristaId}
+              opcoes={motoristas.map((m) => ({ valor: m.id, label: m.nome }))}
+              recentes={recentes
+                .map((id) => motoristas.find((m) => m.id === id))
+                .filter(Boolean)
+                .map((m) => ({ valor: (m as { id: string }).id, label: (m as { nome: string }).nome }))}
+              onChange={selecionarMotorista}
+              rotuloTodos="Todos os Motoristas"
+              placeholder="Buscar motorista..."
+              ariaLabel="Motorista"
+            />
           </CampoParametro>
           <CampoParametro label="Situação">
             <select value={status} onChange={e => setStatus(e.target.value)} className={classeCampoParametro}>
