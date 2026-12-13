@@ -5,6 +5,7 @@ const { resolverFreteParaLancamento } = require('../services/freteService');
 const workflow = require('../services/lancamentoWorkflow');
 const bus = require('../services/realtimeBus');
 const { executarTransicao } = require('./lancamentoAcoesController');
+const { motoristaNoTenant, validarPatchLancamento } = require('../services/lancamentoGuard');
 
 // Papel do ator para a auditoria de lançamentos (super-admin explícito).
 const papelDe = (req) => (req.user && req.user.is_super_admin === true ? 'super_admin' : (req.user && req.user.role) || 'usuario');
@@ -75,7 +76,7 @@ exports.create = async (req, res) => {
       .eq('motorista_id', motorista_id)
       .eq('client_request_id', clientRequestId)
       .maybeSingle();
-    if (!dupError && existente) {
+    if (!dupError && existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) {
       return res.status(201).json({ ...existente, idempotent: true });
     }
   }
@@ -133,6 +134,9 @@ exports.create = async (req, res) => {
     if (!userData || userData.status === 'bloqueado') {
       return res.status(403).json({ message: 'Motorista bloqueado. Entre em contato com o administrador.' });
     }
+    if (!motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: userData.empresa_id })) {
+      return res.status(403).json({ message: 'Motorista não pertence a esta empresa.' });
+    }
 
     // Autônomo é dono dos próprios dados — lançamentos nascem aprovados
     const isAutonomo = userData.empresas?.tipo === 'autonomo';
@@ -179,7 +183,7 @@ exports.create = async (req, res) => {
         .eq('motorista_id', motorista_id)
         .eq('client_request_id', clientRequestId)
         .maybeSingle();
-      if (existente) return res.status(201).json({ ...existente, idempotent: true });
+      if (existente && motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: existente.empresa_id })) return res.status(201).json({ ...existente, idempotent: true });
     }
     console.error('Erro ao registrar despesa:', error);
     res.status(500).json({ message: 'Erro ao registrar despesa.' });
@@ -235,7 +239,7 @@ exports.update = async (req, res) => {
   try {
     const { data: checkData, error: checkError } = await supabase
       .from('despesas')
-      .select('motorista_id, empresa_id, frete_id')
+      .select('motorista_id, empresa_id, frete_id, status')
       .eq('id', id)
       .single();
 
@@ -255,6 +259,9 @@ exports.update = async (req, res) => {
         return res.status(403).json({ message: 'Acesso negado.' });
       }
     }
+
+    const guarda = validarPatchLancamento({ role: req.user.role, isSuperAdmin, statusAtual: checkData.status, body: req.body, camposNumericos: { valor: 'positivo' } });
+    if (!guarda.ok) return res.status(guarda.status).json({ message: guarda.message });
 
     // Apenas campos explicitamente permitidos (status NÃO entra aqui — ver acima)
     const updateData = { updated_at: new Date().toISOString() };
