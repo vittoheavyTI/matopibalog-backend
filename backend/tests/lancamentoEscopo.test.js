@@ -3,8 +3,17 @@
 // Frente B item 1 — escopo de unidade em lançamentos/dashboard e redação
 // financeira interna em GET /fretes. Serviço puro + stub de supabase.
 
-process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost:54321';
-process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'chave-de-teste';
+// Stub config/supabase antes de carregar o serviço: createClient real quebra
+// no Node 20 do CI (sem WebSocket nativo) e o client real nunca é usado aqui
+// (resolver recebe stub via options).
+const Module = require('node:module');
+const loadOriginal = Module._load;
+Module._load = function (request, ...rest) {
+  if (request === '../config/supabase' || /[\\/]config[\\/]supabase$/.test(request)) {
+    return { from: () => ({ select: () => ({}) }) };
+  }
+  return loadOriginal.call(this, request, ...rest);
+};
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
