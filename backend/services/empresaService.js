@@ -11,12 +11,30 @@ function gerarCodigoConvite() {
   return codigo;
 }
 
-// Aliases curtos vindos do formulário público → nome real do plano
+// Aliases curtos vindos do formulário público → nome real do plano no catálogo
+// atual. Os nomes antigos ('Plano Básico' etc.) não existem mais em produção:
+// o alias resolvia para null e a empresa nascia sem plano_id (NOT NULL → 500).
 const PLANOS_ALIAS = {
-  basico: 'Plano Básico',
-  profissional: 'Plano Profissional',
-  empresarial: 'Plano Enterprise',
+  basico: 'Empresa Start',
+  profissional: 'Empresa Essencial',
+  empresarial: 'Empresa Scale',
 };
+
+const CAMPOS_PLANO = 'id, dias_trial, ativo, categoria, requer_negociacao, preco_mensal';
+
+// Categorias de plano compatíveis com o tipo da conta. 'ambos' serve aos dois.
+function categoriasDoTipo(tipo) {
+  return tipo === 'autonomo' ? ['autonomo', 'ambos'] : ['empresa', 'ambos'];
+}
+
+function planoCompativel(plano, tipo, { selfService = false } = {}) {
+  if (!plano || plano.ativo === false) return false;
+  if (plano.categoria && !categoriasDoTipo(tipo).includes(plano.categoria)) return false;
+  // Cadastro público nunca cai em plano sob negociação (Enterprise): ele é
+  // vitrine, não self-service. Painel admin pode atribuí-lo manualmente.
+  if (selfService && plano.requer_negociacao === true) return false;
+  return true;
+}
 
 /**
  * Cria uma empresa com trial automático.
@@ -46,38 +64,68 @@ async function criarEmpresaCompleta(opts) {
     // plenamente assinado (assinaturaEletronicaInternaService). Contas legadas
     // (default false) mantêm o comportamento atual: trial inicia aqui.
     commercialFlowV2 = false,
+    // Cadastro público (register-empresa): plano sob negociação não é
+    // self-service e o default é o plano de empresa mais barato ativo.
+    planoSelfService = false,
   } = opts;
 
   if (!nome || !nome.trim()) {
     return { empresa: null, error: 'Nome da empresa é obrigatório.' };
   }
 
-  // 1. Resolver plano
+  // 1. Resolver plano. empresas.plano_id é NOT NULL em produção: nascer sem
+  // plano é 500, não uma opção. Plano informado é VALIDADO (existe, ativo,
+  // categoria compatível com o tipo e, no cadastro público, self-service);
+  // sem plano informado, o default é o plano ativo mais barato da categoria
+  // do tipo — nunca um nome fixo que o catálogo pode renomear.
   let plano = null;
   if (plano_id) {
     const { data, error } = await supabase
       .from('planos')
-      .select('id, dias_trial')
+      .select(CAMPOS_PLANO)
       .eq('id', plano_id)
       .maybeSingle();
     if (error) {
       console.error('[empresaService] Erro ao buscar plano por id:', error);
-      return { empresa: null, error: 'Plano informado inválido.' };
+      return { empresa: null, error: 'Plano informado inválido.', status: 400 };
+    }
+    if (!planoCompativel(data, tipo, { selfService: planoSelfService })) {
+      return { empresa: null, error: 'Plano selecionado inválido ou indisponível.', status: 400 };
     }
     plano = data;
   }
-  if (!plano) {
-    const nomePlano =
-      (planoAlias && PLANOS_ALIAS[planoAlias]) || planoAlias || 'Plano Básico';
+  if (!plano && planoAlias) {
+    const nomePlano = PLANOS_ALIAS[planoAlias] || planoAlias;
     const { data, error } = await supabase
       .from('planos')
-      .select('id, dias_trial')
+      .select(CAMPOS_PLANO)
       .eq('nome', nomePlano)
       .maybeSingle();
     if (error) {
       console.error('[empresaService] Erro ao buscar plano por nome:', error);
     }
-    plano = data; // pode ficar null — empresa nasce sem plano vinculado
+    if (planoCompativel(data, tipo, { selfService: planoSelfService })) plano = data;
+  }
+  if (!plano) {
+    const { data, error } = await supabase
+      .from('planos')
+      .select(CAMPOS_PLANO)
+      .eq('ativo', true)
+      .in('categoria', categoriasDoTipo(tipo))
+      .order('preco_mensal', { ascending: true })
+      .limit(10);
+    if (error) {
+      console.error('[empresaService] Erro ao buscar plano padrão:', error);
+      return { empresa: null, error: 'Erro ao validar plano. Tente novamente.', status: 500 };
+    }
+    plano = (data || []).find((p) => planoCompativel(p, tipo, { selfService: planoSelfService })) || null;
+    if (!plano) {
+      return {
+        empresa: null,
+        error: 'Nenhum plano disponível para este tipo de conta no momento. Contate o suporte.',
+        status: 400,
+      };
+    }
   }
 
   // 2. Gerar código de convite único
@@ -118,7 +166,7 @@ async function criarEmpresaCompleta(opts) {
       cnpj: cnpj && cnpj.trim() ? cnpj.trim() : null,
       email_contato: email_contato && email_contato.trim() ? email_contato.trim() : null,
       telefone_contato: telefone && telefone.trim() ? telefone.trim() : null,
-      plano_id: plano?.id || null,
+      plano_id: plano.id,
       codigo_convite: codigoUnico,
       tipo,
       ...camposTrial,

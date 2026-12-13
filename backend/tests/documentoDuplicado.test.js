@@ -73,6 +73,17 @@ const criarSupabaseMock = ({ insertError = null } = {}) => ({
       _payload: null,
       select() { return this; },
       eq() { return this; },
+      in() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      // Query do plano padrão (await direto na chain): catálogo com um plano
+      // de empresa ativo, como em produção.
+      then(resolve) {
+        return Promise.resolve({
+          data: [{ id: 'plano-padrao', dias_trial: 7, ativo: true, categoria: 'empresa', preco_mensal: 299.9 }],
+          error: null,
+        }).then(resolve);
+      },
       insert(payload) { this._payload = payload; return this; },
       update() { return this; },
       delete() { return this; },

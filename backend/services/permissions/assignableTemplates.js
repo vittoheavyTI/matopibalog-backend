@@ -30,7 +30,7 @@
 // obrigado a escolher a empresa-alvo explicitamente.
 
 const { loadEffectivePermissions, carregarEntitlements } = require('./permissionResolver');
-const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, PERMISSION_BY_KEY } = require('./permissionRegistry');
+const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE } = require('./permissionRegistry');
 
 // Perfis que descrevem gente de FORA da operação interna da transportadora. Não
 // aparecem como opção ao montar a equipe: motorista tem fluxo próprio (exige linha
@@ -89,6 +89,66 @@ async function permissoesDoTemplate(supabase, templateId) {
  * Nada de lista de exceções — uma regra que dependa de enumerar perfis
  * "perigosos" erra silenciosamente quando alguém cria um perfil novo.
  */
+
+// Chaves baseline AUSENTES no template do ator não são negação: são template
+// criado antes de a chave entrar no registry (ex.: Administrador sem
+// finance.tax.view/partner_network.view, que o Comercial já tinha — e o
+// Comercial sumia da lista). A contenção compara contra o efetivo + as chaves
+// baseline que faltam como linha no template do ator. Linha allowed=false
+// (edição deliberada da empresa) e override deny continuam barrando.
+async function efetivoComBaselineAusente(supabase, actor, empresaId, efetivo) {
+  try {
+    const uid = actor?.uid || actor?.id;
+    if (!uid || !empresaId) return efetivo;
+    const { data: usuario } = await supabase
+      .from('usuarios')
+      .select('id, tipo, permission_template_id')
+      .eq('id', uid)
+      .eq('empresa_id', empresaId)
+      .maybeSingle();
+    if (!usuario) return efetivo;
+    let template = null;
+    if (usuario.permission_template_id) {
+      const { data } = await supabase
+        .from('permission_templates')
+        .select('id, stable_key, is_system_baseline')
+        .eq('id', usuario.permission_template_id)
+        .eq('empresa_id', empresaId)
+        .maybeSingle();
+      template = data;
+    }
+    if (!template) {
+      const stableKey = LEGACY_TIPO_TO_TEMPLATE[usuario.tipo] || null;
+      if (!stableKey) return efetivo;
+      const { data } = await supabase
+        .from('permission_templates')
+        .select('id, stable_key, is_system_baseline')
+        .eq('empresa_id', empresaId)
+        .eq('stable_key', stableKey)
+        .maybeSingle();
+      template = data;
+    }
+    if (!template || template.is_system_baseline !== true) return efetivo;
+    const baseline = TEMPLATE_BASELINE_ALLOW[template.stable_key] || [];
+    if (baseline.length === 0) return efetivo;
+    const [{ data: linhas }, { data: overrides }] = await Promise.all([
+      supabase.from('permission_template_permissions')
+        .select('permission_key, allowed').eq('template_id', template.id),
+      supabase.from('user_permission_overrides')
+        .select('permission_key, effect').eq('usuario_id', uid),
+    ]);
+    const existentes = new Set((linhas || []).map((l) => l.permission_key));
+    const negadas = new Set((overrides || []).filter((o) => o.effect === 'deny').map((o) => o.permission_key));
+    const resultado = { ...efetivo };
+    for (const key of baseline) {
+      if (!existentes.has(key) && !negadas.has(key)) resultado[key] = true;
+    }
+    return resultado;
+  } catch (_) {
+    return efetivo; // contenção continua valendo com o efetivo cru
+  }
+}
+
 function contido(permissoesDoAlvo, efetivoDoAtor) {
   for (const key of permissoesDoAlvo) {
     if (efetivoDoAtor[key] !== true) return false;
@@ -116,7 +176,10 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
   if (error) throw error;
 
   const isSuperAdmin = actor?.is_super_admin === true;
-  const efetivoDoAtor = isSuperAdmin ? null : (await loadEffectivePermissions(supabase, actor))?.permissions || {};
+  const efetivoDoAtor = isSuperAdmin ? null : await efetivoComBaselineAusente(
+    supabase, actor, empresaId,
+    (await loadEffectivePermissions(supabase, actor))?.permissions || {},
+  );
   // Os entitlements da EMPRESA-ALVO, não os do ator: é a empresa que contrata
   // funcionalidade, e é nela que o perfil vai valer.
   const entitlements = isSuperAdmin ? null : await carregarEntitlements(supabase, { empresaId, user: actor });
@@ -195,7 +258,9 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
     loadEffectivePermissions(supabase, actor),
     carregarEntitlements(supabase, { empresaId, user: actor }),
   ]);
-  const efetivoDoAtor = efetivoResolvido?.permissions || {};
+  const efetivoDoAtor = await efetivoComBaselineAusente(
+    supabase, actor, empresaId, efetivoResolvido?.permissions || {},
+  );
 
   // Mesmo critério da listagem — filtro de tela e regra de gravação não podem
   // divergir, senão a lista oferece o que a gravação recusa.
