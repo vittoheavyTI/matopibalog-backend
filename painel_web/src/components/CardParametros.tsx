@@ -73,6 +73,12 @@ export const ComboboxParametro: React.FC<{
   placeholder?: string;
   /** Opções recentes (até 5), exibidas antes de digitar. */
   recentes?: OpcaoComboboxParametro[];
+  /**
+   * Chave de localStorage dos recentes deste aparelho. Quando informada, o
+   * próprio combobox lê/grava os últimos 5 selecionados (padrão Relatórios),
+   * sem cada tela repetir a lógica.
+   */
+  chaveRecentes?: string;
   ariaLabel?: string;
 }> = ({
   valor,
@@ -82,11 +88,16 @@ export const ComboboxParametro: React.FC<{
   rotuloTodos = 'Todos',
   placeholder = 'Buscar...',
   recentes = [],
+  chaveRecentes,
   ariaLabel,
 }) => {
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState(false);
   const [destacado, setDestacado] = useState(0);
+  const [recentesIds, setRecentesIds] = useState<string[]>(() => {
+    if (!chaveRecentes) return [];
+    try { return JSON.parse(localStorage.getItem(chaveRecentes) || '[]'); } catch { return []; }
+  });
   const listaId = useId();
 
   const rotuloSelecionado = valor === valorTodos
@@ -98,7 +109,12 @@ export const ComboboxParametro: React.FC<{
     () => (termo ? opcoes.filter((o) => normalizarBusca(o.label).includes(termo)) : []),
     [opcoes, termo],
   );
-  const recentesVisiveis = recentes.filter((r) => opcoes.some((o) => o.valor === r.valor)).slice(0, 5);
+  const recentesBase = recentes.length
+    ? recentes
+    : recentesIds
+      .map((id) => opcoes.find((o) => o.valor === id))
+      .filter(Boolean) as OpcaoComboboxParametro[];
+  const recentesVisiveis = recentesBase.filter((r) => opcoes.some((o) => o.valor === r.valor)).slice(0, 5);
 
   // Lista navegável: "Todos" sempre primeiro; depois recentes (sem busca)
   // ou os resultados da busca (limitados a 10, como em Relatórios).
@@ -110,6 +126,13 @@ export const ComboboxParametro: React.FC<{
   ];
 
   const selecionar = (novoValor: string) => {
+    if (chaveRecentes && novoValor !== valorTodos) {
+      setRecentesIds((prev) => {
+        const novo = [novoValor, ...prev.filter((x) => x !== novoValor)].slice(0, 5);
+        try { localStorage.setItem(chaveRecentes, JSON.stringify(novo)); } catch { /* aparelho sem armazenamento */ }
+        return novo;
+      });
+    }
     onChange(novoValor);
     setBusca('');
     setAberto(false);

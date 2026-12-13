@@ -283,5 +283,7 @@ esmaecia até o rodapé. Correção e ampliação:
   ("joao" encontra "João"), "Todos os Motoristas" sempre no topo da lista,
   recentes do aparelho antes de digitar, resultados limitados a 10 com
   aviso para refinar, teclado com setas/Enter/Escape e alvo mínimo 44px.
-  Aplicado em Relatórios e Rentabilidade (2026-12-13); `<select>` nativo
+  Aplicado em Relatórios, Rentabilidade, Acerto de Motoristas, Torre de
+  Controle, Gerenciamento de Fretes e Resumo do Motorista (2026-12-13);
+  `<select>` nativo
   só para listas curtas e fechadas (situação, resultado, período).

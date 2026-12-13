@@ -4,7 +4,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Info, Receipt, RotateCcw } fr
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
-import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { CardParametros, CampoParametro, ComboboxParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 type Resumo = {
   total_creditos: number;
@@ -203,10 +203,15 @@ export const AcertoMotoristas: React.FC = () => {
             <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
           </CampoParametro>
           <CampoParametro label="Motorista">
-            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={classeCampoParametro}>
-              <option value="">Todos</option>
-              {motoristasFiltro.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-            </select>
+            <ComboboxParametro
+              valor={motoristaId}
+              opcoes={motoristasFiltro.map((m) => ({ valor: m.id, label: m.nome }))}
+              chaveRecentes="matopibalog_relatorios_recent_mot"
+              onChange={setMotoristaId}
+              rotuloTodos="Todos os Motoristas"
+              placeholder="Buscar motorista..."
+              ariaLabel="Motorista"
+            />
           </CampoParametro>
           <CampoParametro label="Situação">
             <select value={situacao} onChange={(e) => setSituacao(e.target.value)} className={classeCampoParametro}>

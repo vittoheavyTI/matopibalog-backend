@@ -134,9 +134,6 @@ export const Relatorios: React.FC = () => {
   const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
 
   // PR6: navegação em escala — combobox de busca, expandir/ocultar grupos e paginação por motorista.
-  const [recentMots, setRecentMots] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('matopibalog_relatorios_recent_mot') || '[]'); } catch { return []; }
-  });
   const [vincAberto, setVincAberto] = useState(true);
   const [autoAberto, setAutoAberto] = useState(true);
   const [pageVinc, setPageVinc] = useState(1);
@@ -832,22 +829,6 @@ export const Relatorios: React.FC = () => {
     setPageAuto(1);
   }, [selectedMot, reportType, selectedDate, startDate, endDate, pageSize]);
 
-  // Combobox compartilhado (CardParametros): seleciona um motorista (ou
-  // "todos") e registra os últimos 5 usados no localStorage.
-  const selecionarMotorista = (uid: string) => {
-    setSelectedMot(uid);
-    if (uid !== 'todos') {
-      setRecentMots(prev => {
-        const novo = [uid, ...prev.filter(x => x !== uid)].slice(0, 5);
-        try { localStorage.setItem('matopibalog_relatorios_recent_mot', JSON.stringify(novo)); } catch {}
-        return novo;
-      });
-    }
-  };
-  const recentMotObjs = recentMots
-    .map(uid => motoristas.find(m => m.uid === uid))
-    .filter(Boolean) as any[];
-
   // PR4: IDs dos fretes carregados por tipo de motorista. Operam só sobre `fretes` atuais
   // (nunca IDs externos), garantindo que a seleção em massa bata com o que está exibido.
   const idsVinculados = fretes.filter(f => {
@@ -878,8 +859,8 @@ export const Relatorios: React.FC = () => {
                   valor={selectedMot}
                   valorTodos="todos"
                   opcoes={motoristas.map((m: any) => ({ valor: m.uid, label: m.nomeCompleto }))}
-                  recentes={recentMotObjs.map((m: any) => ({ valor: m.uid, label: m.nomeCompleto }))}
-                  onChange={selecionarMotorista}
+                  chaveRecentes="matopibalog_relatorios_recent_mot"
+                  onChange={setSelectedMot}
                   rotuloTodos="Todos os Motoristas"
                   placeholder="Buscar motorista..."
                   ariaLabel="Motorista"

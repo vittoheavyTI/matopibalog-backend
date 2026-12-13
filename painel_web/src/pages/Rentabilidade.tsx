@@ -57,10 +57,6 @@ const Rentabilidade: React.FC = () => {
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [itens, setItens] = useState<Item[]>([]);
   const [motoristas, setMotoristas] = useState<{ id: string; nome: string }[]>([]);
-  // Mesmo padrão de Relatórios: últimos motoristas usados neste aparelho.
-  const [recentes, setRecentes] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('matopibalog_relatorios_recent_mot') || '[]'); } catch { return []; }
-  });
   const [expandido, setExpandido] = useState<string | null>(null);
 
   // Lista completa de motoristas da empresa para a busca do combobox
@@ -83,17 +79,6 @@ const Rentabilidade: React.FC = () => {
       .catch(() => { /* mantém a lista vinda das viagens */ });
     return () => { vivo = false; };
   }, []);
-
-  const selecionarMotorista = (id: string) => {
-    setMotoristaId(id);
-    if (id) {
-      setRecentes((prev) => {
-        const novo = [id, ...prev.filter((x) => x !== id)].slice(0, 5);
-        try { localStorage.setItem('matopibalog_relatorios_recent_mot', JSON.stringify(novo)); } catch { /* aparelho sem armazenamento */ }
-        return novo;
-      });
-    }
-  };
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro('');
@@ -174,11 +159,8 @@ const Rentabilidade: React.FC = () => {
             <ComboboxParametro
               valor={motoristaId}
               opcoes={motoristas.map((m) => ({ valor: m.id, label: m.nome }))}
-              recentes={recentes
-                .map((id) => motoristas.find((m) => m.id === id))
-                .filter(Boolean)
-                .map((m) => ({ valor: (m as { id: string }).id, label: (m as { nome: string }).nome }))}
-              onChange={selecionarMotorista}
+              chaveRecentes="matopibalog_relatorios_recent_mot"
+              onChange={setMotoristaId}
               rotuloTodos="Todos os Motoristas"
               placeholder="Buscar motorista..."
               ariaLabel="Motorista"

@@ -6,7 +6,7 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
 import { ResumoCard } from '../components/ResumoCard';
-import { CardParametros, CampoParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { CardParametros, CampoParametro, ComboboxParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 type Nivel = 'critico' | 'atencao' | 'ok' | 'informativo';
 type Resumo = {
@@ -520,10 +520,15 @@ export const TorreControle: React.FC = () => {
             <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
           </CampoParametro>
           <CampoParametro label="Motorista">
-            <select value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={classeCampoParametro}>
-              <option value="">Todos</option>
-              {motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-            </select>
+            <ComboboxParametro
+              valor={motoristaId}
+              opcoes={motoristas.map((m) => ({ valor: m.id, label: m.nome }))}
+              chaveRecentes="matopibalog_relatorios_recent_mot"
+              onChange={setMotoristaId}
+              rotuloTodos="Todos os Motoristas"
+              placeholder="Buscar motorista..."
+              ariaLabel="Motorista"
+            />
           </CampoParametro>
           <CampoParametro label="Status">
             <select value={status} onChange={(e) => setStatus(e.target.value)} className={classeCampoParametro}>

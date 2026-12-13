@@ -153,4 +153,28 @@ describe('ComboboxParametro (motorista pesquisável, padrão Relatórios/Rentabi
     fireEvent.keyDown(campo, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('3');
   });
+
+  test('chaveRecentes lê e grava os recentes do aparelho', () => {
+    localStorage.setItem('teste-recentes-mot', JSON.stringify(['2']));
+    const onChange = vi.fn();
+    render(
+      <ComboboxParametro
+        valor=""
+        opcoes={opcoes}
+        chaveRecentes="teste-recentes-mot"
+        onChange={onChange}
+        rotuloTodos="Todos os Motoristas"
+        placeholder="Buscar motorista..."
+        ariaLabel="Motorista"
+      />,
+    );
+    const campo = screen.getByRole('combobox', { name: 'Motorista' });
+    fireEvent.focus(campo);
+    expect(screen.getByRole('option', { name: 'Pedro Motora Bravo' })).toBeInTheDocument();
+    fireEvent.change(campo, { target: { value: 'maria' } });
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Maria Souza' }));
+    expect(onChange).toHaveBeenCalledWith('3');
+    expect(JSON.parse(localStorage.getItem('teste-recentes-mot') || '[]')).toEqual(['3', '2']);
+    localStorage.removeItem('teste-recentes-mot');
+  });
 });
