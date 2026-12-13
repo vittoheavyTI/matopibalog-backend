@@ -847,22 +847,15 @@ exports.esqueceuSenha = async (req, res) => {
     const redirectTo = `${process.env.FRONTEND_URL || 'https://matopibalog.com.br'}/reset-password`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
 
+    // Resposta sempre genérica (como reenviarConfirmacao): não revela se o
+    // e-mail existe nem detalhe interno do provedor (Auditoria B).
     if (error) {
       console.error('[esqueceuSenha] Supabase error:', error.status, error.message);
-      return res.status(500).json({
-        message: 'Erro ao enviar link de recuperação.',
-        codigo: error.status,
-        detalhe: error.message,
-      });
     }
-
-    res.json({ message: 'Link de recuperação enviado.' });
+    return res.json({ message: 'Se houver uma conta para este e-mail, enviamos um link de recuperação.' });
   } catch (err) {
     console.error('[esqueceuSenha] Exceção:', err.message || err);
-    res.status(500).json({
-      message: 'Erro ao enviar link de recuperação.',
-      detalhe: err.message || 'Erro desconhecido',
-    });
+    return res.json({ message: 'Se houver uma conta para este e-mail, enviamos um link de recuperação.' });
   }
 };
 

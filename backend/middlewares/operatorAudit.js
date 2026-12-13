@@ -17,7 +17,7 @@
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const EXCLUDED_PREFIXES = ['/auth', '/health', '/realtime'];
-const SENSITIVE_KEY = /(senha|password|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao)/i;
+const SENSITIVE_KEY = /(senha|password|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao|cpf|cnpj|chave[_-]?pix|pix[_-]?key|dados[_-]?bancarios|conta[_-]?bancaria|agencia|iban|cartao|card[_-]?number|cvv)/i;
 const MAX_JSON_CHARS = 20000;
 const MAX_DEPTH = 6;
 

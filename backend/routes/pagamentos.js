@@ -337,7 +337,7 @@ function montarContatosSuporte(dados) {
   };
 }
 
-async function carregarPlanoStatus(empresaId, user) {
+async function carregarPlanoStatus(empresaId, user, { minimo = false } = {}) {
   const [empresaResult, adminsResult, configResult] = await Promise.all([
     supabase
       .from('empresas')
@@ -380,7 +380,8 @@ async function carregarPlanoStatus(empresaId, user) {
     trial_ends_at: empresa.trial_ends_at,
     trial_expirado: trialExpirado,
     plano_id: empresa.plano_id,
-    plano: empresa.planos || null,
+    // Mínimo (app/motorista): só o nome do plano, sem preço nem limite comercial.
+    plano: minimo ? (empresa.planos ? { nome: empresa.planos.nome || null } : null) : (empresa.planos || null),
     regularizacao: {
       responsavel,
       ...montarContatosSuporte(configResult.data?.dados),
@@ -417,7 +418,7 @@ router.get('/me/plano-status', verifyToken, verificarEmpresa, async (req, res) =
     return res.status(400).json({ message: 'Empresa não identificada.' });
   }
   try {
-    return res.json(await carregarPlanoStatus(req.empresa_id, req.user));
+    return res.json(await carregarPlanoStatus(req.empresa_id, req.user, { minimo: true }));
   } catch (err) {
     console.error('Erro ao carregar status de regularização:', err.message);
     return res.status(err.code === 'PGRST116' ? 404 : 500).json({ message: 'Erro ao carregar status de regularização.' });
