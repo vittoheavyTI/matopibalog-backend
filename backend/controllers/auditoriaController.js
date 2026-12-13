@@ -6,16 +6,22 @@
 const supabase = require('../config/supabase');
 
 function csvEscape(value) {
-  const text = value == null ? '' : String(value);
+  let text = value == null ? '' : String(value);
+  // Anti CSV/formula injection: célula iniciada por = + - @ (ou tab/CR antes)
+  // é neutralizada com apóstrofo ao abrir em planilha.
+  if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
   return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
+
+// Whitelist explícita: nunca request_payload nem colunas futuras da tabela.
+const COLUNAS_AUDITORIA = 'id, empresa_id, actor_user_id, actor_name, actor_role, is_super_admin, action, module, entity_type, entity_id, method, path, status_code, success, reason, before_snapshot, after_snapshot, ip, user_agent, request_id, correlation_id, duration_ms, created_at';
 
 async function getAuditoriaOperadores(req, res) {
   try {
     const limite = Math.min(500, Math.max(1, Number(req.query.limite) || 100));
     let query = supabase
       .from('operator_audit_events')
-      .select('*')
+      .select(COLUNAS_AUDITORIA)
       .eq('empresa_id', req.empresa_id)
       .order('created_at', { ascending: false })
       .limit(limite);

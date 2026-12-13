@@ -24,7 +24,9 @@ router.get('/acerto-motoristas', verifyToken, verificarEmpresa, verificarPlano, 
 router.get('/torre-controle', verifyToken, verificarEmpresa, verificarPlano, requirePermission('reports.operational.view'), relatoriosController.getTorreControle);
 
 // Auditoria global de operadores (quem/quando/antes/depois/motivo/IP),
-// tenant-scoped, JSON ou CSV (?formato=csv). Leitura operacional.
-router.get('/auditoria-operadores', verifyToken, verificarEmpresa, verificarPlano, requirePermission('reports.operational.view'), auditoriaController.getAuditoriaOperadores);
+// tenant-scoped, JSON ou CSV (?formato=csv). É trilha de governança com IP e
+// snapshots: exige permissions.manage (Administrador/Gestor), não o relatório
+// operacional que Operador/Comercial/Embarcador também têm (Auditoria B).
+router.get('/auditoria-operadores', verifyToken, verificarEmpresa, verificarPlano, requirePermission('permissions.manage'), auditoriaController.getAuditoriaOperadores);
 
 module.exports = router;
