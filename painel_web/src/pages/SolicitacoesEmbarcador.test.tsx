@@ -65,6 +65,14 @@ describe('Caixa de entrada de solicitações', () => {
     expect(await screen.findByText(/nenhuma solicitação recebida ainda/i)).toBeInTheDocument();
   });
 
+  it('caixa vazia sem grupos na resposta não quebra a tela (regressão 13/12)', async () => {
+    // Backend antigo respondia { itens: [], resumo: { total: 0 } } sem
+    // `grupos` — a tela caía no ErrorBoundary ("Erro inesperado").
+    get.mockResolvedValue({ data: { itens: [], resumo: { aguardando_decisao: 0, total: 0 } } });
+    montar();
+    expect(await screen.findByText(/nenhuma solicitação recebida ainda/i)).toBeInTheDocument();
+  });
+
   it('sem permissão, orienta em vez de mostrar uma tela quebrada', async () => {
     get.mockRejectedValue({
       response: { status: 403, data: { message: 'Permissão insuficiente para esta ação no Portal do Embarcador.' } },

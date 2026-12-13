@@ -392,3 +392,22 @@ test('privacidade: projeção da transportadora é whitelist (não devolve a lin
   assert.ok(!('submitted_snapshot' in dto));
   assert.ok(!('accepted_snapshot' in dto));
 });
+
+test('caixa de entrada vazia mantém o contrato completo (grupos + resumo)', async () => {
+  // Regressão 13/12/2026: empresa sem solicitações recebia { itens, resumo }
+  // sem `grupos` e a tela caía no ErrorBoundary ("Erro inesperado").
+  const { listarCaixaDeEntrada } = require('../services/shipperPortal/shipperRequestReviewService');
+  const supabase = makeSupabase({ shipper_transport_requests: [] });
+  const caixa = await listarCaixaDeEntrada(supabase, { empresaId: 'empresa-sem-solicitacoes' });
+  assert.deepEqual(caixa.itens, []);
+  assert.deepEqual(caixa.grupos, {
+    novas_solicitacoes: [],
+    ajustes_reenviados: [],
+    conversao_pendente: [],
+    aguardando_embarcador: [],
+    convertidas_em_operacao: [],
+    encerradas: [],
+  });
+  assert.equal(caixa.resumo.total, 0);
+  assert.equal(caixa.resumo.aguardando_decisao, 0);
+});
