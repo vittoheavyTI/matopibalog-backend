@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 import type { PlanoPublico } from '../utils/planosCatalogo';
-import { limiteLabel, composicaoLabel, ordenarVitrine } from '../utils/planosCatalogo';
+import { capacidadeLabel, motoristaExtraLabel, implantacaoLabel, composicaoLabel, ordenarVitrine } from '../utils/planosCatalogo';
 
 // Componente COMPARTILHADO da vitrine de planos. Fonte única do visual dos cards
 // usada tanto na página de upgrade (PlanosPublicos) quanto no cadastro público
@@ -91,11 +91,9 @@ export const PlanosVitrine: React.FC<PlanosVitrineProps> = ({
             {plano.dias_trial ? (
               <p className="text-sm text-green-600 font-medium mb-6">{plano.dias_trial} dias de teste grátis</p>
             ) : <div className="mb-6" />}
-            {!plano.requer_negociacao && (
+            {!plano.requer_negociacao && implantacaoLabel(plano) && (
               <p className="text-sm text-emerald-700 font-medium mb-4">
-                {(plano.valor_implantacao || 0) <= 0
-                  ? 'Implantação grátis'
-                  : `Implantação ${Number(plano.valor_implantacao).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`}
+                {implantacaoLabel(plano)}
               </p>
             )}
             <ul className="space-y-3 mb-8 flex-1">
@@ -104,8 +102,14 @@ export const PlanosVitrine: React.FC<PlanosVitrineProps> = ({
                 {/* Plano sob negociação não tem teto de tabela — o limite_motoristas
                     é um placeholder (ex.: 999). Mostrar "Motoristas sob medida" em
                     vez de "Até 999 motoristas". NÃO altera o dado, só o rótulo. */}
-                <span>{plano.requer_negociacao ? 'Motoristas sob medida' : limiteLabel(plano.limite_motoristas)}</span>
+                <span>{plano.requer_negociacao ? 'Motoristas sob medida' : capacidadeLabel(plano)}</span>
               </li>
+              {!plano.requer_negociacao && motoristaExtraLabel(plano) && (
+                <li className="flex items-center gap-2 text-gray-700">
+                  <Check size={18} className="text-green-500 shrink-0" />
+                  <span>{motoristaExtraLabel(plano)}</span>
+                </li>
+              )}
               {plano.funcionalidades && plano.funcionalidades.length > 0 ? (
                 // Catálogo estruturado (PR 2C): cada item traz o rótulo comercial.
                 plano.funcionalidades.map((f) => {

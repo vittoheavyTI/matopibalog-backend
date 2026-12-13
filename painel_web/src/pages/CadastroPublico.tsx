@@ -252,8 +252,13 @@ export const CadastroPublico: React.FC = () => {
 
   // Preço/mensalidade a exibir no resumo, considerando promoção aplicada.
   const precoMensalidade = planoSelecionado ? planoSelecionado.preco_mensal : 0;
-  const valorImplantacao = planoSelecionado ? Number(planoSelecionado.valor_implantacao || 0) : 0;
-  const implantacaoResumo = Math.max(0, promoPreview?.implantacao_promocional ?? valorImplantacao);
+  // Implantação null = não definida no catálogo: o resumo NÃO promete
+  // "grátis" nem total inicial zero — só 0 explícito (ou promo) é grátis.
+  const valorImplantacao = planoSelecionado?.valor_implantacao != null
+    ? Number(planoSelecionado.valor_implantacao) : null;
+  const implantacaoResumo = promoPreview?.implantacao_promocional != null
+    ? Math.max(0, promoPreview.implantacao_promocional)
+    : valorImplantacao;
   const temPromo = !!(promoPreview && promoPreview.valido && promoPreview.preco_promocional != null);
 
   return (
@@ -466,11 +471,15 @@ export const CadastroPublico: React.FC = () => {
                     <div className="mt-1 text-sm text-green-600 font-medium">{planoSelecionado.dias_trial} dias de teste grátis</div>
                   ) : null}
                   <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                    {implantacaoResumo <= 0 ? 'Implantação grátis' : `Implantação: ${precoBRL(implantacaoResumo)}`}
+                    {implantacaoResumo == null
+                      ? 'Implantação: definida no contrato'
+                      : implantacaoResumo <= 0 ? 'Implantação grátis' : `Implantação: ${precoBRL(implantacaoResumo)}`}
                   </div>
-                  <div className="mt-2 text-sm text-gray-600">
-                    Total inicial: <span className="font-semibold text-gray-900">{precoBRL(implantacaoResumo)}</span>
-                  </div>
+                  {implantacaoResumo != null && (
+                    <div className="mt-2 text-sm text-gray-600">
+                      Total inicial: <span className="font-semibold text-gray-900">{precoBRL(implantacaoResumo)}</span>
+                    </div>
+                  )}
                   <div className="mt-1 text-sm text-gray-600">
                     Recorrência: <span className="font-semibold text-gray-900">mensal</span>
                   </div>

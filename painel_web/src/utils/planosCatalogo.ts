@@ -78,3 +78,35 @@ export function ordenarVitrine(lista: PlanoPublico[]): PlanoPublico[] {
 export function primeiroPlanoSelfService(lista: PlanoPublico[]): PlanoPublico | null {
   return ordenarVitrine(lista).find((p) => !p.requer_negociacao) || null;
 }
+
+function precoBRLCatalogo(valor: number): string {
+  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// Capacidade INCLUSA no preço (capacidade_inclusa) é o que o card deve
+// anunciar; limite_motoristas é teto/legado e só entra como fallback quando
+// a capacidade não foi definida no catálogo.
+export function capacidadeLabel(plano: PlanoPublico): string {
+  if (plano.capacidade_inclusa != null) {
+    const n = plano.capacidade_inclusa;
+    return `${n} motorista${n === 1 ? '' : 's'} incluído${n === 1 ? '' : 's'}`;
+  }
+  return limiteLabel(plano.limite_motoristas);
+}
+
+// Preço do motorista EXTRA (acima da capacidade inclusa). null = não
+// definido no catálogo → o card omite (nunca inventa "sem custo").
+export function motoristaExtraLabel(plano: PlanoPublico): string | null {
+  if (plano.preco_motorista_extra == null) return null;
+  if (plano.preco_motorista_extra <= 0) return 'Motorista extra sem custo adicional';
+  return `+ ${precoBRLCatalogo(plano.preco_motorista_extra)}/mês por motorista extra`;
+}
+
+// Implantação: null = NÃO definida (omite o rótulo); só 0 explícito é
+// "grátis". Antes null caía em (null || 0) e o card prometia implantação
+// grátis que o contrato podia cobrar.
+export function implantacaoLabel(plano: PlanoPublico): string | null {
+  if (plano.valor_implantacao == null) return null;
+  if (plano.valor_implantacao <= 0) return 'Implantação grátis';
+  return `Implantação ${precoBRLCatalogo(plano.valor_implantacao)}`;
+}
