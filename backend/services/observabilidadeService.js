@@ -227,7 +227,14 @@ async function registrarIncidente(entrada, deps = {}) {
       .select('id, created_at')
       .single();
     if (error) throw error;
-    const notificacao = await notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id });
+    // Notificação interna é best-effort e não atrasa a operação: só aguarda
+    // quando injetada (teste); em produção roda em segundo plano.
+    let notificacao = null;
+    if (deps.notificar) {
+      notificacao = await notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id });
+    } else {
+      notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id }).catch(() => {});
+    }
     return { registrado: true, id: data && data.id, incidente, notificacao };
   } catch (err) {
     if (!avisouTabelaAusente) {
