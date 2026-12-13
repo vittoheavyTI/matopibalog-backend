@@ -23,4 +23,20 @@ describe('Estrutura Operacional — etapa 4', () => {
     expect(fonte).toContain('/operacional/centros-custo');
     expect(fonte).toContain('aguardam a migration 101');
   });
+  it('fluxo explicado: grupo opcional, filial antes da região, escopo por último', () => {
+    expect(fonte).toContain('Ordem recomendada');
+    expect(fonte).toContain('A filial vem antes da região');
+    expect(fonte).toContain('Ativar controle por escopo (passo final)');
+    expect(fonte).toContain('Grupo empresarial reúne');
+    expect(fonte).toContain('Unidade padrão');
+  });
+
+  it('CEP primeiro com ViaCEP, código gerável e busca de usuário sem ID manual', () => {
+    expect(fonte).toContain('viacep.com.br/ws/');
+    expect(fonte).toContain('CEP (preenche o endereço)');
+    expect(fonte).toContain('Gerar código');
+    expect(fonte).toContain('Busque o usuário por nome ou e-mail');
+    expect(fonte).toContain('Responsável pela unidade (busque o usuário do sistema)');
+    expect(fonte).not.toContain('placeholder="ID do usuário"');
+  });
 });
