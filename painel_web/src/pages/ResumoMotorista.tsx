@@ -8,6 +8,7 @@ import autoTable from 'jspdf-autotable';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
+import { ComboboxParametro } from '../components/CardParametros';
 
 const safeFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -45,8 +46,6 @@ export const ResumoMotorista: React.FC = () => {
   const [empresaAberta, setEmpresaAberta] = useState<boolean>(false);
   const [tipoConta, setTipoConta] = useState<string>('todos');
   const [selectedMot, setSelectedMot] = useState<string>('todos');
-  const [motoristaBusca, setMotoristaBusca] = useState<string>('');
-  const [motoristaAberto, setMotoristaAberto] = useState<boolean>(false);
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM'));
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<any[]>([]);
@@ -1443,14 +1442,15 @@ export const ResumoMotorista: React.FC = () => {
   const nomeEmpresaSelecionada = selectedEmpresaId === 'todas'
     ? 'Todas as contas'
     : contaLabel(empresaSelecionada);
-  const motoristasFiltrados = motoristas.filter(m =>
-    (tipoConta === 'todos' || m.empresaTipo === tipoConta) &&
-    (!motoristaBusca.trim() || (m.nomeCompleto || '').toLowerCase().includes(motoristaBusca.trim().toLowerCase()))
-  );
-  // Nome exibido no campo quando o dropdown está fechado (sincroniza com selectedMot).
-  const nomeMotoristaSelecionado = selectedMot === 'todos'
-    ? 'Todos os Motoristas'
-    : (motoristas.find(m => m.uid === selectedMot)?.nomeCompleto || '');
+  // Opções do combobox compartilhado, respeitando o filtro de tipo de conta.
+  const opcoesMotorista = motoristas
+    .filter(m => tipoConta === 'todos' || m.empresaTipo === tipoConta)
+    .map(m => ({
+      valor: m.uid,
+      label: isSuperAdmin && m.empresaNome
+        ? `${m.nomeCompleto} — ${contaLabel({ nome: m.empresaNome, tipo: m.empresaTipo })}`
+        : m.nomeCompleto,
+    }));
   const motoristaSelecionado = motoristas.find(m => m.uid === selectedMot);
 
   // PR7B.1: separa motoristas vinculados de autônomos na TELA (cards + tabela do modo "Todos").
@@ -1764,39 +1764,17 @@ export const ResumoMotorista: React.FC = () => {
         )}
         <div className="flex items-center space-x-2">
           <Users size={18} className="text-gray-400" />
-          <div className="relative w-56">
-            <input
-              type="text"
-              value={motoristaAberto ? motoristaBusca : nomeMotoristaSelecionado}
-              onChange={e => setMotoristaBusca(e.target.value)}
-              onFocus={() => { setMotoristaAberto(true); setMotoristaBusca(''); }}
-              onBlur={() => setMotoristaAberto(false)}
-              placeholder="Buscar motorista"
-              className="border rounded-lg p-2 outline-none focus:border-blue-500 w-full bg-white"
+          <div className="w-72 max-w-full">
+            <ComboboxParametro
+              valor={selectedMot}
+              valorTodos="todos"
+              opcoes={opcoesMotorista}
+              chaveRecentes="matopibalog_relatorios_recent_mot"
+              onChange={setSelectedMot}
+              rotuloTodos="Todos os Motoristas"
+              placeholder="Buscar motorista..."
+              ariaLabel="Motorista"
             />
-            {motoristaAberto && (
-              <ul className="absolute z-20 mt-1 w-full max-h-60 overflow-auto bg-white border border-gray-200 rounded-lg shadow-lg">
-                <li
-                  onMouseDown={() => { setSelectedMot('todos'); setMotoristaAberto(false); setMotoristaBusca(''); }}
-                  className="px-3 py-2 cursor-pointer hover:bg-blue-50 text-sm font-medium"
-                >
-                  Todos os Motoristas
-                </li>
-                {motoristasFiltrados.map(m => (
-                  <li
-                    key={m.uid}
-                    onMouseDown={() => { setSelectedMot(m.uid); setMotoristaAberto(false); setMotoristaBusca(''); }}
-                    className="px-3 py-2 cursor-pointer hover:bg-blue-50 text-sm"
-                  >
-                    <span className="block">{m.nomeCompleto}</span>
-                    {isSuperAdmin && <span className="block text-[10px] text-gray-400">{contaLabel({ nome: m.empresaNome, tipo: m.empresaTipo })}</span>}
-                  </li>
-                ))}
-                {motoristasFiltrados.length === 0 && (
-                  <li className="px-3 py-2 text-sm text-gray-400">Nenhum motorista encontrado</li>
-                )}
-              </ul>
-            )}
           </div>
         </div>
       </div>

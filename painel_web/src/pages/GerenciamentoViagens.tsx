@@ -30,6 +30,7 @@ import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 import { FreteLocalizacao } from '../components/FreteLocalizacao';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
+import { ComboboxParametro } from '../components/CardParametros';
 
 const gvFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -1437,10 +1438,18 @@ export const GerenciamentoViagens: React.FC = () => {
         <div className="flex flex-wrap gap-3">
           <div className="flex items-center space-x-2 text-xs">
             <Filter size={14} className="text-gray-400" />
-            <select value={filterMot} onChange={e => selecionarMotorista(e.target.value)} className="border rounded-lg p-2 outline-none bg-white text-gray-600">
-              <option value="todos">Todos Motoristas</option>
-              {motoristas.map(m => (<option key={m.uid} value={m.uid}>{m.nome}</option>))}
-            </select>
+            <div className="w-64 max-w-full">
+              <ComboboxParametro
+                valor={filterMot}
+                valorTodos="todos"
+                opcoes={motoristas.map(m => ({ valor: m.uid, label: m.nome || 'Motorista' }))}
+                chaveRecentes="matopibalog_relatorios_recent_mot"
+                onChange={selecionarMotorista}
+                rotuloTodos="Todos os Motoristas"
+                placeholder="Buscar motorista..."
+                ariaLabel="Motorista"
+              />
+            </div>
           </div>
           <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="border rounded-lg p-2 outline-none bg-white text-gray-600 text-xs">
             <option value="todos">Todos Status</option>

@@ -278,3 +278,12 @@ esmaecia até o rodapé. Correção e ampliação:
   padrão para todo o sistema. Aplicado em Relatórios, Rentabilidade, Acerto
   de Motoristas e Torre de Controle; tela nova com filtros semelhantes usa o
   componente em vez de montar o card à mão.
+- Filtro de motorista (ou outra lista grande) usa `ComboboxParametro`, no
+  mesmo arquivo: escreve para procurar sem diferenciar acento/caixa
+  ("joao" encontra "João"), "Todos os Motoristas" sempre no topo da lista,
+  recentes do aparelho antes de digitar, resultados limitados a 10 com
+  aviso para refinar, teclado com setas/Enter/Escape e alvo mínimo 44px.
+  Aplicado em Relatórios, Rentabilidade, Acerto de Motoristas, Torre de
+  Controle, Gerenciamento de Fretes e Resumo do Motorista (2026-12-13);
+  `<select>` nativo
+  só para listas curtas e fechadas (situação, resultado, período).
