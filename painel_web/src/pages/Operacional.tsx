@@ -3,6 +3,7 @@ import { Building2, CheckCircle2, Globe2, MapPinned, Plus, RefreshCw, ShieldChec
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
+import { CampoCepEndereco } from '../components/CampoCepEndereco';
 
 type Unidade = {
   id: string;
@@ -95,7 +96,7 @@ function modoLabel(valor?: string | null) {
   return 'Padrão da empresa';
 }
 
-const emptyUnit = { nome: '', codigo: '', tipo: 'filial', documento: '', endereco: '', cep: '', cidade: '', uf: '', responsavel_nome: '', responsavel_usuario_id: '', is_default: false };
+const emptyUnit = { nome: '', codigo: '', tipo: 'filial', documento: '', endereco: '', bairro: '', cep: '', cidade: '', uf: '', responsavel_nome: '', responsavel_usuario_id: '', is_default: false };
 
 // Código interno é opcional: quem já tem código próprio usa o dele; quem não
 // tem pode gerar um legível a partir do nome, sem duplicar os existentes.
@@ -137,8 +138,6 @@ export const Operacional: React.FC = () => {
   const [usuarios, setUsuarios] = useState<UsuarioSistema[]>([]);
   const [responsavelBusca, setResponsavelBusca] = useState('');
   const [usuarioBusca, setUsuarioBusca] = useState('');
-  const [cepAviso, setCepAviso] = useState<string | null>(null);
-  const [buscandoCep, setBuscandoCep] = useState(false);
 
   const isSuper = user?.is_super_admin === true;
   const estruturaLiberada = isSuper || governanca?.entitlements?.estrutura_operacional?.permitido === true;
@@ -232,19 +231,24 @@ export const Operacional: React.FC = () => {
     const achado = usuarios.find((u) => rotuloUsuario(u) === texto || u.nome === texto || u.email === texto);
     setMembershipForm((prev) => ({ ...prev, usuario_id: achado?.id || '' }));
   }
-  async function aoDigitarCep(bruto: string) {
-    const digitos = bruto.replace(/\D/g, '').slice(0, 8);
-    const formatado = digitos.length > 5 ? `${digitos.slice(0, 5)}-${digitos.slice(5)}` : digitos;
-    setUnitForm((prev) => ({ ...prev, cep: formatado }));
-    if (digitos.length !== 8) { setCepAviso(null); return; }
-    setBuscandoCep(true); setCepAviso(null);
-    try {
-      const resposta = await fetch(`https://viacep.com.br/ws/${digitos}/json/`);
-      const dados = await resposta.json();
-      if (dados?.erro) { setCepAviso('CEP não encontrado. Preencha o endereço manualmente.'); return; }
-      setUnitForm((prev) => ({ ...prev, endereco: [dados.logradouro, dados.bairro].filter(Boolean).join(' — ') || prev.endereco, cidade: dados.localidade || prev.cidade, uf: dados.uf || prev.uf }));
-    } catch { setCepAviso('Não foi possível consultar o CEP agora. Preencha manualmente.'); }
-    finally { setBuscandoCep(false); }
+  // CEP pela integração nativa do sistema (CampoCepEndereco, a mesma de
+  // Usuários/Motoristas): ela consulta, avisa se não encontrar e entrega um
+  // patch; aqui só traduzimos cidade/UF e bairro para os campos da unidade.
+  function aoAlterarEndereco(patch: Partial<{ cep: string; endereco: string; bairro: string; cidade: string }>) {
+    setUnitForm((prev) => {
+      const proximo = { ...prev };
+      if (patch.cep !== undefined) proximo.cep = patch.cep;
+      if (patch.endereco !== undefined) proximo.endereco = patch.endereco;
+      if (patch.bairro !== undefined) proximo.bairro = patch.bairro;
+      if (patch.cidade !== undefined) {
+        const partes = patch.cidade.split(' - ');
+        if (partes.length > 1 && partes[partes.length - 1].length === 2) {
+          proximo.uf = partes.pop()!.toUpperCase();
+          proximo.cidade = partes.join(' - ');
+        } else proximo.cidade = patch.cidade;
+      }
+      return proximo;
+    });
   }
 
   async function criarUnidade(event: React.FormEvent) {
@@ -252,8 +256,9 @@ export const Operacional: React.FC = () => {
     if (!empresaId) return;
     setSaving(true);
     try {
-      await api.post('/operacional/unidades', { ...unitForm, empresa_id: empresaId });
-      setUnitForm(emptyUnit); setResponsavelBusca(''); setCepAviso(null);
+      const { bairro, ...dadosUnidade } = unitForm;
+      await api.post('/operacional/unidades', { ...dadosUnidade, endereco: [dadosUnidade.endereco, bairro].filter(Boolean).join(' — '), empresa_id: empresaId });
+      setUnitForm(emptyUnit); setResponsavelBusca('');
       setToast({ tipo: 'ok', texto: 'Unidade criada.' });
       await carregarTudo(empresaId);
     } catch (error) {
@@ -581,19 +586,14 @@ export const Operacional: React.FC = () => {
             <label className="text-sm font-semibold text-gray-700">CNPJ da filial (opcional)
               <input value={unitForm.documento} onChange={(e) => setUnitForm({ ...unitForm, documento: e.target.value })} placeholder="Só se a filial tiver CNPJ próprio" inputMode="numeric" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
             </label>
-            <label className="text-sm font-semibold text-gray-700">CEP (preenche o endereço)
-              <input value={unitForm.cep} onChange={(e) => aoDigitarCep(e.target.value)} placeholder="00000-000" inputMode="numeric" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
-              <span className="mt-1 block text-xs font-normal text-gray-500">{buscandoCep ? 'Buscando endereço pelo CEP…' : cepAviso || 'Digite o CEP primeiro: rua, bairro, cidade e UF vêm automaticamente.'}</span>
-            </label>
-            <label className="text-sm font-semibold text-gray-700">Endereço
-              <input value={unitForm.endereco} onChange={(e) => setUnitForm({ ...unitForm, endereco: e.target.value })} placeholder="Rua, número, complemento" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
-            </label>
-            <label className="text-sm font-semibold text-gray-700">Cidade
-              <input value={unitForm.cidade} onChange={(e) => setUnitForm({ ...unitForm, cidade: e.target.value })} placeholder="Cidade" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
-            </label>
-            <label className="text-sm font-semibold text-gray-700">UF
-              <input value={unitForm.uf} onChange={(e) => setUnitForm({ ...unitForm, uf: e.target.value.toUpperCase().slice(0, 2) })} placeholder="UF" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
-            </label>
+            <div className="md:col-span-2">
+              <p className="mb-1 text-sm font-semibold text-gray-700">CEP primeiro — a integração nativa do sistema preenche rua, bairro, cidade e UF</p>
+              <CampoCepEndereco
+                idPrefixo="unidade"
+                valores={{ cep: unitForm.cep, endereco: unitForm.endereco, bairro: unitForm.bairro, cidade: unitForm.cidade ? `${unitForm.cidade}${unitForm.uf ? ` - ${unitForm.uf}` : ''}` : '' }}
+                aoAlterar={aoAlterarEndereco}
+              />
+            </div>
             <label className="text-sm font-semibold text-gray-700 md:col-span-2">Responsável pela unidade (busque o usuário do sistema)
               <input value={responsavelBusca} onChange={(e) => selecionarResponsavel(e.target.value)} list="usuarios-sistema" placeholder="Digite nome ou e-mail do usuário" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
               <datalist id="usuarios-sistema">{usuarios.map((u) => <option key={u.id} value={rotuloUsuario(u)} />)}</datalist>

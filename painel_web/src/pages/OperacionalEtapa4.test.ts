@@ -31,9 +31,11 @@ describe('Estrutura Operacional — etapa 4', () => {
     expect(fonte).toContain('Unidade padrão');
   });
 
-  it('CEP primeiro com ViaCEP, código gerável e busca de usuário sem ID manual', () => {
-    expect(fonte).toContain('viacep.com.br/ws/');
-    expect(fonte).toContain('CEP (preenche o endereço)');
+  it('CEP primeiro pela integração nativa, código gerável e busca de usuário sem ID manual', () => {
+    expect(fonte).toContain("from '../components/CampoCepEndereco'");
+    expect(fonte).toContain('<CampoCepEndereco');
+    expect(fonte).not.toContain('viacep.com.br/ws/');
+    expect(fonte).toContain('integração nativa do sistema preenche');
     expect(fonte).toContain('Gerar código');
     expect(fonte).toContain('Busque o usuário por nome ou e-mail');
     expect(fonte).toContain('Responsável pela unidade (busque o usuário do sistema)');
