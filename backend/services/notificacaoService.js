@@ -1,5 +1,33 @@
 const supabase = require('../config/supabase');
 const pushService = require('./pushService');
+const { loadEffectivePermissions } = require('./permissions/permissionResolver');
+
+// Frente B item 2 — destinatário de notificação de empresa é quem tem a
+// PERMISSÃO EFETIVA do evento (quem precisa saber/agir), não a classe legada
+// tipo='admin' (todo interno a carrega: operador recebia lançamento pendente
+// sem poder aprovar, financeiro recebia frota, etc. = spam + vazamento de
+// existência). Motorista nunca entra no fan-out interno (contexto próprio é
+// notificado nominalmente). Incidente/observabilidade continua super-admin
+// (trava em criarNotificacao), nunca cliente.
+const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
+  frete_criado: 'freight.view',
+  frete_finalizado: 'freight.view',
+  lancamento_criado: 'launch.approve',
+  epod_evidencia: 'documents.manage',
+  ocorrencia_criada: 'freight.view',
+  conta_vinculada: 'drivers.view',
+  dashboard_modelo_empresa: 'company.settings.manage',
+  reforma_tributaria_configuracao: 'finance.tax.view',
+  inadimplencia: 'finance.saas.view',
+  estrutura_operacional: 'estrutura_operacional.gerenciar',
+});
+
+function permissaoDoEvento(tipo, permissaoExplicita) {
+  if (permissaoExplicita) return permissaoExplicita;
+  if (PERMISSAO_POR_TIPO_NOTIFICACAO[tipo]) return PERMISSAO_POR_TIPO_NOTIFICACAO[tipo];
+  if (typeof tipo === 'string' && (tipo.startsWith('frota_') || tipo.startsWith('pendencia'))) return 'fleet.view';
+  return null;
+}
 
 function logFalha(contexto, error) {
   console.error('[notificacaoService] Falha controlada', {
@@ -104,24 +132,47 @@ async function criarParaUsuario(usuario_id, dados) {
   return criarNotificacao({ ...dados, usuario_id });
 }
 
-async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, excluir_usuario_id = null } = {}) {
+// somenteAdmins é legado: mantido como alias que resolve a permissão pelo
+// tipo do evento. Sem permissão conhecida, ninguém recebe (fail-closed).
+async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, permissao = null, excluir_usuario_id = null } = {}) {
   if (!empresa_id) return [];
+  const permissaoEvento = permissaoDoEvento(dados?.tipo, permissao);
+  if ((somenteAdmins || permissao) && !permissaoEvento) {
+    logFalha('empresa_sem_permissao_evento', new Error(`tipo=${dados?.tipo || '?'}`));
+    return [];
+  }
 
   try {
     let query = supabase
       .from('usuarios')
-      .select('id')
+      .select('id, tipo, is_super_admin')
       .eq('empresa_id', empresa_id)
       .eq('status', 'ativo');
 
-    if (somenteAdmins) query = query.eq('tipo', 'admin');
+    if (permissaoEvento) query = query.eq('tipo', 'admin');
     // Evita notificar quem executou a acao (ex.: o admin que criou o frete no painel).
     if (excluir_usuario_id) query = query.neq('id', excluir_usuario_id);
 
     const { data: usuarios, error } = await query;
     if (error) throw error;
 
-    const resultados = await Promise.all((usuarios || []).map((usuario) =>
+    let destinatarios = usuarios || [];
+    if (permissaoEvento) {
+      const avaliados = await Promise.all(destinatarios.map(async (usuario) => {
+        if (usuario.is_super_admin === true) return usuario;
+        try {
+          const eff = await loadEffectivePermissions(supabase, {
+            uid: usuario.id, tipo: 'admin', empresa_id,
+          });
+          return eff?.permissions?.[permissaoEvento] === true ? usuario : null;
+        } catch (_) {
+          return null; // fail-closed por destinatário
+        }
+      }));
+      destinatarios = avaliados.filter(Boolean);
+    }
+
+    const resultados = await Promise.all(destinatarios.map((usuario) =>
       criarParaUsuario(usuario.id, { ...dados, empresa_id })
     ));
     return resultados.filter(Boolean);
@@ -149,7 +200,7 @@ async function notificarFreteCriado(frete, { actorId = null } = {}) {
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `frete_criado_admin:${frete.id}`,
-  }, { somenteAdmins: true, excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
   const [, resultadoAdmins] = await Promise.all([paraMotorista, paraAdmins]);
   return resultadoAdmins;
 }
@@ -171,7 +222,7 @@ async function notificarViagemFinalizada(frete, { actorId = null } = {}) {
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `frete_finalizado_admin:${frete.id}`,
-  }, { somenteAdmins: true, excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
   const [, resultadoAdmins] = await Promise.all([paraMotorista, paraAdmins]);
   return resultadoAdmins;
 }
@@ -186,11 +237,11 @@ async function notificarLancamentoCriado(lancamento, tipo) {
     entidade_id: lancamento.id,
     entidade_tipo: tipo,
     dedupe_key: `lancamento_criado:${tipo}:${lancamento.id}`,
-  }, { somenteAdmins: true });
+  }, { permissao: 'launch.approve' });
 }
 
 // Lancamento criado PELO PAINEL (admin) que impacta o motorista. O fluxo padrao
-// so avisa os admins (notificarLancamentoCriado, somenteAdmins) e, quando nasce
+// so avisa quem aprova (notificarLancamentoCriado, launch.approve) e, quando nasce
 // aprovado, nem isso — entao o motorista nunca era avisado. Aqui informamos o
 // motorista. Nao duplica com o fluxo de aprovacao/rejeicao (notificarLancamento-
 // Resolvido), que so ocorre depois, na acao de resolver o lancamento.
@@ -232,7 +283,7 @@ async function notificarEpodEvidenciaEnviada(frete, evidenciaId, { actorId = nul
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `epod_evid_enviada:${evidenciaId}`,
-  }, { somenteAdmins: true, excluir_usuario_id: actorId });
+  }, { permissao: 'documents.manage', excluir_usuario_id: actorId });
 }
 
 // Admin aprova uma evidência → avisa o motorista do frete.
@@ -274,7 +325,7 @@ async function notificarOcorrenciaCriada(frete, ocorrenciaId, { actorId = null }
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `ocorrencia_criada:${ocorrenciaId}`,
-  }, { somenteAdmins: true, excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
 }
 
 // Admin resolve → avisa quem abriu a ocorrência (se não for o próprio autor da ação).
@@ -294,7 +345,7 @@ async function notificarOcorrenciaResolvida(frete, ocorrencia, { actorId = null 
 
 // ── Eventos operacionais (Frota, Central de Pendências) ────────────────────
 // Toda inserção/mudança de operador notifica os responsáveis sem spam:
-// administradores ativos da empresa (menos quem executou a ação) e, quando
+// internos ativos com a permissão do evento (menos quem executou a ação) e, quando
 // houver, o motorista diretamente afetado. Anti-spam: dedupe_key por evento
 // (entidade + ação + versão), autor nunca notificado da própria ação e
 // push apenas no insert novo (criarNotificacao). A notificação carrega
@@ -323,7 +374,7 @@ async function notificarEventoOperacional({
     metadata: { link, modulo: 'frota', auditoria: 'operator_audit_events' },
   };
   const tarefas = [
-    criarParaEmpresa(empresa_id, dados, { somenteAdmins: true, excluir_usuario_id: actor_id }),
+    criarParaEmpresa(empresa_id, dados, { permissao: permissaoDoEvento(tipo), excluir_usuario_id: actor_id }),
   ];
   if (motorista_id && motorista_id !== actor_id) {
     tarefas.push(
@@ -349,4 +400,6 @@ module.exports = {
   notificarOcorrenciaCriada,
   notificarOcorrenciaResolvida,
   notificarEventoOperacional,
+  PERMISSAO_POR_TIPO_NOTIFICACAO,
+  permissaoDoEvento,
 };

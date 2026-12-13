@@ -162,7 +162,7 @@ async function runCli() {
   const supabase = require('../config/supabase');
   const notificacaoService = require('../services/notificacaoService');
   const notificar = (empresaId, dados) =>
-    notificacaoService.criarParaEmpresa(empresaId, dados, { somenteAdmins: true });
+    notificacaoService.criarParaEmpresa(empresaId, dados, { permissao: 'finance.saas.view' });
 
   const args = parseArgs(process.argv.slice(2));
   try {

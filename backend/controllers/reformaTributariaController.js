@@ -71,7 +71,7 @@ const salvar = async (req, res) => {
       entidade_id: req.empresa_id,
       dedupe_key: `reforma_tributaria_configuracao:${req.empresa_id}:${Date.now()}`,
       metadata: { link: '/financeiro/reforma-tributaria', modulo: 'financeiro', auditoria: 'empresa_configuracao_fiscal_events' },
-    }, { somenteAdmins: true, excluir_usuario_id: actorId(req) }).catch(() => {});
+    }, { permissao: 'finance.tax.view', excluir_usuario_id: actorId(req) }).catch(() => {});
     const { anterior, ...resposta } = salvo;
     return res.json(resposta);
   } catch (error) {
