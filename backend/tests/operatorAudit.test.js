@@ -78,3 +78,18 @@ test('migration 092 é aditiva, append-only e tenant-scoped', () => {
   assert.match(sql, /FOR SELECT TO authenticated/);
   assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|FOR UPDATE|FOR DELETE/i);
 });
+
+test('sanitize redige pass de SMTP, chave Pix, código de convite e documento', () => {
+  const clean = sanitize({
+    config: { host: 'smtp.exemplo.com', pass: 'segredo-smtp' },
+    chave_pix: '12345678901', codigo_convite: 'ABC123', cpf: '123.456.789-01',
+    nome: 'Ana', valor: 100,
+  });
+  assert.equal(clean.config.pass, '[redigido]');
+  assert.equal(clean.config.host, 'smtp.exemplo.com');
+  assert.equal(clean.chave_pix, '[redigido]');
+  assert.equal(clean.codigo_convite, '[redigido]');
+  assert.equal(clean.cpf, '[redigido]');
+  assert.equal(clean.nome, 'Ana');
+  assert.equal(clean.valor, 100);
+});

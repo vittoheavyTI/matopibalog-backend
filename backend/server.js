@@ -95,7 +95,7 @@ const allowedOrigins = [
 // req/min) sem afrouxar o login (limiter próprio por IP) nem virar vetor de abuso
 // (conta autenticada é rastreável/bloqueável). Chave em middlewares/rateLimitKey.
 const { chaveRateLimit } = require('./middlewares/rateLimitKey');
-const { criarRefreshLimiter, criarEmailPublicoLimiter } = require('./middlewares/authRateLimit');
+const { criarRefreshLimiter } = require('./middlewares/authRateLimit');
 const { attachCorrelationContext } = require('./middlewares/correlationContext');
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -116,7 +116,6 @@ const loginLimiter = rateLimit({
   message: { message: 'Muitas tentativas de login. Tente novamente em 15 minutos.' },
 });
 const refreshLimiter = criarRefreshLimiter();
-const emailPublicoLimiter = criarEmailPublicoLimiter();
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -156,7 +155,6 @@ app.use('/realtime', require('./routes/realtime'));
 app.use(apiLimiter);
 app.use('/auth/login', loginLimiter);
 app.use(['/auth/refresh', '/auth/mobile/refresh'], refreshLimiter);
-app.use(['/auth/esqueceu-senha', '/auth/reenviar-confirmacao'], emailPublicoLimiter);
 app.use('/auth', authRoutes);
 // /admin/termos e /admin/contrato-modelos ANTES de /admin para o router genérico
 // não capturar o prefixo.
@@ -248,11 +246,11 @@ app.use((err, req, res, next) => {
 // Erro não tratado de rota: registra incidente e responde 500 em pt-BR,
 // nunca derruba o processo nem vaza stack para o cliente.
 app.use((err, req, res, next) => {
-  console.error('[erro-nao-tratado]', req.method, req.originalUrl, err && err.message);
+  console.error('[erro-nao-tratado]', req.method, (req.originalUrl || '').split('?')[0], err && err.message);
   require('./services/observabilidadeService').registrarIncidente({
     kind: 'excecao',
     method: req.method,
-    path: req.originalUrl || req.path,
+    path: (req.originalUrl || req.path || '').split('?')[0],
     statusCode: 500,
     empresaId: req.empresa_id || req.user?.empresa_id || null,
     actorUserId: req.user?.uid || null,
@@ -276,6 +274,25 @@ process.on('uncaughtException', (err) => {
     kind: 'excecao', source: 'processo', statusCode: 500,
     message: `uncaughtException: ${err && err.message}`,
   }).catch(() => {}).finally(() => process.exit(1));
+});
+
+// Rota de API desconhecida responde JSON pt-BR (contrato da API), nunca a
+// página HTML de erro do Express nem o index.html do SPA — o painel lê
+// `message` e o operador precisa de erro dizível (§26). GET de navegação
+// fora dos prefixos de API segue para o fallback do SPA abaixo.
+const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dispatch',
+  '/fretes', '/despesas', '/abastecimentos', '/vales', '/dashboard', '/relatorios',
+  '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
+  '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',
+  '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence',
+  '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health'];
+app.use((req, res, next) => {
+  const caminho = req.path || '';
+  const ehApi = PREFIXOS_API.some((p) => caminho === p || caminho.startsWith(`${p}/`));
+  if (ehApi || req.method !== 'GET') {
+    return res.status(404).json({ message: 'Rota não encontrada.' });
+  }
+  return next();
 });
 
 const path = require('path');
