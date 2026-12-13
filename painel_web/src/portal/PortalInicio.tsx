@@ -119,13 +119,19 @@ export default function PortalInicio() {
             { rotulo: 'Em andamento', valor: dados.contadores.em_andamento, href: '#portal-andamento', destaque: false },
             { rotulo: 'Comprovantes', valor: dados.contadores.comprovantes_disponiveis, href: '#portal-comprovantes', destaque: false },
             { rotulo: 'Total de pedidos', valor: dados.contadores.total, href: '/portal/embarcador/pedidos', destaque: false },
-          ].map((c) => (
-            <a key={c.rotulo} href={c.href}
-              className={`rounded-2xl border p-4 ${c.destaque && c.valor > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-white'} ${FOCO_CLARO}`}>
+          ].map((c) => {
+            const conteudo = (<>
               <span className="block text-2xl font-bold tabular-nums text-slate-900">{c.valor}</span>
               <span className="mt-1 block text-xs font-medium text-slate-500">{c.rotulo}</span>
-            </a>
-          ))}
+            </>);
+            const classe = `rounded-2xl border p-4 ${c.destaque && c.valor > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-white'}`;
+            // Contador zerado: a seção de destino nem renderiza; card sem link morto.
+            return c.valor > 0 ? (
+              <a key={c.rotulo} href={c.href} className={`${classe} ${FOCO_CLARO}`}>{conteudo}</a>
+            ) : (
+              <div key={c.rotulo} className={classe}>{conteudo}</div>
+            );
+          })}
         </nav>
       )}
 

@@ -888,7 +888,7 @@ export const Relatorios: React.FC = () => {
               {reportType === 'anual' && (
                 <CampoParametro label="Ano de Referência">
                   <select value={selectedDate.split('-')[0]} onChange={e => setSelectedDate(e.target.value + '-01')} className={classeCampoParametro}>
-                    {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+                    {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </CampoParametro>
               )}
@@ -933,7 +933,7 @@ export const Relatorios: React.FC = () => {
               <h3 className="font-bold text-gray-800">Prévia do Relatório</h3>
               <div className="flex items-center text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-full uppercase">
                 <Calendar size={14} className="mr-1" /> 
-                {reportType === 'mensal' ? format(new Date(selectedDate + '-01T12:00:00'), 'MMMM / yyyy', { locale: ptBR }) :
+                {reportType === 'mensal' ? (/^\d{4}-\d{2}$/.test(selectedDate) ? format(new Date(selectedDate + '-01T12:00:00'), 'MMMM / yyyy', { locale: ptBR }) : 'Selecione o mês') :
                  reportType === 'anual' ? selectedDate.split('-')[0] : 'Período Customizado'}
               </div>
             </div>

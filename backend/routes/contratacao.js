@@ -113,7 +113,7 @@ router.post('/propostas/preview', async (req, res) => {
   const { plano_id, quantidade_contratada } = req.body || {};
   const { plano, error } = await carregarPlanoComercial(supabase, plano_id);
   if (error) return res.status(500).json({ message: 'Erro ao carregar plano.' });
-  if (!plano || plano.ativo !== true) return res.status(404).json({ message: 'Plano nao encontrado.' });
+  if (!plano || plano.ativo !== true) return res.status(404).json({ message: 'Plano não encontrado.' });
 
   const snapshot = montarSnapshotProposta({
     plano,
@@ -121,7 +121,7 @@ router.post('/propostas/preview', async (req, res) => {
     trialDias: plano.dias_trial || 0,
   });
   if (!snapshot.ok) {
-    return res.status(422).json({ message: 'Nao foi possivel montar a proposta.', motivo: snapshot.motivo });
+    return res.status(422).json({ message: 'Não foi possível montar a proposta.', motivo: snapshot.motivo });
   }
   return res.json({ proposta: snapshot.proposta });
 });
@@ -137,7 +137,7 @@ router.get('/verificar/:token', async (req, res) => {
 });
 
 router.get('/minha', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const resultado = await listarContratacaoEmpresa({ supabase, empresaId: req.empresa_id });
     return res.json(resultado);
@@ -192,7 +192,7 @@ router.get('/situacao', verifyToken, verificarEmpresa, permitirAssinaturaCliente
 });
 
 router.post('/iniciar', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await iniciarAquisicaoComercial({
       supabase,
@@ -212,7 +212,7 @@ router.post('/iniciar', verifyToken, verificarEmpresa, permitirAssinaturaCliente
 // cobra, não muda plano. Só admin/owner (permitirAssinaturaCliente). Calcula
 // plano atual × alvo + add-ons (R$149,90) + diferença + recomendação.
 router.post('/plano-preview', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await carregarPreviewUpgrade(supabase, {
       empresaId: req.empresa_id,
@@ -231,7 +231,7 @@ router.post('/plano-preview', verifyToken, verificarEmpresa, permitirAssinaturaC
 // PENDENTE (empresa_funcionalidades) para o super-admin analisar — SEM cobrança,
 // SEM ativar entitlement, SEM tocar Asaas. Idempotente.
 router.post('/solicitar-addons', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await solicitarAddons({
       supabase,
@@ -247,7 +247,7 @@ router.post('/solicitar-addons', verifyToken, verificarEmpresa, permitirAssinatu
 });
 
 router.post('/nao-continuar', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await registrarNaoContinuar({
       supabase,
@@ -262,7 +262,7 @@ router.post('/nao-continuar', verifyToken, verificarEmpresa, permitirAssinaturaC
 });
 
 router.post('/contratos/:id/aceitar', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await aceitarContrato({
       supabase,
@@ -278,7 +278,7 @@ router.post('/contratos/:id/aceitar', verifyToken, verificarEmpresa, permitirAss
 });
 
 router.post('/contratos/:id/cobranca-implantacao', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     let integracoesAsaas = null;
     const cobrancaImplantacao = {
@@ -316,7 +316,7 @@ router.post('/contratos/:id/cobranca-implantacao', verifyToken, verificarEmpresa
 });
 
 router.post('/contratos/:id/assinatura/desafio', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await solicitarDesafioAssinatura({
       supabase,
@@ -336,7 +336,7 @@ router.post('/contratos/:id/assinatura/desafio', verifyToken, verificarEmpresa, 
 });
 
 router.post('/contratos/:id/assinatura/confirmar', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const r = await confirmarAssinatura({
       supabase,
@@ -364,7 +364,7 @@ router.post('/contratos/:id/assinatura/confirmar', verifyToken, verificarEmpresa
 });
 
 router.post('/contratos/:id/upload-assinado', verifyToken, verificarEmpresa, permitirAssinaturaCliente, upload.single('arquivo'), async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   const arquivo = validarPdfAssinado(req.file);
   if (!arquivo.ok) return res.status(arquivo.status).json({ message: arquivo.message });
   try {
@@ -375,7 +375,7 @@ router.post('/contratos/:id/upload-assinado', verifyToken, verificarEmpresa, per
       .maybeSingle();
     if (error) throw error;
     if (!contrato || contrato.empresa_id !== req.empresa_id) {
-      return res.status(404).json({ message: 'Contrato nao encontrado.' });
+      return res.status(404).json({ message: 'Contrato não encontrado.' });
     }
 
     const hash = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
@@ -406,7 +406,7 @@ router.post('/contratos/:id/upload-assinado', verifyToken, verificarEmpresa, per
 });
 
 router.get('/contratos/:id/assinado-url', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const { data: contrato, error } = await supabase
       .from('contratos_comerciais')
@@ -424,7 +424,7 @@ router.get('/contratos/:id/assinado-url', verifyToken, verificarEmpresa, permiti
 });
 
 router.get('/contratos/:id/certificado-url', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
-  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa nao identificada.' });
+  if (!req.empresa_id) return res.status(400).json({ message: 'Empresa não identificada.' });
   try {
     const { data: contrato, error } = await supabase
       .from('contratos_comerciais')

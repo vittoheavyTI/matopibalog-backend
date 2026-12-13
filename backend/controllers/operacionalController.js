@@ -32,10 +32,10 @@ function targetEmpresaId(req) {
 
 function rpcErrorResponse(res, error, fallback) {
   const msg = String(error?.message || error || '');
-  if (msg.includes('not_found')) return res.status(404).json({ message: 'Registro nao encontrado.' });
+  if (msg.includes('not_found')) return res.status(404).json({ message: 'Registro não encontrado.' });
   if (msg.includes('cross_company') || msg.includes('outside') || msg.includes('archived')) return res.status(422).json({ message: msg });
   if (msg.includes('admins_without_operational_membership')) return res.status(409).json({ message: msg });
-  if (msg.includes('cannot_archive_only_default_unit')) return res.status(409).json({ message: 'Nao e possivel arquivar a unica unidade default ativa.' });
+  if (msg.includes('cannot_archive_only_default_unit')) return res.status(409).json({ message: 'Não é possível arquivar a única unidade padrão ativa.' });
   return res.status(500).json({ message: fallback });
 }
 
@@ -84,7 +84,7 @@ async function ensureCanManage(req, empresaId, { requireCompanyAdmin = false } =
   }
   if (isSuper(req)) return { ok: true, scope };
   if (!scope.can_manage_operational_structure) {
-    return { ok: false, status: 403, message: 'Voce nao pode administrar escopos operacionais.' };
+    return { ok: false, status: 403, message: 'Você não pode administrar escopos operacionais.' };
   }
   if (requireCompanyAdmin && !scope.can_enforce_operational_scope && scope.rollout_mode === 'enforced') {
     return { ok: false, status: 403, message: 'Acao restrita ao administrador global da empresa.' };
@@ -208,7 +208,7 @@ exports.getContexto = async (req, res) => {
   try {
     const scope = await resolverEscopoOperacional(req);
     if (scope.mode === 'NO_ACCESS') {
-      return res.status(403).json({ message: 'Escopo operacional nao autorizado.', scope });
+      return res.status(403).json({ message: 'Escopo operacional não autorizado.', scope });
     }
     if (escopoTemSelecaoInvalida(scope)) {
       return res.status(403).json({ message: 'Unidade operacional selecionada fora do seu escopo.', scope });
@@ -271,7 +271,7 @@ exports.atualizarGrupo = async (req, res) => {
   try {
     if (!isSuper(req)) return res.status(403).json({ message: 'Acesso restrito ao super-admin.' });
     const status = sanitizeText(req.body?.status);
-    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
     const data = await callRpc('p1_atualizar_grupo', {
       p_grupo_id: req.params.id,
       p_nome: sanitizeText(req.body?.nome),
@@ -292,7 +292,7 @@ exports.vincularEmpresaGrupo = async (req, res) => {
     const empresaId = sanitizeText(req.body?.empresa_id);
     const status = sanitizeText(req.body?.status) || 'ativo';
     if (!empresaId) return res.status(400).json({ message: 'Informe a empresa.' });
-    if (!['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    if (!['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
     const data = await callRpc('p1_vincular_empresa_grupo', {
       p_grupo_id: req.params.id,
       p_empresa_id: empresaId,
@@ -328,9 +328,9 @@ exports.criarGrupoMembership = async (req, res) => {
   try {
     if (!isSuper(req)) return res.status(403).json({ message: 'Acesso restrito ao super-admin.' });
     const grupo = await fetchGrupo(req.params.id);
-    if (!grupo || grupo.status !== 'ativo') return res.status(404).json({ message: 'Grupo ativo nao encontrado.' });
+    if (!grupo || grupo.status !== 'ativo') return res.status(404).json({ message: 'Grupo ativo não encontrado.' });
     const usuarioId = sanitizeText(req.body?.usuario_id);
-    if (!usuarioId) return res.status(400).json({ message: 'Informe o usuario.' });
+    if (!usuarioId) return res.status(400).json({ message: 'Informe o usuário.' });
     const usuario = await fetchUsuario(usuarioId);
     if (!usuario?.empresa_id) return res.status(422).json({ message: 'Usuario alvo sem empresa vinculada.' });
     if (!(await grupoEmpresaAtivo(grupo.id, usuario.empresa_id))) {
@@ -418,7 +418,7 @@ exports.atualizarUnidade = async (req, res) => {
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     if (!isSuper(req) && !canAccessUnit(check.scope, unidade.id)) return res.status(403).json({ message: 'Unidade fora do seu escopo.' });
     const status = sanitizeText(req.body?.status);
-    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
     const temCamposNovos = ['documento','cnpj','endereco','cep','pais','moeda','responsavel_nome','responsavel_usuario_id']
       .some((k) => req.body?.[k] !== undefined);
     const campos = temCamposNovos ? validarCamposUnidade(req.body || {}) : null;
@@ -454,10 +454,22 @@ exports.listarRegioes = async (req, res) => {
       .eq('empresa_id', empresaId)
       .order('nome', { ascending: true });
     if (error) throw error;
-    return res.json(data || []);
+    // Vínculos atuais: a tela pré-marca os checkboxes; sem isso, abrir e
+    // salvar apagava os vínculos existentes da região.
+    const { data: vinculos, error: vinculosError } = await supabase
+      .from('regiao_operacional_unidades')
+      .select('regiao_id, unidade_operacional_id')
+      .eq('empresa_id', empresaId);
+    if (vinculosError) throw vinculosError;
+    const porRegiao = new Map();
+    (vinculos || []).forEach((v) => {
+      if (!porRegiao.has(v.regiao_id)) porRegiao.set(v.regiao_id, []);
+      porRegiao.get(v.regiao_id).push(v.unidade_operacional_id);
+    });
+    return res.json((data || []).map((r) => ({ ...r, unidades_ids: porRegiao.get(r.id) || [] })));
   } catch (error) {
     console.error('[operacional:listarRegioes]', error?.message || error);
-    return res.status(500).json({ message: 'Erro ao listar regioes.' });
+    return res.status(500).json({ message: 'Erro ao listar regiões.' });
   }
 };
 
@@ -467,7 +479,7 @@ exports.criarRegiao = async (req, res) => {
     const check = await ensureCanManage(req, empresaId);
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const nome = sanitizeText(req.body?.nome);
-    if (!nome) return res.status(400).json({ message: 'Informe o nome da regiao.' });
+    if (!nome) return res.status(400).json({ message: 'Informe o nome da região.' });
     const data = await callRpc('p1_criar_regiao', {
       p_empresa_id: empresaId,
       p_grupo_id: req.body?.grupo_id || null,
@@ -479,18 +491,18 @@ exports.criarRegiao = async (req, res) => {
     return res.status(201).json(data);
   } catch (error) {
     console.error('[operacional:criarRegiao]', error?.message || error);
-    return rpcErrorResponse(res, error, 'Erro ao criar regiao operacional.');
+    return rpcErrorResponse(res, error, 'Erro ao criar região operacional.');
   }
 };
 
 exports.atualizarRegiao = async (req, res) => {
   try {
     const regiao = await fetchRegiao(req.params.id);
-    if (!regiao) return res.status(404).json({ message: 'Regiao nao encontrada.' });
+    if (!regiao) return res.status(404).json({ message: 'Região não encontrada.' });
     const check = await ensureCanManage(req, regiao.empresa_id);
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const status = sanitizeText(req.body?.status);
-    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
     const data = await callRpc('p1_atualizar_regiao', {
       p_regiao_id: regiao.id,
       p_nome: sanitizeText(req.body?.nome),
@@ -502,19 +514,19 @@ exports.atualizarRegiao = async (req, res) => {
     return res.json(data);
   } catch (error) {
     console.error('[operacional:atualizarRegiao]', error?.message || error);
-    return rpcErrorResponse(res, error, 'Erro ao atualizar regiao operacional.');
+    return rpcErrorResponse(res, error, 'Erro ao atualizar região operacional.');
   }
 };
 
 exports.definirUnidadesRegiao = async (req, res) => {
   try {
     const regiao = await fetchRegiao(req.params.id);
-    if (!regiao) return res.status(404).json({ message: 'Regiao nao encontrada.' });
+    if (!regiao) return res.status(404).json({ message: 'Região não encontrada.' });
     const check = await ensureCanManage(req, regiao.empresa_id);
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const ids = Array.isArray(req.body?.unidades) ? req.body.unidades.map(String) : [];
     if (!isSuper(req) && !ids.every((id) => canAccessUnit(check.scope, id))) {
-      return res.status(403).json({ message: 'Uma ou mais unidades estao fora do seu escopo delegavel.' });
+      return res.status(403).json({ message: 'Uma ou mais unidades estão fora do seu escopo delegável.' });
     }
     const data = await callRpc('p1_definir_unidades_regiao', {
       p_regiao_id: regiao.id,
@@ -525,7 +537,7 @@ exports.definirUnidadesRegiao = async (req, res) => {
     return res.json(data);
   } catch (error) {
     console.error('[operacional:definirUnidadesRegiao]', error?.message || error);
-    return rpcErrorResponse(res, error, 'Erro ao atualizar unidades da regiao.');
+    return rpcErrorResponse(res, error, 'Erro ao atualizar unidades da região.');
   }
 };
 
@@ -577,7 +589,7 @@ exports.criarMembership = async (req, res) => {
       regiao_operacional_id: scopeLevel === 'REGIONAL' ? req.body?.regiao_operacional_id || null : null,
     };
     if (scopeLevel === 'LOCAL' && !payload.unidade_operacional_id) return res.status(400).json({ message: 'Informe a unidade do escopo local.' });
-    if (scopeLevel === 'REGIONAL' && !payload.regiao_operacional_id) return res.status(400).json({ message: 'Informe a regiao do escopo regional.' });
+    if (scopeLevel === 'REGIONAL' && !payload.regiao_operacional_id) return res.status(400).json({ message: 'Informe a região do escopo regional.' });
     const check = await validateDelegation(req, empresaId, payload);
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const data = await callRpc('p1_criar_membership', {
@@ -621,7 +633,7 @@ exports.atualizarMembership = async (req, res) => {
       if (!check.ok) return res.status(check.status).json({ message: check.message });
     }
     const status = sanitizeText(req.body?.status);
-    if (status && !['ativo', 'revogado', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    if (status && !['ativo', 'revogado', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
     const data = await callRpc('p1_atualizar_membership', {
       p_membership_id: atual.id,
       p_scope_level: isCorporateMembership ? 'GLOBAL' : scopeLevel,

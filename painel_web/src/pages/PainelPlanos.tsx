@@ -466,7 +466,7 @@ export const PainelPlanos: React.FC = () => {
       <div key={plano.id} className="bg-white rounded-2xl border border-gray-100 p-6 hover:shadow-md transition-all">
         <div className="flex justify-between items-start gap-3 mb-3">
           <h3 className="text-lg font-bold text-gray-800">{plano.nome}</h3>
-          <span className="text-xl font-black text-blue-600 whitespace-nowrap">R$ {Number(plano.preco_mensal || 0).toFixed(2)}</span>
+          <span className="text-xl font-black text-blue-600 whitespace-nowrap">{Number(plano.preco_mensal || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
         </div>
         <p className="text-sm text-gray-500 mb-4">{plano.descricao || 'Sem descrição'}</p>
         <div className="flex flex-wrap gap-2 mb-4 text-xs font-semibold">
@@ -498,9 +498,9 @@ export const PainelPlanos: React.FC = () => {
             : (plano.ativo !== false && plano.requer_negociacao !== true);
           return (
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 mb-4 text-xs">
-              <div className="flex items-center gap-1.5"><span className="text-gray-400">Implantação:</span><span className="font-semibold text-gray-800">{impl <= 0 ? 'Grátis' : `R$ ${impl.toFixed(2)}`}</span></div>
+              <div className="flex items-center gap-1.5"><span className="text-gray-400">Implantação:</span><span className="font-semibold text-gray-800">{impl <= 0 ? 'Grátis' : impl.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span></div>
               <div className="flex items-center gap-1.5"><span className="text-gray-400">Capacidade:</span><span className="font-semibold text-gray-800">{plano.capacidade_inclusa != null ? `${plano.capacidade_inclusa} incl.` : '—'}</span></div>
-              <div className="flex items-center gap-1.5"><span className="text-gray-400">Motorista extra:</span><span className="font-semibold text-gray-800">{plano.preco_motorista_extra != null ? `R$ ${Number(plano.preco_motorista_extra).toFixed(2)}` : '—'}</span></div>
+              <div className="flex items-center gap-1.5"><span className="text-gray-400">Motorista extra:</span><span className="font-semibold text-gray-800">{plano.preco_motorista_extra != null ? Number(plano.preco_motorista_extra).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'}</span></div>
               <div className="flex items-center gap-1.5"><span className="text-gray-400">Self-service:</span><span className="font-semibold text-gray-800">{plano.limite_negociacao != null ? `até ${plano.limite_negociacao}` : '—'}</span></div>
               <div className="col-span-2 mt-0.5">
                 {visivel

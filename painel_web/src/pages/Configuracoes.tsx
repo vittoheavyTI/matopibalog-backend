@@ -115,6 +115,7 @@ export const Configuracoes: React.FC = () => {
   const [loginLogo, setLoginLogo] = useState<string | null>(() => localStorage.getItem(`${PREFIX}login_logo`) || null);
   const [loginBg, setLoginBg] = useState<string | null>(() => localStorage.getItem(`${PREFIX}login_bg`) || null);
   const [showSaved, setShowSaved] = useState(false);
+  const [erroSalvar, setErroSalvar] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState(() => localStorage.getItem(`${PREFIX}login_template`) || 'classico');
   const [footerText, setFooterText] = useState(() => localStorage.getItem(`${PREFIX}login_footer`) || '');
   const [contactPhone, setContactPhone] = useState(() => localStorage.getItem(`${PREFIX}contact_phone`) || '');
@@ -339,20 +340,26 @@ export const Configuracoes: React.FC = () => {
 
   const handleSaveSistema = async () => {
     // PUT /configuracoes exige super-admin no backend; a aba só aparece para super-admin.
-    try { await api.put('/configuracoes', sistema); } catch (err) { console.error('Erro ao salvar Config. Sistema:', err); }
-    setSistemaSalvo(true);
-    setTimeout(() => setSistemaSalvo(false), 3000);
+    try {
+      await api.put('/configuracoes', sistema);
+      setErroSalvar('');
+      setSistemaSalvo(true);
+      setTimeout(() => setSistemaSalvo(false), 3000);
+    } catch (err: any) {
+      setErroSalvar(err?.response?.data?.message || 'Não foi possível salvar. Tente novamente.');
+    }
   };
 
   const handleSaveCompany = async () => {
     if (!podeGerenciarEmpresa) return;
-    localStorage.setItem(`${PREFIX}company`, JSON.stringify(company));
     try {
       await api.put('/configuracoes/empresa', company);
-    } catch (err) {
-      console.error('Erro ao salvar dados da empresa:', err);
+      localStorage.setItem(`${PREFIX}company`, JSON.stringify(company));
+      setErroSalvar('');
+      showSavedFeedback();
+    } catch (err: any) {
+      setErroSalvar(err?.response?.data?.message || 'Não foi possível salvar os dados da empresa. Tente novamente.');
     }
-    showSavedFeedback();
   };
 
   const handleSavePerfil = async () => {
@@ -365,10 +372,11 @@ export const Configuracoes: React.FC = () => {
         bairro: perfil.bairro,
         cidade: perfil.cidade,
       });
+      setErroSalvar('');
       setPerfilSalvo(true);
       setTimeout(() => setPerfilSalvo(false), 3000);
-    } catch (err) {
-      console.error('Erro ao salvar perfil:', err);
+    } catch (err: any) {
+      setErroSalvar(err?.response?.data?.message || 'Não foi possível salvar o perfil. Tente novamente.');
     }
   };
 
@@ -634,6 +642,11 @@ export const Configuracoes: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
+      {erroSalvar && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {erroSalvar}
+        </div>
+      )}
       {/* Inputs de arquivo ocultos */}
       <input ref={logoFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f, 'logo'); e.target.value = ''; }} />
       <input ref={bgFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f, 'bg'); e.target.value = ''; }} />

@@ -124,11 +124,11 @@ exports.marcarLida = async (req, res) => {
       .select('id, lida, read_at')
       .maybeSingle();
     if (error) throw error;
-    if (!data) return res.status(404).json({ message: 'Notificacao nao encontrada.' });
+    if (!data) return res.status(404).json({ message: 'Notificação não encontrada.' });
     return res.status(200).json(data);
   } catch (error) {
     console.error('[notificacoesController.marcarLida] Falha', { erro: error?.message || String(error) });
-    return res.status(500).json({ message: 'Erro ao marcar notificacao.' });
+    return res.status(500).json({ message: 'Erro ao marcar notificação.' });
   }
 };
 

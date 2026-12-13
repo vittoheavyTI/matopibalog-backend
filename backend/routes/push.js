@@ -77,7 +77,7 @@ router.post('/tokens', async (req, res) => {
     return res.status(201).json({ ok: true });
   } catch (error) {
     console.error('[push] Falha ao registrar token:', error?.message || String(error));
-    return res.status(500).json({ message: 'Nao foi possivel registrar o token de notificacao.' });
+    return res.status(500).json({ message: 'Não foi possível registrar o token de notificação.' });
   }
 });
 
@@ -100,7 +100,7 @@ router.delete('/tokens', async (req, res) => {
     return res.json({ ok: true });
   } catch (error) {
     console.error('[push] Falha ao remover token:', error?.message || String(error));
-    return res.status(500).json({ message: 'Nao foi possivel remover o token de notificacao.' });
+    return res.status(500).json({ message: 'Não foi possível remover o token de notificação.' });
   }
 });
 

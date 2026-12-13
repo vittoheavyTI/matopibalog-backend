@@ -522,6 +522,12 @@ function Detalhe() {
         {oportunidade.mensagem && (
           <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{oportunidade.mensagem}</p>
         )}
+        {oportunidade.restricoes && (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Restrições</p>
+            <p className="mt-1 whitespace-pre-line text-sm text-amber-900">{oportunidade.restricoes}</p>
+          </div>
+        )}
       </div>
 
       {!aberta && (
@@ -641,8 +647,17 @@ function Detalhe() {
 function Moldura({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-100 bg-white px-4 py-3">
+      <header className="flex items-center justify-between border-b border-gray-100 bg-white px-4 py-3">
         <p className="text-sm font-bold text-green-800">Matopiba Log · Parceiros</p>
+        {localStorage.getItem(CHAVE_SESSAO) && (
+          <button
+            type="button"
+            onClick={() => { localStorage.removeItem(CHAVE_SESSAO); window.location.assign('/portal/parceiro/entrar'); }}
+            className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+          >
+            Sair
+          </button>
+        )}
       </header>
       <main className="mx-auto w-full max-w-2xl px-4 py-5">{children}</main>
     </div>

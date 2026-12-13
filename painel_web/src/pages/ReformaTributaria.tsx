@@ -41,8 +41,13 @@ const CAMPOS_PARAMETROS: CampoNumero[] = [
 
 const numeroTexto = (v: any) => (v == null ? '' : String(v).replace('.', ','));
 const textoNumero = (v: string) => {
-  const t = v.trim().replace(/\./g, '').replace(',', '.');
-  return t === '' ? null : Number(t);
+  const bruto = v.trim();
+  if (bruto === '') return null;
+  // Com vírgula, ponto é milhar (1.500,25). Sem vírgula, ponto é decimal
+  // (11.3 = 11,3) — antes "11.3" virava 113.
+  const t = bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
 };
 const pctTexto = (v: any) => (v == null ? 'a regulamentar' : `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`);
 const dataTexto = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR');

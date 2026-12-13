@@ -12,6 +12,7 @@ export const RedefinirSenha: React.FC = () => {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [sessionReady, setSessionReady] = useState(false);
+  const [linkInvalido, setLinkInvalido] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -20,6 +21,13 @@ export const RedefinirSenha: React.FC = () => {
     const params = new URLSearchParams(hash.replace('#', ''));
     const type = params.get('type');
     const accessToken = params.get('access_token');
+    const hashError = params.get('error') || params.get('error_code');
+    if (hashError) {
+      setLinkInvalido(true);
+      setError('Link expirado ou inválido. Solicite um novo e-mail de recuperação.');
+      setSessionReady(true);
+      return;
+    }
 
     if (type === 'recovery' && accessToken) {
       supabase.auth.setSession({
@@ -27,6 +35,7 @@ export const RedefinirSenha: React.FC = () => {
         refresh_token: params.get('refresh_token') || '',
       }).then(({ error }) => {
         if (error) {
+          setLinkInvalido(true);
           setError('Link expirado ou inválido. Solicite um novo e-mail de recuperação.');
           setSessionReady(true);
         } else {
@@ -112,7 +121,7 @@ export const RedefinirSenha: React.FC = () => {
           </div>
         )}
         {error && (
-          <div style={{ background: '#fef2f2', color: '#dc2626', padding: '12px', borderRadius: '8px', fontSize: '14px', marginBottom: '16px' }}>
+          <div role="alert" style={{ background: '#fef2f2', color: '#dc2626', padding: '12px', borderRadius: '8px', fontSize: '14px', marginBottom: '16px' }}>
             {error}
           </div>
         )}
@@ -127,7 +136,7 @@ export const RedefinirSenha: React.FC = () => {
           </button>
         )}
 
-        {!message && !error && (
+        {!message && !linkInvalido && (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>

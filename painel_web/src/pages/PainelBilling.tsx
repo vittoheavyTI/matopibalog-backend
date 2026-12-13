@@ -63,7 +63,7 @@ export const PainelBilling: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => { if (empresaId) carregarOverview(empresaId); }, [empresaId, carregarOverview]);
+  useEffect(() => { carregarOverview(empresaId); }, [empresaId, carregarOverview]);
 
   const notificar = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
@@ -129,7 +129,7 @@ export const PainelBilling: React.FC = () => {
         <div className="text-center py-16 text-gray-500"><CreditCard className="mx-auto text-gray-300 mb-2" size={32} />Selecione uma empresa para ver o billing.</div>
       )}
 
-      {!carregando && !erro && overview && (
+      {!carregando && !erro && empresaId && overview && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card label="Situação" valor={overview.situacao_comercial || '—'} icon={ShieldCheck} />
@@ -139,9 +139,9 @@ export const PainelBilling: React.FC = () => {
           </div>
 
           <div className="rounded-2xl border border-gray-100 p-4 text-sm space-y-2">
-            <Linha k="Customer Asaas" v={overview.tem_customer ? overview.asaas_customer : 'não vinculado'} />
+            <Linha k="Cliente Asaas" v={overview.tem_customer ? overview.asaas_customer : 'não vinculado'} />
             <Linha k="Assinatura Asaas" v={overview.tem_assinatura ? overview.asaas_subscription : 'não configurada'} />
-            <Linha k="Billing status" v={overview.billing_status || '—'} />
+            <Linha k="Status da cobrança" v={overview.billing_status || '—'} />
             <Linha k="Última cobrança" v={overview.ultima_cobranca ? `${overview.ultima_cobranca.status} · ${fmtMoeda(overview.ultima_cobranca.valor)}` : '—'} />
             <Linha k="Último webhook" v={overview.ultimo_webhook ? `${overview.ultimo_webhook.tipo} (${overview.ultimo_webhook.status})` : '—'} />
             {jobs && <Linha k="Jobs (outbox)" v={`pendentes ${jobs.pending ?? 0} · processados ${jobs.processed ?? 0} · falhos ${jobs.failed ?? 0} · dead ${jobs.dead ?? 0}`} />}
