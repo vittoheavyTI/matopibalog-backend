@@ -20,7 +20,10 @@ const registerSchema = z.object({
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres.').max(100),
   email: z.string().email('E-mail inválido.'),
   senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
-  tipo: z.enum(['motorista', 'proprietario', 'admin']).optional(),
+  // O register público SEMPRE cria motorista (convite) ou autônomo (sem
+  // convite); 'proprietario'/'admin' eram aceitos e silenciosamente
+  // ignorados. Agora são rejeitados na validação em vez de fingir efeito.
+  tipo: z.enum(['motorista']).optional(),
   codigo_convite: z.string().max(20).optional(),
   plano_id: planoIdSchema.optional(),
   cpf: z.string().max(20).optional(),
@@ -37,8 +40,14 @@ const registerSchema = z.object({
   }).optional(),
 });
 
+// Normaliza (trim + caixa baixa) ANTES de validar: ' User@X.com ' e
+// 'user@x.com' são a mesma conta para envio e para a chave do rate limit.
+const emailNormalizadoSchema = z.string()
+  .transform((v) => v.trim().toLowerCase())
+  .pipe(z.string().email('E-mail inválido.'));
+
 const esqueceuSenhaSchema = z.object({
-  email: z.string().email('E-mail inválido.'),
+  email: emailNormalizadoSchema,
 });
 
 const resetSenhaSchema = z.object({
