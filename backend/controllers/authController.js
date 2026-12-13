@@ -10,6 +10,7 @@ const { gerarSenhaTemporaria } = require('../utils/senhaTemporaria');
 const { getAuthRuntime } = require('../services/auth/authRuntime');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { montarServerTime } = require('../services/serverTimeService');
+const { cpfValido } = require('../utils/documento');
 
 const REFRESH_COOKIE = 'refresh_token';
 const CLIENT_TYPES = new Set(['web', 'android', 'ios', 'api']);
@@ -197,8 +198,8 @@ exports.register = async (req, res) => {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
     const cpfMotoristaInformado = apenasDigitos(cpf);
-    if (cpfMotoristaInformado && cpfMotoristaInformado.length !== 11) {
-      return res.status(400).json({ message: 'Informe um CPF válido com 11 dígitos ou deixe o campo em branco.' });
+    if (cpfMotoristaInformado && !cpfValido(cpfMotoristaInformado)) {
+      return res.status(400).json({ message: 'Informe um CPF válido ou deixe o campo em branco.' });
     }
     let cpfMotorista = cpfMotoristaInformado || null;
 

@@ -1,5 +1,6 @@
 const supabase = require('../config/supabase');
 const { conflitoUnico } = require('../utils/pgError');
+const { documentoValido, apenasDigitos } = require('../utils/documento');
 
 // Gera código de convite no formato MATO-XXXXXX
 function gerarCodigoConvite() {
@@ -71,6 +72,14 @@ async function criarEmpresaCompleta(opts) {
 
   if (!nome || !nome.trim()) {
     return { empresa: null, error: 'Nome da empresa é obrigatório.' };
+  }
+
+  // Documento informado precisa passar no dígito verificador (CPF/CNPJ):
+  // documento inválido não cria conta para quebrar depois no billing.
+  // Ausência continua permitida aqui (super-admin pode completar depois);
+  // os fluxos públicos exigem o documento antes de chegar neste ponto.
+  if (cnpj && apenasDigitos(cnpj) && !documentoValido(cnpj)) {
+    return { empresa: null, error: 'Documento (CPF/CNPJ) inválido. Confira os dígitos e tente novamente.', status: 400 };
   }
 
   // 1. Resolver plano. empresas.plano_id é NOT NULL em produção: nascer sem
