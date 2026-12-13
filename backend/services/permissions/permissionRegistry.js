@@ -100,7 +100,7 @@ const PERMISSIONS = Object.freeze([
   { key: 'finance.saas.view', category: CATEGORIES.finance_saas, label: 'Ver faturas SaaS da empresa', scoped: false },
 
   // ── FINANCE TRIBUTÁRIO (reforma tributária: perfil, parâmetros, simulador) ─
-  { key: 'finance.tax.view', category: CATEGORIES.finance_operational, label: 'Ver preparo da reforma tributária', scoped: false },
+  { key: 'finance.tax.view', category: CATEGORIES.finance_operational, label: 'Ver tributação da empresa', scoped: false },
   { key: 'finance.tax.manage', category: CATEGORIES.finance_operational, label: 'Gerenciar perfil e parâmetros tributários', scoped: false },
 
   // ── REPORTS ────────────────────────────────────────────────────────────────

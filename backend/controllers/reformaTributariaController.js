@@ -66,7 +66,7 @@ const salvar = async (req, res) => {
     notificacaoService.criarParaEmpresa(req.empresa_id, {
       tipo: 'reforma_tributaria_configuracao',
       titulo: 'Configuração fiscal da reforma tributária atualizada',
-      mensagem: 'O perfil fiscal e/ou os parâmetros tributários da empresa foram alterados. Confira a página Reforma Tributária no Financeiro.',
+      mensagem: 'O perfil fiscal e/ou os parâmetros tributários da empresa foram alterados. Confira a página Tributação no Financeiro.',
       entidade_tipo: 'empresa_configuracao_fiscal',
       entidade_id: req.empresa_id,
       dedupe_key: `reforma_tributaria_configuracao:${req.empresa_id}:${Date.now()}`,

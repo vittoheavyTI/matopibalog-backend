@@ -57,7 +57,7 @@ vi.mock('../hooks/usePermissions', () => ({
 describe('ReformaTributaria', () => {
   it('mostra fase, perfil, calendário e simula impacto rotulado como estimativa', async () => {
     render(<MemoryRouter><ReformaTributaria /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Reforma Tributária' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Tributação' })).toBeTruthy();
     expect(screen.getByText(/2026 — ano de teste/)).toBeTruthy();
     expect(screen.getAllByText(/CBS plena entra; PIS\/Pasep e Cofins extintos/).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Regime tributário')).toBeTruthy();
