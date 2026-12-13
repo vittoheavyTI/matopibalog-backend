@@ -1,6 +1,7 @@
 # Matopiba Log — Estrutura do sistema atualizada
 
-> Atualizado em 2026-12-12, no fechamento da macrofrente Reforma Tributária (preparo jan/2027).
+> Atualizado em 2026-12-13 (auditoria Frente D): Estrutura Operacional etapa 4,
+> Observabilidade Fase 1, rota OSM/Mesa persistida e Tributação renomeada.
 > Este é o documento de estrutura vigente para guardar na pasta do sistema.
 > Ele resume o que existe e o que ainda falta; não substitui o código,
 > as migrations nem os documentos históricos de cada frente.
@@ -46,10 +47,13 @@ Autorização efetiva em todo o sistema:
 **entitlement do plano AND permissão do perfil AND escopo operacional**,
 sempre com isolamento por empresa (tenant) validado no backend.
 
-Infraestrutura: VPS somente quando o sistema começar a gerar receita.
-Backup PostgreSQL organizado (preferencialmente em Drive), com restauração
-testada, está no backlog (`docs/INFRA_VPS_BACKLOG.md`) porque o plano
-gratuito do Supabase não oferece backup utilizável.
+Infraestrutura: VPS somente quando o sistema começar a gerar receita
+(`docs/INFRA_VPS_BACKUP_BACKLOG.md`). Backup PostgreSQL automatizado para o
+Drive (criptografado, upload+checksum confirmados em 2026-12-12,
+`infra/backup/`); o plano gratuito do Supabase não oferece backup
+utilizável. Restore do estado atual, backup dos buckets de Storage e
+export das env vars para o cofre seguem pendentes — sem restore testado,
+backup é hipótese, não garantia.
 
 ## 3. Domínios entregues (resumo)
 
@@ -64,8 +68,10 @@ gratuito do Supabase não oferece backup utilizável.
 - **Campanhas e despacho:** plano aprovado, materialização idempotente de
   fretes, progresso/elegibilidade, dispatch com oferta/aceite atômico,
   orquestrador guiado e replanejamento do residual.
-- **Rota inteligente:** estimativa por provider abstraído (desligado por
-  padrão em produção; sem provedor real ativado).
+- **Rota inteligente / Mesa de Frete:** estimativa automática gratuita
+  OSM + pedágio manual combinável (PR #586), persistida no frete
+  (PR #588, migration 103 — confirmar aplicação); provedor pago de
+  mapas/tráfego continua gate de gasto, não ativado.
 - **Portal do embarcador e rede privada de parceiros:** fundações técnicas
   em produção, comercialmente inertes até uso real; sem preço/adjudicação
   de parceiros (gate de produto pendente).
@@ -138,14 +144,14 @@ Fora do fechamento (planejamento, não pendência desta macrofrente):
 - **Prazos (SLA) editáveis por empresa e tipo de pendência** na própria
   Central, só com a permissão `pendencias.sla.manage` (Administrador e
   Gerente de Frota no baseline), com padrões iguais aos prazos anteriores,
-  validação de faixas e auditoria antes/depois. Código e migration 091
-  neste PR; **aplicação da 091 em produção e validação visual pendentes**
-  antes de declarar a configuração pronta em produção.
-  Ver `docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`.
+  validação de faixas e auditoria antes/depois; migration 091 aplicada em
+  produção em 2026-12-11. A Central ainda deriva pendências **só da
+  Frota**; expansão multi-domínio é a próxima fatia
+  (`docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`).
 
 ## 6. Reforma Tributária — preparo para jan/2027 (2026-12-12)
 
-Página Financeiro → Reforma Tributária (`/financeiro/reforma-tributaria`):
+Página Financeiro → Tributação (`/financeiro/reforma-tributaria`, renomeada no PR #590):
 perfil fiscal da empresa (regime, CNAE, UF/município, documentos que
 emite), parâmetros tributários editáveis por vigência (referência CBS
 2027 do TCU, IBS 2029+, carga atual, créditos, split payment), simulador
@@ -158,14 +164,28 @@ administradores; migration 096 aditiva com fallback pré-migration
 (leitura/simulador funcionam, escrita 503). Detalhes, cronograma, lacunas
 e fontes: `docs/REFORMA_TRIBUTARIA_2027.md`.
 
+## 6b. Estrutura Operacional e Observabilidade (2026-12-13)
+
+- **Estrutura Operacional (etapa 4)**: filial com CNPJ validado, endereço/
+  CEP nativo/responsável, centro de custo ligável a unidade ou empresa e
+  setup guiado (PR #577, migration 101, validada em produção). Enforcement
+  de escopo e páginas dos gerentes por escopo seguem com piloto
+  multi-filial.
+- **Observabilidade Fase 1 (Ver)**: incidentes 5xx/exceção/lentidão em
+  `system_incidents` (migration 102), painel Saúde da Operação exclusivo
+  do super-admin com detalhe/agrupamento por fingerprint e
+  resolver/reabrir auditado (PRs #580/#584/#589). Alerta por e-mail é
+  fail-closed e depende de configuração no Railway; backup ainda sem
+  sinal automático no painel. Fases 2–4 em `docs/OBSERVABILIDADE_FASE1.md`.
+
 ## 7. Planejamento restante (só o que falta)
 
 O mapa único de frentes — ordem de macrofrentes, dependências, gates,
 critérios de pronto e estado produção x planejado — vive em
-`docs/PLANEJAMENTO_COMPLETO.md` (atualizado em 2026-12-12). Resumo da
-fila: fechar o aberto (migration 096/validação do tributário, 093/094,
-restore do backup) → páginas por perfil etapas 4–7 → fluxo de frete
-ponta a ponta (Rota Inteligente na criação, portal Embarcador) →
+`docs/PLANEJAMENTO_COMPLETO.md` (atualizado em 2026-12-13). Resumo da
+fila: fechar o aberto (validação visual, migration 103, restore do
+backup, alerta de observabilidade) → páginas por perfil etapas 5–7 →
+fluxo de frete ponta a ponta (portal Embarcador) →
 Estrutura Operacional/filiais → rede de parceiras/transbordo → fiscal
 CT-e/MDF-e/CIOT após homologação → documentos de motoristas e alertas →
 importação/OCR/IA → aparelho físico e limpeza de tenants de teste.

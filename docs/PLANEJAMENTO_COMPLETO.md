@@ -1,6 +1,11 @@
 # Planejamento completo — Matopiba Log (doc vivo)
 
-> Atualizado em 2026-12-12, junto do preparo da Reforma Tributária.
+> Atualizado em 2026-12-13 (auditoria Frente D: estado real x doc obsoleta).
+> Entregas de 13/12 incorporadas: Estrutura Operacional etapa 4 (PR #577,
+> migration 101), Observabilidade Fase 1 (PRs #580/#584/#589, migration 102),
+> rota OSM gratuita + pedágio manual (PR #586), estimativa da Mesa persistida
+> no frete (PR #588, migration 103 — confirmar aplicação), Tributação
+> renomeada (PR #590), Saúde/Edição da Interface só super-admin (#589/#592).
 > Este é o **mapa único de frentes**: ordem de macrofrentes, dependências,
 > gates e critérios de pronto. O detalhe de cada frente continua no seu
 > documento próprio (linkado) — aqui não se duplica conteúdo, só estado e
@@ -50,26 +55,32 @@ produção validada — lição dos falsos positivos já registrados.
 
 | Área | Em produção (verificado no repo) | Planejado / pendente |
 |---|---|---|
-| Operação | Fretes/viagens, Torre de Controle, Frota, Motoristas, Campanhas, Central de Pendências + SLA configurável, Mesa de Frete (estimativa + lançamento p/ aprovação) | Rota Inteligente completa na criação, fracionamento/multi-coleta, oferta estilo Uber fechada |
-| Perfis | Administrador, Gestor, Operador, Gerente de Frota, Financeiro, Motorista, Comercial; Filial/Regional/Nacional e Embarcador habilitados na UI (etapas 1–3) | Páginas por escopo dos gerentes, auditoria final páginas × perfis (etapas 4–7) |
+| Operação | Fretes/viagens, Torre de Controle, Frota, Motoristas, Campanhas, Central de Pendências (só Frota) + SLA configurável, Mesa de Frete com estimativa OSM gratuita/pedágio manual persistida no frete | Central multi-domínio, alertas de vencimento, fracionamento/multi-coleta, oferta estilo Uber fechada no frete avulso |
+| Perfis | Administrador, Gestor, Operador, Gerente de Frota, Financeiro, Motorista, Comercial; Filial/Regional/Nacional e Embarcador habilitados na UI (etapas 1–4) | Enforcement de escopo + páginas dos gerentes por escopo, parceira (5), fiscal (6), auditoria final páginas × perfis (7) |
 | Portais | Embarcador (solicitação/documentos), Parceiro (fundação gated), app do motorista | Fluxo solicitação→frete fechado, disponibilidade/agendamento e overflow da rede |
 | Financeiro | Assinaturas, Faturas, Inadimplência, Rentabilidade, Acerto, Minhas Faturas, Reforma Tributária (preparo) | Asaas em produção (gate), apuração fiscal/escrituração |
 | Fiscal | Destaque CBS/IBS **preparado** (sem emissão) | CT-e/MDF-e/NF-e/CIOT no fluxo via ERP/provedor, após homologação |
-| Plataforma | Dashboard editável (pessoal + modelo da empresa), interface editável, auditoria global, notificações, backup no Drive com upload+checksum | Restore testado, validação em aparelho físico, limpeza de tenants de teste |
+| Plataforma | Dashboard editável (pessoal + modelo da empresa), interface editável (edição só super-admin), auditoria global, notificações, backup no Drive com upload+checksum, Saúde da Operação (incidentes 5xx/lentidão, só super-admin) | Restore do backup atual testado, sinal automático do backup na Saúde, alerta por e-mail configurado no Railway, aparelho físico, limpeza de tenants de teste |
 
 ## 3. Fila de macrofrentes (ordem, dependências e gates)
 
 ### Frente 0 — Fechar o que está aberto (imediato)
 
-- **Tributário 2027 (esta entrega)**: página, parâmetros, simulador,
-  calendário e destaque preparado. Falta: aplicar a **migration 096** em
-  produção (gate: SQL Editor do Supabase, com backup confirmado),
-  validação visual logada e conferência do perfil/parâmetros com o
-  contador de cada empresa. Atualizar a referência CBS quando o Senado
-  publicar a resolução. Detalhe: `docs/REFORMA_TRIBUTARIA_2027.md`.
-- **Migrations 093/094** (Gestor e Comercial): confirmar aplicação em
-  produção e presença dos perfis nas empresas; validação visual das
-  etapas 1–3 de páginas por perfil.
+- **Tributário 2027**: página (renomeada **Tributação**, PR #590),
+  parâmetros, simulador, calendário e destaque preparado. A aplicação
+  divergente da 096 foi reparada pela **099** (PR #574; 097/099 aplicadas
+  em produção em 2026-12-13). Falta: validação visual logada e conferência
+  do perfil/parâmetros com o contador de cada empresa; atualizar a
+  referência CBS quando o Senado publicar a resolução.
+  Detalhe: `docs/REFORMA_TRIBUTARIA_2027.md`.
+- **Migrations 093/094** (Gestor e Comercial): aplicadas; Gestor/Comercial
+  presentes nas 43 empresas sem sobrescrever edições. O PR #572 (migration
+  098, baseline do Gestor) ficou **obsoleto** — a 099 já recria os ensures
+  com baseline completo e backfill; fechar #572 sem merge para não criar
+  migration fora de ordem. Falta: validação visual logada das etapas 1–4.
+- **Migration 103** (estimativa de rota no frete, PR #588): confirmar
+  aplicação em produção; o backend tolera a coluna ausente, então merge
+  não prova persistência.
 - **Backup — teste de restore**: upload+checksum no Drive confirmados;
   falta restaurar em ambiente descartável e registrar evidência
   (`docs/runbook_backup_restore.md`). Sem restore testado, backup é
@@ -81,14 +92,17 @@ produção validada — lição dos falsos positivos já registrados.
 
 Detalhe: `docs/MACROFRENTE_PAGINAS_POR_PERFIL.md`.
 
-4. **Estrutura Operacional completa** (ver Frente 3) e páginas dos
-   gerentes por escopo (Filial/Regional/Nacional).
+4. ✅ **Estrutura Operacional** entregue e validada em produção
+   (2026-12-13, PR #577 + #581/#582, migration 101): filial com CNPJ,
+   centro de custo, setup guiado, CEP nativo. Restam enforcement de
+   escopo e páginas dos gerentes por escopo (Filial/Regional/Nacional),
+   com piloto multi-filial.
 5. **Portal da Parceira**: disponibilidade/agendamento + overflow (Frente 4).
 6. **Fiscal no fluxo** após homologação (Frente 5).
 7. **Auditoria final páginas × perfis**: remover/fundir página sem dono;
    migrar cards próprios restantes (Frota, Relatórios, Minhas Faturas,
    Billing/Planos/Promoções/Funcionalidades, portal) para o `ResumoCard`.
-- Dependências: Frente 0 fechada. Gate: decisão de Jordão ao remover
+- Dependências: validação visual da Frente 0. Gate: decisão de Jordão ao remover
   página/fluxo em uso.
 
 ### Frente 2 — Fluxo de frete ponta a ponta
@@ -182,9 +196,19 @@ Detalhe: `docs/PLANEJAMENTO_IMPORTACAO_OCR_IA.md` e
 
 ### Frente 8 — Central, auditoria e notificações (evolução contínua)
 
-- Central de Pendências já em produção com SLA configurável; evoluir
-  contadores do Dashboard, SLA por tipo e resolução/agendamento em um
-  clique, sempre com auditoria e notificação a quem age.
+- Central de Pendências já em produção com SLA configurável, mas ainda
+  **só com derivadores da Frota** (`GET /fleet/pendencias`). Próxima
+  fatia segura, sem gate externo: registrar derivadores de documentos de
+  motoristas, fretes parados e aprovações na mesma forma genérica
+  (`pending_task_states/events`), card global somando só o que o usuário
+  pode ver/resolver, notificação agrupada ao atribuir/vencer SLA e
+  relatório de SLA a partir de `pending_task_events`. Sempre com
+  auditoria e notificação a quem age, exceto o ator.
+- **Observabilidade**: Fase 1 (Ver) entregue; faltam configurar o alerta
+  por e-mail no Railway (gate de segredo/configuração, sem gasto) e o
+  sinal automático de sucesso/falha do backup no painel Saúde (hoje
+  rotulado desconhecido). Fases 2–4 (travar/autocorreção/escala) só com
+  aprovação por fatia — autocorreção nunca fora da allowlist auditada.
 - Auditoria global de operadores e trilha por entidade como padrão de
   toda frente nova (critério de pronto §1), não como frente separada.
 - Dependência: nenhuma; entra como requisito transversal das demais.

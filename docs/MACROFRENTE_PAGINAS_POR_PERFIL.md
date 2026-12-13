@@ -96,5 +96,26 @@ Faturas, Billing/Planos/Promoções/Funcionalidades e portal do embarcador.
   exibir o perfil Comercial.
 - Etapa 3 (início): Portal do Embarcador ganhou cards de resumo clicáveis
   (atenção/andamento/comprovantes/total) no padrão de métricas.
-- Pendente: aplicar migrations 093/094, validação visual logada, fluxo
-  solicitação→frete fechado, etapas 4–7.
+- Pendente à época: aplicar migrations 093/094, validação visual logada,
+  fluxo solicitação→frete fechado, etapas 4–7.
+
+## Execução 2026-12-13 (auditoria Frente D)
+- Migrations 093/094 aplicadas (Gestor/Comercial nas 43 empresas); reparo
+  097/099 aplicado. PR #572 (migration 098) obsoleto pela 099 — fechar sem
+  merge.
+- Etapa 4 entregue e validada (PR #577, migration 101; CEP nativo #582).
+  Restam enforcement de escopo e páginas dos gerentes por escopo.
+- Etapa 5 (parceira): fundação existe — portal com oportunidades e
+  resposta de disponibilidade, compartilhamento de lacuna de campanha —
+  mas **não** há página de disponibilidade/agendamento de capacidade nem
+  oferta de overflow a partir do excedente do frete. Gates: monetização/
+  adjudicação (decisão de Jordão) e LGPD dos documentos da parceira.
+- Etapa 6 (fiscal): nada emite; ERP Hub só `disabled`/`fake`, sem
+  provedor real. Gates duros: homologação, certificado/credenciais no
+  cofre, contador e gasto do provedor.
+- Etapa 7: `ResumoCard` confirmado em Fretes, Torre, Usuários,
+  Rentabilidade, Contratos, Visão Geral, Financeiro (via
+  `FinanceiroMetricas`) e Dashboard (pendências). Restam cards próprios
+  em Frota, Relatórios, Minhas Faturas, Billing/Planos/Promoções/
+  Funcionalidades e portal do embarcador; remover/fundir página sem dono
+  exige decisão de Jordão.
