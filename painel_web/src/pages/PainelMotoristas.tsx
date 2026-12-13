@@ -9,10 +9,16 @@ export const PainelMotoristas: React.FC = () => {
   const [vinculoFiltro, setVinculoFiltro] = useState('todos');
   const [statusFiltro, setStatusFiltro] = useState('todos');
   const [freteFiltro, setFreteFiltro] = useState('todos');
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  const [acaoEmCurso, setAcaoEmCurso] = useState<string | null>(null);
 
   useEffect(() => { carregar(); }, []);
 
   async function carregar() {
+    setCarregando(true);
+    setErro(null);
+    try {
     const [response, emFreteResponse] = await Promise.all([
       api.get('/painel-admin/motoristas'),
       api.get('/admin/motoristas/em-viagem'),
@@ -28,15 +34,30 @@ export const PainelMotoristas: React.FC = () => {
         temFreteAtivo: idsEmFrete.has(m.id),
       };
     }));
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar os motoristas. Tente novamente.');
+    } finally {
+      setCarregando(false);
+    }
   }
 
-  async function aprovar(id: string) {
-    try { await api.patch('/painel-admin/motoristas/' + id + '/aprovar'); carregar(); } catch {}
+  async function transicionar(id: string, acao: 'aprovar' | 'reprovar') {
+    if (acaoEmCurso) return;
+    setAcaoEmCurso(id + acao);
+    setErro(null);
+    try {
+      await api.patch('/painel-admin/motoristas/' + id + '/' + acao);
+      await carregar();
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || `Não foi possível ${acao} o motorista. Tente novamente.`);
+      await carregar();
+    } finally {
+      setAcaoEmCurso(null);
+    }
   }
 
-  async function reprovar(id: string) {
-    try { await api.patch('/painel-admin/motoristas/' + id + '/reprovar'); carregar(); } catch {}
-  }
+  const aprovar = (id: string) => transicionar(id, 'aprovar');
+  const reprovar = (id: string) => transicionar(id, 'reprovar');
 
   async function resetSenha(id: string, nome: string) {
     const nova = prompt(`Nova senha para ${nome} (mín. 6 caracteres):`);
@@ -75,7 +96,7 @@ export const PainelMotoristas: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-md"><p className="text-2xl font-black text-gray-800">{motoristas.length}</p><p className="text-sm text-gray-500">Total</p></div>
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-md"><p className="text-2xl font-black text-gray-800">{filtered.length}</p><p className="text-sm text-gray-500">Total (filtros atuais)</p></div>
         <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-md"><p className="text-2xl font-black text-green-600">{aprovados.length}</p><p className="text-sm text-gray-500">Aprovados</p></div>
         <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-md"><p className="text-2xl font-black text-amber-500">{pendentes.length}</p><p className="text-sm text-gray-500">Pendentes</p></div>
       </div>
@@ -108,6 +129,14 @@ export const PainelMotoristas: React.FC = () => {
         </select>
       </div>
 
+      {erro && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+          <span>{erro}</span>
+          <button onClick={carregar} className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
+      {carregando && <p className="rounded-xl border border-gray-100 bg-white p-4 text-sm text-gray-500">Carregando motoristas…</p>}
+
       <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
         <table className="w-full text-left">
           <thead><tr className="bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider"><th className="px-4 py-2.5 border-b">Motorista</th><th className="px-4 py-2.5 border-b">E-mail</th><th className="px-4 py-2.5 border-b">Empresa/conta</th><th className="px-4 py-2.5 border-b">Status</th><th className="px-4 py-2.5 border-b text-center">Ações</th></tr></thead>
@@ -129,8 +158,8 @@ export const PainelMotoristas: React.FC = () => {
                 <td className="px-4 py-2.5 text-center">
                   <div className="flex items-center justify-center gap-1 flex-wrap">
                     {m.status === 'pendente' && <>
-                      <button onClick={() => aprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 flex items-center"><CheckCircle size={14} className="mr-1" />Aprovar</button>
-                      <button onClick={() => reprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 flex items-center"><XCircle size={14} className="mr-1" />Reprovar</button>
+                      <button disabled={acaoEmCurso !== null} onClick={() => aprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 flex items-center"><CheckCircle size={14} className="mr-1" />Aprovar</button>
+                      <button disabled={acaoEmCurso !== null} onClick={() => reprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 flex items-center"><XCircle size={14} className="mr-1" />Reprovar</button>
                     </>}
                     <button onClick={() => resetSenha(m.id, m.usuarios?.nome || m.nome)} title="Resetar senha" aria-label="Resetar senha do motorista" className="px-3 py-1.5 text-xs font-bold bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center"><KeyRound size={14} className="mr-1" />Resetar senha</button>
                   </div>

@@ -7,7 +7,6 @@ const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { criarEmpresaCompleta } = require('../services/empresaService');
 const { plano_idValido, normalizarPlanoId } = require('../utils/plano');
 const { conflitoUnico } = require('../utils/pgError');
-const { documentoValido, apenasDigitos } = require('../utils/documento');
 const { montarPatchArquivamento, excluirPlano } = require('../services/planoAdminService');
 const { aplicarFiltroArquivamento, montarPatchArquivamentoEmpresa } = require('../services/empresaArquivamentoService');
 const {
@@ -589,11 +588,6 @@ router.post('/empresas', async (req, res) => {
       plano_id: planoIdValidado,
       planoAlias: req.body.plano,
       tipo: req.body.tipo || 'transportadora',
-      // Fluxo v2 também na criação pelo super-admin: a conta nasce SEM
-      // administrador e o trial NÃO pode correr antes de existir admin que
-      // confirme e-mail/login e aceite os termos (marco canônico do trial).
-      // Antes nascia legada com trial correndo desde a criação.
-      commercialFlowV2: true,
     });
     if (error || !empresa) {
       // Status vindo do serviço tem precedência (409 = documento duplicado).
@@ -611,13 +605,7 @@ router.post('/empresas', async (req, res) => {
 router.put('/empresas/:id', async (req, res) => {
   const upd = {};
   if (req.body.nome !== undefined) upd.nome = req.body.nome;
-  if (req.body.cnpj !== undefined) {
-    // Troca de documento também passa pelo dígito verificador (vazio limpa).
-    if (req.body.cnpj && apenasDigitos(req.body.cnpj) && !documentoValido(req.body.cnpj)) {
-      return res.status(400).json({ message: 'Documento (CPF/CNPJ) inválido. Confira os dígitos e tente novamente.' });
-    }
-    upd.cnpj = req.body.cnpj;
-  }
+  if (req.body.cnpj !== undefined) upd.cnpj = req.body.cnpj;
   if (req.body.email !== undefined) upd.email_contato = req.body.email;
   if (req.body.telefone !== undefined) upd.telefone_contato = req.body.telefone;
   if (req.body.plano_id !== undefined) {
@@ -1167,17 +1155,48 @@ router.get('/motoristas', async (req, res) => {
   res.json(data || []);
 });
 
-router.patch('/motoristas/:id/aprovar', async (req, res) => {
-  const { error } = await supabase.from('motoristas').update({ status_cadastro: 'aprovado' }).eq('id', req.params.id);
-  if (error) return res.status(500).json({ message: 'Erro ao aprovar.' });
-  res.json({ message: 'Motorista aprovado.' });
-});
+// Aprovar/reprovar cadastro: transição atômica só a partir de 'pendente'
+// (CAS no WHERE). Antes, update cego devolvia sucesso para id inexistente e
+// permitia reprovar motorista já aprovado/bloqueado por chamada direta.
+// Repetição no mesmo estado final é idempotente (duplo clique seguro);
+// estado final diferente é 409. Motorista é notificado (§14), sem notificar
+// o autor; auditoria global §12 já cobre a escrita.
+async function transicionarCadastroMotorista(req, res, destino) {
+  const rotulo = destino === 'aprovado' ? 'aprovado' : 'reprovado';
+  const { data, error } = await supabase.from('motoristas')
+    .update({ status_cadastro: destino })
+    .eq('id', req.params.id)
+    .eq('status_cadastro', 'pendente')
+    .select('id, empresa_id, status_cadastro');
+  if (error) return res.status(500).json({ message: `Erro ao ${destino === 'aprovado' ? 'aprovar' : 'reprovar'}.` });
+  if (!data || data.length === 0) {
+    const { data: atual } = await supabase.from('motoristas')
+      .select('id, status_cadastro').eq('id', req.params.id).maybeSingle();
+    if (!atual) return res.status(404).json({ message: 'Motorista não encontrado.' });
+    if (atual.status_cadastro === destino) {
+      return res.json({ message: `Motorista já estava ${rotulo}.`, idempotent: true });
+    }
+    return res.status(409).json({ message: `Cadastro já resolvido como ${atual.status_cadastro}; atualize a lista.` });
+  }
+  if (req.user.uid !== req.params.id) {
+    const { criarParaUsuario } = require('../services/notificacaoService');
+    criarParaUsuario(req.params.id, {
+      empresa_id: data[0].empresa_id,
+      tipo: `cadastro_${rotulo}`,
+      titulo: destino === 'aprovado' ? 'Cadastro aprovado' : 'Cadastro reprovado',
+      mensagem: destino === 'aprovado'
+        ? 'Seu cadastro de motorista foi aprovado. Você já pode operar.'
+        : 'Seu cadastro de motorista foi reprovado. Fale com a administração.',
+      entidade_tipo: 'motorista',
+      entidade_id: req.params.id,
+      dedupe_key: `cadastro-${destino}-${req.params.id}`,
+    }).catch(() => {});
+  }
+  return res.json({ message: `Motorista ${rotulo}.` });
+}
 
-router.patch('/motoristas/:id/reprovar', async (req, res) => {
-  const { error } = await supabase.from('motoristas').update({ status_cadastro: 'reprovado' }).eq('id', req.params.id);
-  if (error) return res.status(500).json({ message: 'Erro ao reprovar.' });
-  res.json({ message: 'Motorista reprovado.' });
-});
+router.patch('/motoristas/:id/aprovar', (req, res) => transicionarCadastroMotorista(req, res, 'aprovado'));
+router.patch('/motoristas/:id/reprovar', (req, res) => transicionarCadastroMotorista(req, res, 'reprovado'));
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MEGA-FRENTE Billing Comercial Avançado — endpoints (FASE 3 + FASE 5)

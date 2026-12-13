@@ -15,9 +15,11 @@ export const PainelVisaoGeral: React.FC = () => {
     { label: 'Empresas em Trial', value: '0', change: 'Carregando...', icon: DollarSign, color: 'bg-amber-50 text-amber-600' },
   ]);
   const [empresas, setEmpresas] = useState<any[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function load() {
+  const carregar = async () => {
+    setErro(null);
+    try {
       const [dashboardRes, empresasRes] = await Promise.all([
         api.get('/painel-admin/dashboard'),
         api.get('/painel-admin/empresas'),
@@ -33,9 +35,12 @@ export const PainelVisaoGeral: React.FC = () => {
         { label: 'Fretes Ativos', value: String(totalFretes || 0), change: 'Em andamento', icon: Truck, color: 'bg-purple-50 text-purple-600' },
         { label: 'Empresas em Trial', value: String(trial), change: 'Período de teste', icon: DollarSign, color: 'bg-amber-50 text-amber-600' },
       ]);
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar a visão geral. Os números abaixo podem estar desatualizados.');
     }
-    load();
-  }, []);
+  };
+
+  useEffect(() => { carregar(); }, []);
 
   const empresasTrial = empresas.filter(e => e.status === 'trial');
   // E1.3 · F-04 (D-035): inadimplência SaaS migrada do dashboard operacional para a
@@ -52,6 +57,12 @@ export const PainelVisaoGeral: React.FC = () => {
         </div>
       </div>
 
+      {erro && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+          <span>{erro}</span>
+          <button onClick={carregar} className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {stats.map((s, i) => (
           <ResumoCard key={s.label} ancora={i === 0} label={s.label} valor={s.value} sub={s.change} Icon={s.icon}

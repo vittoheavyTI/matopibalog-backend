@@ -11,9 +11,11 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
   const [statusFiltro, setStatusFiltro] = useState('todos');
   const [vencimentoFiltro, setVencimentoFiltro] = useState('todos');
   const [planoFiltro, setPlanoFiltro] = useState('todos');
+  const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function load() {
+  const carregar = async () => {
+    setErro(null);
+    try {
       const response = await api.get('/painel-admin/empresas');
       const empresas = response.data;
       const lista = (empresas || []).map((e: any) => ({
@@ -31,15 +33,18 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
         vencimento: e.trial_ends_at || null,
       }));
       setAssinaturas(lista);
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar as assinaturas. Tente novamente.');
     }
-    load();
-  }, []);
+  };
+
+  useEffect(() => { carregar(); }, []);
 
   const planos = Array.from(new Set(assinaturas.map(a => a.plano).filter(Boolean))).sort() as string[];
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
   const filtered = assinaturas.filter(a => {
-    const porBusca = a.empresa.toLowerCase().includes(searchTerm.toLowerCase()) || a.plano.toLowerCase().includes(searchTerm.toLowerCase());
+    const porBusca = (a.empresa || '').toLowerCase().includes(searchTerm.toLowerCase()) || a.plano.toLowerCase().includes(searchTerm.toLowerCase());
     const porTipo = tipoFiltro === 'todos' || (tipoFiltro === 'autonomos' ? a.tipo === 'autonomo' : a.tipo !== 'autonomo');
     const porStatus = statusFiltro === 'todos' || a.status === statusFiltro;
     const porPlano = planoFiltro === 'todos' || a.plano === planoFiltro;
@@ -60,6 +65,12 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {erro && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+          <span>{erro}</span>
+          <button onClick={carregar} className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
       {!embedded && <div className="flex items-center space-x-3 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
         <div className="bg-gray-800 p-2 rounded-lg text-white"><Shield size={24} /></div>
         <div>

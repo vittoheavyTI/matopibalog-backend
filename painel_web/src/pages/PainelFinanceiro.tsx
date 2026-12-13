@@ -21,18 +21,23 @@ export const PainelFinanceiro: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [stats, setStats] = useState({ receitaTotal: 0, ativas: 0, inadimplentes: 0 });
   const [empresas, setEmpresas] = useState<any[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function load() {
+  const carregar = async () => {
+    setErro(null);
+    try {
       const response = await api.get('/painel-admin/empresas');
       const lista = response.data || [];
       const contratosAtivos = getActiveRecurringContracts(lista);
       const alertas = lista.filter((e: any) => ['suspenso', 'bloqueado', 'expirado'].includes(e.status));
       setEmpresas(lista);
       setStats({ receitaTotal: calculateContractedMrr(lista), ativas: contratosAtivos.length, inadimplentes: alertas.length });
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar o financeiro. Os valores abaixo podem estar desatualizados.');
     }
-    load();
-  }, []);
+  };
+
+  useEffect(() => { carregar(); }, []);
 
   const abaParam = searchParams.get('aba');
   const abaAtiva: AbaFinanceiro = ['assinaturas', 'faturas', 'alertas'].includes(abaParam || '')
@@ -44,6 +49,12 @@ export const PainelFinanceiro: React.FC = () => {
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {erro && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+          <span>{erro}</span>
+          <button onClick={carregar} className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
       <div className="flex items-center space-x-3 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
         <div className="bg-gray-800 p-2 rounded-lg text-white"><Shield size={24} /></div>
         <div className="flex-1">
