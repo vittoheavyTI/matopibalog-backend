@@ -148,7 +148,7 @@ export const ReformaTributaria: React.FC = () => {
   };
 
   if (carregando) {
-    return <div className="p-8 text-center text-sm text-gray-500">Carregando preparo da reforma tributária…</div>;
+    return <div className="p-8 text-center text-sm text-gray-500">Carregando tributação da empresa…</div>;
   }
 
   return (
@@ -156,9 +156,9 @@ export const ReformaTributaria: React.FC = () => {
       <div className="flex items-center space-x-3 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
         <div className="bg-gray-800 p-2 rounded-lg text-white"><Landmark size={24} /></div>
         <div className="flex-1">
-          <h1 className="text-2xl font-bold text-gray-800">Reforma Tributária</h1>
+          <h1 className="text-2xl font-bold text-gray-800">Tributação</h1>
           <p className="text-sm text-gray-500">
-            Preparo para jan/2027: CBS substitui PIS/Cofins, IBS entra em 0,1% e ICMS/ISS descem de 2029 a 2032.
+            Tributação da empresa selecionada — preparo para a reforma tributária de jan/2027: CBS substitui PIS/Cofins, IBS entra em 0,1% e ICMS/ISS descem de 2029 a 2032.
             Estimativas para precificação — apuração e emissão seguem com o contador e o emissor fiscal.
           </p>
         </div>

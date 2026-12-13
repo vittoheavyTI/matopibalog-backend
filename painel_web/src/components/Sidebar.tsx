@@ -265,7 +265,7 @@ export const Sidebar: React.FC = () => {
       ...((can('finance.tax.view') || can('finance.operational.view')) ? [{
         to: '/financeiro/reforma-tributaria',
         icon: Landmark,
-        label: 'Reforma Tributária',
+        label: 'Tributação',
       }] : []),
     ] }] : []),
     { titulo: 'Configurações', itens: [
@@ -302,7 +302,7 @@ export const Sidebar: React.FC = () => {
     { titulo: 'Financeiro', itens: [
       { to: '/painel-administrativo/billing', icon: CreditCard, label: 'Billing' },
       { to: '/painel-administrativo/financeiro', icon: DollarSign, label: 'Financeiro' },
-      { to: '/financeiro/reforma-tributaria', icon: Landmark, label: 'Reforma Tributária' },
+      { to: '/financeiro/reforma-tributaria', icon: Landmark, label: 'Tributação' },
     ] },
     { titulo: 'Pessoas & Sistema', itens: [
       { to: '/painel-administrativo/usuarios', icon: UserCircle, label: 'Usuários' },

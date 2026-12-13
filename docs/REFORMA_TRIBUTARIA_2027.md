@@ -10,7 +10,8 @@
 
 ## 1. O que foi entregue
 
-- **Página Financeiro → Reforma Tributária** (`/financeiro/reforma-tributaria`),
+- **Página Financeiro → Tributação** (rota mantida por compatibilidade:
+  `/financeiro/reforma-tributaria`; escopo: empresa selecionada),
   nos cards de métrica compartilhados: fase atual da transição, CBS estimada
   de 2027, próximo marco do calendário e perfil fiscal da empresa.
 - **Perfil fiscal da empresa**: regime (Simples puro, Simples híbrido, Lucro
