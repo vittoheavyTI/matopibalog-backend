@@ -840,37 +840,31 @@ exports.trocarSenha = async (req, res) => {
   }
 };
 
-exports.esqueceuSenha = async (req, res) => {
-  const { email } = req.body;
+// Resposta SEMPRE genérica e idêntica (200), exista ou não a conta e
+// funcione ou não o envio: revelar erro do provedor permitia enumerar
+// e-mails cadastrados. O detalhe fica só no log do servidor. E-mail é
+// normalizado (trim/caixa baixa) antes do envio, como no rate limit.
+const MENSAGEM_ESQUECEU_SENHA = 'Se houver uma conta para este e-mail, enviamos um link de recuperação.';
 
+exports.esqueceuSenha = async (req, res) => {
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
   try {
     const redirectTo = `${process.env.FRONTEND_URL || 'https://matopibalog.com.br'}/reset-password`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
-
     if (error) {
       console.error('[esqueceuSenha] Supabase error:', error.status, error.message);
-      return res.status(500).json({
-        message: 'Erro ao enviar link de recuperação.',
-        codigo: error.status,
-        detalhe: error.message,
-      });
     }
-
-    res.json({ message: 'Link de recuperação enviado.' });
   } catch (err) {
     console.error('[esqueceuSenha] Exceção:', err.message || err);
-    res.status(500).json({
-      message: 'Erro ao enviar link de recuperação.',
-      detalhe: err.message || 'Erro desconhecido',
-    });
   }
+  return res.status(200).json({ message: MENSAGEM_ESQUECEU_SENHA });
 };
 
 // Reenvio do e-mail de confirmação de cadastro (self-service). Resposta SEMPRE
 // genérica: não revela se o e-mail existe nem se há cadastro pendente (evita
 // enumeração de contas). O envio em si é não-fatal.
 exports.reenviarConfirmacao = async (req, res) => {
-  const { email } = req.body;
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
   await enviarConfirmacaoEmail(email);
   return res.status(200).json({
     message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo link de confirmação.',
