@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chaveCacheGet, podeCachearGet, GET_CACHE_TTL_MS } from './api';
+import { chaveCacheGet, podeCachearGet, GET_CACHE_TTL_MS, escopoCacheGet } from './api';
 
 describe('cache de GET (latência)', () => {
   it('chave distingue url e params', () => {
@@ -11,4 +11,14 @@ describe('cache de GET (latência)', () => {
     expect(podeCachearGet('/fleet/overview')).toBe(true);
   });
   it('TTL curto', () => { expect(GET_CACHE_TTL_MS).toBeLessThanOrEqual(30000); });
+  it('escopo separa conta e contexto operacional (sem vazar token cru)', () => {
+    const a = escopoCacheGet('token-usuario-a');
+    const b = escopoCacheGet('token-usuario-b');
+    expect(a).not.toBe(b);
+    expect(a).not.toContain('token-usuario-a');
+    expect(chaveCacheGet('/fretes', {}, a)).not.toBe(chaveCacheGet('/fretes', {}, b));
+    expect(escopoCacheGet('token-usuario-a', { 'X-Operational-Unit-Id': 'u1' }))
+      .not.toBe(escopoCacheGet('token-usuario-a', { 'X-Operational-Unit-Id': 'u2' }));
+    expect(escopoCacheGet(null)).toContain('anon');
+  });
 });
