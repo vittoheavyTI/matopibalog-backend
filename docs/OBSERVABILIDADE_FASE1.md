@@ -1,0 +1,65 @@
+# Observabilidade — Fase 1 (Ver)
+
+Macrofrente pedida por Jordão em 2026-12-12/13: travas, logs de tudo,
+autocorreção com agente de IA e ver a operação em tempo real para contatar o
+cliente antes de ele ligar (suporte tardio derruba a confiança). Plano em 4
+fases; esta é a **Fase 1 — Ver** (coleta de incidentes + painel + alerta).
+
+## O que entrou
+
+- **Coleta** (`backend/middlewares/incidentCapture.js` +
+  `backend/services/observabilidadeService.js`): toda resposta **5xx**,
+  **exceção não tratada** de rota/processo e **lentidão** acima do limiar
+  (`OBS_SLOW_MS`, padrão 3000 ms) gera um incidente em
+  `public.system_incidents` (migration **102**), com quando, rota, status,
+  empresa/ator quando conhecidos, correlação, duração e mensagem **redigida**
+  (sem senha/token/CPF/e-mail). Fail-open: observabilidade nunca derruba a
+  operação. Erro não tratado responde 500 em pt-BR, sem vazar stack.
+- **Painel Saúde da Operação** (`/saude-operacao`): semáforo por serviço
+  (API, banco, notificações, alerta por e-mail, backup sem sinal automático
+  nesta fase — rotulado como desconhecido, nunca fingido), resumo de 24 h e
+  lista de incidentes com filtro aberto/resolvido/todos e ação
+  resolver/reabrir. Atualiza a cada 30 s. Super-admin vê a plataforma;
+  gestor (`company.settings.manage`) vê só a própria empresa; operador comum
+  não acessa. Resolver/reabrir entra na auditoria global (§12) e notifica os
+  admins da empresa (§14), excluindo o autor.
+- **Alerta antes do cliente**: incidente 5xx/exceção/teste tenta enviar
+  e-mail via Resend (`emailService`, fail-closed). Anti-ruído: mesmo
+  fingerprint alerta no máximo 1× por janela (`OBS_ALERT_THROTTLE_MIN`,
+  padrão 15 min); lentidão não alerta por e-mail. Se não estiver configurado,
+  o incidente registra `alert_status=sem_configuracao` — nunca finge aviso.
+
+## Configuração para o alerta sair de verdade (Railway, backend)
+
+1. `OBS_ALERT_EMAILS` — destinatários separados por vírgula (ex.: e-mail do
+   Jordão/gestor).
+2. `EMAIL_ENVIO_HABILITADO=true`, `RESEND_API_KEY` e `EMAIL_REMETENTE`
+   (travas já existentes do `emailService`; segredos só no Railway).
+3. Opcional: `OBS_SLOW_MS` (limiar de lentidão) e `OBS_ALERT_THROTTLE_MIN`.
+
+Enquanto isso não for configurado, o painel mostra "Alerta por e-mail: não
+configurado" e cada incidente guarda esse estado.
+
+## Migration
+
+Aplicar `backend/migrations/102_observabilidade_incidentes.sql` no SQL
+Editor do Supabase do Matopiba (aditiva/idempotente, RLS). Antes dela, a
+coleta falha em silêncio (log uma vez) e o painel avisa indisponibilidade —
+a operação não quebra.
+
+## Validação (critério de pronto)
+
+Super-admin clica **"Gerar incidente de teste"** no painel (ou
+`POST /observabilidade/teste`): o incidente aparece na lista, o estado do
+alerta é exibido honestamente e resolver registra auditoria/notificação.
+Conferência visual logada continua sendo do Jordão.
+
+## Próximas fases (não nesta entrega)
+
+- **Fase 2 — Travar:** feature flags, circuit breakers nas integrações,
+  verificação pós-deploy com rollback.
+- **Fase 3 — Corrigir sozinho:** allowlist de autocorreções + agente de IA
+  diagnosticando/propondo, com auditoria, kill switch e teto de IA; fora da
+  allowlist, aprovação do Jordão (gates atuais).
+- **Fase 4 — Escala:** agregador externo de logs, latência por página e
+  teste de carga quando houver volume (10 filiais/~200 caminhões).
