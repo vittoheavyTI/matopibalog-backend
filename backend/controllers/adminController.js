@@ -2,6 +2,21 @@ const supabase = require('../config/supabase');
 const crypto = require('crypto');
 const planoLimiteService = require('../services/planoLimiteService');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
+const { ensureEffective } = require('../middlewares/requirePermission');
+const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
+
+// Camadas de PII do ator (Frente B): completo = quem gerencia o cadastro;
+// financeiro = quem vê financeiro operacional. Super-admin = completo.
+async function camadasPii(req) {
+  if (req.user?.is_super_admin === true) return { completo: true, financeiro: true };
+  const eff = await ensureEffective(req).catch(() => ({ permissions: {} }));
+  const p = eff?.permissions || {};
+  return {
+    completoMotoristas: p['drivers.manage'] === true,
+    completoUsuarios: p['users.manage'] === true,
+    financeiro: p['finance.operational.view'] === true,
+  };
+}
 
 // Gera senha temporária aleatória e forte (sem caracteres ambíguos: 0/O/1/l/I)
 // usando o crypto nativo do Node. Substitui o antigo default fixo '123456' em
@@ -44,10 +59,13 @@ exports.getPendentes = async (req, res) => {
 
     if (error) throw error;
 
-    res.status(200).json(data);
+    const camadas = await camadasPii(req);
+    res.status(200).json((data || []).map((m) => projetarMotorista(m, {
+      completo: camadas.completoMotoristas, financeiro: camadas.financeiro,
+    })));
   } catch (error) {
-    console.error('[adminController:getPendentes] Erro:', error);
-    res.status(500).json({ message: 'Erro ao listar motoristas pendentes: ' + (error.message || error) });
+    console.error('[adminController:getPendentes] Erro:', error?.code || error?.message || error);
+    res.status(500).json({ message: 'Erro ao listar motoristas pendentes.' });
   }
 };
 
@@ -113,7 +131,7 @@ exports.approveMotorista = async (req, res) => {
     res.status(200).json({ message: 'Motorista aprovado com sucesso.' });
   } catch (error) {
     console.error('[adminController:approveMotorista] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao aprovar motorista: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao aprovar motorista.' });
   }
 };
 
@@ -140,16 +158,17 @@ exports.getAllMotoristas = async (req, res) => {
     // Achata o tipo da empresa por motorista (mesmo padrão de getUsuarios).
     // Necessário para o painel diferenciar autônomo de vinculado nos cálculos
     // financeiros (PRs seguintes). Não altera nenhum cálculo aqui.
-    const motoristasComTipo = (data || []).map(m => ({
+    const camadas = await camadasPii(req);
+    const motoristasComTipo = (data || []).map(m => projetarMotorista({
       ...m,
       empresa_tipo: Array.isArray(m.empresas)
         ? m.empresas[0]?.tipo || null
         : m.empresas?.tipo || null,
-    }));
+    }, { completo: camadas.completoMotoristas, financeiro: camadas.financeiro }));
     res.status(200).json(motoristasComTipo);
   } catch (error) {
     console.error('[adminController:getAllMotoristas] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao listar motoristas: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao listar motoristas.' });
   }
 };
 
@@ -159,7 +178,7 @@ exports.createMotorista = async (req, res) => {
     nome, email, senha, cpf, placa_veiculo,
     telefone, cep, endereco, bairro, cidade, foto_url, percentual_comissao
   } = req.body;
-  console.log('[adminController:createMotorista] Criando motorista:', { email, nome, empresa_id: req.empresa_id });
+  console.log('[adminController:createMotorista] Criando motorista:', { empresa_id: req.empresa_id });
 
   if (!nome || !email || !senha) {
     return res.status(400).json({ message: 'Nome, e-mail e senha são obrigatórios.' });
@@ -199,7 +218,7 @@ exports.createMotorista = async (req, res) => {
       if (authError.message?.toLowerCase().includes('already') || authError.status === 422) {
         return res.status(400).json({ message: 'Este e-mail já está cadastrado no sistema.' });
       }
-      return res.status(500).json({ message: `Erro ao criar motorista no Auth: ${authError.message}` });
+      return res.status(500).json({ message: 'Erro ao criar motorista. Tente novamente.' });
     }
 
     uid = authData.user.id;
@@ -226,7 +245,7 @@ exports.createMotorista = async (req, res) => {
     if (userError) {
       console.error('[adminController:createMotorista] Erro ao inserir em usuarios, revertendo Auth:', userError);
       try { await supabase.auth.admin.deleteUser(uid); } catch (e) { console.error('[adminController:createMotorista] rollback auth falhou:', e); }
-      return res.status(500).json({ message: `Erro ao salvar motorista no banco: ${userError.message}` });
+      return res.status(500).json({ message: 'Erro ao salvar motorista. Tente novamente.' });
     }
 
     // P2 — atribui o template baseline 'motorista'. O ponteiro permission_template_id
@@ -282,7 +301,7 @@ exports.createMotorista = async (req, res) => {
       return res.status(500).json({ message: `Erro ao salvar dados do motorista: ${motError.message}` });
     }
 
-    console.log(`[adminController:createMotorista] Motorista ${nome} criado com sucesso (uid ${uid}).`);
+    console.log(`[adminController:createMotorista] Motorista criado com sucesso (uid ${uid}).`);
     res.status(201).json({ message: 'Motorista cadastrado com sucesso.', uid });
   } catch (error) {
     console.error('[adminController:createMotorista] Erro geral:', error);
@@ -290,7 +309,7 @@ exports.createMotorista = async (req, res) => {
       try { await supabase.from('usuarios').delete().eq('id', uid); } catch (e) { console.error('[adminController:createMotorista] rollback usuarios falhou:', e); }
       try { await supabase.auth.admin.deleteUser(uid); } catch (e) { console.error('[adminController:createMotorista] rollback auth falhou:', e); }
     }
-    res.status(500).json({ message: 'Erro inesperado ao cadastrar motorista: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro inesperado ao cadastrar motorista.' });
   }
 };
 
@@ -320,7 +339,7 @@ exports.getPlanoUso = async (req, res) => {
 exports.updateComissao = async (req, res) => {
   const { id } = req.params;
   const { percentual_comissao, placa_veiculo, cpf, pode_finalizar_viagem } = req.body;
-  console.log(`[adminController:updateComissao] Atualizando motorista ${id}:`, { percentual_comissao, placa_veiculo, cpf, pode_finalizar_viagem });
+  console.log(`[adminController:updateComissao] Atualizando motorista ${id}:`, { percentual_comissao, placa_veiculo, tem_cpf: cpf !== undefined, pode_finalizar_viagem });
 
   try {
     // Validar ownership (super-admin pula)
@@ -370,7 +389,7 @@ exports.updateComissao = async (req, res) => {
     res.status(200).json({ message: 'Dados do motorista atualizados com sucesso.' });
   } catch (error) {
     console.error('[adminController:updateComissao] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao atualizar dados do motorista: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao atualizar dados do motorista.' });
   }
 };
 
@@ -428,7 +447,7 @@ exports.blockMotorista = async (req, res) => {
   } catch (error) {
     if (error && typeof error.httpStatus === 'number') return responderErroRevogacao(res, error);
     console.error('[adminController:blockMotorista] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao alterar status do motorista: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao alterar status do motorista.' });
   }
 };
 
@@ -502,7 +521,9 @@ exports.getUsuarios = async (req, res) => {
     // atribuir a uma empresa. Só super-admin os vê; admin comum nunca (evita
     // vazar e-mails de outras empresas).
     if (!isSuperAdmin) {
-      return res.status(200).json(usuariosComEmpresa || []);
+      const camadas = await camadasPii(req);
+      return res.status(200).json((usuariosComEmpresa || []).map((u) =>
+        projetarUsuario(u, { completo: camadas.completoUsuarios })));
     }
 
     const { data: authList } = await supabase.auth.admin.listUsers({ perPage: 1000 });
@@ -523,10 +544,10 @@ exports.getUsuarios = async (req, res) => {
         _orphan: true
       }));
 
-    res.status(200).json([...(usuariosComEmpresa || []), ...orphans]);
+    res.status(200).json([...(usuariosComEmpresa || []), ...orphans].map((u) => projetarUsuario(u, { completo: true })));
   } catch (error) {
     console.error('[adminController:getUsuarios] Erro detalhado ao listar usuários admin:', error);
-    res.status(500).json({ message: 'Erro ao listar administradores: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao listar administradores.' });
   }
 };
 
@@ -611,7 +632,7 @@ exports.createUsuario = async (req, res) => {
     email, senha, nome, telefone, cep, endereco, bairro, cidade, foto_url, permissoes, tipo,
     perfil_acesso_id, client_request_id,
   } = req.body;
-  console.log('[adminController:createUsuario] Criando usuário:', { email, nome, perfil_acesso_id });
+  console.log('[adminController:createUsuario] Criando usuário:', { perfil_acesso_id });
 
   if (!email || !nome) {
     return res.status(400).json({ message: 'Nome e e-mail são obrigatórios.' });
@@ -718,7 +739,7 @@ exports.createUsuario = async (req, res) => {
       if (authError.message?.toLowerCase().includes('already') || authError.status === 422) {
         return res.status(400).json({ message: 'Este e-mail já está cadastrado no sistema.' });
       }
-      return res.status(500).json({ message: `Erro ao criar usuário no Auth: ${authError.message}` });
+      return res.status(500).json({ message: 'Erro ao criar usuário. Tente novamente.' });
     }
 
     const uid = authData.user.id;
@@ -764,7 +785,7 @@ exports.createUsuario = async (req, res) => {
     if (userError) {
       console.error('[adminController:createUsuario] Erro ao inserir na tabela usuarios:', userError.message);
       await supabase.auth.admin.deleteUser(uid).catch(() => {});
-      return res.status(500).json({ message: `Erro ao salvar dados do administrador no banco: ${userError.message}` });
+      return res.status(500).json({ message: 'Erro ao salvar dados do administrador. Tente novamente.' });
     }
 
     // ATRIBUIÇÃO DO PERFIL — agora é parte do sucesso, não um "best-effort".
@@ -794,14 +815,14 @@ exports.createUsuario = async (req, res) => {
       });
     }
 
-    console.log(`[adminController:createUsuario] Usuário ${nome} criado com sucesso.`);
+    console.log(`[adminController:createUsuario] Usuário criado com sucesso (uid ${uid}).`);
     const resposta = { message: 'Usuário criado com sucesso.', uid };
     // Só retorna a senha quando foi o backend que a gerou (admin não informou).
     if (!senhaInformada) resposta.senha_temporaria_gerada = senhaFinal;
     res.status(201).json(resposta);
   } catch (error) {
     console.error('[adminController:createUsuario] Erro geral:', error);
-    res.status(500).json({ message: 'Erro inesperado ao criar administrador: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro inesperado ao criar administrador.' });
   }
 };
 
@@ -861,7 +882,7 @@ exports.resetSenhaUsuario = async (req, res) => {
   } catch (error) {
     if (error && typeof error.httpStatus === 'number') return responderErroRevogacao(res, error);
     console.error('[adminController:resetSenhaUsuario] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao resetar senha do usuário: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao resetar senha do usuário.' });
   }
 };
 
@@ -869,7 +890,7 @@ exports.resetSenhaUsuario = async (req, res) => {
 exports.updateUsuario = async (req, res) => {
   const { id } = req.params;
   const { nome, telefone, cep, endereco, bairro, cidade, foto_url, permissoes, status, tipo } = req.body;
-  console.log(`[adminController:updateUsuario] Atualizando usuário ${id}:`, { nome, status, tipo });
+  console.log(`[adminController:updateUsuario] Atualizando usuário ${id}:`, { status, tipo });
 
   try {
     // Validar ownership (super-admin pula)
@@ -962,7 +983,7 @@ exports.updateUsuario = async (req, res) => {
   } catch (error) {
     if (error && typeof error.httpStatus === 'number') return responderErroRevogacao(res, error);
     console.error('[adminController:updateUsuario] Erro detalhado ao atualizar admin:', error);
-    res.status(500).json({ message: 'Erro ao atualizar administrador: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao atualizar administrador.' });
   }
 };
 
@@ -1009,10 +1030,13 @@ exports.getEmViagem = async (req, res) => {
       }
     });
 
-    res.status(200).json(uniqueMotoristas);
+    const camadas = await camadasPii(req);
+    res.status(200).json(uniqueMotoristas.map((m) => projetarMotorista(m, {
+      completo: camadas.completoMotoristas, financeiro: camadas.financeiro,
+    })));
   } catch (error) {
     console.error('[adminController:getEmViagem] Erro detalhado:', error);
-    res.status(500).json({ message: 'Erro ao listar motoristas em viagem: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao listar motoristas em viagem.' });
   }
 };
 
@@ -1111,7 +1135,7 @@ exports.deleteUsuario = async (req, res) => {
     res.status(200).json({ message: 'Administrador excluído com sucesso.' });
   } catch (error) {
     console.error('[adminController:deleteUsuario] Erro ao excluir administrador:', error);
-    res.status(500).json({ message: 'Erro ao excluir administrador: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao excluir administrador.' });
   }
 };
 
@@ -1209,6 +1233,6 @@ exports.deleteMotorista = async (req, res) => {
     res.status(200).json({ message: 'Motorista excluído com sucesso.' });
   } catch (error) {
     console.error('[adminController:deleteMotorista] Erro detalhado ao excluir motorista:', error);
-    res.status(500).json({ message: 'Erro ao excluir motorista: ' + (error.message || error) });
+    res.status(500).json({ message: 'Erro ao excluir motorista.' });
   }
 };

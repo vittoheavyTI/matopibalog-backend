@@ -226,9 +226,7 @@ async function criarEmpresaCompleta(opts) {
     }
   }
 
-  console.log(
-    `[empresaService] Empresa criada: ${empresa.id} (${empresa.nome}) — código ${empresa.codigo_convite}`
-  );
+  console.log(`[empresaService] Empresa criada: ${empresa.id}`);
   return { empresa, error: null };
 }
 
