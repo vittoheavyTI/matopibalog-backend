@@ -9,10 +9,13 @@ export const PainelMotoristas: React.FC = () => {
   const [vinculoFiltro, setVinculoFiltro] = useState('todos');
   const [statusFiltro, setStatusFiltro] = useState('todos');
   const [freteFiltro, setFreteFiltro] = useState('todos');
+  const [feedback, setFeedback] = useState<{ kind: 'sucesso' | 'erro'; texto: string } | null>(null);
+  const [processando, setProcessando] = useState<string | null>(null);
 
   useEffect(() => { carregar(); }, []);
 
   async function carregar() {
+    try {
     const [response, emFreteResponse] = await Promise.all([
       api.get('/painel-admin/motoristas'),
       api.get('/admin/motoristas/em-viagem'),
@@ -28,14 +31,27 @@ export const PainelMotoristas: React.FC = () => {
         temFreteAtivo: idsEmFrete.has(m.id),
       };
     }));
+    } catch (e: any) {
+      setFeedback({ kind: 'erro', texto: e?.response?.data?.message || 'Não foi possível carregar os motoristas. Tente novamente.' });
+    }
   }
 
-  async function aprovar(id: string) {
-    try { await api.patch('/painel-admin/motoristas/' + id + '/aprovar'); carregar(); } catch {}
-  }
-
-  async function reprovar(id: string) {
-    try { await api.patch('/painel-admin/motoristas/' + id + '/reprovar'); carregar(); } catch {}
+  // Aprovar/reprovar sem feedback (catch vazio) deixava o super-admin sem saber
+  // se a ação valeu — e permitia clique duplo. Agora: trava o botão, confirma
+  // o sucesso com o nome e expõe o erro do servidor.
+  async function decidir(id: string, nome: string, acao: 'aprovar' | 'reprovar') {
+    if (processando) return;
+    setProcessando(id);
+    setFeedback(null);
+    try {
+      await api.patch('/painel-admin/motoristas/' + id + '/' + acao);
+      setFeedback({ kind: 'sucesso', texto: acao === 'aprovar' ? `Motorista ${nome} aprovado.` : `Motorista ${nome} reprovado.` });
+      await carregar();
+    } catch (e: any) {
+      setFeedback({ kind: 'erro', texto: e?.response?.data?.message || `Não foi possível ${acao} ${nome}. Tente novamente.` });
+    } finally {
+      setProcessando(null);
+    }
   }
 
   async function resetSenha(id: string, nome: string) {
@@ -73,6 +89,10 @@ export const PainelMotoristas: React.FC = () => {
           <p className="text-sm text-gray-500">Visão global por empresa, vínculo, status e frete ativo</p>
         </div>
       </div>
+
+      {feedback && (
+        <p role={feedback.kind === 'erro' ? 'alert' : 'status'} className={`rounded-xl border p-4 text-sm font-medium ${feedback.kind === 'erro' ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-700'}`}>{feedback.texto}</p>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-md"><p className="text-2xl font-black text-gray-800">{motoristas.length}</p><p className="text-sm text-gray-500">Total</p></div>
@@ -129,8 +149,8 @@ export const PainelMotoristas: React.FC = () => {
                 <td className="px-4 py-2.5 text-center">
                   <div className="flex items-center justify-center gap-1 flex-wrap">
                     {m.status === 'pendente' && <>
-                      <button onClick={() => aprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 flex items-center"><CheckCircle size={14} className="mr-1" />Aprovar</button>
-                      <button onClick={() => reprovar(m.id)} className="px-3 py-1.5 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 flex items-center"><XCircle size={14} className="mr-1" />Reprovar</button>
+                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'aprovar')} className="px-3 py-1.5 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50 flex items-center"><CheckCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Aprovar'}</button>
+                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'reprovar')} className="px-3 py-1.5 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 flex items-center"><XCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Reprovar'}</button>
                     </>}
                     <button onClick={() => resetSenha(m.id, m.usuarios?.nome || m.nome)} title="Resetar senha" aria-label="Resetar senha do motorista" className="px-3 py-1.5 text-xs font-bold bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center"><KeyRound size={14} className="mr-1" />Resetar senha</button>
                   </div>

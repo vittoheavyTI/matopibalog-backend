@@ -35,8 +35,8 @@ const APP_TSX = fs.readFileSync(
 );
 
 /** Rotas absolutas declaradas em App.tsx, com a permissão que as guarda (se houver). */
-function rotasDeclaradas(): Map<string, string | null> {
-  const rotas = new Map<string, string | null>();
+function rotasDeclaradas(): Map<string, string[] | null> {
+  const rotas = new Map<string, string[] | null>();
   let prefixo = '';
   for (const linha of APP_TSX.split(/\r?\n/)) {
     const aninhada = linha.match(/<Route path="([^"]+)">\s*$/);
@@ -48,7 +48,11 @@ function rotasDeclaradas(): Map<string, string | null> {
     if (bruto === '*' || bruto === 'index') continue;
     const absoluta = (bruto.startsWith('/') ? bruto : `${prefixo}/${bruto}`).replace(/\/+/g, '/');
     const guarda = linha.match(/PermissionRoute permission="([^"]+)"/);
-    rotas.set(absoluta, guarda ? guarda[1] : null);
+    const guardaAny = linha.match(/PermissionRoute permissions=\{\[([^\]]+)\]\}/);
+    const chaves = guarda ? [guarda[1]]
+      : guardaAny ? Array.from(guardaAny[1].matchAll(/'([^']+)'/g)).map((m) => m[1])
+      : null;
+    rotas.set(absoluta, chaves);
   }
   return rotas;
 }
@@ -74,7 +78,7 @@ const PERSONAS: Record<string, Record<string, boolean>> = {
     'reports.operational.view': true, 'reports.financial.view': true, 'freight.view': true,
     'drivers.view': true, 'users.view': true, 'permissions.manage': true,
     'company.settings.view': true, 'finance.saas.view': true,
-    'shipper_portal.requests.review': true,
+    'shipper_portal.requests.review': true, 'estrutura_operacional.gerenciar': true,
   },
   'Gerente de Frota': {
     'fleet.view': true, 'campaign.view': true, 'freight.view': true,
@@ -144,8 +148,8 @@ describe('coerência permissão × visibilidade', () => {
         const guarda = rotas.get(destino.split('?')[0]);
         if (!guarda) continue;
         expect(
-          permissoes[guarda] === true,
-          `${nome}: menu mostra ${destino}, mas a rota exige "${guarda}" — item visível que sempre daria acesso restrito`,
+          guarda.some((chave) => permissoes[chave] === true),
+          `${nome}: menu mostra ${destino}, mas a rota exige "${guarda.join(' ou ')}" — item visível que sempre daria acesso restrito`,
         ).toBe(true);
       }
       unmount();
@@ -184,6 +188,63 @@ describe('coerência permissão × visibilidade', () => {
     const destinosCliente = destinosVisiveis();
     expect(destinosCliente.some((d) => d.startsWith('/painel-administrativo/'))).toBe(false);
     expect(destinosCliente).toContain('/minhas-faturas');
+  });
+});
+
+describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frente A)', () => {
+  // O sentido que faltava: item escondido por permissão, mas rota aberta por URL.
+  const GUARDAS_ESPERADAS: Record<string, string[]> = {
+    '/motoristas': ['drivers.view'],
+    '/admins': ['users.view'],
+    '/configuracoes': ['company.settings.view'],
+    '/operacional': ['estrutura_operacional.gerenciar'],
+    '/minhas-faturas': ['finance.saas.view', 'company.settings.manage'],
+  };
+
+  test('rotas privilegiadas declaram PermissionRoute com a chave do menu/API', () => {
+    const rotas = rotasDeclaradas();
+    for (const [rota, chaves] of Object.entries(GUARDAS_ESPERADAS)) {
+      expect(rotas.get(rota), `${rota} sem PermissionRoute (menu esconde, URL entrega)`).toEqual(chaves);
+    }
+  });
+
+  test('persona sem permissão não vê os itens E as rotas seguem guardadas', () => {
+    const rotas = rotasDeclaradas();
+    authState.user = {
+      uid: 'u-1', role: 'admin', is_super_admin: false, empresa_id: 'e-1',
+      effective_permissions: {},
+    };
+    renderSidebar();
+    const destinos = destinosVisiveis();
+    for (const rota of Object.keys(GUARDAS_ESPERADAS)) {
+      expect(destinos, `sem permissão não deveria ver ${rota}`).not.toContain(rota);
+      expect(rotas.get(rota), `${rota} escondida mas sem guarda`).not.toBeNull();
+    }
+  });
+
+  test('sem effective_permissions o Sidebar nega (role admin legado não abre menu)', () => {
+    authState.user = { uid: 'u-1', role: 'admin', is_super_admin: false, empresa_id: 'e-1' };
+    renderSidebar();
+    const destinos = destinosVisiveis();
+    for (const proibido of [
+      '/motoristas', '/admins', '/configuracoes', '/minhas-faturas', '/frota',
+      '/perfis-permissoes', '/mesa-frete', '/campanhas-escoamento', '/rede-parceiros',
+    ]) {
+      expect(destinos, `sem effective_permissions não deveria ver ${proibido}`).not.toContain(proibido);
+    }
+  });
+
+  test('super-admin tem Visão Geral no menu e PainelRelatorios virou redirect', () => {
+    authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
+    renderSidebar();
+    expect(destinosVisiveis()).toContain('/painel-administrativo/visao-geral');
+    expect(APP_TSX).not.toContain("import('./pages/PainelRelatorios')");
+    expect(APP_TSX).toContain('path="relatorios" element={<Navigate to="/relatorios" replace />}');
+  });
+
+  test('URL desconhecida tem 404 amigável, não redirect silencioso ao Dashboard', () => {
+    expect(APP_TSX).toContain('path="*" element={<PaginaNaoEncontrada />}');
+    expect(APP_TSX).not.toContain('path="*" element={<Navigate to="/"');
   });
 });
 
