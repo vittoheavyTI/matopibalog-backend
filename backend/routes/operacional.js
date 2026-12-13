@@ -62,6 +62,11 @@ router.post('/memberships', operacionalController.criarMembership);
 router.patch('/memberships/:id', operacionalController.atualizarMembership);
 router.patch('/memberships/:id/revogar', operacionalController.revogarMembership);
 
+router.get('/centros-custo', operacionalController.listarCentrosCusto);
+router.post('/centros-custo', operacionalController.criarCentroCusto);
+router.patch('/centros-custo/:id', operacionalController.atualizarCentroCusto);
+router.get('/setup', operacionalController.getSetup);
+
 router.post('/enforcement', operacionalController.ativarEnforcement);
 
 module.exports = router;

@@ -6,6 +6,9 @@ const {
   escopoTemSelecaoInvalida,
 } = require('../services/operationalScopeService');
 
+const { validarCamposUnidade, validarCentroCusto, progressoSetup } = require('../services/estruturaOperacionalDomainService');
+const notificacaoService = require('../services/notificacaoService');
+
 const EMPTY_UUID = '00000000-0000-0000-0000-000000000000';
 
 function actorId(req) {
@@ -40,6 +43,34 @@ async function callRpc(name, payload) {
   const { data, error } = await supabase.rpc(name, payload);
   if (error) throw error;
   return data;
+}
+
+// Colunas da migration 101 podem ainda não existir em produção: leitura e
+// escrita dos campos novos degradam sem derrubar a página (available=false).
+function erroColunaAusente(error) {
+  const msg = String(error?.message || error || '');
+  return error?.code === '42703' || error?.code === '42P01' || /does not exist|schema cache/i.test(msg);
+}
+
+async function aplicarCamposUnidade(unidadeId, dados) {
+  const { documento, ...extras } = dados;
+  const payload = { ...extras, updated_at: new Date().toISOString() };
+  const { data, error } = await supabase
+    .from('unidades_operacionais').update(payload).eq('id', unidadeId).select('*').maybeSingle();
+  if (error) {
+    if (erroColunaAusente(error)) return null;
+    throw error;
+  }
+  return data;
+}
+
+function notificarEstrutura(req, empresaId, titulo, mensagem, entidadeId) {
+  // §14: responsáveis notificados, autor excluído, dedupe por entidade+versão.
+  notificacaoService.notificarEventoOperacional({
+    empresa_id: empresaId, actor_id: actorId(req), tipo: 'estrutura_operacional',
+    titulo, mensagem, entidade_tipo: 'estrutura_operacional', entidade_id: entidadeId,
+    event_key: `estrutura:${entidadeId}:${Date.now()}`, link: '/operacional',
+  }).catch((e) => console.error('[operacional:notificacao]', e?.message || e));
 }
 
 async function ensureCanManage(req, empresaId, { requireCompanyAdmin = false } = {}) {
@@ -331,7 +362,7 @@ exports.listarUnidades = async (req, res) => {
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const { data, error } = await supabase
       .from('unidades_operacionais')
-      .select('id, empresa_id, grupo_id, nome, codigo, tipo, documento, cidade, uf, timezone, status, is_default, created_at, updated_at')
+      .select('*')
       .eq('empresa_id', empresaId)
       .order('is_default', { ascending: false })
       .order('nome', { ascending: true });
@@ -350,21 +381,29 @@ exports.criarUnidade = async (req, res) => {
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const nome = sanitizeText(req.body?.nome);
     if (!nome) return res.status(400).json({ message: 'Informe o nome da unidade.' });
+    const campos = validarCamposUnidade(req.body || {});
+    if (!campos.ok) return res.status(400).json({ message: campos.erros.join(' ') });
     const data = await callRpc('p1_criar_unidade', {
       p_empresa_id: empresaId,
       p_grupo_id: req.body?.grupo_id || null,
       p_nome: nome,
       p_codigo: sanitizeText(req.body?.codigo),
       p_tipo: sanitizeText(req.body?.tipo) || 'operacional',
-      p_documento: sanitizeText(req.body?.documento),
+      p_documento: campos.dados.documento,
       p_cidade: sanitizeText(req.body?.cidade),
-      p_uf: sanitizeText(req.body?.uf),
+      p_uf: campos.dados.uf,
       p_timezone: sanitizeText(req.body?.timezone) || 'America/Sao_Paulo',
       p_is_default: req.body?.is_default === true,
       p_actor_user_id: actorId(req),
       p_reason: req.body?.reason || null,
     });
-    return res.status(201).json(data);
+    const unidadeId = data?.id || data?.unidade_id || null;
+    let unidade = data;
+    if (unidadeId) {
+      unidade = (await aplicarCamposUnidade(unidadeId, campos.dados)) || data;
+      notificarEstrutura(req, empresaId, 'Unidade operacional criada', `A unidade ${nome} foi criada na Estrutura Operacional.`, unidadeId);
+    }
+    return res.status(201).json(unidade);
   } catch (error) {
     console.error('[operacional:criarUnidade]', error?.message || error);
     return rpcErrorResponse(res, error, 'Erro ao criar unidade operacional.');
@@ -380,6 +419,10 @@ exports.atualizarUnidade = async (req, res) => {
     if (!isSuper(req) && !canAccessUnit(check.scope, unidade.id)) return res.status(403).json({ message: 'Unidade fora do seu escopo.' });
     const status = sanitizeText(req.body?.status);
     if (status && !['ativo', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status invalido.' });
+    const temCamposNovos = ['documento','cnpj','endereco','cep','pais','moeda','responsavel_nome','responsavel_usuario_id']
+      .some((k) => req.body?.[k] !== undefined);
+    const campos = temCamposNovos ? validarCamposUnidade(req.body || {}) : null;
+    if (campos && !campos.ok) return res.status(400).json({ message: campos.erros.join(' ') });
     const data = await callRpc('p1_atualizar_unidade', {
       p_unidade_id: unidade.id,
       p_nome: sanitizeText(req.body?.nome),
@@ -390,7 +433,10 @@ exports.atualizarUnidade = async (req, res) => {
       p_actor_user_id: actorId(req),
       p_reason: req.body?.reason || null,
     });
-    return res.json(data);
+    let unidadeAtualizada = data;
+    if (campos) unidadeAtualizada = (await aplicarCamposUnidade(unidade.id, campos.dados)) || data;
+    notificarEstrutura(req, unidade.empresa_id, 'Unidade operacional atualizada', 'Uma unidade da Estrutura Operacional foi atualizada.', unidade.id);
+    return res.json(unidadeAtualizada);
   } catch (error) {
     console.error('[operacional:atualizarUnidade]', error?.message || error);
     return rpcErrorResponse(res, error, 'Erro ao atualizar unidade operacional.');
@@ -618,6 +664,105 @@ exports.revogarMembership = async (req, res) => {
   } catch (error) {
     console.error('[operacional:revogarMembership]', error?.message || error);
     return rpcErrorResponse(res, error, 'Erro ao revogar membership.');
+  }
+};
+
+exports.listarCentrosCusto = async (req, res) => {
+  try {
+    const empresaId = targetEmpresaId(req);
+    const check = await ensureCanManage(req, empresaId);
+    if (!check.ok) return res.status(check.status).json({ message: check.message });
+    const { data, error } = await supabase.from('centros_custo').select('*')
+      .eq('empresa_id', empresaId).order('nome', { ascending: true });
+    if (error) {
+      if (erroColunaAusente(error)) return res.json({ available: false, itens: [] });
+      throw error;
+    }
+    return res.json({ available: true, itens: data || [] });
+  } catch (error) {
+    console.error('[operacional:listarCentrosCusto]', error?.message || error);
+    return res.status(500).json({ message: 'Erro ao listar centros de custo.' });
+  }
+};
+
+exports.criarCentroCusto = async (req, res) => {
+  try {
+    const empresaId = targetEmpresaId(req);
+    const check = await ensureCanManage(req, empresaId, { requireCompanyAdmin: true });
+    if (!check.ok) return res.status(check.status).json({ message: check.message });
+    const validacao = validarCentroCusto(req.body || {});
+    if (!validacao.ok) return res.status(400).json({ message: validacao.erros.join(' ') });
+    if (validacao.dados.unidade_operacional_id) {
+      const unidade = await fetchUnidade(validacao.dados.unidade_operacional_id);
+      if (!unidade || unidade.empresa_id !== empresaId) {
+        return res.status(422).json({ message: 'Unidade do centro de custo fora da empresa.' });
+      }
+    }
+    const { data, error } = await supabase.from('centros_custo')
+      .insert({ ...validacao.dados, empresa_id: empresaId, created_by: actorId(req), updated_by: actorId(req) })
+      .select('*').single();
+    if (error) {
+      if (erroColunaAusente(error)) return res.status(503).json({ message: 'Centros de custo aguardam a migration 101 no banco.' });
+      if (error.code === '23505') return res.status(409).json({ message: 'Já existe centro de custo ativo com esse código.' });
+      throw error;
+    }
+    req.auditContext = { entityType: 'centro_custo', entityId: data.id, action: 'criar', after: data };
+    notificarEstrutura(req, empresaId, 'Centro de custo criado', `O centro de custo ${data.codigo} — ${data.nome} foi criado.`, data.id);
+    return res.status(201).json(data);
+  } catch (error) {
+    console.error('[operacional:criarCentroCusto]', error?.message || error);
+    return res.status(500).json({ message: 'Erro ao criar centro de custo.' });
+  }
+};
+
+exports.atualizarCentroCusto = async (req, res) => {
+  try {
+    const { data: atual, error: erroBusca } = await supabase.from('centros_custo')
+      .select('*').eq('id', req.params.id).maybeSingle();
+    if (erroBusca) {
+      if (erroColunaAusente(erroBusca)) return res.status(503).json({ message: 'Centros de custo aguardam a migration 101 no banco.' });
+      throw erroBusca;
+    }
+    if (!atual) return res.status(404).json({ message: 'Centro de custo não encontrado.' });
+    const check = await ensureCanManage(req, atual.empresa_id, { requireCompanyAdmin: true });
+    if (!check.ok) return res.status(check.status).json({ message: check.message });
+    const validacao = validarCentroCusto({ ...atual, ...(req.body || {}) });
+    if (!validacao.ok) return res.status(400).json({ message: validacao.erros.join(' ') });
+    const { data, error } = await supabase.from('centros_custo')
+      .update({ ...validacao.dados, updated_by: actorId(req), updated_at: new Date().toISOString() })
+      .eq('id', atual.id).select('*').single();
+    if (error) {
+      if (error.code === '23505') return res.status(409).json({ message: 'Já existe centro de custo ativo com esse código.' });
+      throw error;
+    }
+    req.auditContext = { entityType: 'centro_custo', entityId: data.id, action: 'atualizar', before: atual, after: data };
+    notificarEstrutura(req, atual.empresa_id, 'Centro de custo atualizado', `O centro de custo ${data.codigo} — ${data.nome} foi atualizado.`, data.id);
+    return res.json(data);
+  } catch (error) {
+    console.error('[operacional:atualizarCentroCusto]', error?.message || error);
+    return res.status(500).json({ message: 'Erro ao atualizar centro de custo.' });
+  }
+};
+
+exports.getSetup = async (req, res) => {
+  try {
+    const empresaId = targetEmpresaId(req);
+    const check = await ensureCanManage(req, empresaId);
+    if (!check.ok) return res.status(check.status).json({ message: check.message });
+    const [unidades, regioes, memberships, centros] = await Promise.all([
+      supabase.from('unidades_operacionais').select('id, status, documento').eq('empresa_id', empresaId),
+      supabase.from('regioes_operacionais').select('id, status').eq('empresa_id', empresaId),
+      supabase.from('usuario_operacional_memberships').select('id, status').eq('empresa_id', empresaId),
+      supabase.from('centros_custo').select('id, status').eq('empresa_id', empresaId),
+    ]);
+    return res.json(progressoSetup({
+      unidades: unidades.data || [], regioes: regioes.data || [],
+      memberships: memberships.data || [],
+      centrosCusto: centros.error ? [] : (centros.data || []),
+    }));
+  } catch (error) {
+    console.error('[operacional:getSetup]', error?.message || error);
+    return res.status(500).json({ message: 'Erro ao carregar o progresso da estrutura.' });
   }
 };
 
