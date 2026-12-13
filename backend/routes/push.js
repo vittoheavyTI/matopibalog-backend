@@ -25,8 +25,12 @@ function mensagemZod(error) {
 }
 
 // POST /push/tokens — registra/atualiza o token FCM do aparelho para o usuario
-// autenticado. Idempotente via upsert no token (UNIQUE). Reativa o token caso
-// tivesse sido desativado antes (ex.: reinstalacao / novo login).
+// autenticado. Idempotente para o MESMO usuário e reativa token desativado.
+// Token já vinculado a OUTRO usuário NÃO é reassociado (Frente B): quem
+// conhece/rouba um token não desvia as notificações de outra pessoa para si
+// nem sequestra o aparelho dela no sistema. Troca legítima de conta no mesmo
+// aparelho exige logout (DELETE desativa) + novo registro pelo dono anterior
+// ou suporte — nunca transferência silenciosa.
 router.post('/tokens', async (req, res) => {
   const parsed = registrarSchema.safeParse(req.body || {});
   if (!parsed.success) {
@@ -36,21 +40,40 @@ router.post('/tokens', async (req, res) => {
 
   try {
     const agora = new Date().toISOString();
-    const { error } = await supabase
+    const { data: existente, error: buscaError } = await supabase
       .from('push_tokens')
-      .upsert({
-        usuario_id: req.user.uid,
-        empresa_id: req.empresa_id || null,
-        token,
-        platform,
-        device_id: device_id || null,
-        app_version: app_version || null,
-        ativo: true,
-        updated_at: agora,
-        last_seen_at: agora,
-      }, { onConflict: 'token' });
+      .select('usuario_id')
+      .eq('token', token)
+      .maybeSingle();
+    if (buscaError) throw buscaError;
+    if (existente && existente.usuario_id !== req.user.uid) {
+      return res.status(409).json({ message: 'Este aparelho já está vinculado a outra conta.' });
+    }
 
-    if (error) throw error;
+    const payload = {
+      usuario_id: req.user.uid,
+      empresa_id: req.empresa_id || null,
+      token,
+      platform,
+      device_id: device_id || null,
+      app_version: app_version || null,
+      ativo: true,
+      updated_at: agora,
+      last_seen_at: agora,
+    };
+    // Insert novo; corrida com outro usuário cai no UNIQUE e vira 409 (a
+    // conferência acima já cobre o caso comum). Atualização só do próprio.
+    const { error } = existente
+      ? await supabase.from('push_tokens').update(payload)
+        .eq('token', token).eq('usuario_id', req.user.uid)
+      : await supabase.from('push_tokens').insert(payload);
+
+    if (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ message: 'Este aparelho já está vinculado a outra conta.' });
+      }
+      throw error;
+    }
     return res.status(201).json({ ok: true });
   } catch (error) {
     console.error('[push] Falha ao registrar token:', error?.message || String(error));
