@@ -135,7 +135,7 @@ antes de declarar 100%.
 
 Jordão avaliou que a direção clara "só mudou a cor" e pediu controle real:
 página dedicada **Edição da Interface** (`/configuracoes/interface`, entrada
-em Configurações para todos os perfis) com temas modernos prontos (Clara
+em Configurações, exclusiva do super admin — cliente não vê a aba nem acessa a rota) com temas modernos prontos (Clara
 Matopiba, Petróleo noturno, Cerrado seco, Azul noite, Grafite moderno,
 Branco gelo, Terra e estrada, Verde vivo, Roxo contido), edição e mistura
 de cores por área (fundo, menus/sidebar, cards, texto principal/secundário,

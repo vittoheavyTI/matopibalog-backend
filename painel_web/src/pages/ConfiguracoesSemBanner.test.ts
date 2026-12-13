@@ -7,6 +7,7 @@ import path from 'node:path';
 // conjunto unificado; cards de contagem grandes também não voltam
 // (administrador não vê; operador vê chips discretos).
 const fonte = fs.readFileSync(path.resolve(__dirname, 'Configuracoes.tsx'), 'utf8');
+const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
 
 describe('Configurações sem banner redundante', () => {
   it('não existe banner/card de chamada para Edição da Interface', () => {
@@ -19,6 +20,13 @@ describe('Configurações sem banner redundante', () => {
     // do login (1). Nenhum banner/card de chamada além disso.
     const acessos = fonte.match(/to="\/configuracoes\/interface"/g) ?? [];
     expect(acessos).toHaveLength(2);
+  });
+
+  it('Edição da Interface é exclusiva do super admin (aba + rota)', () => {
+    // Aba em Configurações só renderiza para super admin.
+    expect(fonte).toContain("{user?.is_super_admin === true && (");
+    // Rota direta também bloqueada para cliente (SuperAdminRoute).
+    expect(app).toContain('path="configuracoes/interface" element={<SuperAdminRoute><EdicaoInterface /></SuperAdminRoute>}');
   });
 
   it('contagens de completude são chips só para não-administrador', () => {

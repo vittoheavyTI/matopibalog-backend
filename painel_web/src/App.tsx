@@ -151,7 +151,9 @@ const AppRoutes = () => {
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
         <Route path="saude-operacao" element={<SuperAdminRoute><SaudeOperacao /></SuperAdminRoute>} />
         <Route path="configuracoes" element={<Configuracoes />} />
-        <Route path="configuracoes/interface" element={<EdicaoInterface />} />
+        {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
+            cliente não vê a aba em Configurações nem acessa a rota direta. */}
+        <Route path="configuracoes/interface" element={<SuperAdminRoute><EdicaoInterface /></SuperAdminRoute>} />
       </Route>
 
       <Route path="/viagens" element={<Navigate to="/relatorios/viagens" replace />} />
