@@ -1,18 +1,19 @@
 'use strict';
 
-// Route Intelligence V1 — configuração schema-free, provider-agnostic, production-inert.
+// Route Intelligence — configuração provider-agnostic.
 //
-//   ROUTE_PROVIDER_MODE = disabled | fake | http
-//     disabled (default de produção) → nenhum provider externo; entrada MANUAL ainda
-//                                       funciona (V1 é útil sem provider, §76/§102).
-//     fake     → provider determinístico (testes/dev). Nenhuma chamada externa.
-//     http     → adapter HTTP genérico (OSRM-compatível). Exige ROUTE_PROVIDER_URL.
-//                Sem URL → NOT_CONFIGURED. NUNCA ativado em produção nesta frente.
+//   ROUTE_PROVIDER_MODE = osm (padrão) | ors | http | fake | disabled
+//     osm      → OpenStreetMap gratuito (Nominatim + OSRM, sem chave/gasto).
+//                Se ORS_API_KEY existir, usa openrouteservice (caminhão).
+//     ors      → openrouteservice perfil caminhão; exige ORS_API_KEY gratuita.
+//     http     → adapter HTTP genérico; exige ROUTE_PROVIDER_URL.
+//     fake     → determinístico (testes/dev), sem rede.
+//     disabled → nenhum provedor externo; entrada MANUAL continua funcionando.
 //
-// Nenhum secret é necessário para o adapter genérico (OSRM público é sem key), mas
-// nada é ativado por padrão. Sem mudar env do Railway nesta frente.
+// Pedágio não tem fonte gratuita confiável no Brasil: em todos os modos é
+// manual (null = desconhecido, nunca zero). Ver ROUTE_INTELLIGENCE_V1.md.
 
-const MODES = Object.freeze({ DISABLED: 'disabled', FAKE: 'fake', HTTP: 'http' });
+const MODES = Object.freeze({ DISABLED: 'disabled', FAKE: 'fake', HTTP: 'http', OSM: 'osm', ORS: 'ors' });
 
 const LIMITS = Object.freeze({
   MAX_TEXT: 240,           // origem/destino texto
@@ -24,13 +25,16 @@ const LIMITS = Object.freeze({
 
 function resolveMode() {
   const raw = String(process.env.ROUTE_PROVIDER_MODE || '').trim().toLowerCase();
+  if (raw === MODES.DISABLED) return MODES.DISABLED;
   if (raw === MODES.FAKE) return MODES.FAKE;
   if (raw === MODES.HTTP) return MODES.HTTP;
-  return MODES.DISABLED;
+  if (raw === MODES.ORS) return MODES.ORS;
+  return MODES.OSM; // padrão: estimativa automática gratuita ligada
 }
 
 function providerAvailable(mode = resolveMode()) {
-  if (mode === MODES.FAKE) return true;
+  if (mode === MODES.OSM || mode === MODES.FAKE) return true;
+  if (mode === MODES.ORS) return Boolean(process.env.ORS_API_KEY || process.env.OPENROUTESERVICE_API_KEY);
   if (mode === MODES.HTTP) return Boolean(process.env.ROUTE_PROVIDER_URL);
   return false;
 }

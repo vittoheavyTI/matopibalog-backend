@@ -8,11 +8,18 @@ const { MODES, resolveMode } = require('./config');
 const { disabledRouteProvider } = require('./providers/disabledRouteProvider');
 const { fakeRouteProvider } = require('./providers/fakeRouteProvider');
 const { httpRouteProvider } = require('./providers/httpRouteProvider');
+const { osmRouteProvider } = require('./providers/osmRouteProvider');
+const { openRouteServiceProvider, hasOrsKey } = require('./providers/openRouteServiceProvider');
 
 function selectProvider(mode = resolveMode()) {
   switch (mode) {
     case MODES.FAKE: return fakeRouteProvider;
     case MODES.HTTP: return httpRouteProvider;
+    case MODES.ORS: return openRouteServiceProvider;
+    case MODES.OSM:
+      // Upgrade automático sem mudar a tela: chave gratuita do
+      // openrouteservice presente → perfil caminhão; senão OSM público.
+      return hasOrsKey() ? openRouteServiceProvider : osmRouteProvider;
     default: return disabledRouteProvider;
   }
 }

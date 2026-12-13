@@ -57,3 +57,27 @@ Default inerte (`ROUTE_PROVIDER_MODE=disabled`, 0 chamadas externas, sem env cha
 (não são defeitos de V1): provider real (Google/TomTom/OSRM prod), secret, tráfego ao vivo,
 dados premium de restrição de caminhão, cache persistente, aprendizado histórico, overwrite
 automático de KM do frete, mutação de plano Campaign aprovado, integração Campaign planned-trip.
+
+## 10. Provedor automático gratuito (2026-12-13)
+
+Auditoria: a estimativa estava `UNAVAILABLE` porque o modo padrão era
+`disabled` e o adapter `http` esperava um endpoint próprio inexistente.
+Opções avaliadas (distância/duração/pedágio/restrição caminhão, Brasil):
+
+| Opção | Custo | Distância/duração | Caminhão | Pedágio | Limite/risco |
+|---|---|---|---|---|---|
+| Nominatim + OSRM públicos (OSM) | R$ 0, sem chave | sim | não (carro) | não | 1 req/s p/ todo o app, uso razoável, sem garantia de uptime |
+| openrouteservice (HeiGIT) | R$ 0 com chave gratuita | sim | sim (`driving-hgv`) | não | ~2.000 rotas/dia no plano Standard; exige cadastro/chave |
+| QualP/TNS, SimplesAPI e similares | pago por rota/plano | sim | sim | sim (praças/tarifas) | melhor fonte de pedágio; contratar quando houver receita |
+| Google/Mapbox/TomTom | pago (crédito inicial) | sim | parcial/pago | parcial | billing/cartão, custo por chamada |
+| OSRM próprio (extrato Brasil) | VPS quando houver receita | sim | perfil customizável | não | operação/atualização do mapa por nossa conta |
+
+Decisão implementada (sem gasto novo): padrão `ROUTE_PROVIDER_MODE=osm`
+(Nominatim `countrycodes=br` + OSRM, fila global 1,1 s, cache 24 h,
+User-Agent identificando o app, atribuição ODbL na tela, lugares resolvidos
+exibidos p/ conferência). Se `ORS_API_KEY` (gratuita) for cadastrada no
+servidor, o mesmo modo passa a usar openrouteservice perfil caminhão —
+upgrade sem mudar a tela. Pedágio segue **manual** (campo próprio, combinável
+com a rota automática) até contratar fonte paga; desconhecido nunca vira zero.
+Fallback manual completo permanece: distância/pedágio manuais calculam
+combustível/custo mesmo com provedor fora do ar.
