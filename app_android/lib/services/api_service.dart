@@ -610,6 +610,61 @@ class ApiService {
     }
   }
 
+  // Entrada do motorista vinculado pelo código da empresa: validar o
+  // código (identifica a empresa) e reivindicar o cadastro prévio feito
+  // pela empresa, definindo a própria senha sem duplicar conta.
+  static Future<Map<String, dynamic>> validarCodigoMotorista(String codigo) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('$_baseUrl/auth/motorista/codigo'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'codigo_convite': codigo}),
+          )
+          .timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic>) return decoded;
+      return {
+        '_error': true,
+        '_status': response.statusCode,
+        'message': decoded is Map ? decoded['message']?.toString() : null,
+      };
+    } catch (e) {
+      return {'_error': true, '_status': 0, 'message': 'Sem conexão. Tente novamente.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> reivindicarMotorista({
+    required String codigoConvite,
+    required String email,
+    required String cpf,
+    required String senha,
+  }) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('$_baseUrl/auth/motorista/reivindicar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'codigo_convite': codigoConvite,
+              'email': email,
+              'cpf': cpf,
+              'senha': senha,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 && decoded is Map<String, dynamic>) return decoded;
+      return {
+        '_error': true,
+        '_status': response.statusCode,
+        'message': decoded is Map ? decoded['message']?.toString() : null,
+      };
+    } catch (e) {
+      return {'_error': true, '_status': 0, 'message': 'Sem conexão. Tente novamente.'};
+    }
+  }
+
   static Future<List<PlanoPublico>> getPlanosPublicos({
     String? categoria,
   }) async {

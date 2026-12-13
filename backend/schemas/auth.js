@@ -69,4 +69,15 @@ const registerEmpresaSchema = z.object({
   codigo_promocional: z.string().max(40).optional(),
 });
 
-module.exports = { loginSchema, registerSchema, esqueceuSenhaSchema, resetSenhaSchema, registerEmpresaSchema };
+const validarCodigoMotoristaSchema = z.object({
+  codigo_convite: z.string().min(4, 'Informe o código da empresa.').max(20),
+});
+
+const reivindicarMotoristaSchema = z.object({
+  codigo_convite: z.string().min(4, 'Informe o código da empresa.').max(20),
+  email: emailNormalizadoSchema,
+  cpf: z.string().min(11, 'Informe o CPF.').max(20),
+  senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
+});
+
+module.exports = { loginSchema, registerSchema, esqueceuSenhaSchema, resetSenhaSchema, registerEmpresaSchema, validarCodigoMotoristaSchema, reivindicarMotoristaSchema };

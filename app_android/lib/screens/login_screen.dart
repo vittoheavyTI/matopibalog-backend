@@ -4,6 +4,7 @@ import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import 'escolha_cadastro_screen.dart';
+import 'motorista_codigo_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -299,6 +300,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               builder: (_) => const EscolhaCadastroScreen()),
                         ),
                         child: const Text('Não tem conta? Cadastre-se'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const MotoristaCodigoScreen()),
+                        ),
+                        child: const Text('Sou motorista — tenho código da empresa'),
                       ),
                     ],
                   ),

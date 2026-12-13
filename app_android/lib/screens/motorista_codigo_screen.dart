@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+
+/// Entrada do motorista vinculado pelo código da empresa.
+/// A empresa cadastra o motorista antes e envia o código (MATO-XXXXXX);
+/// aqui ele confirma a empresa, informa e-mail + CPF do cadastro e define
+/// a própria senha, sem criar conta duplicada.
+class MotoristaCodigoScreen extends StatefulWidget {
+  const MotoristaCodigoScreen({super.key});
+
+  @override
+  State<MotoristaCodigoScreen> createState() => _MotoristaCodigoScreenState();
+}
+
+class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
+  final _codigoCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _cpfCtrl = TextEditingController();
+  final _senhaCtrl = TextEditingController();
+  final _confirmarCtrl = TextEditingController();
+  int _etapa = 0; // 0 código, 1 dados, 2 pronto
+  String _empresaNome = '';
+  String _erro = '';
+  bool _carregando = false;
+
+  @override
+  void dispose() {
+    _codigoCtrl.dispose();
+    _emailCtrl.dispose();
+    _cpfCtrl.dispose();
+    _senhaCtrl.dispose();
+    _confirmarCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _codigo => _codigoCtrl.text.toUpperCase().replaceAll(RegExp(r'\s'), '');
+
+  Future<void> _validarCodigo() async {
+    setState(() {
+      _erro = '';
+      _carregando = true;
+    });
+    final r = await ApiService.validarCodigoMotorista(_codigo);
+    if (!mounted) return;
+    setState(() => _carregando = false);
+    if (r['_error'] == true) {
+      setState(() => _erro = r['message']?.toString() ?? 'Não foi possível validar o código.');
+      return;
+    }
+    setState(() {
+      _empresaNome = r['empresa_nome']?.toString() ?? '';
+      _etapa = 1;
+    });
+  }
+
+  Future<void> _concluir() async {
+    if (_senhaCtrl.text.length < 6) {
+      setState(() => _erro = 'A senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (_senhaCtrl.text != _confirmarCtrl.text) {
+      setState(() => _erro = 'As senhas não conferem.');
+      return;
+    }
+    setState(() {
+      _erro = '';
+      _carregando = true;
+    });
+    final r = await ApiService.reivindicarMotorista(
+      codigoConvite: _codigo,
+      email: _emailCtrl.text.trim().toLowerCase(),
+      cpf: _cpfCtrl.text,
+      senha: _senhaCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _carregando = false);
+    if (r['_error'] == true) {
+      setState(() => _erro = r['message']?.toString() ?? 'Não foi possível concluir o vínculo.');
+      return;
+    }
+    setState(() => _etapa = 2);
+  }
+
+  InputDecoration _decoracao(String rotulo, String dica) => InputDecoration(
+        labelText: rotulo,
+        hintText: dica,
+        border: const OutlineInputBorder(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sou motorista')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(Icons.local_shipping, size: 48),
+            const SizedBox(height: 16),
+            Text(
+              _etapa == 0
+                  ? 'Digite o código da empresa que você recebeu para ativar seu acesso.'
+                  : _etapa == 1
+                      ? 'Empresa: $_empresaNome. Informe os dados do cadastro que a empresa fez e defina sua senha.'
+                      : 'Vínculo concluído! Seu acesso à empresa $_empresaNome está ativo.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16),
+            ),
+            const SizedBox(height: 24),
+            if (_erro.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  border: Border.all(color: Colors.red.shade200),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(_erro, style: TextStyle(color: Colors.red.shade700)),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_etapa == 0) ...[
+              TextField(
+                controller: _codigoCtrl,
+                textCapitalization: TextCapitalization.characters,
+                autocorrect: false,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 2),
+                decoration: _decoracao('Código da empresa', 'MATO-XXXXXX'),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: _carregando ? null : _validarCodigo,
+                  child: Text(_carregando ? 'Validando...' : 'Continuar'),
+                ),
+              ),
+            ],
+            if (_etapa == 1) ...[
+              TextField(
+                controller: _emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: _decoracao('E-mail cadastrado pela empresa', 'seu@email.com'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _cpfCtrl,
+                keyboardType: TextInputType.number,
+                decoration: _decoracao('CPF', '000.000.000-00'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _senhaCtrl,
+                obscureText: true,
+                decoration: _decoracao('Defina sua senha', 'Pelo menos 6 caracteres'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _confirmarCtrl,
+                obscureText: true,
+                decoration: _decoracao('Confirme a senha', 'Repita a senha'),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: _carregando ? null : _concluir,
+                  child: Text(_carregando ? 'Concluindo...' : 'Ativar meu acesso'),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _etapa = 0;
+                  _erro = '';
+                }),
+                child: const Text('Usar outro código'),
+              ),
+            ],
+            if (_etapa == 2) ...[
+              const Icon(Icons.check_circle, size: 56, color: Colors.green),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 50,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Ir para o login'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
