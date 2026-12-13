@@ -165,8 +165,31 @@ function sugestaoDe(incidente = {}, ocorrencias = 1) {
   return 'Acompanhar recorrência; resolver quando a causa estiver corrigida.';
 }
 
-// Notificação interna (§14): crítica/alta/teste avisam super-admins e admins
-// da empresa; lentidão avisa agrupada (1× por janela longa por rota).
+// Saúde da Operação é exclusiva do super-admin (dono da plataforma):
+// menu, rota e API fechados para gestor/administrador da empresa.
+function somenteSuperAdmin(req, res, next) {
+  if (req.user?.is_super_admin === true) return next();
+  return res.status(403).json({ message: 'Saúde da Operação é exclusiva do super-admin.' });
+}
+
+// Notificação de incidente (Saúde da Operação) é exclusiva do super-admin:
+// nunca cliente/gestor. As já entregues a não-super-admins ficam ocultas na
+// listagem/contagem do sino (limpeza reversível, sem apagar histórico).
+function ehNotificacaoObservabilidade(notificacao) {
+  const m = notificacao?.metadata;
+  if (!m || typeof m !== 'object') return false;
+  return m.modulo === 'observabilidade'
+    || (typeof m.link === 'string' && m.link.startsWith('/saude-operacao'));
+}
+
+function filtrarNotificacoesVisiveis(lista, { isSuperAdmin = false } = {}) {
+  const itens = Array.isArray(lista) ? lista : [];
+  if (isSuperAdmin) return itens;
+  return itens.filter((n) => !ehNotificacaoObservabilidade(n));
+}
+
+// Notificação interna (§14): crítica/alta/teste avisam somente super-admins
+// (a página é exclusiva deles); lentidão avisa agrupada (1× por janela longa).
 // Anti-ruído por dedupe_key com janela: mesma rota não spamma o sino.
 function janelaNotificacaoMs(incidente) {
   return incidente.kind === 'lentidao' ? 6 * 60 * 60 * 1000 : 60 * 60 * 1000;
@@ -192,11 +215,6 @@ async function notificarInterno(incidente, deps = {}) {
     const { data: supers } = await client.from('usuarios').select('id')
       .eq('is_super_admin', true).eq('status', 'ativo').limit(20);
     (supers || []).forEach((u) => destinatarios.add(u.id));
-    if (incidente.empresa_id) {
-      const { data: admins } = await client.from('usuarios').select('id')
-        .eq('empresa_id', incidente.empresa_id).eq('tipo', 'admin').eq('status', 'ativo').limit(20);
-      (admins || []).forEach((u) => destinatarios.add(u.id));
-    }
     if (destinatarios.size === 0) return { notificadas: 0, destinatarios: 0 };
     // Require preguiçoso: notificacaoService carrega config/supabase, que
     // exige SUPABASE_URL/KEY e encerra o processo sem elas (CI/teste).
@@ -264,6 +282,9 @@ module.exports = {
   agruparIncidentes,
   sugestaoDe,
   notificarInterno,
+  somenteSuperAdmin,
+  ehNotificacaoObservabilidade,
+  filtrarNotificacoesVisiveis,
   registrarIncidente,
   _ultimosAlertas: ultimosAlertas,
   JANELA_ALERTA_MS_PADRAO,

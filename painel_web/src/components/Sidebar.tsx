@@ -272,7 +272,7 @@ export const Sidebar: React.FC = () => {
       // Configurações da empresa → company.settings.view.
       ...(can('company.settings.view') ? [{ to: '/configuracoes', icon: Settings, label: 'Configurações' }] : []),
       ...(estruturaLiberada ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
-      ...(can('company.settings.manage') ? [{ to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' }] : []),
+      // Saúde da Operação é exclusiva do super-admin (gruposSuper); nunca no menu da empresa.
     ] },
   ];
 
