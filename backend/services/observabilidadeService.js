@@ -50,7 +50,9 @@ function severidadeDe({ kind, statusCode }) {
 }
 
 function destinatariosAlerta(env = process.env) {
-  return String(env.OBS_ALERT_EMAILS || '')
+  // Sem segredo novo: aceita OBS_ALERT_EMAILS ou, se já existir no ambiente,
+  // um e-mail administrativo já configurado (ADMIN_EMAIL/EMAIL_ADMIN).
+  return String(env.OBS_ALERT_EMAILS || env.ADMIN_EMAIL || env.EMAIL_ADMIN || '')
     .split(',')
     .map((e) => e.trim())
     .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
@@ -117,6 +119,96 @@ async function tentarAlerta(incidente, { env = process.env, enviarEmail = null, 
   };
 }
 
+
+// Agrupa incidentes repetidos (mesmo fingerprint + status) para a lista não
+// virar 27 linhas iguais de lentidão: 1 linha com ocorrências/primeira/última.
+function agruparIncidentes(lista = []) {
+  const grupos = new Map();
+  for (const inc of lista) {
+    const chave = `${inc.fingerprint || inc.id}|${inc.status}`;
+    const g = grupos.get(chave);
+    if (!g) {
+      grupos.set(chave, {
+        ...inc,
+        ocorrencias: 1,
+        primeira_em: inc.created_at,
+        ultima_em: inc.created_at,
+        duracao_max_ms: inc.duration_ms ?? null,
+        duracao_media_ms: inc.duration_ms ?? null,
+        empresas_afetadas: inc.empresa_id ? [inc.empresa_id] : [],
+      });
+      continue;
+    }
+    g.ocorrencias += 1;
+    if (inc.created_at < g.primeira_em) g.primeira_em = inc.created_at;
+    if (inc.created_at > g.ultima_em) { g.ultima_em = inc.created_at; }
+    if (inc.duration_ms != null) {
+      g.duracao_max_ms = Math.max(g.duracao_max_ms ?? 0, inc.duration_ms);
+      const n = g.ocorrencias;
+      g.duracao_media_ms = Math.round(((g.duracao_media_ms ?? inc.duration_ms) * (n - 1) + inc.duration_ms) / n);
+    }
+    if (inc.empresa_id && !g.empresas_afetadas.includes(inc.empresa_id)) g.empresas_afetadas.push(inc.empresa_id);
+  }
+  return [...grupos.values()].sort((a, b) => String(b.ultima_em).localeCompare(String(a.ultima_em)));
+}
+
+// Sugestão de ação determinística (sem IA): orienta o primeiro passo por tipo.
+function sugestaoDe(incidente = {}, ocorrencias = 1) {
+  if (incidente.kind === 'teste') return 'Incidente de teste: pode marcar como resolvido. Se o alerta diz "não configurado", defina OBS_ALERT_EMAILS no servidor.';
+  if (incidente.kind === 'lentidao') {
+    return ocorrencias >= 5
+      ? `Lentidão repetida (${ocorrencias}×) nesta rota: revisar consultas/índices e latência Railway × Supabase; considerar cache/paginação.`
+      : 'Lentidão pontual: acompanhar; se repetir, revisar consultas da rota e latência Railway × Supabase.';
+  }
+  if (incidente.kind === 'excecao') return 'Exceção não tratada: abrir logs do backend no horário, reproduzir a rota e corrigir a causa raiz antes de resolver.';
+  if ((incidente.status_code || 0) >= 500) return 'Erro 5xx: conferir logs do backend e incidentes da mesma rota/empresa; contatar a empresa afetada se persistir.';
+  return 'Acompanhar recorrência; resolver quando a causa estiver corrigida.';
+}
+
+// Notificação interna (§14): crítica/alta/teste avisam super-admins e admins
+// da empresa; lentidão avisa agrupada (1× por janela longa por rota).
+// Anti-ruído por dedupe_key com janela: mesma rota não spamma o sino.
+function janelaNotificacaoMs(incidente) {
+  return incidente.kind === 'lentidao' ? 6 * 60 * 60 * 1000 : 60 * 60 * 1000;
+}
+
+async function notificarInterno(incidente, deps = {}) {
+  try {
+    const client = deps.supabase || require('../config/supabase');
+    const agora = deps.agora || Date.now();
+    const bucket = Math.floor(agora / janelaNotificacaoMs(incidente));
+    const dedupe = `obs:${incidente.fingerprint}:${bucket}`;
+    const titulo = incidente.kind === 'lentidao'
+      ? 'Lentidão repetida detectada'
+      : `Incidente ${incidente.severity} na operação`;
+    const mensagem = `${incidente.method || ''} ${incidente.path || incidente.kind} — ${incidente.message}`.slice(0, 300);
+    const dados = {
+      tipo: 'sistema', titulo, mensagem,
+      entidade_tipo: 'system_incident', entidade_id: deps.incidenteId || null,
+      metadata: { link: '/saude-operacao', modulo: 'observabilidade', fingerprint: incidente.fingerprint },
+      dedupe_key: dedupe,
+    };
+    const notificar = deps.notificar || require('./notificacaoService').criarParaUsuario;
+    const destinatarios = new Set();
+    const { data: supers } = await client.from('usuarios').select('id')
+      .eq('is_super_admin', true).eq('status', 'ativo').limit(20);
+    (supers || []).forEach((u) => destinatarios.add(u.id));
+    if (incidente.empresa_id) {
+      const { data: admins } = await client.from('usuarios').select('id')
+        .eq('empresa_id', incidente.empresa_id).eq('tipo', 'admin').eq('status', 'ativo').limit(20);
+      (admins || []).forEach((u) => destinatarios.add(u.id));
+    }
+    let enviadas = 0;
+    for (const usuarioId of destinatarios) {
+      const r = await notificar(usuarioId, { ...dados, empresa_id: incidente.empresa_id || null });
+      if (r) enviadas += 1;
+    }
+    return { notificadas: enviadas, destinatarios: destinatarios.size };
+  } catch (_) {
+    return { notificadas: 0, destinatarios: 0 };
+  }
+}
+
 // Registra o incidente e tenta alertar. Nunca lança.
 async function registrarIncidente(entrada, deps = {}) {
   const incidente = montarIncidente(entrada);
@@ -135,7 +227,8 @@ async function registrarIncidente(entrada, deps = {}) {
       .select('id, created_at')
       .single();
     if (error) throw error;
-    return { registrado: true, id: data && data.id, incidente };
+    const notificacao = await notificarInterno(incidente, { ...deps, supabase: client, incidenteId: data && data.id });
+    return { registrado: true, id: data && data.id, incidente, notificacao };
   } catch (err) {
     if (!avisouTabelaAusente) {
       avisouTabelaAusente = true;
@@ -153,6 +246,9 @@ module.exports = {
   destinatariosAlerta,
   montarIncidente,
   tentarAlerta,
+  agruparIncidentes,
+  sugestaoDe,
+  notificarInterno,
   registrarIncidente,
   _ultimosAlertas: ultimosAlertas,
   JANELA_ALERTA_MS_PADRAO,

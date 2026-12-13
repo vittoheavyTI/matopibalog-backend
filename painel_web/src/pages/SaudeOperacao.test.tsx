@@ -16,6 +16,16 @@ const getMock = vi.fn(async (url: string) => {
       },
     };
   }
+  if (url.includes('/incidentes/inc-1')) {
+    return { data: {
+      incidente: { id: 'inc-1', correlation_id: 'corr-1', alert_status: 'sem_configuracao', alert_detail: 'OBS_ALERT_EMAILS não configurado' },
+      empresa: { id: 'e1', nome: 'Empresa Teste' },
+      usuario: { id: 'u1', nome: 'Operador', email: 'op@teste.com' },
+      ocorrencias: [{ id: 'inc-1', created_at: '2026-12-13T03:00:00Z', status_code: 500, message: 'Erro ao listar fretes' }],
+      total_ocorrencias: 3, primeira_em: '2026-12-13T02:00:00Z', ultima_em: '2026-12-13T03:00:00Z',
+      sugestao: 'Erro 5xx: conferir logs do backend.',
+    } };
+  }
   return {
     data: {
       disponivel: true,
@@ -23,6 +33,7 @@ const getMock = vi.fn(async (url: string) => {
         id: 'inc-1', severity: 'alta', kind: 'erro_5xx', method: 'GET', path: '/fretes',
         status_code: 500, message: 'Erro ao listar fretes', status: 'aberto',
         alert_status: 'sem_configuracao', created_at: '2026-12-13T03:00:00Z',
+        fingerprint: 'fp1', ocorrencias: 3, duracao_max_ms: 9000,
       }],
     },
   };
@@ -47,9 +58,13 @@ describe('Saúde da Operação', () => {
     expect(await screen.findByText('Saúde da Operação')).toBeTruthy();
     expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
     expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Marcar resolvido' }));
+    expect(await screen.findByText(/3 ocorrências agrupadas/)).toBeTruthy();
+    fireEvent.click(screen.getByText(/Erro ao listar fretes/));
+    expect(await screen.findByText(/Empresa Teste/)).toBeTruthy();
+    expect(await screen.findByText(/Sugestão:/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Resolver grupo (3)' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalled());
-    expect(await screen.findByText('Incidente marcado como resolvido.')).toBeTruthy();
+    expect(await screen.findByText(/Grupo de 3 ocorrências/)).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {

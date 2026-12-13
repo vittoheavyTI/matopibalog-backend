@@ -95,3 +95,48 @@ test('registrarIncidente grava com alerta e nunca lança sem tabela', async () =
   );
   assert.equal(falho.registrado, false);
 });
+
+const { agruparIncidentes, sugestaoDe, notificarInterno, destinatariosAlerta } = require('../services/observabilidadeService');
+
+test('agrupa lentidões repetidas em uma linha com ocorrências', () => {
+  const base = { fingerprint: 'fp1', status: 'aberto', kind: 'lentidao', method: 'GET', path: '/auth/server-time', empresa_id: 'e1' };
+  const grupos = agruparIncidentes([
+    { ...base, id: '1', created_at: '2026-12-13T03:00:00Z', duration_ms: 3000 },
+    { ...base, id: '2', created_at: '2026-12-13T04:00:00Z', duration_ms: 9000 },
+    { ...base, id: '3', fingerprint: 'fp2', created_at: '2026-12-13T05:00:00Z', duration_ms: 100 },
+  ]);
+  assert.equal(grupos.length, 2);
+  const g = grupos.find((x) => x.fingerprint === 'fp1');
+  assert.equal(g.ocorrencias, 2);
+  assert.equal(g.duracao_max_ms, 9000);
+  assert.equal(g.primeira_em, '2026-12-13T03:00:00Z');
+});
+
+test('sugestão orienta por tipo e recorrência', () => {
+  assert.match(sugestaoDe({ kind: 'lentidao' }, 27), /repetida \(27×\)/);
+  assert.match(sugestaoDe({ kind: 'teste' }), /OBS_ALERT_EMAILS/);
+  assert.match(sugestaoDe({ kind: 'erro_5xx', status_code: 500 }), /contatar a empresa/);
+});
+
+test('destinatário de alerta aceita e-mail admin já existente, sem segredo novo', () => {
+  assert.deepEqual(destinatariosAlerta({ ADMIN_EMAIL: 'dono@empresa.com' }), ['dono@empresa.com']);
+  assert.deepEqual(destinatariosAlerta({}), []);
+});
+
+test('notificação interna avisa super-admin e admin da empresa com dedupe', async () => {
+  const chamadas = [];
+  const supabase = {
+    from: () => {
+      const q = { select: () => q, eq: () => q, limit: async () => ({ data: [{ id: 'u1' }, { id: 'u2' }] }) };
+      return q;
+    },
+  };
+  const inc = montarIncidente({ kind: 'erro_5xx', method: 'GET', path: '/fretes', statusCode: 500, message: 'x', empresaId: 'e1' });
+  const r = await notificarInterno(inc, {
+    supabase, agora: 1797120000000,
+    notificar: async (uid, dados) => { chamadas.push([uid, dados]); return { id: 'n' }; },
+  });
+  assert.equal(r.destinatarios, 2);
+  assert.match(chamadas[0][1].dedupe_key, /^obs:/);
+  assert.equal(chamadas[0][1].metadata.link, '/saude-operacao');
+});
