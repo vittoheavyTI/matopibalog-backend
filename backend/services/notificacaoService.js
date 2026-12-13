@@ -33,6 +33,20 @@ async function criarNotificacao({
 
   const chaveDedupe = dedupe_key ? `${usuario_id}:${dedupe_key}` : null;
 
+  // Trava na origem: notificação de incidente/Saúde da Operação só para
+  // super-admin — nunca cliente/gestor, mesmo se um chamador errar o destino.
+  const meta = metadataSegura(metadata);
+  if (meta.modulo === 'observabilidade'
+    || (typeof meta.link === 'string' && meta.link.startsWith('/saude-operacao'))) {
+    try {
+      const { data: destinatario } = await supabase
+        .from('usuarios').select('is_super_admin').eq('id', usuario_id).maybeSingle();
+      if (destinatario?.is_super_admin !== true) return null;
+    } catch (_) {
+      return null; // fail-closed: sem confirmar super-admin, não entrega
+    }
+  }
+
   try {
     if (chaveDedupe) {
       const { data: existente, error: buscaError } = await supabase

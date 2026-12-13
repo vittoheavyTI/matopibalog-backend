@@ -96,7 +96,7 @@ test('registrarIncidente grava com alerta e nunca lança sem tabela', async () =
   assert.equal(falho.registrado, false);
 });
 
-const { agruparIncidentes, sugestaoDe, notificarInterno, destinatariosAlerta } = require('../services/observabilidadeService');
+const { agruparIncidentes, sugestaoDe, notificarInterno, destinatariosAlerta, somenteSuperAdmin, filtrarNotificacoesVisiveis } = require('../services/observabilidadeService');
 
 test('agrupa lentidões repetidas em uma linha com ocorrências', () => {
   const base = { fingerprint: 'fp1', status: 'aberto', kind: 'lentidao', method: 'GET', path: '/auth/server-time', empresa_id: 'e1' };
@@ -123,10 +123,12 @@ test('destinatário de alerta aceita e-mail admin já existente, sem segredo nov
   assert.deepEqual(destinatariosAlerta({}), []);
 });
 
-test('notificação interna avisa super-admin e admin da empresa com dedupe', async () => {
+test('notificação interna avisa somente super-admins, com dedupe', async () => {
   const chamadas = [];
+  let consultasUsuarios = 0;
   const supabase = {
     from: () => {
+      consultasUsuarios += 1;
       const q = { select: () => q, eq: () => q, limit: async () => ({ data: [{ id: 'u1' }, { id: 'u2' }] }) };
       return q;
     },
@@ -137,6 +139,7 @@ test('notificação interna avisa super-admin e admin da empresa com dedupe', as
     notificar: async (uid, dados) => { chamadas.push([uid, dados]); return { id: 'n' }; },
   });
   assert.equal(r.destinatarios, 2);
+  assert.equal(consultasUsuarios, 1); // nunca busca admins da empresa
   assert.match(chamadas[0][1].dedupe_key, /^obs:/);
   assert.equal(chamadas[0][1].metadata.link, '/saude-operacao');
 });
@@ -162,4 +165,33 @@ test('registrarIncidente com mock isolado não exige SUPABASE_URL/KEY (CI)', asy
   assert.equal(r.registrado, true);
   assert.equal(r.id, 'inc-mock');
   assert.equal(r.notificacao, null);
+});
+
+test('Saúde da Operação: somente super-admin passa; gestor/admin recebe 403', () => {
+  const rodar = (user) => {
+    let status = null; let passou = false;
+    const res = { status: (s) => { status = s; return { json: () => {} }; } };
+    somenteSuperAdmin({ user }, res, () => { passou = true; });
+    return { status, passou };
+  };
+  assert.deepEqual(rodar({ is_super_admin: true }), { status: null, passou: true });
+  assert.deepEqual(rodar({ is_super_admin: false, tipo: 'admin' }), { status: 403, passou: false });
+  assert.deepEqual(rodar({ tipo: 'gestor' }), { status: 403, passou: false });
+  assert.deepEqual(rodar(null), { status: 403, passou: false });
+});
+
+test('notificação de incidente existente fica oculta para cliente/gestor, visível p/ super-admin', () => {
+  const lista = [
+    { id: '1', metadata: { modulo: 'observabilidade', link: '/saude-operacao' } },
+    { id: '2', metadata: { link: '/saude-operacao' } },
+    { id: '3', metadata: { modulo: 'frota', link: '/frota' } },
+    { id: '4', metadata: null },
+    { id: '5' },
+  ];
+  assert.deepEqual(
+    filtrarNotificacoesVisiveis(lista, { isSuperAdmin: false }).map((n) => n.id),
+    ['3', '4', '5'],
+  );
+  assert.equal(filtrarNotificacoesVisiveis(lista, { isSuperAdmin: true }).length, 5);
+  assert.deepEqual(filtrarNotificacoesVisiveis(null, {}), []);
 });

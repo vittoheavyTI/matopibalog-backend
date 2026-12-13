@@ -1,4 +1,5 @@
 const supabase = require('../config/supabase');
+const { filtrarNotificacoesVisiveis } = require('../services/observabilidadeService');
 
 const COLUNAS = 'id, usuario_id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at, read_at';
 
@@ -60,17 +61,21 @@ exports.getAll = async (req, res) => {
       return res.status(200).json([]);
     }
 
+    // Super-admin na própria conta vê tudo; cliente/gestor (e a visão
+    // impersonada dos admins da empresa) nunca vê notificação de incidente.
+    const veTudo = req.user?.is_super_admin === true && escopo.tipo === 'usuario';
     let query = aplicarEscopoNotificacoes(supabase
       .from('notificacoes')
       .select(COLUNAS), escopo)
       .order('created_at', { ascending: false })
-      .limit(limite);
+      .limit(veTudo ? limite : 100);
 
     if (filtroLida !== null) query = query.eq('lida', filtroLida);
 
     const { data, error } = await query;
     if (error) throw error;
-    return res.status(200).json(data || []);
+    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: veTudo });
+    return res.status(200).json(visiveis.slice(0, limite));
   } catch (error) {
     console.error('[notificacoesController.getAll] Falha', { erro: error?.message || String(error) });
     return res.status(500).json({ message: 'Erro ao buscar notificacoes.' });
@@ -84,12 +89,24 @@ exports.contarNaoLidas = async (req, res) => {
       return res.status(200).json({ count: 0 });
     }
 
-    const { count, error } = await aplicarEscopoNotificacoes(supabase
+    const veTudo = req.user?.is_super_admin === true && escopo.tipo === 'usuario';
+    if (veTudo) {
+      const { count, error } = await aplicarEscopoNotificacoes(supabase
+        .from('notificacoes')
+        .select('id', { count: 'exact', head: true }), escopo)
+        .eq('lida', false);
+      if (error) throw error;
+      return res.status(200).json({ count: count || 0 });
+    }
+    // Cliente/gestor: conta só as visíveis (incidente oculto não infla o sino).
+    const { data, error } = await aplicarEscopoNotificacoes(supabase
       .from('notificacoes')
-      .select('id', { count: 'exact', head: true }), escopo)
-      .eq('lida', false);
+      .select('id, metadata'), escopo)
+      .eq('lida', false)
+      .limit(1000);
     if (error) throw error;
-    return res.status(200).json({ count: count || 0 });
+    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: false });
+    return res.status(200).json({ count: visiveis.length });
   } catch (error) {
     console.error('[notificacoesController.contarNaoLidas] Falha', { erro: error?.message || String(error) });
     return res.status(500).json({ message: 'Erro ao contar notificacoes.' });

@@ -19,10 +19,14 @@ fases; esta é a **Fase 1 — Ver** (coleta de incidentes + painel + alerta).
   (API, banco, notificações, alerta por e-mail, backup sem sinal automático
   nesta fase — rotulado como desconhecido, nunca fingido), resumo de 24 h e
   lista de incidentes com filtro aberto/resolvido/todos e ação
-  resolver/reabrir. Atualiza a cada 30 s. Super-admin vê a plataforma;
-  gestor (`company.settings.manage`) vê só a própria empresa; operador comum
-  não acessa. Resolver/reabrir entra na auditoria global (§12) e notifica os
-  admins da empresa (§14), excluindo o autor.
+  resolver/reabrir. Atualiza a cada 30 s. **Exclusivo do super-admin**
+  (decisão do Jordão, 2026-12-13): gestor/administrador da empresa não vê no
+  menu, não abre a rota (`SuperAdminRoute`) e a API responde 403
+  (`somenteSuperAdmin`); impersonando uma empresa, o escopo cai para ela.
+  Resolver/reabrir entra na auditoria global (§12) e notifica somente os
+  super-admins (§14), excluindo o autor. Notificações de incidente nunca vão
+  para clientes/gestor; as já entregues a não-super-admins ficam ocultas na
+  listagem/contagem do sino.
 - **Alerta antes do cliente**: incidente 5xx/exceção/teste tenta enviar
   e-mail via Resend (`emailService`, fail-closed). Anti-ruído: mesmo
   fingerprint alerta no máximo 1× por janela (`OBS_ALERT_THROTTLE_MIN`,

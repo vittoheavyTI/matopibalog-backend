@@ -91,7 +91,7 @@ test('getAll: admin comum continua filtrando por usuario_id', async () => {
 });
 
 test('contarNaoLidas: motorista continua filtrando por usuario_id', async () => {
-  const { controller, chamadas } = criarController({ count: 3 });
+  const { controller, chamadas } = criarController({ notificacoes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
   const { res, resposta } = criarRes();
 
   await controller.contarNaoLidas({
@@ -149,7 +149,7 @@ test('getAll: super-admin impersonado ve apenas notificacoes dos admins ativos d
 test('contarNaoLidas: super-admin impersonado conta apenas admins ativos da empresa', async () => {
   const { controller, chamadas } = criarController({
     admins: [{ id: 'admin-1' }],
-    count: 7,
+    notificacoes: Array.from({ length: 7 }, (_, i) => ({ id: `n-${i}` })),
   });
   const { res, resposta } = criarRes();
 
@@ -213,4 +213,19 @@ test('PATCHs continuam marcando somente notificacoes do usuario logado', async (
   assert.equal(filtrosUsuario.length, 2);
   assert.equal(chamadas.some(([t, m, coluna]) =>
     t === 'notificacoes' && (m === 'eq' || m === 'in') && coluna === 'empresa_id'), false);
+});
+
+test('incidente existente fica oculto na lista e na contagem do cliente/gestor', async () => {
+  const { controller } = criarController({
+    notificacoes: [
+      { id: 'obs', metadata: { modulo: 'observabilidade', link: '/saude-operacao' } },
+      { id: 'ok', metadata: { modulo: 'frota', link: '/frota' } },
+    ],
+  });
+  const lista = criarRes(); const contagem = criarRes();
+  const req = { query: {}, user: { uid: 'gestor-1', is_super_admin: false }, empresa_id: 'empresa-1' };
+  await controller.getAll(req, lista.res);
+  await controller.contarNaoLidas(req, contagem.res);
+  assert.deepEqual(lista.resposta.body.map((n) => n.id), ['ok']);
+  assert.deepEqual(contagem.resposta.body, { count: 1 });
 });

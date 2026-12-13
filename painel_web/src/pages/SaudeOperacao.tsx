@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 // Saúde da Operação (Observabilidade Fase 1): semáforo por serviço e
 // incidentes recentes, para saber do problema antes de o cliente ligar.
-// Super-admin vê a plataforma; gestor vê só a própria empresa (backend decide).
+// Exclusiva do super-admin (menu, rota e API); gestor/administrador da empresa não acessa.
 
 type Servico = { chave: string; rotulo: string; status: string; detalhe?: string };
 type Incidente = {
