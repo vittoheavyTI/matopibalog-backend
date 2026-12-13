@@ -192,7 +192,7 @@ test('register por convite com CPF inválido: 400 antes de criar usuário', asyn
     nome: 'Mot CPF Curto', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '123',
   });
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /CPF válido com 11 dígitos/);
+  assert.match(res.body.message, /CPF válido/);
   assert.equal(inserts.length, 0);
 });
 

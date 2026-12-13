@@ -7,6 +7,7 @@ const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { criarEmpresaCompleta } = require('../services/empresaService');
 const { plano_idValido, normalizarPlanoId } = require('../utils/plano');
 const { conflitoUnico } = require('../utils/pgError');
+const { documentoValido, apenasDigitos } = require('../utils/documento');
 const { montarPatchArquivamento, excluirPlano } = require('../services/planoAdminService');
 const { aplicarFiltroArquivamento, montarPatchArquivamentoEmpresa } = require('../services/empresaArquivamentoService');
 const {
@@ -588,6 +589,11 @@ router.post('/empresas', async (req, res) => {
       plano_id: planoIdValidado,
       planoAlias: req.body.plano,
       tipo: req.body.tipo || 'transportadora',
+      // Fluxo v2 também na criação pelo super-admin: a conta nasce SEM
+      // administrador e o trial NÃO pode correr antes de existir admin que
+      // confirme e-mail/login e aceite os termos (marco canônico do trial).
+      // Antes nascia legada com trial correndo desde a criação.
+      commercialFlowV2: true,
     });
     if (error || !empresa) {
       // Status vindo do serviço tem precedência (409 = documento duplicado).
@@ -605,7 +611,13 @@ router.post('/empresas', async (req, res) => {
 router.put('/empresas/:id', async (req, res) => {
   const upd = {};
   if (req.body.nome !== undefined) upd.nome = req.body.nome;
-  if (req.body.cnpj !== undefined) upd.cnpj = req.body.cnpj;
+  if (req.body.cnpj !== undefined) {
+    // Troca de documento também passa pelo dígito verificador (vazio limpa).
+    if (req.body.cnpj && apenasDigitos(req.body.cnpj) && !documentoValido(req.body.cnpj)) {
+      return res.status(400).json({ message: 'Documento (CPF/CNPJ) inválido. Confira os dígitos e tente novamente.' });
+    }
+    upd.cnpj = req.body.cnpj;
+  }
   if (req.body.email !== undefined) upd.email_contato = req.body.email;
   if (req.body.telefone !== undefined) upd.telefone_contato = req.body.telefone;
   if (req.body.plano_id !== undefined) {

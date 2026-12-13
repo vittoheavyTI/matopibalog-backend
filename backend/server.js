@@ -95,7 +95,7 @@ const allowedOrigins = [
 // req/min) sem afrouxar o login (limiter próprio por IP) nem virar vetor de abuso
 // (conta autenticada é rastreável/bloqueável). Chave em middlewares/rateLimitKey.
 const { chaveRateLimit } = require('./middlewares/rateLimitKey');
-const { criarRefreshLimiter } = require('./middlewares/authRateLimit');
+const { criarRefreshLimiter, criarEmailPublicoLimiter } = require('./middlewares/authRateLimit');
 const { attachCorrelationContext } = require('./middlewares/correlationContext');
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -116,6 +116,7 @@ const loginLimiter = rateLimit({
   message: { message: 'Muitas tentativas de login. Tente novamente em 15 minutos.' },
 });
 const refreshLimiter = criarRefreshLimiter();
+const emailPublicoLimiter = criarEmailPublicoLimiter();
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -155,6 +156,7 @@ app.use('/realtime', require('./routes/realtime'));
 app.use(apiLimiter);
 app.use('/auth/login', loginLimiter);
 app.use(['/auth/refresh', '/auth/mobile/refresh'], refreshLimiter);
+app.use(['/auth/esqueceu-senha', '/auth/reenviar-confirmacao'], emailPublicoLimiter);
 app.use('/auth', authRoutes);
 // /admin/termos e /admin/contrato-modelos ANTES de /admin para o router genérico
 // não capturar o prefixo.
