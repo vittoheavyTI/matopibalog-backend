@@ -161,6 +161,27 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
   }
 }
 
+// Rollback da empresa autônoma recém-criada quando o cadastro falha DEPOIS da
+// criação (Auth/usuarios/motoristas): sem isto sobrava empresa órfã — sem
+// usuário, ocupando documento/código e poluindo billing-health. Best-effort
+// com log: falha do delete não mascara o erro original do cadastro.
+async function rollbackEmpresaAutonoma(empresaId) {
+  if (!empresaId) return;
+  try {
+    const { error } = await supabase.from('empresas').delete().eq('id', empresaId);
+    if (error) {
+      console.error('[register] Rollback da empresa autônoma falhou — reconciliar órfã:', error.message, 'empresa_id=', empresaId);
+    }
+  } catch (e) {
+    console.error('[register] Rollback da empresa autônoma excepcionou — reconciliar órfã:', e.message || e, 'empresa_id=', empresaId);
+  }
+}
+
+// Status de empresa que NÃO aceitam novo motorista por convite. 'suspenso'
+// (inadimplência) faltava: motorista entrava numa conta suspensa e só
+// descobria no gate de escrita. Trial/ativo seguem aceitando normalmente.
+const STATUS_EMPRESA_SEM_CONVITE = new Set(['expirado', 'bloqueado', 'suspenso', 'cancelado', 'cancelada']);
+
 exports.register = async (req, res) => {
   const { nome, email, senha, codigo_convite, plano_id, cpf, placa_veiculo, administrador } = req.body;
 
@@ -168,6 +189,10 @@ exports.register = async (req, res) => {
     return res.status(400).json({ message: 'Campos obrigatórios: nome, email, senha.' });
   }
 
+  // Empresa autônoma criada NESTA requisição (rollback em falha posterior) e
+  // marco de conclusão: após o motorista existir, a empresa não é mais órfã.
+  let empresaAutonomaCriadaId = null;
+  let cadastroConcluido = false;
   try {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
@@ -203,7 +228,7 @@ exports.register = async (req, res) => {
         return res.status(400).json({ message: 'Código de empresa inválido. Confira o código recebido e tente novamente.' });
       }
 
-      if (empresa.status === 'expirado' || empresa.status === 'bloqueado') {
+      if (STATUS_EMPRESA_SEM_CONVITE.has(empresa.status)) {
         return res.status(400).json({ message: 'Esta empresa está com o plano inativo. Contate o suporte.' });
       }
 
@@ -296,6 +321,7 @@ exports.register = async (req, res) => {
       }
 
       empresa_id = novaEmpresa.id;
+      empresaAutonomaCriadaId = novaEmpresa.id;
     }
 
     // Criar usuário no Supabase Auth.
@@ -309,6 +335,10 @@ exports.register = async (req, res) => {
     });
 
     if (authError) {
+      // Empresa autônoma criada acima não pode sobrar órfã (ex.: e-mail já
+      // cadastrado → 409): desfaz antes de responder. No fluxo convite a
+      // empresa é pré-existente e nunca é apagada aqui.
+      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
       // E-mail já cadastrado no Auth → mensagem específica (não vazar texto cru em inglês).
       const authMsg = (authError.message || '').toLowerCase();
       if (authError.status === 422 || authMsg.includes('already') || authMsg.includes('registered')) {
@@ -337,6 +367,7 @@ exports.register = async (req, res) => {
     if (insertError) {
       console.error('[register] Falha ao inserir em usuarios, revertendo Auth:', insertError.message);
       await supabase.auth.admin.deleteUser(authData.user.id).catch(() => {});
+      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
       return res.status(500).json({ message: 'Erro ao criar perfil. Tente novamente.' });
     }
 
@@ -355,6 +386,7 @@ exports.register = async (req, res) => {
         await supabase.from('usuarios').delete().eq('id', authData.user.id);
         await supabase.auth.admin.deleteUser(authData.user.id);
       } catch (_) { /* rollback best-effort */ }
+      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
       // 23502 = not_null_violation em motoristas.cpf (banco pré-migration 100,
       // que torna o CPF opcional como o painel/app já assumem): mensagem
       // acionável em vez de 500 genérico.
@@ -377,6 +409,8 @@ exports.register = async (req, res) => {
       }
       return res.status(500).json({ message: 'Não foi possível concluir o cadastro. Tente novamente.' });
     }
+
+    cadastroConcluido = true;
 
     notificacaoService.criarParaUsuario(authData.user.id, {
       empresa_id,
@@ -429,6 +463,7 @@ exports.register = async (req, res) => {
     res.status(201).json(resposta);
   } catch (error) {
     console.error('Erro no registro:', error.message);
+    if (!cadastroConcluido) await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
     res.status(500).json({ message: 'Erro ao cadastrar. Verifique os dados e tente novamente.' });
   }
 };
