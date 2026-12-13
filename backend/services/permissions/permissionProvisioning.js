@@ -37,7 +37,8 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   // Baseline incompleto esconde perfis na atribuição (contenção): o template
   // Comercial tinha finance.tax.view/partner_network.view e o Administrador
   // não, então o Comercial sumia de /admin/perfis-acesso. Falha real do
-  // backfill NÃO vira sucesso silencioso; RPC ausente (pré-099) é tolerada.
+  // backfill NÃO vira sucesso silencioso; RPC ausente (pré-099) cai no
+  // backfill via JS a partir do registry, com a mesma semântica.
   if (!baseline.ok && baseline.reason === 'baseline_rpc_error') {
     return { ok: false, reason: baseline.reason, message: baseline.message };
   }
@@ -55,14 +56,47 @@ async function ensureBaselineTemplatePermissionsForEmpresa(supabase, empresaId) 
       p_empresa_id: empresaId,
     });
     if (!error) return { ok: true };
-    if (isMissingRpc(error)) return { ok: false, reason: 'baseline_rpc_absent' };
+    if (isMissingRpc(error)) return backfillBaselineViaJs(supabase, empresaId);
     console.error('[permissionProvisioning.ensureBaseline]', error.message || error);
     return { ok: false, reason: 'baseline_rpc_error', message: error.message || String(error) };
   } catch (err) {
     if (/ensure_baseline_template_permissions_for_empresa/i.test(err?.message || '')) {
-      return { ok: false, reason: 'baseline_rpc_absent' };
+      return backfillBaselineViaJs(supabase, empresaId);
     }
     console.error('[permissionProvisioning.ensureBaseline]', err?.message || err);
+    return { ok: false, reason: 'baseline_rpc_error', message: err?.message || String(err) };
+  }
+}
+
+// Fallback pré-migration 099: a RPC de backfill ainda não existe no banco, mas
+// o baseline vive no registry em código. Insere SÓ as chaves ausentes
+// (ignoreDuplicates = ON CONFLICT DO NOTHING): edição da empresa, inclusive
+// allowed=false, é preservada. Sem isto, empresa nova/existente fica com o
+// Administrador sem finance.tax.*/partner_network.* e o perfil Comercial
+// some da lista de atribuíveis pela regra de contenção.
+async function backfillBaselineViaJs(supabase, empresaId) {
+  try {
+    const { TEMPLATE_BASELINE_ALLOW } = require('./permissionRegistry');
+    const { data: templates, error: tplError } = await supabase
+      .from('permission_templates')
+      .select('id, stable_key')
+      .eq('empresa_id', empresaId)
+      .eq('is_system_baseline', true);
+    if (tplError) throw tplError;
+    const linhas = [];
+    for (const t of templates || []) {
+      for (const key of TEMPLATE_BASELINE_ALLOW[t.stable_key] || []) {
+        linhas.push({ template_id: t.id, permission_key: key, allowed: true });
+      }
+    }
+    if (linhas.length === 0) return { ok: true, via: 'js' };
+    const { error } = await supabase
+      .from('permission_template_permissions')
+      .upsert(linhas, { onConflict: 'template_id,permission_key', ignoreDuplicates: true });
+    if (error) throw error;
+    return { ok: true, via: 'js' };
+  } catch (err) {
+    console.error('[permissionProvisioning.ensureBaseline.js]', err?.message || err);
     return { ok: false, reason: 'baseline_rpc_error', message: err?.message || String(err) };
   }
 }

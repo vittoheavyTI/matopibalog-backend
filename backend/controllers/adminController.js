@@ -167,6 +167,10 @@ exports.createMotorista = async (req, res) => {
   if (senha.length < 6) {
     return res.status(400).json({ message: 'A senha deve ter no mínimo 6 caracteres.' });
   }
+  const cpfDigitos = cpf ? String(cpf).replace(/\D/g, '') : '';
+  if (cpfDigitos && cpfDigitos.length !== 11) {
+    return res.status(400).json({ message: 'Informe um CPF válido com 11 dígitos ou deixe o campo em branco.' });
+  }
 
   // Frente #7: trava de limite de motoristas por plano. Avaliada ANTES de criar
   // no Supabase Auth para não deixar usuário órfão. Fail-open: um erro de infra da
@@ -252,7 +256,7 @@ exports.createMotorista = async (req, res) => {
       .insert({
         id: uid,
         empresa_id: req.empresa_id,
-        cpf: cpf && cpf.trim() !== '' ? cpf.trim() : null,
+        cpf: cpf && String(cpf).replace(/\D/g, '') !== '' ? String(cpf).replace(/\D/g, '') : null,
         placa_veiculo: placa_veiculo || '',
         percentual_comissao: percentual_comissao || defaultComissaoPorTipo(tipoEmpresa),
         status_cadastro: 'aprovado'
@@ -262,6 +266,9 @@ exports.createMotorista = async (req, res) => {
       console.error('[adminController:createMotorista] Erro ao inserir em motoristas, revertendo usuarios + Auth:', motError);
       try { await supabase.from('usuarios').delete().eq('id', uid); } catch (e) { console.error('[adminController:createMotorista] rollback usuarios falhou:', e); }
       try { await supabase.auth.admin.deleteUser(uid); } catch (e) { console.error('[adminController:createMotorista] rollback auth falhou:', e); }
+      if (motError.code === '23502') {
+        return res.status(400).json({ message: 'Informe o CPF do motorista para concluir o cadastro.' });
+      }
       // Frente #7: se o trigger legado de limite disparar (corrida com o pré-check),
       // mapeia para o 409 amigável — nunca deixa virar 500 genérico.
       if (planoLimiteService.ehErroTriggerLimiteMotoristas(motError)) {

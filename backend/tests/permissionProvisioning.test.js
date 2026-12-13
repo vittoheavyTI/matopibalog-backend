@@ -59,6 +59,13 @@ function supabaseMock({ rpcError = null } = {}) {
       const b = {
         _payload: null, _t: t,
         select() { return b; }, eq(col, val) { b._eqVal = val; return b; },
+        in() { return b; }, order() { return b; }, limit() { return b; },
+        then(resolve) {
+          return Promise.resolve({
+            data: [{ id: 'plano-padrao', dias_trial: 7, ativo: true, categoria: 'empresa', preco_mensal: 299.9 }],
+            error: null,
+          }).then(resolve);
+        },
         insert(p) { b._payload = p; return b; },
         update() { return b; },
         delete() { return { eq(col, val) { if (b._t === 'empresas') ops.deleted = val; return Promise.resolve({ data: null, error: null }); } }; },
@@ -160,9 +167,31 @@ test('ensure: backfill baseline com erro real NÃO vira sucesso; RPC ausente (pr
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'baseline_rpc_error');
 
-  const ausente = { async rpc(name) {
-    if (name === 'ensure_baseline_template_permissions_for_empresa') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
-    return { data: null, error: null };
-  } };
+  // Pré-099: RPC ausente cai no backfill via JS (registry), que insere só as
+  // chaves baseline ausentes com ignoreDuplicates.
+  const upserts = [];
+  const ausente = {
+    async rpc(name) {
+      if (name === 'ensure_baseline_template_permissions_for_empresa') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+      return { data: null, error: null };
+    },
+    from(tabela) {
+      const b = {
+        select() { return b; }, eq() { return b; },
+        upsert(linhas, opts) { upserts.push({ tabela, linhas, opts }); return Promise.resolve({ data: null, error: null }); },
+        then(resolve) {
+          return Promise.resolve({
+            data: [{ id: 'tpl-admin', stable_key: 'administrador' }, { id: 'tpl-comercial', stable_key: 'comercial' }],
+            error: null,
+          }).then(resolve);
+        },
+      };
+      return b;
+    },
+  };
   assert.deepEqual(await ensurePermissionTemplatesForEmpresa(ausente, 'emp-1'), { ok: true });
+  assert.equal(upserts.length, 1);
+  assert.equal(upserts[0].opts.ignoreDuplicates, true);
+  assert.ok(upserts[0].linhas.some((l) => l.template_id === 'tpl-admin' && l.permission_key === 'finance.tax.view'),
+    'backfill JS precisa incluir finance.tax.view no Administrador');
 });

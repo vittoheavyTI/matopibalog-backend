@@ -171,6 +171,9 @@ exports.register = async (req, res) => {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
     const cpfMotoristaInformado = apenasDigitos(cpf);
+    if (cpfMotoristaInformado && cpfMotoristaInformado.length !== 11) {
+      return res.status(400).json({ message: 'Informe um CPF válido com 11 dígitos ou deixe o campo em branco.' });
+    }
     let cpfMotorista = cpfMotoristaInformado || null;
 
     if (comConvite) {
@@ -351,6 +354,12 @@ exports.register = async (req, res) => {
         await supabase.from('usuarios').delete().eq('id', authData.user.id);
         await supabase.auth.admin.deleteUser(authData.user.id);
       } catch (_) { /* rollback best-effort */ }
+      // 23502 = not_null_violation em motoristas.cpf (banco pré-migration 100,
+      // que torna o CPF opcional como o painel/app já assumem): mensagem
+      // acionável em vez de 500 genérico.
+      if (motoristaError.code === '23502') {
+        return res.status(400).json({ message: 'Informe o CPF do motorista para concluir o cadastro.' });
+      }
       // 23505 = unique_violation (Postgres) → CPF já cadastrado
       if (motoristaError.code === '23505' || (motoristaError.message || '').toLowerCase().includes('duplicate')) {
         return res.status(409).json({ message: 'Este CPF já está cadastrado. Verifique os dados ou contate o suporte.' });
@@ -826,14 +835,17 @@ exports.registerEmpresa = async (req, res) => {
     if (plano_id) {
       const { data: planoSel, error: planoErr } = await supabase
         .from('planos')
-        .select('id, ativo')
+        .select('id, ativo, categoria, requer_negociacao')
         .eq('id', plano_id)
         .maybeSingle();
       if (planoErr) {
         console.error('[registerEmpresa] Erro ao validar plano_id:', planoErr.message);
         return res.status(500).json({ message: 'Erro ao validar plano.' });
       }
-      if (!planoSel || planoSel.ativo !== true) {
+      // Cadastro público de empresa: plano ativo, de empresa (nunca autônomo)
+      // e self-service (sob negociação é vitrine, não cadastro direto).
+      const categoriaOk = !planoSel?.categoria || ['empresa', 'ambos'].includes(planoSel.categoria);
+      if (!planoSel || planoSel.ativo !== true || !categoriaOk || planoSel.requer_negociacao === true) {
         return res.status(400).json({ message: 'Plano selecionado inválido ou indisponível.' });
       }
     }
@@ -847,6 +859,7 @@ exports.registerEmpresa = async (req, res) => {
       telefone,
       plano_id,
       planoAlias: plano,
+      planoSelfService: true,
       tipo: 'transportadora',
       // Fluxo v2: trial nao inicia na criacao; comeca apos e-mail confirmado,
       // login valido e aceite de Termos de Uso/Privacidade.
