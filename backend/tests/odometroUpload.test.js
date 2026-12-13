@@ -34,21 +34,42 @@ const criarController = (freteBase, storageOverrides = {}) => {
     },
   };
 
-  // Tabelas de permissão/escopo (freteAcesso): sem linhas → baseline do
-  // registry para o admin do cenário e escopo legacy da empresa.
-  const builderVazio = {
-    select() { return builderVazio; },
-    eq() { return builderVazio; },
-    in() { return builderVazio; },
-    order() { return builderVazio; },
-    async single() { return { data: null, error: null }; },
-    async maybeSingle() { return { data: null, error: null }; },
-    then(resolve) { return resolve({ data: [], error: null }); },
+  // Tabelas de permissão/escopo (freteAcesso): admin do cenário tem template
+  // Administrador da própria empresa; interno sem template é default-deny.
+  const builderPermissao = (tabela) => {
+    const eqs = {};
+    const b = {
+      select() { return b; },
+      eq(col, val) { eqs[col] = val; return b; },
+      in() { return b; },
+      order() { return b; },
+      async single() { return { data: null, error: null }; },
+      async maybeSingle() {
+        if (tabela === 'usuarios' && String(eqs.id || '').startsWith('admin')) {
+          const empresa = eqs.id === 'admin-2' ? 'empresa-2' : 'empresa-1';
+          return { data: { id: eqs.id, tipo: 'admin', empresa_id: empresa, permission_template_id: 'tpl-adm', empresas: { tipo: 'transportadora' } }, error: null };
+        }
+        if (tabela === 'permission_templates') {
+          return { data: { id: 'tpl-adm', empresa_id: eqs.empresa_id || 'empresa-1', stable_key: 'administrador', display_name: 'Administrador', driver_financial_visibility_mode: null }, error: null };
+        }
+        return { data: null, error: null };
+      },
+      then(resolve) {
+        if (tabela === 'permission_template_permissions') {
+          return resolve({ data: [
+            { permission_key: 'freight.manage', allowed: true },
+            { permission_key: 'freight.view', allowed: true },
+          ], error: null });
+        }
+        return resolve({ data: [], error: null });
+      },
+    };
+    return b;
   };
 
   const supabaseMock = {
     from(tabela) {
-      if (tabela !== 'fretes') return builderVazio;
+      if (tabela !== 'fretes') return builderPermissao(tabela);
       return builderFretes;
     },
     storage: { from(bucket) {
