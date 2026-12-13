@@ -107,7 +107,7 @@ test('criarEmpresaCompleta: insert 23505 (CNPJ) → error amigável + status 409
       details: 'Key (cnpj)=(12345678000199) already exists.',
     },
   }));
-  const r = await criar({ nome: 'Empresa Teste', cnpj: '12345678000199' });
+  const r = await criar({ nome: 'Empresa Teste', cnpj: '12345678000195' });
   assert.equal(r.empresa, null);
   assert.equal(r.status, 409);
   assert.equal(r.error, 'Já existe uma conta cadastrada com este CPF/CNPJ.');
