@@ -705,9 +705,7 @@ export const Configuracoes: React.FC = () => {
             para a tela canônica; visível só com permissions.manage (ou
             super-admin), mesmo gate da rota — sem ampliar acesso. */}
         {(user?.is_super_admin === true
-          || (user?.effective_permissions
-            ? user.effective_permissions['permissions.manage'] === true
-            : user?.role === 'admin')) && (
+          || user?.effective_permissions?.['permissions.manage'] === true) && (
         <Link
           to="/perfis-permissoes"
           title="Perfis e permissões"

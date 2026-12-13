@@ -198,11 +198,11 @@ export const Sidebar: React.FC = () => {
 
   // P2.9 — gate de menu por permissão efetiva V9 (backend é a autoridade real; isto só
   // esconde itens). Fallback: admin legado enxerga tudo até o efetivo ser populado.
+  // Fail-closed: sem effective_permissions, role legado NÃO abre menu
+  // (matriz inversa Frente A); super-admin continua vendo tudo.
   const can = (key: string): boolean =>
     user?.is_super_admin === true
-    || (user?.effective_permissions
-      ? user.effective_permissions[key] === true
-      : user?.role === 'admin');
+    || user?.effective_permissions?.[key] === true;
 
   const gruposCliente: GrupoNav[] = [
     { titulo: 'Operação', itens: [
@@ -284,6 +284,7 @@ export const Sidebar: React.FC = () => {
   const gruposSuper: GrupoNav[] = [
     { titulo: 'Visão', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
+      { to: '/painel-administrativo/visao-geral', icon: LayoutDashboard, label: 'Visão Geral' },
     ] },
     { titulo: 'Empresas & Operação', itens: [
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },
