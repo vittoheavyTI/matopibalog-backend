@@ -12,6 +12,8 @@ const { loadEffectivePermissions } = require('./permissions/permissionResolver')
 const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   frete_criado: 'freight.view',
   frete_finalizado: 'freight.view',
+  frete_cancelado: 'freight.view',
+  lancamento_decidido: 'launch.approve',
   lancamento_criado: 'launch.approve',
   epod_evidencia: 'documents.manage',
   ocorrencia_criada: 'freight.view',

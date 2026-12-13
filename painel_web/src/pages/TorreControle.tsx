@@ -6,6 +6,8 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
 import { ResumoCard } from '../components/ResumoCard';
+import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
+import { usePermissions } from '../hooks/usePermissions';
 import { CardParametros, CampoParametro, ComboboxParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 type Nivel = 'critico' | 'atencao' | 'ok' | 'informativo';
@@ -282,7 +284,12 @@ const EmpresaCombobox: React.FC<{
 
 // Card de resumo da Torre = ResumoCard compartilhado (clicável, filtra a lista).
 
-const LinhaItem: React.FC<{ item: Item }> = ({ item }) => (
+const LinhaItem: React.FC<{ item: Item }> = ({ item }) => {
+  const { can } = usePermissions();
+  const [agindo, setAgindo] = useState(false);
+  const podeIntervir = can('freight.manage') && (item.ocorrencias.abertas > 0 || item.epod.pendente_real === true);
+  return (
+  <>
   <div className="grid gap-2 border-b border-gray-100 px-3 py-3 text-xs md:grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(180px,1.2fr)] md:items-center">
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -347,9 +354,22 @@ const LinhaItem: React.FC<{ item: Item }> = ({ item }) => (
           </Link>
         )}
       </div>
+      {podeIntervir && (
+        <button type="button" onClick={() => setAgindo(!agindo)}
+          className="mt-2 inline-flex items-center gap-1 rounded bg-green-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-green-800">
+          {agindo ? 'Fechar intervenção' : 'Intervir aqui'}
+        </button>
+      )}
     </div>
   </div>
-);
+  {agindo && podeIntervir && (
+    <div className="border-b border-gray-100 bg-gray-50 px-3 py-3">
+      <FreteEpodOcorrencias freteId={item.frete_id} />
+    </div>
+  )}
+  </>
+  );
+};
 
 export const TorreControle: React.FC = () => {
   const { user } = useAuth();

@@ -1529,7 +1529,7 @@ exports.delete = async (req, res) => {
     //  - motorista: só o próprio frete
     const { data: frete, error: freteError } = await supabase
       .from('fretes')
-      .select('id, motorista_id, empresa_id, unidade_operacional_id')
+      .select('id, motorista_id, empresa_id, unidade_operacional_id, status')
       .eq('id', id)
       .single();
 
@@ -1546,12 +1546,36 @@ exports.delete = async (req, res) => {
       }
     }
 
+    // Idempotente: cancelar de novo não muda nada nem renotifica.
+    if (frete.status === 'cancelado') {
+      return res.status(200).json({ message: 'Frete já estava cancelado.' });
+    }
+    const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 500) : '';
     const { error } = await supabase
       .from('fretes')
       .update({ status: 'cancelado' })
       .eq('id', id);
 
     if (error) throw error;
+    req.auditContext = {
+      entityType: 'frete', entityId: id, action: 'cancelar',
+      before: { status: frete.status }, after: { status: 'cancelado' },
+      reason: motivo || null,
+    };
+    // §14: motorista afetado + responsáveis (freight.view), exceto o autor.
+    // Best-effort: nunca falha o cancelamento já gravado.
+    notificacaoService.notificarEventoOperacional({
+      empresa_id: frete.empresa_id,
+      actor_id: req.user?.uid || null,
+      motorista_id: frete.motorista_id || null,
+      tipo: 'frete_cancelado',
+      titulo: 'Frete cancelado',
+      mensagem: motivo ? `Um frete foi cancelado. Motivo: ${motivo}` : 'Um frete foi cancelado.',
+      entidade_tipo: 'frete',
+      entidade_id: id,
+      event_key: `frete_cancelado:${id}`,
+      link: '/relatorios/viagens',
+    }).catch((e) => console.warn('[fretesController:delete] notificacao falhou:', e?.message || e));
     // SEC-1: cancelamento de viagem → revoga se o motorista não tem mais viagem ativa.
     revogarTrackingSeSemViagemAtiva({ empresaId: frete.empresa_id, motoristaId: frete.motorista_id, motivo: 'viagem_cancelada' });
     // Sinal realtime para refresh direcionado (Torre/Campaign). Best-effort.
