@@ -238,3 +238,20 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   `notificacaoService.notificarEventoOperacional`.
 - Funcionalidade nova só fecha com: ação no relatório de auditoria
   (§12) **e** notificação aos responsáveis por esta regra.
+
+## 15. Deploy nunca trava a aba antiga (boot/cache)
+
+- **Reload simples pós-deploy é proibido** no painel: o GitHub Pages serve
+  o `index.html` com cache (~10 min) e o HTML velho aponta para bundle com
+  hash apagado — a aba fica presa no splash estático, sem React, sem erro
+  (incidente 2026-12-13, Reforma Tributária após o PR #582, que nem tocava
+  a página). Toda recarga de versão/chunk usa `recarregarComCacheBust`
+  (rota preservada em `sessionStorage.redirect`, destino `/?__v=<token>`).
+- O watchdog `painel_web/public/boot-recovery.js` é a última trava: bundle
+  principal que não carrega ou splash estático por 10 s sem marca de boot
+  recupera com cache-bust (máx. 2×/sessão) e depois mostra erro com botão.
+  Não remover nem enfraquecer sem substituto equivalente testado.
+- Fechar frente que gera novo bundle exige conferir, além de
+  `version.json`/health/incidentes, o comportamento de uma aba aberta antes
+  do deploy ao navegar para rota lazy/deep-link. Detalhe e histórico em
+  `docs/OBSERVABILIDADE_FASE1.md`.

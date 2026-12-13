@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from 'react';
-import { buildSha } from './versionCheck';
+import { buildSha, recarregarComCacheBust } from './versionCheck';
 
 // Carregamento de página (chunk) com recarga automática única.
 //
@@ -12,7 +12,9 @@ import { buildSha } from './versionCheck';
 //
 // Correção: ao falhar o import de um chunk, recarregamos a página uma única
 // vez por build (trava em sessionStorage) para buscar o HTML novo e os
-// chunks atuais. Se mesmo após recarregar o chunk falhar (rede fora, por
+// chunks atuais — com cache-bust na raiz, nunca reload simples: o HTML
+// antigo em cache aponta para o bundle apagado e a aba trava no splash
+// estático sem nem montar o React (incidente 2026-12-13). Se mesmo após recarregar o chunk falhar (rede fora, por
 // exemplo), o erro sobe para o ErrorBoundary mostrar a tela de erro com
 // botão de recarregar — nunca página em branco.
 
@@ -61,7 +63,7 @@ export function lazyComRecarga<T extends ComponentType<any>>(
         } catch {
           // segue para a recarga mesmo sem gravar a trava
         }
-        window.location.reload();
+        recarregarComCacheBust(`chunk-${Date.now()}`);
         // Nunca resolve: a página está recarregando; o Suspense segura o
         // skeleton em vez de propagar o erro para a tela.
         return new Promise<{ default: T }>(() => {});

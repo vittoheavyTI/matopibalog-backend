@@ -63,3 +63,33 @@ Conferência visual logada continua sendo do Jordão.
   allowlist, aprovação do Jordão (gates atuais).
 - **Fase 4 — Escala:** agregador externo de logs, latência por página e
   teste de carga quando houver volume (10 filiais/~200 caminhões).
+
+## Incidente 2026-12-13 — splash infinito pós-deploy (Reforma Tributária)
+
+- **Sintoma:** após o merge do PR #582 (01:52 -03, só Estrutura/CEP), a aba
+  do Jordão em `/financeiro/reforma-tributaria` ficou presa no splash
+  "Carregando…" (01:55 -03).
+- **Auditoria:** produção íntegra — `version.json` no merge do #582, API
+  health `UP`, `GET /fiscal/reforma-tributaria` 200 `available:true` com
+  usuário de teste, chunk atual da página 200 e **nenhum incidente 5xx** em
+  `system_incidents` (só lentidão média de ~3–4 s em `/auth/me` e fiscal).
+  O PR #582 não tocou Reforma, boot nem auth.
+- **Causa:** aba antiga + HTML em cache. O GitHub Pages serve o `index.html`
+  com `max-age=600`; o reload simples do `versionCheck`/`lazyComRecarga`
+  reaproveitava o HTML velho, que aponta para o bundle com hash apagado
+  pelo deploy. Sem bundle, o React nunca monta e nenhuma trava interna
+  roda — splash estático infinito, sem erro nem botão. É a mesma família da
+  página em branco de 2026-12-12, um nível abaixo (boot, não chunk de rota).
+- **Correção/prevenção (não repetir):**
+  1. Toda recarga pós-deploy fura o cache: `recarregarComCacheBust` guarda
+     a rota em `sessionStorage.redirect` e navega para `/?__v=<token>`
+     (cache-bust no deep-link se perderia no 404 do Pages). Reload simples
+     está proibido nesse caminho e há teste de regressão travando isso.
+  2. Watchdog de boot (`painel_web/public/boot-recovery.js`, externo por
+     CSP): erro de script em `/assets/` ou splash estático por 10 s sem a
+     marca `data-matopiba-boot` do `main.tsx` dispara a mesma recuperação,
+     no máximo 2× por sessão; depois mostra erro em pt-BR com botão
+     "Tentar novamente" — splash infinito silencioso não existe mais.
+  3. Checklist de deploy: após merge que gera novo bundle, validar uma aba
+     aberta **antes** do deploy navegando para uma rota lazy (deep-link) e
+     conferir `version.json`, health e incidentes 5xx em Saúde da Operação.

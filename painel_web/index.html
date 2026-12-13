@@ -29,6 +29,9 @@
     <script src="/spa-redirect.js"></script>
     <!-- Cores do splash a partir do tema salvo, antes do primeiro paint. -->
     <script src="/splash-tema.js"></script>
+    <!-- Watchdog de boot: splash estático nunca infinito (bundle apagado
+         pós-deploy/cache antigo → recarga com cache-bust). -->
+    <script src="/boot-recovery.js"></script>
     <style>
       :root{--splash-fundo:#f6f4ef;--splash-card:#ffffff;--splash-titulo:#1c2b22;--splash-suave:#57503f;--splash-botao:#185428;--splash-botao-texto:#ffffff;--splash-acento:#1f6630;--splash-borda:#ddd6c6}
       .splash-inicial{min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--splash-fundo);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;box-sizing:border-box}
