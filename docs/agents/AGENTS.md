@@ -255,3 +255,34 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   `version.json`/health/incidentes, o comportamento de uma aba aberta antes
   do deploy ao navegar para rota lazy/deep-link. Detalhe e histórico em
   `docs/OBSERVABILIDADE_FASE1.md`.
+
+## 16. Comissão do motorista: "Paga comissão?" Sim/Não (2026-12-13)
+
+- Cadastro/edição do motorista tem seletor **Paga comissão? Sim/Não** +
+  percentual pt-BR (`motoristas.paga_comissao`, migration 104). Há empresas
+  que não pagam comissão: **Não → comissão 0** em acerto, rentabilidade,
+  dashboard, relatórios, ficha, criação de frete, redação do motorista e
+  app, **sem apagar o percentual** (religar não exige redigitar).
+- Regra única em `backend/utils/comissao.js` (`calcularComissao(valor,
+  percentual, tipo, paga_comissao)`); painel espelha em
+  `painel_web/src/utils/comissaoMotorista.ts`. Autônomo continua sem
+  comissão percentual. Legado sem flag: percentual manda (0 = não paga);
+  backfill da 104 preserva o comportamento dos existentes.
+- Lançamentos históricos fechados não são alterados; acerto/rentabilidade/
+  relatórios são apurações sobre o cadastro atual, como já ocorria ao
+  editar o percentual.
+- Backend tolera a coluna ausente pré-migration (escrita codifica Não como
+  percentual 0; leitura de flag degrada para legado).
+- Página Motoristas tem busca sobre a lista completa da empresa (nome,
+  CPF/telefone/e-mail/placa, sem acento/caixa, limpar e estado vazio).
+- Organização de navegação (2026-12-13): Usuários = contas/acessos; cadastro
+  operacional do motorista só em Motoristas (card em Usuários navega para
+  lá). **Perfis e Permissões** é governança e vive em **Configurações**
+  (menu e aba), mantendo rota `/perfis-permissoes` e gate
+  `permissions.manage`; em Usuários só atalho discreto.
+- Estrutura Operacional: **responsável da filial** (passo 2) é a pessoa de
+  referência da unidade, escolhida entre usuários existentes, e **não
+  concede acesso**. Quem enxerga o quê é o passo 5, **vincular usuários
+  aos escopos** (Local/Regional/Global), depois de filiais/regiões/centros
+  e antes de ativar o controle por escopo. Pessoa sem usuário: convidar/
+  criar antes em Usuários.

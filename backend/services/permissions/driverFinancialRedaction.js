@@ -22,12 +22,13 @@ const GROSS_FIELDS = ['valor_frete', 'valor_tonelada_km', 'toneladas'];
  * @param {number|null} percentualComissao  % de comissão do motorista (motoristas.percentual_comissao)
  * @returns {object} frete redigido para o motorista
  */
-function redactFreteForDriver(frete, mode, percentualComissao = null) {
+function redactFreteForDriver(frete, mode, percentualComissao = null, pagaComissao) {
   if (!frete || typeof frete !== 'object') return frete;
   const out = { ...frete };
 
   const valorFrete = toNumber(frete.valor_frete);
-  const pct = toNumber(percentualComissao);
+  // Empresa não paga comissão → percentual efetivo 0 (percentual preservado no cadastro).
+  const pct = pagaComissao === false ? 0 : toNumber(percentualComissao);
   const comissao = (valorFrete != null && pct != null) ? round2(valorFrete * (pct / 100)) : null;
 
   // sempre expõe a comissão derivada (o que o motorista precisa do próprio acerto)
@@ -52,9 +53,9 @@ function redactFreteForDriver(frete, mode, percentualComissao = null) {
 }
 
 /** Redige uma lista de fretes (mesmo modo/percentual). */
-function redactFretesForDriver(fretes, mode, percentualComissao = null) {
+function redactFretesForDriver(fretes, mode, percentualComissao = null, pagaComissao) {
   if (!Array.isArray(fretes)) return fretes;
-  return fretes.map((f) => redactFreteForDriver(f, mode, percentualComissao));
+  return fretes.map((f) => redactFreteForDriver(f, mode, percentualComissao, pagaComissao));
 }
 
 function toNumber(v) {

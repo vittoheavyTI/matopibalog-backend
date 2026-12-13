@@ -37,11 +37,20 @@ async function checkMotoristaStatus(supabase, uid) {
 }
 
 async function loadMotoristaFreightContext(supabase, motoristaId) {
-  const { data: motorista, error: motoristaError } = await supabase
+  // paga_comissao pode ainda não existir (pré-migration 104): tenta com a
+  // flag e, se a coluna faltar, relê sem ela (comportamento legado).
+  let { data: motorista, error: motoristaError } = await supabase
     .from('motoristas')
-    .select('placa_veiculo, percentual_comissao, empresa_id, unidade_operacional_id')
+    .select('placa_veiculo, percentual_comissao, paga_comissao, empresa_id, unidade_operacional_id')
     .eq('id', motoristaId)
     .single();
+  if (motoristaError && (motoristaError.code === 'PGRST204' || motoristaError.code === '42703' || /paga_comissao/.test(motoristaError.message || ''))) {
+    ({ data: motorista, error: motoristaError } = await supabase
+      .from('motoristas')
+      .select('placa_veiculo, percentual_comissao, empresa_id, unidade_operacional_id')
+      .eq('id', motoristaId)
+      .single());
+  }
 
   if (motoristaError || !motorista) {
     throw new FreightCreationError('Dados do motorista não encontrados.', {
@@ -147,7 +156,7 @@ function buildFreightInsertPayload({
 
   return {
     payload,
-    comissao: calcularComissao(valorFreteFinal, motorista.percentual_comissao, empresa?.tipo),
+    comissao: calcularComissao(valorFreteFinal, motorista.percentual_comissao, empresa?.tipo, motorista.paga_comissao),
   };
 }
 

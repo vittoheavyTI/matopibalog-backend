@@ -147,7 +147,8 @@ export const Relatorios: React.FC = () => {
         setMotoristas((response.data || []).map((m: any) => ({
           uid: m.id,
           nomeCompleto: m.usuarios.nome,
-          percentualComissao: m.percentual_comissao,
+          percentualComissao: m.paga_comissao === false ? 0 : m.percentual_comissao,
+          pagaComissao: m.paga_comissao,
           empresaTipo: m.empresa_tipo
         })));
       } catch (err) {

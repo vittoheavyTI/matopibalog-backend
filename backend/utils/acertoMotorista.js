@@ -82,7 +82,7 @@ function calcularAcertoMotoristas({ fretes = [], despesas = [], abastecimentos =
     const grupo = porMotorista.get(motoristaId);
     const mot = frete.motoristas || {};
     const empresaTipo = Array.isArray(mot.empresas) ? mot.empresas[0]?.tipo : mot.empresas?.tipo;
-    const comissao = arred2(calcularComissao(num(frete.valor_frete), mot.percentual_comissao, empresaTipo));
+    const comissao = arred2(calcularComissao(num(frete.valor_frete), mot.percentual_comissao, empresaTipo, mot.paga_comissao));
     if (comissao > 0) {
       grupo.itens.push(itemBase({
         data: frete.data,

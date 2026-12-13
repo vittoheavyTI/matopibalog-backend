@@ -701,6 +701,19 @@ export const Configuracoes: React.FC = () => {
               </button>
             );
           })}
+        {/* Perfis e permissões (governança): aba de Configurações apontando
+            para a tela canônica; visível só com permissions.manage (ou
+            super-admin), mesmo gate da rota — sem ampliar acesso. */}
+        {(user?.is_super_admin === true
+          || user?.effective_permissions?.['permissions.manage'] === true) && (
+        <Link
+          to="/perfis-permissoes"
+          title="Perfis e permissões"
+          className="config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1"
+        >
+          <ShieldCheck size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">Perfis e permissões</span>
+        </Link>
+        )}
         {/* Edição da Interface: exclusiva do super admin — cliente não vê a aba. */}
         {user?.is_super_admin === true && (
         <Link

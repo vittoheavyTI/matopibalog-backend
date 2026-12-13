@@ -41,4 +41,12 @@ describe('Estrutura Operacional — etapa 4', () => {
     expect(fonte).toContain('Responsável pela unidade (busque o usuário do sistema)');
     expect(fonte).not.toContain('placeholder="ID do usuário"');
   });
+
+  it('responsável da filial ≠ vínculo de escopo, explicado na tela', () => {
+    expect(fonte).toContain('Vincular usuários aos escopos (quem enxerga o quê)');
+    expect(fonte).toContain('Pessoa de referência desta unidade');
+    expect(fonte).toContain('não concede acesso');
+    expect(fonte).toContain('Convide ou crie o usuário antes');
+    expect(fonte).toContain('antes</strong> de ativar o controle por escopo');
+  });
 });

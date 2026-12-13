@@ -4,6 +4,50 @@ const planoLimiteService = require('../services/planoLimiteService');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
+const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
+const notificacaoService = require('../services/notificacaoService');
+
+// Grava linha de motoristas tolerando a coluna paga_comissao ainda ausente
+// (pré-migration 104): sem a coluna, "Não" é codificado como percentual 0
+// para nunca gerar comissão indevida; após a migration o percentual é
+// preservado ao desligar. operacao: (payload) => Promise<{error}>
+async function gravarMotoristaTolerante(payload, operacao) {
+  let { error } = await operacao(payload);
+  if (error && colunaComissaoAusente(error) && 'paga_comissao' in payload) {
+    const { paga_comissao, ...semFlag } = payload;
+    if (paga_comissao === false) semFlag.percentual_comissao = 0;
+    ({ error } = await operacao(semFlag));
+  }
+  return error;
+}
+
+// §14: avisa responsáveis (drivers.manage, exceto autor) e o próprio
+// motorista quando a comissão muda. Best-effort, nunca quebra o cadastro.
+async function notificarComissaoAlterada({ empresa_id, motorista_id, actorId, paga, percentual }) {
+  try {
+    const texto = paga === false
+      ? 'A empresa não paga comissão a este motorista.'
+      : `Comissão definida em ${String(percentual).replace('.', ',')}%.`;
+    await Promise.all([
+      notificacaoService.criarParaEmpresa(empresa_id, {
+        tipo: 'motorista_comissao_alterada',
+        titulo: 'Comissão de motorista alterada',
+        mensagem: texto,
+        entidade_tipo: 'motorista',
+        entidade_id: motorista_id,
+        metadata: { link: '/motoristas' },
+      }, { permissao: 'drivers.manage', excluir_usuario_id: actorId }),
+      notificacaoService.criarParaUsuario(motorista_id, {
+        empresa_id,
+        tipo: 'motorista_comissao_alterada',
+        titulo: 'Sua comissão foi atualizada',
+        mensagem: texto,
+        entidade_tipo: 'motorista',
+        entidade_id: motorista_id,
+      }),
+    ]);
+  } catch (_) { /* best-effort */ }
+}
 
 // Camadas de PII do ator (Frente B): completo = quem gerencia o cadastro;
 // financeiro = quem vê financeiro operacional. Super-admin = completo.
@@ -72,8 +116,8 @@ exports.getPendentes = async (req, res) => {
 // ─── Aprovar Motorista ────────────────────────────────────────────────────────
 exports.approveMotorista = async (req, res) => {
   const { id } = req.params;
-  const { percentual_comissao } = req.body;
-  console.log(`[adminController:approveMotorista] Aprovando motorista ${id} com comissão ${percentual_comissao}%...`);
+  const validacaoComissao = validarComissao(req.body || {});
+  if (!validacaoComissao.ok) return res.status(400).json({ message: validacaoComissao.erro });
 
   try {
     // Validar ownership (super-admin pula)
@@ -113,14 +157,16 @@ exports.approveMotorista = async (req, res) => {
       ? motEmpresa.empresas[0]?.tipo
       : motEmpresa?.empresas?.tipo;
 
-    // 2. Atualizar motorista
-    const { error: motError } = await supabase
-      .from('motoristas')
-      .update({
-        status_cadastro: 'aprovado',
-        percentual_comissao: percentual_comissao || defaultComissaoPorTipo(tipoEmpresa)
-      })
-      .eq('id', id);
+    // 2. Atualizar motorista (autônomo nunca paga comissão percentual)
+    const percentualFinal = validacaoComissao.percentual_comissao ?? defaultComissaoPorTipo(tipoEmpresa);
+    const pagaFinal = tipoEmpresa === 'autonomo'
+      ? false
+      : (validacaoComissao.paga_comissao ?? percentualFinal > 0);
+    const motError = await gravarMotoristaTolerante({
+      status_cadastro: 'aprovado',
+      percentual_comissao: percentualFinal,
+      paga_comissao: pagaFinal,
+    }, (payload) => supabase.from('motoristas').update(payload).eq('id', id));
 
     if (motError) {
       console.error('[adminController:approveMotorista] Erro ao atualizar motoristas:', motError);
@@ -176,8 +222,10 @@ exports.getAllMotoristas = async (req, res) => {
 exports.createMotorista = async (req, res) => {
   const {
     nome, email, senha, cpf, placa_veiculo,
-    telefone, cep, endereco, bairro, cidade, foto_url, percentual_comissao
+    telefone, cep, endereco, bairro, cidade, foto_url
   } = req.body;
+  const validacaoComissao = validarComissao(req.body || {});
+  if (!validacaoComissao.ok) return res.status(400).json({ message: validacaoComissao.erro });
   console.log('[adminController:createMotorista] Criando motorista:', { empresa_id: req.empresa_id });
 
   if (!nome || !email || !senha) {
@@ -270,16 +318,24 @@ exports.createMotorista = async (req, res) => {
     const tipoEmpresa = empresaRow?.tipo || null;
 
     // 3. Inserir em motoristas (cpf vazio → null para não colidir no UNIQUE)
-    const { error: motError } = await supabase
-      .from('motoristas')
-      .insert({
-        id: uid,
-        empresa_id: req.empresa_id,
-        cpf: cpf && String(cpf).replace(/\D/g, '') !== '' ? String(cpf).replace(/\D/g, '') : null,
-        placa_veiculo: placa_veiculo || '',
-        percentual_comissao: percentual_comissao || defaultComissaoPorTipo(tipoEmpresa),
-        status_cadastro: 'aprovado'
-      });
+    const percentualFinal = validacaoComissao.percentual_comissao ?? defaultComissaoPorTipo(tipoEmpresa);
+    const pagaFinal = tipoEmpresa === 'autonomo'
+      ? false
+      : (validacaoComissao.paga_comissao ?? percentualFinal > 0);
+    if (pagaFinal && percentualFinal <= 0) {
+      try { await supabase.from('usuarios').delete().eq('id', uid); } catch (_) {}
+      try { await supabase.auth.admin.deleteUser(uid); } catch (_) {}
+      return res.status(400).json({ message: 'Informe um percentual de comissão maior que 0% ou selecione “Não” em Paga comissão.' });
+    }
+    const motError = await gravarMotoristaTolerante({
+      id: uid,
+      empresa_id: req.empresa_id,
+      cpf: cpf && String(cpf).replace(/\D/g, '') !== '' ? String(cpf).replace(/\D/g, '') : null,
+      placa_veiculo: placa_veiculo || '',
+      percentual_comissao: percentualFinal,
+      paga_comissao: pagaFinal,
+      status_cadastro: 'aprovado'
+    }, (payload) => supabase.from('motoristas').insert(payload));
 
     if (motError) {
       console.error('[adminController:createMotorista] Erro ao inserir em motoristas, revertendo usuarios + Auth:', motError);
@@ -338,16 +394,19 @@ exports.getPlanoUso = async (req, res) => {
 // ─── Atualizar Comissão e Dados do Motorista ──────────────────────────────────
 exports.updateComissao = async (req, res) => {
   const { id } = req.params;
-  const { percentual_comissao, placa_veiculo, cpf, pode_finalizar_viagem } = req.body;
-  console.log(`[adminController:updateComissao] Atualizando motorista ${id}:`, { percentual_comissao, placa_veiculo, tem_cpf: cpf !== undefined, pode_finalizar_viagem });
+  const { placa_veiculo, cpf, pode_finalizar_viagem } = req.body || {};
+  const validacaoComissao = validarComissao(req.body || {});
+  if (!validacaoComissao.ok) return res.status(400).json({ message: validacaoComissao.erro });
 
   try {
-    // Validar ownership (super-admin pula)
+    // Validar ownership (super-admin pula) e carregar estado atual p/ preservar
+    // percentual ao desligar e detectar mudança p/ notificação §14.
     const isSuperAdmin = req.user.is_super_admin === true;
+    let empresaMotorista = req.empresa_id;
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .eq('tipo', 'motorista')
@@ -356,39 +415,67 @@ exports.updateComissao = async (req, res) => {
       if (pertenceError || !pertence) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
+      empresaMotorista = pertence.empresa_id;
     }
 
-    const alteracaoAutorizativa = status !== undefined || tipo !== undefined || permissoes !== undefined;
-    if (alteracaoAutorizativa && !usuarioAtual) {
-      const { data: usuario, error: usuarioError } = await supabase
-        .from('usuarios')
-        .select('id, tipo, status')
-        .eq('id', id)
-        .single();
-
-      if (usuarioError || !usuario) {
-        return res.status(404).json({ message: 'UsuÃ¡rio nÃ£o encontrado.' });
+    let atual = null;
+    {
+      let { data, error } = await supabase.from('motoristas')
+        .select('percentual_comissao, paga_comissao, empresa_id, empresas!left(tipo)')
+        .eq('id', id).maybeSingle();
+      if (error && colunaComissaoAusente(error)) {
+        ({ data, error } = await supabase.from('motoristas')
+          .select('percentual_comissao, empresa_id, empresas!left(tipo)')
+          .eq('id', id).maybeSingle());
       }
-      usuarioAtual = usuario;
+      if (error) throw error;
+      atual = data;
     }
+    if (!atual) return res.status(404).json({ message: 'Motorista não encontrado.' });
+    empresaMotorista = empresaMotorista || atual.empresa_id;
+    const tipoEmpresa = Array.isArray(atual.empresas) ? atual.empresas[0]?.tipo : atual.empresas?.tipo;
 
     const updateData = {};
-    if (percentual_comissao !== undefined) updateData.percentual_comissao = percentual_comissao;
+    const mexeuComissao = validacaoComissao.paga_comissao !== undefined
+      || validacaoComissao.percentual_comissao !== undefined;
+    let pagaFinal = atual.paga_comissao;
+    let percentualFinal = atual.percentual_comissao;
+    if (mexeuComissao) {
+      percentualFinal = validacaoComissao.percentual_comissao ?? atual.percentual_comissao ?? defaultComissaoPorTipo(tipoEmpresa);
+      pagaFinal = tipoEmpresa === 'autonomo'
+        ? false
+        : (validacaoComissao.paga_comissao ?? Number(percentualFinal) > 0);
+      if (pagaFinal && !(Number(percentualFinal) > 0)) {
+        return res.status(400).json({ message: 'Informe um percentual de comissão maior que 0% ou selecione “Não” em Paga comissão.' });
+      }
+      updateData.percentual_comissao = percentualFinal;
+      updateData.paga_comissao = pagaFinal;
+    }
     if (placa_veiculo !== undefined) updateData.placa_veiculo = placa_veiculo;
     if (cpf !== undefined) updateData.cpf = cpf;
     if (pode_finalizar_viagem !== undefined) updateData.pode_finalizar_viagem = Boolean(pode_finalizar_viagem);
 
-    const { error } = await supabase
-      .from('motoristas')
-      .update(updateData)
-      .eq('id', id);
-
+    const error = await gravarMotoristaTolerante(updateData,
+      (payload) => supabase.from('motoristas').update(payload).eq('id', id));
     if (error) throw error;
 
-    console.log(`[adminController:updateComissao] Motorista ${id} atualizado com sucesso no banco.`);
-    res.status(200).json({ message: 'Dados do motorista atualizados com sucesso.' });
+    const mudouComissao = mexeuComissao
+      && (pagaFinal !== atual.paga_comissao
+        || Number(percentualFinal) !== Number(atual.percentual_comissao));
+    if (mudouComissao) {
+      await notificarComissaoAlterada({
+        empresa_id: empresaMotorista, motorista_id: id,
+        actorId: req.user.uid, paga: pagaFinal, percentual: percentualFinal,
+      });
+    }
+
+    res.status(200).json({
+      message: 'Dados do motorista atualizados com sucesso.',
+      paga_comissao: pagaFinal ?? null,
+      percentual_comissao: percentualFinal ?? null,
+    });
   } catch (error) {
-    console.error('[adminController:updateComissao] Erro detalhado:', error);
+    console.error('[adminController:updateComissao] Erro:', error?.code || error?.message || error);
     res.status(500).json({ message: 'Erro ao atualizar dados do motorista.' });
   }
 };

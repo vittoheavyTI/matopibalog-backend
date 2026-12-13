@@ -537,7 +537,7 @@ export const Operacional: React.FC = () => {
             <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-centros">4 · Centros de custo</a>
             <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-acessos">5 · Pessoas e escopos</a>
           </nav>
-          <p className="mt-2 text-sm text-gray-500">A filial vem antes da região: a região apenas agrupa filiais que já existem. O controle por escopo é o botão no topo e só deve ser ativado no fim, quando cada pessoa já tiver sua concessão.</p>
+          <p className="mt-2 text-sm text-gray-500">A filial vem antes da região: a região apenas agrupa filiais que já existem. O controle por escopo é o botão no topo e só deve ser ativado no fim, quando cada pessoa já tiver sua concessão. Atenção à diferença: o <strong>responsável da filial</strong> (passo 2) é só a pessoa de referência daquela unidade; <strong>vincular usuários aos escopos</strong> (passo 5) é o que define quem enxerga cada filial, região ou a empresa inteira.</p>
           <ol className="mt-4 grid gap-2 md:grid-cols-5">
             {setup.passos.map((passo, indice) => (
               <li key={passo.chave} className={`rounded-lg border px-3 py-2 text-sm ${passo.feito ? 'border-green-200 bg-green-50 text-green-900' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
@@ -597,7 +597,7 @@ export const Operacional: React.FC = () => {
             <label className="text-sm font-semibold text-gray-700 md:col-span-2">Responsável pela unidade (busque o usuário do sistema)
               <input value={responsavelBusca} onChange={(e) => selecionarResponsavel(e.target.value)} list="usuarios-sistema" placeholder="Digite nome ou e-mail do usuário" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
               <datalist id="usuarios-sistema">{usuarios.map((u) => <option key={u.id} value={rotuloUsuario(u)} />)}</datalist>
-              <span className="mt-1 block text-xs font-normal text-gray-500">{unitForm.responsavel_usuario_id ? 'Usuário vinculado ao sistema.' : 'Selecione na lista para vincular; texto livre também é aceito.'}</span>
+              <span className="mt-1 block text-xs font-normal text-gray-500">{unitForm.responsavel_usuario_id ? 'Pessoa de referência desta unidade. Isso não concede acesso: quem enxerga o quê é definido no passo 5.' : 'Pessoa de referência desta unidade, escolhida entre os usuários existentes — isso não concede acesso (quem enxerga o quê é o passo 5). Não achou a pessoa? Convide ou crie o usuário antes, na página Usuários.'}</span>
             </label>
             <label className="flex items-start gap-2 rounded-lg border border-gray-300 px-3 py-3 text-sm text-gray-700 md:col-span-2">
               <input type="checkbox" checked={unitForm.is_default} onChange={(e) => setUnitForm({ ...unitForm, is_default: e.target.checked })} className="mt-1" />
@@ -723,9 +723,10 @@ export const Operacional: React.FC = () => {
 
       <section id="secao-acessos" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-gray-900">5 · Responsabilidades de acesso (quem enxerga o quê)</h2>
+          <h2 className="text-lg font-bold text-gray-900">5 · Vincular usuários aos escopos (quem enxerga o quê)</h2>
           <Users size={18} className="text-gray-400" />
         </div>
+        <p className="mt-1 text-sm text-gray-500">Sim: aqui você <strong>vincula cada usuário a um escopo</strong> — uma filial (Local), uma região (Regional) ou a empresa inteira (Global) — para definir o que ele enxerga. Por isso este passo vem <strong>depois</strong> de filiais, regiões e centros de custo, e <strong>antes</strong> de ativar o controle por escopo no topo. É diferente do responsável da filial (passo 2), que é apenas a pessoa de referência da unidade e não concede acesso. A pessoa precisa já ter usuário: se não aparecer na busca, convide ou crie antes na página Usuários.</p>
         <form onSubmit={criarMembership} className="mt-4 grid gap-3 lg:grid-cols-6">
           <span className="lg:col-span-2"><input value={usuarioBusca} onChange={(e) => selecionarUsuario(e.target.value)} list="usuarios-sistema" required placeholder="Busque o usuário por nome ou e-mail" aria-label="Buscar usuário" className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base" /><span className="mt-1 block text-xs text-gray-500">{membershipForm.usuario_id ? 'Usuário selecionado.' : 'Selecione na lista — não precisa saber o ID.'}</span></span>
           <select value={membershipForm.scope_level} onChange={(e) => setMembershipForm({ ...membershipForm, scope_level: e.target.value as Membership['scope_level'], unidade_operacional_id: '', regiao_operacional_id: '' })} className="rounded-lg border border-gray-300 px-3 py-3 text-base">

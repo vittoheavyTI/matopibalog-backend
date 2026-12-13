@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, Eye } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -197,8 +197,9 @@ export const Sidebar: React.FC = () => {
   type GrupoNav = { titulo: string; itens: ItemNav[] };
 
   // P2.9 — gate de menu por permissão efetiva V9 (backend é a autoridade real; isto só
-  // esconde itens). Sem effective_permissions hidratadas: NEGA (Frente A, mesmo
-  // fail-closed do usePermissions) — role legado 'admin' não confere autoridade.
+  // esconde itens). Fallback: admin legado enxerga tudo até o efetivo ser populado.
+  // Fail-closed: sem effective_permissions, role legado NÃO abre menu
+  // (matriz inversa Frente A); super-admin continua vendo tudo.
   const can = (key: string): boolean =>
     user?.is_super_admin === true
     || user?.effective_permissions?.[key] === true;
@@ -243,9 +244,6 @@ export const Sidebar: React.FC = () => {
       ...(can('drivers.view') ? [{ to: '/motoristas', icon: Users, label: 'Motoristas' }] : []),
       // Usuários (lista) exige users.view; administração (mutations) exige users.manage.
       ...(can('users.view') ? [{ to: '/admins', icon: UserCircle, label: 'Usuários' }] : []),
-      // Perfis e Permissões: exige permissions.manage (distinto de users.manage).
-      ...(can('permissions.manage')
-        ? [{ to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' }] : []),
     ] },
     // Faturas SaaS / Regularização da própria empresa → finance.saas.view (admin por
     // template; autônomo dono por bypass). Distinto do financeiro operacional dos fretes.
@@ -270,7 +268,12 @@ export const Sidebar: React.FC = () => {
     { titulo: 'Configurações', itens: [
       // Configurações da empresa → company.settings.view.
       ...(can('company.settings.view') ? [{ to: '/configuracoes', icon: Settings, label: 'Configurações' }] : []),
-      ...((estruturaLiberada && can('estrutura_operacional.gerenciar')) ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
+      // Perfis e Permissões é governança: vive em Configurações (decisão
+      // 2026-12-13). Exige permissions.manage (distinto de users.manage);
+      // rota e gate inalterados.
+      ...(can('permissions.manage')
+        ? [{ to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' }] : []),
+      ...(estruturaLiberada ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
       // Saúde da Operação é exclusiva do super-admin (gruposSuper); nunca no menu da empresa.
     ] },
   ];
@@ -281,7 +284,7 @@ export const Sidebar: React.FC = () => {
   const gruposSuper: GrupoNav[] = [
     { titulo: 'Visão', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-      { to: '/painel-administrativo/visao-geral', icon: Eye, label: 'Visão Geral' },
+      { to: '/painel-administrativo/visao-geral', icon: LayoutDashboard, label: 'Visão Geral' },
     ] },
     { titulo: 'Empresas & Operação', itens: [
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },
@@ -313,6 +316,7 @@ export const Sidebar: React.FC = () => {
     ] },
     { titulo: 'Configurações', itens: [
       { to: '/configuracoes', icon: Settings, label: 'Configurações' },
+      { to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' },
     ] },
   ];
 

@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 vi.mock('../api', () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
@@ -162,5 +162,22 @@ describe('Usuarios (página real, API mockada)', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Fulano de Teste')).toBeInTheDocument());
     expect(screen.queryByText(/ajustes? de acesso/i)).toBeNull();
+  });
+
+  test('16. card Motoristas vinculados navega para a página Motoristas', async () => {
+    setGet(() => Promise.resolve({
+      data: [{ ...usuario, id: 'm1', nome: 'Motorista Um', tipo: 'motorista' }],
+    }));
+    render(
+      <MemoryRouter initialEntries={['/usuarios']}>
+        <Routes>
+          <Route path="/usuarios" element={<Usuarios />} />
+          <Route path="/motoristas" element={<p>Página Motoristas</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByText('Motorista Um')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Motoristas vinculados/ }));
+    expect(await screen.findByText('Página Motoristas')).toBeInTheDocument();
   });
 });

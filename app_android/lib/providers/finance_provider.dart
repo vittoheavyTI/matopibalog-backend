@@ -150,9 +150,14 @@ class FinanceProvider extends ChangeNotifier {
 
       // Cálculo de percentual/tipo de empresa só depois das respostas chegarem
       if (profile != null) {
-        _percentualComissao = double.tryParse(
-          profile['motoristas']?['percentual_comissao']?.toString() ?? '',
-        ) ?? 0.0; // ausente/desconhecido → 0% (nunca assume 12)
+        // Empresa não paga comissão (paga_comissao=false) → 0%, mesmo com
+        // percentual preservado no cadastro. Ausente/desconhecido → 0%.
+        _percentualComissao = profile['motoristas']?['paga_comissao'] == false
+            ? 0.0
+            : double.tryParse(
+                profile['motoristas']?['percentual_comissao']?.toString() ?? '',
+              ) ??
+              0.0;
         _isAutonomo = (profile['empresas'] as Map?)?['tipo'] == 'autonomo';
       }
       _fretes = fretes;

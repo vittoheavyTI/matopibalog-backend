@@ -16,6 +16,7 @@ const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   epod_evidencia: 'documents.manage',
   ocorrencia_criada: 'freight.view',
   conta_vinculada: 'drivers.view',
+  motorista_comissao_alterada: 'drivers.manage',
   dashboard_modelo_empresa: 'company.settings.manage',
   reforma_tributaria_configuracao: 'finance.tax.view',
   inadimplencia: 'finance.saas.view',
