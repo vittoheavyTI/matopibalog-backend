@@ -96,9 +96,9 @@ const AppRoutes = () => {
       }>
         <Route index element={<Dashboard />} />
         <Route path="motoristas" element={<PermissionRoute permission="drivers.view"><Motoristas /></PermissionRoute>} />
-        <Route path="relatorios" element={<Relatorios />} />
-        <Route path="relatorios/viagens" element={<GerenciamentoViagens />} />
-        <Route path="relatorios/resumo" element={<ResumoMotorista />} />
+        <Route path="relatorios" element={<PermissionRoute permission="reports.financial.view"><Relatorios /></PermissionRoute>} />
+        <Route path="relatorios/viagens" element={<PermissionRoute permission="freight.view"><GerenciamentoViagens /></PermissionRoute>} />
+        <Route path="relatorios/resumo" element={<PermissionRoute permission="reports.financial.view"><ResumoMotorista /></PermissionRoute>} />
         <Route path="relatorios/rentabilidade" element={<PermissionRoute permission="reports.financial.view"><Rentabilidade /></PermissionRoute>} />
         <Route path="relatorios/acerto-motoristas" element={<PermissionRoute permission="reports.financial.view"><AcertoMotoristas /></PermissionRoute>} />
         {/* BUG-003 — o menu escondia por permissão mas a ROTA ficava aberta: quem

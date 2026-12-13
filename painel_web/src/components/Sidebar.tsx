@@ -207,7 +207,7 @@ export const Sidebar: React.FC = () => {
   const gruposCliente: GrupoNav[] = [
     { titulo: 'Operação', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-      { to: '/relatorios/viagens', icon: Truck, label: 'Gerenciamento de Fretes' },
+      ...(can('freight.view') ? [{ to: '/relatorios/viagens', icon: Truck, label: 'Gerenciamento de Fretes' }] : []),
       ...(can('fleet.view') ? [
         { to: '/frota', icon: Boxes, label: 'Frota' },
       ] : []),
@@ -231,8 +231,12 @@ export const Sidebar: React.FC = () => {
       ...(can('freight.create') ? [
         { to: '/mesa-frete', icon: RouteIcon, label: 'Mesa de Frete' },
       ] : []),
-      { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
-      { to: '/relatorios', icon: FileText, label: 'Relatórios' },
+      // Histórico e Relatórios calculam comissão/saldo/faturamento: mesma
+      // permissão financeira de Rentabilidade/Acerto (rota e menu iguais).
+      ...(can('reports.financial.view') ? [
+        { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
+        { to: '/relatorios', icon: FileText, label: 'Relatórios' },
+      ] : []),
       // Rentabilidade/Acerto são RELATÓRIOS FINANCEIROS → reports.financial.view.
       ...(can('reports.financial.view') ? [
         { to: '/relatorios/rentabilidade', icon: TrendingUp, label: 'Rentabilidade' },
@@ -250,8 +254,8 @@ export const Sidebar: React.FC = () => {
     // É o HUB comercial: a aba "Plano e contratação" já vive dentro dele, então com
     // contrato obrigatório pendente o MESMO item ganha indicador âmbar + "Ação
     // necessária" — nunca um segundo item apontando para a mesma rota.
-    ...((can('finance.saas.view') || can('finance.tax.view') || can('finance.operational.view')) ? [{ titulo: 'Financeiro', itens: [
-      ...(can('finance.saas.view') ? [{
+    ...((can('finance.saas.view') || can('company.settings.manage') || can('finance.tax.view') || can('finance.operational.view')) ? [{ titulo: 'Financeiro', itens: [
+      ...((can('finance.saas.view') || can('company.settings.manage')) ? [{
         to: '/minhas-faturas',
         icon: Receipt,
         label: 'Faturas / Regularização',
@@ -273,7 +277,7 @@ export const Sidebar: React.FC = () => {
       // rota e gate inalterados.
       ...(can('permissions.manage')
         ? [{ to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' }] : []),
-      ...(estruturaLiberada ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
+      ...((estruturaLiberada && can('estrutura_operacional.gerenciar')) ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
       // Saúde da Operação é exclusiva do super-admin (gruposSuper); nunca no menu da empresa.
     ] },
   ];

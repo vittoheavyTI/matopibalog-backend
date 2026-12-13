@@ -17,7 +17,7 @@ async function resolverEscopoCampaign(req, res, next) {
   try {
     const scope = await resolverEscopoOperacional(req, { empresaId: req.empresa_id });
     if (scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') {
-      return res.status(403).json({ message: 'Escopo operacional nao autorizado.', denial: 'scope_denied' });
+      return res.status(403).json({ message: 'Escopo operacional não autorizado.', denial: 'scope_denied' });
     }
     if (escopoTemSelecaoInvalida(scope)) {
       return res.status(403).json({ message: 'Unidade operacional selecionada fora do seu escopo.', denial: 'scope_denied' });
@@ -40,7 +40,7 @@ function requireCampaignPermission(permissionKey) {
       const entitlementDenied = source === 'entitlement_denied';
       return res.status(403).json({
         message: entitlementDenied
-          ? 'Campanhas de escoamento nao estao habilitadas para esta empresa.'
+          ? 'Campanhas de escoamento não estão habilitadas para esta empresa.'
           : 'Permissao insuficiente para campanhas de escoamento.',
         permission: permissionKey,
         denial: entitlementDenied ? 'entitlement_denied' : 'permission_denied',
@@ -48,7 +48,7 @@ function requireCampaignPermission(permissionKey) {
       });
     } catch (err) {
       console.error('[campaign:permission]', err?.message || err);
-      return res.status(500).json({ message: 'Erro ao verificar permissao.' });
+      return res.status(500).json({ message: 'Erro ao verificar permissão.' });
     }
   };
 }

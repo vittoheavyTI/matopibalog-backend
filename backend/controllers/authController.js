@@ -936,7 +936,13 @@ exports.registerEmpresa = async (req, res) => {
 
     if (authError) {
       await supabase.from('empresas').delete().eq('id', empresaData.id);
-      return res.status(400).json({ message: authError.message });
+      const authMsg = (authError.message || '').toLowerCase();
+      const mensagem = authMsg.includes('already') || authMsg.includes('registered')
+        ? 'Este e-mail já está cadastrado. Faça login ou recupere sua senha.'
+        : authMsg.includes('password')
+          ? 'Senha inválida. Use uma senha mais forte, com pelo menos 6 caracteres.'
+          : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
+      return res.status(400).json({ message: mensagem });
     }
 
     // 3. Criar admin na tabela usuarios

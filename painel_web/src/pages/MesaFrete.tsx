@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Handshake, Route as RouteIcon, ClipboardCheck, Truck, Plus } from 'lucide-react';
 import { RotaInteligente } from './RotaInteligente';
+import { usePermissions } from '../hooks/usePermissions';
 
 // Mesa de Frete (Comercial): página de trabalho diário de quem fecha frete
 // com o embarcador. A Rota Inteligente deixa de ser página solta e vira a
 // etapa de estimativa dentro do fechamento; o lançamento segue para o fluxo
 // existente de criação (aprovação do gestor e oferta a motoristas).
 export const MesaFrete: React.FC = () => {
+  const { can } = usePermissions();
   const [estimativa, setEstimativa] = useState<any>(null);
   const lancar = () => {
     try {
@@ -51,12 +53,14 @@ export const MesaFrete: React.FC = () => {
       >
         <Plus size={16} aria-hidden="true" /> Lançar frete para aprovação
       </Link>
-      <Link
-        to="/solicitacoes-embarcadores"
-        className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-      >
-        Solicitações de embarcadores
-      </Link>
+      {can('shipper_portal.requests.review') && (
+        <Link
+          to="/solicitacoes-embarcadores"
+          className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+        >
+          Solicitações de embarcadores
+        </Link>
+      )}
     </div>
   </div>
   );

@@ -13,6 +13,12 @@ type MatrizItem = { plano_id: string; funcionalidade_id: string; disponibilidade
 const CICLOS = ['disponivel', 'em_breve', 'em_desenvolvimento', 'planejada', 'descontinuada'];
 const COBRANCAS = ['incluso', 'adicional', 'sob_negociacao'];
 const DISPONIBILIDADES = ['incluida', 'opcional_paga', 'indisponivel', 'em_breve', 'sob_negociacao'];
+const ROTULOS: Record<string, string> = {
+  disponivel: 'Disponível', em_breve: 'Em breve', em_desenvolvimento: 'Em desenvolvimento',
+  planejada: 'Planejada', descontinuada: 'Descontinuada', incluso: 'Incluso', adicional: 'Adicional',
+  sob_negociacao: 'Sob negociação', incluida: 'Incluída', opcional_paga: 'Opcional paga', indisponivel: 'Indisponível',
+};
+const rotulo = (v: string) => ROTULOS[v] || v;
 
 const cicloBadge: Record<string, string> = {
   disponivel: 'bg-green-50 text-green-700', em_breve: 'bg-amber-50 text-amber-700',
@@ -86,12 +92,22 @@ const AbaCatalogo: React.FC<{ notificar: (m: string, t: 'ok' | 'erro') => void }
   const [salvando, setSalvando] = useState(false);
   const [arquivarAlvo, setArquivarAlvo] = useState<Func | null>(null);
 
+  const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState(false);
   const carregar = useCallback(async () => {
     const params: any = {};
     if (busca) params.busca = busca;
     if (filtroCiclo) params.status_ciclo_vida = filtroCiclo;
-    const { data } = await api.get('/painel-admin/funcionalidades', { params });
-    setLista(data.funcionalidades || []);
+    setCarregando(true);
+    try {
+      const { data } = await api.get('/painel-admin/funcionalidades', { params });
+      setLista(data.funcionalidades || []);
+      setErroCarga(false);
+    } catch {
+      setErroCarga(true);
+    } finally {
+      setCarregando(false);
+    }
   }, [busca, filtroCiclo]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -131,7 +147,7 @@ const AbaCatalogo: React.FC<{ notificar: (m: string, t: 'ok' | 'erro') => void }
         </div>
         <select value={filtroCiclo} onChange={(e) => setFiltroCiclo(e.target.value)} className="py-2 px-3 border-2 border-gray-100 rounded-xl bg-gray-50/50 text-sm">
           <option value="">Todos os estados</option>
-          {CICLOS.map((c) => <option key={c} value={c}>{c}</option>)}
+          {CICLOS.map((c) => <option key={c} value={c}>{rotulo(c)}</option>)}
         </select>
         <button onClick={abrirNovo} className="flex items-center px-4 py-2 bg-green-700 text-white rounded-xl font-medium text-sm hover:bg-green-800"><Plus size={16} className="mr-1" />Nova funcionalidade</button>
       </div>
@@ -146,8 +162,8 @@ const AbaCatalogo: React.FC<{ notificar: (m: string, t: 'ok' | 'erro') => void }
               <tr key={f.id} className={`border-t border-gray-100 ${!f.ativo ? 'opacity-50' : ''}`}>
                 <td className="p-3 font-semibold text-gray-800">{f.nome}</td>
                 <td className="p-3 font-mono text-xs text-gray-500">{f.codigo}</td>
-                <td className="p-3"><span className={`px-2 py-0.5 rounded text-xs font-bold ${cicloBadge[f.status_ciclo_vida] || ''}`}>{f.status_ciclo_vida}</span></td>
-                <td className="p-3 text-gray-600">{f.modelo_cobranca}</td>
+                <td className="p-3"><span className={`px-2 py-0.5 rounded text-xs font-bold ${cicloBadge[f.status_ciclo_vida] || ''}`}>{rotulo(f.status_ciclo_vida)}</span></td>
+                <td className="p-3 text-gray-600">{rotulo(f.modelo_cobranca)}</td>
                 <td className="p-3">{f.visivel_publicamente ? <Check size={16} className="text-green-600" /> : <span className="text-gray-300">—</span>}</td>
                 <td className="p-3 text-right whitespace-nowrap">
                   <button onClick={() => abrirEdicao(f)} className="text-blue-600 hover:bg-blue-50 p-1.5 rounded-lg" title="Editar"><Pencil size={15} /></button>
@@ -155,7 +171,9 @@ const AbaCatalogo: React.FC<{ notificar: (m: string, t: 'ok' | 'erro') => void }
                 </td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-400">Nenhuma funcionalidade</td></tr>}
+            {carregando && <tr><td colSpan={6} className="p-8 text-center text-gray-400">Carregando funcionalidades…</td></tr>}
+            {!carregando && erroCarga && <tr><td colSpan={6} className="p-8 text-center text-red-600">Não foi possível carregar. <button type="button" onClick={carregar} className="font-semibold underline">Tentar novamente</button></td></tr>}
+            {!carregando && !erroCarga && lista.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-400">Nenhuma funcionalidade</td></tr>}
           </tbody>
         </table>
       </div>

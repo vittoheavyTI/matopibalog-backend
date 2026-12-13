@@ -38,6 +38,7 @@ type Regiao = {
   nome: string;
   codigo?: string | null;
   status: string;
+  unidades_ids?: string[];
 };
 
 type Membership = {
@@ -651,7 +652,7 @@ export const Operacional: React.FC = () => {
             <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-3 text-base font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-2"><Plus size={18} /> Criar região</button>
           </form>
           <div className="mt-5 space-y-3">
-            <select value={regionTarget} onChange={(e) => { setRegionTarget(e.target.value); setRegionUnits([]); }} className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base">
+            <select value={regionTarget} onChange={(e) => { setRegionTarget(e.target.value); setRegionUnits(regioes.find((r) => r.id === e.target.value)?.unidades_ids || []); }} className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base">
               <option value="">Selecione uma região para vincular unidades</option>
               {regioes.map((regiao) => <option key={regiao.id} value={regiao.id}>{regiao.nome}</option>)}
             </select>

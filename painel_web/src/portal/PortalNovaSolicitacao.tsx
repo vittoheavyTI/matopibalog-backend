@@ -4,6 +4,12 @@ import portalApi, { mensagemDeErro } from './portalApi';
 import { usePortalAuth } from './PortalAuthContext';
 import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, Cartao, FOCO_CLARO, Quantidade } from './PortalUI';
 
+// Data 'aaaa-mm-dd' é dia civil: parsear como local para não exibir o dia anterior em UTC-3.
+const formatarDataLocal = (iso: string) => {
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  return new Date(ano, (mes || 1) - 1, dia || 1).toLocaleDateString('pt-BR');
+};
+
 type Origem = { nome: string; quantidade: string };
 
 // Pedido de transporte. O teste de produto (§142) é: o embarcador está
@@ -133,9 +139,9 @@ export default function PortalNovaSolicitacao() {
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-500">Período desejado</dt>
                 <dd className="text-slate-900">
-                  {inicio ? new Date(inicio).toLocaleDateString('pt-BR') : 'a combinar'}
+                  {inicio ? formatarDataLocal(inicio) : 'a combinar'}
                   {' até '}
-                  {fim ? new Date(fim).toLocaleDateString('pt-BR') : 'a combinar'}
+                  {fim ? formatarDataLocal(fim) : 'a combinar'}
                 </dd>
               </div>
             )}

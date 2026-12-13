@@ -298,11 +298,18 @@ app.use((req, res, next) => {
 });
 
 const path = require('path');
-app.use(express.static(path.join(__dirname, '..', 'painel_web', 'dist')));
-
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '..', 'painel_web', 'dist', 'index.html'));
-});
+const fs = require('fs');
+const distIndex = path.join(__dirname, '..', 'painel_web', 'dist', 'index.html');
+// No Railway (domínio da API) o dist do painel não existe: sem esta guarda o
+// GET desconhecido caía no HTML de erro em inglês do Express.
+if (fs.existsSync(distIndex)) {
+  app.use(express.static(path.join(__dirname, '..', 'painel_web', 'dist')));
+  app.get('*', (req, res) => {
+    res.sendFile(distIndex);
+  });
+} else {
+  app.use((req, res) => res.status(404).json({ message: 'Rota não encontrada.' }));
+}
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

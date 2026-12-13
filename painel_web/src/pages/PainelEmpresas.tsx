@@ -144,6 +144,7 @@ export const PainelEmpresas: React.FC = () => {
   const [qcPreview, setQcPreview] = useState<any>(null);
   const [qcMsg, setQcMsg] = useState('');
   const [qcLoading, setQcLoading] = useState(false);
+  const [salvando, setSalvando] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [trialTarget, setTrialTarget] = useState<any>(null);
   const [customDate, setCustomDate] = useState('');
@@ -267,9 +268,12 @@ export const PainelEmpresas: React.FC = () => {
   }
 
   async function handleSalvar() {
+    if (salvando) return;
     if (!formDados.nome.trim()) { setToast({ message: 'Nome é obrigatório', tipo: 'erro' }); return; }
     const emailTrim = formDados.email.trim();
     if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) { setToast({ message: 'E-mail inválido', tipo: 'erro' }); return; }
+    setSalvando(true);
+    try {
     const payload = { nome: formDados.nome, cnpj: formDados.cnpj, email: formDados.email, telefone: formDados.telefone, plano_id: formDados.plano_id || null };
     if (editing) {
       try { await api.put('/painel-admin/empresas/' + editing.id, payload); }
@@ -294,11 +298,14 @@ export const PainelEmpresas: React.FC = () => {
         setToast({ message: 'Empresa criada!', tipo: 'sucesso' });
       }
     }
+    } finally { setSalvando(false); }
   }
 
   async function suspender(id: string) {
     const e = empresas.find(emp => emp.id === id);
     if (!e) return;
+    const acao = e.status === 'suspenso' ? 'Reativar' : 'Suspender';
+    if (!window.confirm(`${acao} a empresa "${e.nome}"? ${e.status === 'suspenso' ? 'Ela volta a acessar o sistema.' : 'Os usuários dela perdem o acesso até a reativação.'}`)) return;
     try { await api.put('/painel-admin/empresas/' + id, { status: e.status === 'suspenso' ? 'ativo' : 'suspenso' }); } catch { setToast({ message: 'Erro ao alterar status', tipo: 'erro' }); return; }
     setToast({ message: 'Status alterado!', tipo: 'sucesso' });
     carregar();
@@ -763,7 +770,7 @@ export const PainelEmpresas: React.FC = () => {
             </div>
             <div className="p-4 bg-gray-50 border-t flex justify-end gap-3 flex-shrink-0">
               <button onClick={() => setShowModal(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg text-sm font-medium">Cancelar</button>
-              <button onClick={handleSalvar} className="flex items-center px-5 py-2 bg-green-700 text-white rounded-lg font-medium text-sm hover:bg-green-800"><Check size={16} className="mr-1.5" /> Salvar</button>
+              <button onClick={handleSalvar} disabled={salvando} className="flex items-center px-5 py-2 bg-green-700 text-white rounded-lg font-medium text-sm hover:bg-green-800 disabled:opacity-60"><Check size={16} className="mr-1.5" /> {salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </div>
