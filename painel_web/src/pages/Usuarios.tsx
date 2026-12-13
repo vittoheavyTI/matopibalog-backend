@@ -483,12 +483,14 @@ export const Usuarios: React.FC = () => {
             Perfis e permissões em Configurações
           </Link>
         )}
+        {podeAdministrarUsuarios && (
         <button
           onClick={() => { setEditingUser(null); setSomenteLeitura(false); setContaTravada(false); setBannerConta(null); setSelectedEmpresaId(''); setPerfilAcessoId(null); setShowModal(true); }}
           className="inline-flex items-center px-4 py-2.5 bg-green-700 text-white rounded-xl font-medium text-sm shadow-sm hover:bg-green-800 transition-all active:scale-95"
         >
           <UserPlus size={18} className="mr-2" /> Novo Usuário
         </button>
+        )}
         </div>
       </div>
 
@@ -638,7 +640,7 @@ export const Usuarios: React.FC = () => {
                             <Key size={14} className="mr-1.5" /> Resetar Senha
                           </button>
                         )}
-                        {user.uid !== currentUserId && (
+                        {podeAdministrarUsuarios && user.uid !== currentUserId && (
                           <button
                             onClick={() => setDeleteTarget(user)}
                             className="inline-flex items-center text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors"

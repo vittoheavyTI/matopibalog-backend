@@ -286,3 +286,32 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   aos escopos** (Local/Regional/Global), depois de filiais/regiões/centros
   e antes de ativar o controle por escopo. Pessoa sem usuário: convidar/
   criar antes em Usuários.
+
+## 17. Conferência geral super admin + empresas (2026-12-13)
+
+Auditoria página a página pedida por Jordão (ele encontrou erros de cima a
+baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
+
+- **Menu = rota = API**: item de menu usa exatamente a mesma condição da
+  rota (permissão efetiva e/ou entitlement). Menu visível sem permissão
+  real e rota acessível sem menu são defeitos. Ex.: Relatórios/Histórico
+  exigem `reports.financial.view`, Gerenciamento de Fretes `freight.view`,
+  Estrutura `estrutura_operacional.gerenciar` + entitlement.
+- **Erro ≠ vazio**: falha de carga nunca vira lista vazia/zeros; mostra
+  erro com "Tentar novamente". Vale também para catálogos e termos.
+- **Sem falso sucesso**: "Salvo!"/"Copiado" só depois da confirmação real
+  (API/clipboard). Erro de validação não esconde o formulário.
+- **Mutação só para quem gerencia**: criar/editar/excluir/aprovar/revogar
+  só aparece com a permissão `.manage` correspondente (a API já negava;
+  a tela não deve oferecer). Somente-leitura vê a lista, não os botões.
+- **Destrutivo pede confirmação nomeando o alvo** (suspender empresa,
+  revogar parceiro/acesso) e ação com trava anti duplo clique.
+- **Link expirado orienta**: redefinição de senha/confirmação de e-mail
+  com erro no link mostram "link expirado" com caminho, nunca sucesso
+  falso nem "verificando…" eterno. Portal do parceiro tem Sair; card
+  zerado não é link morto; data de formulário é data local (UTC-3).
+- **Salvar não apaga o que não foi tocado**: abrir vínculos de região
+  pré-marca o estado atual (`unidades_ids`); status "Pendente" de
+  motorista não é opção de edição (não vira ativo em silêncio).
+- Mensagens visíveis ao operador em pt-BR acentuado, inclusive validação
+  e 404 da API (JSON pt-BR também no domínio da API).

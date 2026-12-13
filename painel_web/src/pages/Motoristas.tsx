@@ -7,6 +7,7 @@ import { ChaveLigaDesliga } from '../components/ChaveLigaDesliga';
 import api from '../api';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
+import { usePermissions } from '../hooks/usePermissions';
 import { erroComissao, parsePercentualPtBr, formatarPercentual, pagaComissaoDe, motoristaCorrespondeBusca } from '../utils/comissaoMotorista';
 
 // "Paga comissão?" no mesmo padrão visual do switch "Motorista pode
@@ -54,6 +55,9 @@ const CamposComissao: React.FC<{
 export const Motoristas: React.FC = () => {
   const [motoristas, setMotoristas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erroCarga, setErroCarga] = useState('');
+  const { can } = usePermissions();
+  const podeGerenciar = can('drivers.manage');
 
   // Modal Novo Motorista
   const [showNewModal, setShowNewModal] = useState(false);
@@ -84,18 +88,19 @@ export const Motoristas: React.FC = () => {
   const loadMotoristas = async () => {
     try {
       setLoading(true);
+      setErroCarga('');
       const response = await api.get('/admin/motoristas');
       setMotoristas((response.data || []).map((m: any) => ({
         uid: m.id,
-        nomeCompleto: m.usuarios.nome,
-        email: m.usuarios.email,
+        nomeCompleto: m.usuarios?.nome || m.nome || 'Motorista sem nome',
+        email: m.usuarios?.email || m.email || '',
         cpf: m.cpf || '',
-        telefone: m.usuarios.telefone || m.telefone || '',
-        cep: m.usuarios.cep || '',
-        endereco: m.usuarios.endereco || '',
-        bairro: m.usuarios.bairro || '',
-        cidade: m.usuarios.cidade || '',
-        fotoUrl: m.usuarios.foto_url || '',
+        telefone: m.usuarios?.telefone || m.telefone || '',
+        cep: m.usuarios?.cep || '',
+        endereco: m.usuarios?.endereco || '',
+        bairro: m.usuarios?.bairro || '',
+        cidade: m.usuarios?.cidade || '',
+        fotoUrl: m.usuarios?.foto_url || '',
         placaVeiculo: m.placa_veiculo,
         percentualComissao: formatarPercentual(m.percentual_comissao ?? 12),
         pagaComissao: pagaComissaoDe(m),
@@ -105,6 +110,7 @@ export const Motoristas: React.FC = () => {
       })));
     } catch (error: any) {
       if (import.meta.env.DEV) console.error('[Motoristas] carregar falhou', { status: error?.response?.status });
+      setErroCarga(mensagemErro(error, 'Não foi possível carregar os motoristas.'));
     } finally {
       setLoading(false);
     }
@@ -281,7 +287,7 @@ export const Motoristas: React.FC = () => {
               </p>
             </div>
           )}
-          {limiteAtingido ? (
+          {!podeGerenciar ? null : limiteAtingido ? (
             <button
               onClick={() => setUpgradeInfo({
                 limite: planoUso!.limite,
@@ -339,6 +345,11 @@ export const Motoristas: React.FC = () => {
           <div className="overflow-x-auto">
             {loading ? (
               <p className="p-8 text-center text-gray-500">Carregando motoristas...</p>
+            ) : erroCarga ? (
+              <div role="alert" className="p-8 text-center text-red-700">
+                <p className="font-semibold">{erroCarga}</p>
+                <button type="button" onClick={loadMotoristas} className="mt-3 min-h-[44px] rounded-xl bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700">Tentar novamente</button>
+              </div>
             ) : (
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -353,10 +364,8 @@ export const Motoristas: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {motoristasFiltrados.map(mot => {
-                    const formatWhatsappLink = (phone: string) => {
-                      const cleanPhone = (phone || '').replace(/\D/g, '');
-                      return `https://wa.me/55${cleanPhone}`;
-                    };
+                    const digitos = (mot.telefone || '').replace(/\D/g, '');
+                    const numeroWhatsapp = digitos.length >= 12 && digitos.startsWith('55') ? digitos : digitos.length >= 10 ? `55${digitos}` : '';
                     return (
                       <tr key={mot.uid} className="hover:bg-gray-50/50 transition-colors">
                         <td className="p-5">
@@ -386,8 +395,9 @@ export const Motoristas: React.FC = () => {
                           </span>
                         </td>
                         <td className="p-5 text-center flex items-center justify-center space-x-2">
-                          <a 
-                            href={formatWhatsappLink(mot.telefone)} 
+                          {numeroWhatsapp && (
+                          <a
+                            href={`https://wa.me/${numeroWhatsapp}`}
                             target="_blank" 
                             rel="noopener noreferrer"
                             className="p-2 bg-green-50 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-all shadow-sm border border-green-100 flex items-center justify-center"
@@ -395,12 +405,16 @@ export const Motoristas: React.FC = () => {
                           >
                             <MessageCircle size={20} />
                           </a>
-                          <button 
+                          )}
+                          {podeGerenciar && (
+                          <button
                             onClick={() => openEditModal(mot)}
                             className="px-4 py-2 bg-white text-gray-600 border border-gray-200 rounded-lg font-bold text-sm hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-all"
                           >
                             Editar
                           </button>
+                          )}
+                          {podeGerenciar && (
                           <button
                             onClick={() => setDeleteTarget(mot)}
                             className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-600 hover:text-white transition-all border border-red-100"
@@ -408,6 +422,7 @@ export const Motoristas: React.FC = () => {
                           >
                             <Trash2 size={18} />
                           </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -661,7 +676,6 @@ export const Motoristas: React.FC = () => {
                 <label htmlFor="mot-edit-status" className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Status Cadastro</label>
                 <select id="mot-edit-status" className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white min-h-[44px]" value={editingMot.statusCadastro} onChange={e => setEditingMot({...editingMot, statusCadastro: e.target.value as any})}>
                   <option value="aprovado">Aprovado</option>
-                  <option value="pendente">Pendente</option>
                   <option value="bloqueado">Bloqueado</option>
                 </select>
               </div>

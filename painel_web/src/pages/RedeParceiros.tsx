@@ -4,6 +4,7 @@ import api from '../api';
 import { useCarregamento } from '../hooks/useCarregamento';
 import { ErroCarregamento } from '../components/ErroCarregamento';
 import { mensagemErro } from '../utils/mensagemErro';
+import { usePermissions } from '../hooks/usePermissions';
 import {
   ModalFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2,
 } from '../components/ModalFormulario';
@@ -66,6 +67,9 @@ export const RedeParceiros: React.FC = () => {
   // o servidor guarda apenas o hash do token.
   const [convite, setConvite] = useState<{ nome: string; url: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [erroAcao, setErroAcao] = useState('');
+  const { can } = usePermissions();
+  const podeGerenciar = can('partner_network.manage');
 
   const convidar = async () => {
     const erros: Record<string, string> = {};
@@ -94,10 +98,14 @@ export const RedeParceiros: React.FC = () => {
   };
 
   const alterarSituacao = async (parceiro: Parceiro, status: Parceiro['status']) => {
+    if (status === 'REVOKED' && !window.confirm(`Revogar o acesso de ${parceiro.nome}? O parceiro perde o acesso imediatamente.`)) return;
+    setErroAcao('');
     try {
       await api.patch(`/rede-parceiros/parceiros/${parceiro.id}/situacao`, { status });
       recarregar();
-    } catch { /* a lista recarrega no próximo ciclo; o erro não some com o estado */ }
+    } catch (e) {
+      setErroAcao(mensagemErro(e, 'Não foi possível alterar a situação do parceiro.'));
+    }
   };
 
   return (
@@ -110,6 +118,7 @@ export const RedeParceiros: React.FC = () => {
             Cada parceiro entra por convite seu — não há busca pública nem diretório.
           </p>
         </div>
+        {podeGerenciar && (
         <button
           type="button"
           onClick={() => { setModalAberto(true); setErroValidacao({}); }}
@@ -118,7 +127,9 @@ export const RedeParceiros: React.FC = () => {
           <UserPlus size={16} />
           Convidar parceiro
         </button>
+        )}
       </div>
+      {erroAcao && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{erroAcao}</p>}
 
       {/* O link do convite aparece uma única vez — depois disso o servidor só tem
           o hash. Dizer isso na tela evita a pergunta "onde vejo de novo?". */}
@@ -134,7 +145,7 @@ export const RedeParceiros: React.FC = () => {
             </code>
             <button
               type="button"
-              onClick={() => { navigator.clipboard?.writeText(convite.url); setCopiado(true); }}
+              onClick={async () => { try { await navigator.clipboard.writeText(convite.url); setCopiado(true); } catch { setCopiado(false); setErroAcao('Não foi possível copiar. Selecione o link e copie manualmente.'); } }}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
             >
               {copiado ? <Check size={14} /> : <Copy size={14} />}
@@ -200,7 +211,7 @@ export const RedeParceiros: React.FC = () => {
                     </td>
                     <td className="p-3 text-right align-top">
                       <div className="flex items-center justify-end gap-2">
-                        {p.status === 'ACTIVE' && (
+                        {podeGerenciar && p.status === 'ACTIVE' && (
                           <button
                             type="button"
                             onClick={() => alterarSituacao(p, 'SUSPENDED')}
@@ -210,7 +221,7 @@ export const RedeParceiros: React.FC = () => {
                             <PauseCircle size={16} /> Suspender
                           </button>
                         )}
-                        {p.status === 'SUSPENDED' && (
+                        {podeGerenciar && p.status === 'SUSPENDED' && (
                           <button
                             type="button"
                             onClick={() => alterarSituacao(p, 'ACTIVE')}
@@ -219,7 +230,7 @@ export const RedeParceiros: React.FC = () => {
                             <PlayCircle size={16} /> Reativar
                           </button>
                         )}
-                        {p.status !== 'REVOKED' && (
+                        {podeGerenciar && p.status !== 'REVOKED' && (
                           <button
                             type="button"
                             onClick={() => alterarSituacao(p, 'REVOKED')}

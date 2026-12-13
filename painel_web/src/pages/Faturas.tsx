@@ -586,7 +586,7 @@ export const Faturas: React.FC<{ embedded?: boolean }> = ({ embedded = false }) 
                       <label className="block text-xs font-medium text-gray-500 mb-1">PIX copia-e-cola</label>
                       <div className="flex items-center gap-2">
                         <input readOnly value={resultado.pix_qr_code} className="flex-1 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-600 bg-gray-50" />
-                        <button onClick={() => navigator.clipboard?.writeText(resultado.pix_qr_code)} title="Copiar" className="p-1.5 text-gray-500 hover:text-green-700"><Copy size={15} /></button>
+                        <button type="button" aria-label="Copiar código Pix" onClick={async () => { try { await navigator.clipboard.writeText(resultado.pix_qr_code); } catch { setErroModal('Não foi possível copiar. Selecione o código e copie manualmente.'); } }} title="Copiar" className="p-1.5 text-gray-500 hover:text-green-700"><Copy size={15} /></button>
                       </div>
                     </div>
                   )}
