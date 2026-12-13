@@ -69,6 +69,25 @@ function resolveQuemRecebeu({ requestedQuemRecebeu, empresaTipo }) {
   return requestedQuemRecebeu || 'proprietario';
 }
 
+
+function sanitizarRotaEstimativa(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const num = (x) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Number(x) : null);
+  const str = (x, max=300) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, max) : null);
+  const out = {
+    origin: str(v.origin), destination: str(v.destination),
+    route_source: str(v.route_source, 30), provider: str(v.provider, 80),
+    distance_km: num(v.distance_km), duration_minutes: num(v.duration_minutes),
+    tolls_amount: num(v.tolls_amount), tolls_source: str(v.tolls_source, 30),
+    truck_restrictions_status: str(v.truck_restrictions_status, 30),
+    resolved_origin: str(v.resolved_origin), resolved_destination: str(v.resolved_destination),
+    attribution: str(v.attribution), calculated_at: str(v.calculated_at, 40),
+    fuel: v.fuel && typeof v.fuel === 'object' ? { status: str(v.fuel.status,30), liters: num(v.fuel.liters), cost: num(v.fuel.cost) } : null,
+    cost: v.cost && typeof v.cost === 'object' ? { fuel_cost: num(v.cost.fuel_cost), tolls_cost: num(v.cost.tolls_cost), estimated_route_cost: num(v.cost.estimated_route_cost), partial: v.cost.partial === true } : null,
+  };
+  return (out.origin || out.destination || out.distance_km !== null) ? out : null;
+}
+
 function buildFreightInsertPayload({
   body = {},
   motoristaId,
@@ -121,6 +140,8 @@ function buildFreightInsertPayload({
     placa: motorista.placa_veiculo,
     status: body.odometro_obrigatorio === true ? 'pendente' : 'ativo',
   };
+  const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
+  if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
 
   if (forcedId) payload.id = forcedId;
 
@@ -229,11 +250,15 @@ async function createFreight(supabase, {
     payload.creation_intent_hash = creationIntentHash;
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('fretes')
     .insert(payload)
     .select()
     .single();
+  if (error && payload.rota_estimativa && (error.code === 'PGRST204' || error.code === '42703' || /rota_estimativa/.test(error.message || ''))) {
+    const { rota_estimativa: _omitida, ...semEstimativa } = payload;
+    ({ data, error } = await supabase.from('fretes').insert(semEstimativa).select().single());
+  }
 
   if (error) {
     if (clientRequestId && error.code === '23505') {
@@ -298,5 +323,6 @@ module.exports = {
   buildFreightInsertPayload,
   createFreight,
   freightIntentFingerprint,
+  sanitizarRotaEstimativa,
   respostaLimiteFrete,
 };

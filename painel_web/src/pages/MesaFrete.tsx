@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Handshake, Route as RouteIcon, ClipboardCheck, Truck, Plus } from 'lucide-react';
 import { RotaInteligente } from './RotaInteligente';
@@ -7,7 +7,15 @@ import { RotaInteligente } from './RotaInteligente';
 // com o embarcador. A Rota Inteligente deixa de ser página solta e vira a
 // etapa de estimativa dentro do fechamento; o lançamento segue para o fluxo
 // existente de criação (aprovação do gestor e oferta a motoristas).
-export const MesaFrete: React.FC = () => (
+export const MesaFrete: React.FC = () => {
+  const [estimativa, setEstimativa] = useState<any>(null);
+  const lancar = () => {
+    try {
+      if (estimativa?.ok) sessionStorage.setItem('matopiba:rota-estimativa', JSON.stringify(estimativa));
+      else sessionStorage.removeItem('matopiba:rota-estimativa');
+    } catch { /* armazenamento indisponível: lançamento segue manual */ }
+  };
+  return (
   <div className="mx-auto max-w-5xl p-4">
     <div className="mb-1 flex items-center gap-2">
       <Handshake className="text-green-700" size={22} aria-hidden="true" />
@@ -33,12 +41,12 @@ export const MesaFrete: React.FC = () => (
     </ol>
 
     <section aria-label="Estimativa de rota" className="rounded-2xl border border-gray-100 bg-white/60">
-      <RotaInteligente />
+      <RotaInteligente onEstimate={setEstimativa} />
     </section>
 
     <div className="mt-4 flex flex-wrap gap-3">
       <Link
-        to="/relatorios/viagens?novoFrete=1"
+        to="/relatorios/viagens?novoFrete=1" onClick={lancar}
         className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800"
       >
         <Plus size={16} aria-hidden="true" /> Lançar frete para aprovação
@@ -51,4 +59,5 @@ export const MesaFrete: React.FC = () => (
       </Link>
     </div>
   </div>
-);
+  );
+};
