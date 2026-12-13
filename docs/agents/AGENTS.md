@@ -275,3 +275,14 @@ Cada seta é um ponto de parada: o agente para e relata antes de avançar.
   percentual 0; leitura de flag degrada para legado).
 - Página Motoristas tem busca sobre a lista completa da empresa (nome,
   CPF/telefone/e-mail/placa, sem acento/caixa, limpar e estado vazio).
+- Organização de navegação (2026-12-13): Usuários = contas/acessos; cadastro
+  operacional do motorista só em Motoristas (card em Usuários navega para
+  lá). **Perfis e Permissões** é governança e vive em **Configurações**
+  (menu e aba), mantendo rota `/perfis-permissoes` e gate
+  `permissions.manage`; em Usuários só atalho discreto.
+- Estrutura Operacional: **responsável da filial** (passo 2) é a pessoa de
+  referência da unidade, escolhida entre usuários existentes, e **não
+  concede acesso**. Quem enxerga o quê é o passo 5, **vincular usuários
+  aos escopos** (Local/Regional/Global), depois de filiais/regiões/centros
+  e antes de ativar o controle por escopo. Pessoa sem usuário: convidar/
+  criar antes em Usuários.
