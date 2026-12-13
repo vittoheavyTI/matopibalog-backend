@@ -222,7 +222,7 @@ exports.getAllMotoristas = async (req, res) => {
 exports.createMotorista = async (req, res) => {
   const {
     nome, email, senha, cpf, placa_veiculo,
-    telefone, cep, endereco, bairro, cidade, foto_url
+    telefone, cep, endereco, bairro, cidade, foto_url, pode_finalizar_viagem
   } = req.body;
   const validacaoComissao = validarComissao(req.body || {});
   if (!validacaoComissao.ok) return res.status(400).json({ message: validacaoComissao.erro });
@@ -334,6 +334,7 @@ exports.createMotorista = async (req, res) => {
       placa_veiculo: placa_veiculo || '',
       percentual_comissao: percentualFinal,
       paga_comissao: pagaFinal,
+      pode_finalizar_viagem: Boolean(pode_finalizar_viagem),
       status_cadastro: 'aprovado'
     }, (payload) => supabase.from('motoristas').insert(payload));
 

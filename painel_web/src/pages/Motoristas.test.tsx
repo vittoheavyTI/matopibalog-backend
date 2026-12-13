@@ -33,7 +33,7 @@ beforeEach(() => {
     if (url === '/admin/motoristas') {
       return Promise.resolve({
         data: [
-          motorista('m1', 'João da Silva'),
+          motorista('m1', 'João da Silva', { pode_finalizar_viagem: true }),
           motorista('m2', 'Maria Souza', { paga_comissao: false, placa_veiculo: 'XYZ9K87' }),
         ],
       });
@@ -76,5 +76,22 @@ describe('Motoristas — busca e comissão', () => {
     expect(chave.getAttribute('aria-checked')).toBe('true');
     expect(campo.disabled).toBe(false);
     expect(campo.value).toBe('12');
+
+    // O seletor de baixo continua no cadastro, no mesmo padrão.
+    const finalizar = screen.getByRole('switch', { name: 'Motorista pode finalizar frete pelo app' });
+    expect(finalizar.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(finalizar);
+    expect(finalizar.getAttribute('aria-checked')).toBe('true');
+  });
+
+  test('edição mantém os dois switches: comissão e finalizar frete pelo app', async () => {
+    render(<MemoryRouter><Motoristas /></MemoryRouter>);
+    expect(await screen.findByText('João da Silva')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[0]);
+    expect(screen.getByRole('switch', { name: 'Paga comissão?' }).getAttribute('aria-checked')).toBe('true');
+    const finalizar = screen.getByRole('switch', { name: 'Motorista pode finalizar frete pelo app' });
+    expect(finalizar.getAttribute('aria-checked')).toBe('true'); // valor persistido
+    fireEvent.click(finalizar);
+    expect(finalizar.getAttribute('aria-checked')).toBe('false');
   });
 });
