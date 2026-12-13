@@ -49,6 +49,8 @@ type Membership = {
   status: string;
 };
 
+type UsuarioSistema = { id: string; nome?: string; email?: string; empresa_id?: string | null };
+
 type Grupo = {
   id: string;
   nome: string;
@@ -93,7 +95,18 @@ function modoLabel(valor?: string | null) {
   return 'Padrão da empresa';
 }
 
-const emptyUnit = { nome: '', codigo: '', tipo: 'operacional', documento: '', endereco: '', cep: '', cidade: '', uf: '', responsavel_nome: '', is_default: false };
+const emptyUnit = { nome: '', codigo: '', tipo: 'filial', documento: '', endereco: '', cep: '', cidade: '', uf: '', responsavel_nome: '', responsavel_usuario_id: '', is_default: false };
+
+// Código interno é opcional: quem já tem código próprio usa o dele; quem não
+// tem pode gerar um legível a partir do nome, sem duplicar os existentes.
+function gerarCodigo(prefixo: string, nome: string, existentes: (string | null | undefined)[]) {
+  const base = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'NOVO';
+  const usados = new Set(existentes.filter(Boolean).map((c) => String(c).toUpperCase()));
+  let codigo = `${prefixo}-${base}`;
+  let n = 2;
+  while (usados.has(codigo)) codigo = `${prefixo}-${base}-${n++}`;
+  return codigo;
+}
 const emptyCentro = { codigo: '', nome: '', codigo_erp: '', unidade_operacional_id: '' };
 const emptyRegion = { nome: '', codigo: '' };
 const emptyMembership = { usuario_id: '', scope_level: 'LOCAL', unidade_operacional_id: '', regiao_operacional_id: '', papel: 'operador' };
@@ -121,6 +134,11 @@ export const Operacional: React.FC = () => {
   const [centrosDisponiveis, setCentrosDisponiveis] = useState(true);
   const [centroForm, setCentroForm] = useState(emptyCentro);
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [usuarios, setUsuarios] = useState<UsuarioSistema[]>([]);
+  const [responsavelBusca, setResponsavelBusca] = useState('');
+  const [usuarioBusca, setUsuarioBusca] = useState('');
+  const [cepAviso, setCepAviso] = useState<string | null>(null);
+  const [buscandoCep, setBuscandoCep] = useState(false);
 
   const isSuper = user?.is_super_admin === true;
   const estruturaLiberada = isSuper || governanca?.entitlements?.estrutura_operacional?.permitido === true;
@@ -158,7 +176,7 @@ export const Operacional: React.FC = () => {
     setLoading(true);
     try {
       const params = { params: { empresa_id: targetEmpresaId } };
-      const [contextoRes, unidadesRes, regioesRes, membershipsRes, gruposRes, centrosRes, setupRes] = await Promise.all([
+      const [contextoRes, unidadesRes, regioesRes, membershipsRes, gruposRes, centrosRes, setupRes, usuariosRes] = await Promise.all([
         api.get('/operacional/contexto', params),
         api.get('/operacional/unidades', params),
         api.get('/operacional/regioes', params),
@@ -166,6 +184,7 @@ export const Operacional: React.FC = () => {
         isSuper ? api.get('/operacional/grupos') : Promise.resolve({ data: [] }),
         api.get('/operacional/centros-custo', params).catch(() => ({ data: { available: false, itens: [] } })),
         api.get('/operacional/setup', params).catch(() => ({ data: null })),
+        api.get('/admin/usuarios').catch(() => ({ data: [] })),
       ]);
       setContexto(contextoRes.data && typeof contextoRes.data === 'object' ? contextoRes.data.scope || null : null);
       setUnidades(comoLista<Unidade>(unidadesRes.data));
@@ -175,6 +194,7 @@ export const Operacional: React.FC = () => {
       setCentros(comoLista<CentroCusto>(centrosRes.data?.itens));
       setCentrosDisponiveis(centrosRes.data?.available !== false);
       setSetup(setupRes.data && Array.isArray(setupRes.data.passos) ? setupRes.data : null);
+      setUsuarios(comoLista<UsuarioSistema>(usuariosRes.data).filter((u) => u.id && (!u.empresa_id || u.empresa_id === targetEmpresaId)));
     } catch (error) {
       setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao carregar estrutura operacional.') });
     } finally {
@@ -201,13 +221,39 @@ export const Operacional: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  function rotuloUsuario(u: UsuarioSistema) { return u.email ? `${u.nome || u.email} — ${u.email}` : (u.nome || u.id); }
+  function selecionarResponsavel(texto: string) {
+    setResponsavelBusca(texto);
+    const achado = usuarios.find((u) => rotuloUsuario(u) === texto || u.nome === texto || u.email === texto);
+    setUnitForm((prev) => ({ ...prev, responsavel_nome: achado?.nome || texto, responsavel_usuario_id: achado?.id || '' }));
+  }
+  function selecionarUsuario(texto: string) {
+    setUsuarioBusca(texto);
+    const achado = usuarios.find((u) => rotuloUsuario(u) === texto || u.nome === texto || u.email === texto);
+    setMembershipForm((prev) => ({ ...prev, usuario_id: achado?.id || '' }));
+  }
+  async function aoDigitarCep(bruto: string) {
+    const digitos = bruto.replace(/\D/g, '').slice(0, 8);
+    const formatado = digitos.length > 5 ? `${digitos.slice(0, 5)}-${digitos.slice(5)}` : digitos;
+    setUnitForm((prev) => ({ ...prev, cep: formatado }));
+    if (digitos.length !== 8) { setCepAviso(null); return; }
+    setBuscandoCep(true); setCepAviso(null);
+    try {
+      const resposta = await fetch(`https://viacep.com.br/ws/${digitos}/json/`);
+      const dados = await resposta.json();
+      if (dados?.erro) { setCepAviso('CEP não encontrado. Preencha o endereço manualmente.'); return; }
+      setUnitForm((prev) => ({ ...prev, endereco: [dados.logradouro, dados.bairro].filter(Boolean).join(' — ') || prev.endereco, cidade: dados.localidade || prev.cidade, uf: dados.uf || prev.uf }));
+    } catch { setCepAviso('Não foi possível consultar o CEP agora. Preencha manualmente.'); }
+    finally { setBuscandoCep(false); }
+  }
+
   async function criarUnidade(event: React.FormEvent) {
     event.preventDefault();
     if (!empresaId) return;
     setSaving(true);
     try {
       await api.post('/operacional/unidades', { ...unitForm, empresa_id: empresaId });
-      setUnitForm(emptyUnit);
+      setUnitForm(emptyUnit); setResponsavelBusca(''); setCepAviso(null);
       setToast({ tipo: 'ok', texto: 'Unidade criada.' });
       await carregarTudo(empresaId);
     } catch (error) {
@@ -260,7 +306,7 @@ export const Operacional: React.FC = () => {
         unidade_operacional_id: membershipForm.scope_level === 'LOCAL' ? membershipForm.unidade_operacional_id : null,
         regiao_operacional_id: membershipForm.scope_level === 'REGIONAL' ? membershipForm.regiao_operacional_id : null,
       });
-      setMembershipForm(emptyMembership);
+      setMembershipForm(emptyMembership); setUsuarioBusca('');
       setToast({ tipo: 'ok', texto: 'Acesso concedido.' });
       await carregarTudo(empresaId);
     } catch (error) {
@@ -333,6 +379,7 @@ export const Operacional: React.FC = () => {
 
   async function ativarEnforcement() {
     if (!empresaId) return;
+    if (!window.confirm('Ativar o controle por escopo faz o sistema passar a restringir cada pessoa às unidades/regiões concedidas abaixo. Ative só depois de cadastrar filiais, regiões e responsabilidades; sem concessão, a pessoa pode ficar sem enxergar a operação. Continuar?')) return;
     setSaving(true);
     try {
       await api.post('/operacional/enforcement', { empresa_id: empresaId, reason: 'Ativação pelo painel operacional.' });
@@ -422,7 +469,7 @@ export const Operacional: React.FC = () => {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Estrutura Operacional</h1>
-          <p className="mt-1 text-sm text-gray-500">Organize unidades, regiões e responsabilidades de acesso.</p>
+          <p className="mt-1 max-w-3xl text-sm text-gray-500">Ordem recomendada: <strong>1</strong> grupo empresarial (opcional, só quando há empresas com CNPJ próprio) → <strong>2</strong> filiais/unidades → <strong>3</strong> regiões agrupando filiais → <strong>4</strong> centros de custo → <strong>5</strong> pessoas e escopos → <strong>6</strong> ativar o controle por escopo por último.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {isSuper && (
@@ -447,7 +494,7 @@ export const Operacional: React.FC = () => {
             disabled={saving || !empresaId || contexto?.rollout_mode === 'enforced'}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60"
           >
-            <ShieldCheck size={16} /> Ativar controle por escopo
+            <ShieldCheck size={16} /> Ativar controle por escopo (passo final)
           </button>
         </div>
       </div>
@@ -478,6 +525,14 @@ export const Operacional: React.FC = () => {
             <span className="text-sm font-semibold text-gray-500">{setup.concluidos} de {setup.total} passos</span>
           </div>
           <p className="mt-1 text-sm text-gray-500">Tem CNPJ próprio? É empresa do grupo. Não tem? É unidade da empresa. Empresa pequena pode parar no primeiro passo.</p>
+          <nav aria-label="Ordem de criação" className="mt-3 flex flex-wrap gap-2 text-sm font-semibold text-green-800">
+            <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-grupos">1 · Grupo (opcional)</a>
+            <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-unidades">2 · Filiais/unidades</a>
+            <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-regioes">3 · Regiões</a>
+            <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-centros">4 · Centros de custo</a>
+            <a className="rounded-full border border-green-200 px-3 py-1" href="#secao-acessos">5 · Pessoas e escopos</a>
+          </nav>
+          <p className="mt-2 text-sm text-gray-500">A filial vem antes da região: a região apenas agrupa filiais que já existem. O controle por escopo é o botão no topo e só deve ser ativado no fim, quando cada pessoa já tiver sua concessão.</p>
           <ol className="mt-4 grid gap-2 md:grid-cols-5">
             {setup.passos.map((passo, indice) => (
               <li key={passo.chave} className={`rounded-lg border px-3 py-2 text-sm ${passo.feito ? 'border-green-200 bg-green-50 text-green-900' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
@@ -502,33 +557,54 @@ export const Operacional: React.FC = () => {
       )}
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-lg border border-gray-200 bg-white p-5">
+        <section id="secao-unidades" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-gray-900">Unidades operacionais</h2>
+            <h2 className="text-lg font-bold text-gray-900">2 · Filiais e unidades operacionais</h2>
             <span className="text-xs font-semibold text-gray-400">{loading ? 'Carregando' : `${unidades.length} registros`}</span>
           </div>
-          <form onSubmit={criarUnidade} className="mt-4 grid gap-3 md:grid-cols-6">
-            <input value={unitForm.nome} onChange={(e) => setUnitForm({ ...unitForm, nome: e.target.value })} required placeholder="Nome" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.codigo} onChange={(e) => setUnitForm({ ...unitForm, codigo: e.target.value })} placeholder="Código" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.cidade} onChange={(e) => setUnitForm({ ...unitForm, cidade: e.target.value })} placeholder="Cidade" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.uf} onChange={(e) => setUnitForm({ ...unitForm, uf: e.target.value.toUpperCase().slice(0, 2) })} placeholder="UF" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <label className="flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700">
-              <input type="checkbox" checked={unitForm.is_default} onChange={(e) => setUnitForm({ ...unitForm, is_default: e.target.checked })} />
-              Padrão
+          <form onSubmit={criarUnidade} className="mt-4 grid gap-4 md:grid-cols-2">
+            <label className="text-sm font-semibold text-gray-700">Nome da filial/unidade
+              <input value={unitForm.nome} onChange={(e) => setUnitForm({ ...unitForm, nome: e.target.value })} required placeholder="Ex.: Filial Luís Eduardo Magalhães" className={`w-full rounded-lg border border-gray-300 px-3 py-3 text-base mt-1`} />
             </label>
-            <select value={unitForm.tipo} onChange={(e) => setUnitForm({ ...unitForm, tipo: e.target.value })} aria-label="Tipo da unidade" className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="matriz">Matriz</option>
-              <option value="filial">Filial</option>
-              <option value="base">Base</option>
-              <option value="operacional">Operacional</option>
-              <option value="outro">Outro</option>
-            </select>
-            <input value={unitForm.documento} onChange={(e) => setUnitForm({ ...unitForm, documento: e.target.value })} placeholder="CNPJ da filial (opcional)" inputMode="numeric" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.endereco} onChange={(e) => setUnitForm({ ...unitForm, endereco: e.target.value })} placeholder="Endereço" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.cep} onChange={(e) => setUnitForm({ ...unitForm, cep: e.target.value })} placeholder="CEP" inputMode="numeric" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={unitForm.responsavel_nome} onChange={(e) => setUnitForm({ ...unitForm, responsavel_nome: e.target.value })} placeholder="Responsável pela unidade" className="md:col-span-3 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <button disabled={saving || !empresaId} className="md:col-span-3 inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
-              <Plus size={16} /> Criar unidade
+            <label className="text-sm font-semibold text-gray-700">Tipo
+              <select value={unitForm.tipo} onChange={(e) => setUnitForm({ ...unitForm, tipo: e.target.value })} aria-label="Tipo da unidade" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base">
+                <option value="matriz">Matriz</option><option value="filial">Filial</option><option value="base">Base</option><option value="operacional">Operacional</option><option value="outro">Outro</option>
+              </select>
+            </label>
+            <label className="text-sm font-semibold text-gray-700">Código interno (opcional)
+              <span className="mt-1 flex gap-2">
+                <input value={unitForm.codigo} onChange={(e) => setUnitForm({ ...unitForm, codigo: e.target.value })} placeholder="Código da empresa, se tiver" className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+                <button type="button" onClick={() => setUnitForm({ ...unitForm, codigo: gerarCodigo('FIL', unitForm.nome, unidades.map((u) => u.codigo)) })} className="shrink-0 rounded-lg border border-green-700 px-3 py-3 text-sm font-semibold text-green-700 hover:bg-green-50">Gerar código</button>
+              </span>
+              <span className="mt-1 block text-xs font-normal text-gray-500">Sem código próprio? Gere um ou deixe em branco.</span>
+            </label>
+            <label className="text-sm font-semibold text-gray-700">CNPJ da filial (opcional)
+              <input value={unitForm.documento} onChange={(e) => setUnitForm({ ...unitForm, documento: e.target.value })} placeholder="Só se a filial tiver CNPJ próprio" inputMode="numeric" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+            </label>
+            <label className="text-sm font-semibold text-gray-700">CEP (preenche o endereço)
+              <input value={unitForm.cep} onChange={(e) => aoDigitarCep(e.target.value)} placeholder="00000-000" inputMode="numeric" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+              <span className="mt-1 block text-xs font-normal text-gray-500">{buscandoCep ? 'Buscando endereço pelo CEP…' : cepAviso || 'Digite o CEP primeiro: rua, bairro, cidade e UF vêm automaticamente.'}</span>
+            </label>
+            <label className="text-sm font-semibold text-gray-700">Endereço
+              <input value={unitForm.endereco} onChange={(e) => setUnitForm({ ...unitForm, endereco: e.target.value })} placeholder="Rua, número, complemento" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+            </label>
+            <label className="text-sm font-semibold text-gray-700">Cidade
+              <input value={unitForm.cidade} onChange={(e) => setUnitForm({ ...unitForm, cidade: e.target.value })} placeholder="Cidade" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+            </label>
+            <label className="text-sm font-semibold text-gray-700">UF
+              <input value={unitForm.uf} onChange={(e) => setUnitForm({ ...unitForm, uf: e.target.value.toUpperCase().slice(0, 2) })} placeholder="UF" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+            </label>
+            <label className="text-sm font-semibold text-gray-700 md:col-span-2">Responsável pela unidade (busque o usuário do sistema)
+              <input value={responsavelBusca} onChange={(e) => selecionarResponsavel(e.target.value)} list="usuarios-sistema" placeholder="Digite nome ou e-mail do usuário" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+              <datalist id="usuarios-sistema">{usuarios.map((u) => <option key={u.id} value={rotuloUsuario(u)} />)}</datalist>
+              <span className="mt-1 block text-xs font-normal text-gray-500">{unitForm.responsavel_usuario_id ? 'Usuário vinculado ao sistema.' : 'Selecione na lista para vincular; texto livre também é aceito.'}</span>
+            </label>
+            <label className="flex items-start gap-2 rounded-lg border border-gray-300 px-3 py-3 text-sm text-gray-700 md:col-span-2">
+              <input type="checkbox" checked={unitForm.is_default} onChange={(e) => setUnitForm({ ...unitForm, is_default: e.target.checked })} className="mt-1" />
+              <span><strong>Unidade padrão</strong> — é a unidade pré-selecionada quando o usuário entra e ainda não escolheu outra. Se não for padrão, ela continua existindo normalmente, só não vem selecionada de início. Só uma unidade fica padrão por vez.</span>
+            </label>
+            <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-3 text-base font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-2">
+              <Plus size={18} /> Criar filial/unidade
             </button>
           </form>
           <div className="mt-5 overflow-hidden rounded-lg border border-gray-200">
@@ -556,18 +632,26 @@ export const Operacional: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-lg border border-gray-200 bg-white p-5">
+        <section id="secao-regioes" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-gray-900">Regiões</h2>
+            <h2 className="text-lg font-bold text-gray-900">3 · Regiões (agrupam filiais já criadas)</h2>
             <MapPinned size={18} className="text-gray-400" />
           </div>
-          <form onSubmit={criarRegiao} className="mt-4 grid gap-3 md:grid-cols-5">
-            <input value={regionForm.nome} onChange={(e) => setRegionForm({ ...regionForm, nome: e.target.value })} required placeholder="Nome da região" className="md:col-span-3 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <input value={regionForm.codigo} onChange={(e) => setRegionForm({ ...regionForm, codigo: e.target.value })} placeholder="Código" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-            <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Plus size={16} /> Criar</button>
+          <p className="mt-1 text-sm text-gray-500">A região vem <strong>depois</strong> das filiais: ela só agrupa filiais já criadas (ex.: Oeste Baiano = LEM + Barreiras). Nome, código opcional e o vínculo das unidades são suficientes para começar; responsável e metas por região são evolução futura.</p>
+          <form onSubmit={criarRegiao} className="mt-4 grid gap-4 md:grid-cols-2">
+            <label className="text-sm font-semibold text-gray-700">Nome da região
+              <input value={regionForm.nome} onChange={(e) => setRegionForm({ ...regionForm, nome: e.target.value })} required placeholder="Ex.: Oeste Baiano" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+            </label>
+            <label className="text-sm font-semibold text-gray-700">Código interno (opcional)
+              <span className="mt-1 flex gap-2">
+                <input value={regionForm.codigo} onChange={(e) => setRegionForm({ ...regionForm, codigo: e.target.value })} placeholder="Código da empresa, se tiver" className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base" />
+                <button type="button" onClick={() => setRegionForm({ ...regionForm, codigo: gerarCodigo('REG', regionForm.nome, regioes.map((r) => r.codigo)) })} className="shrink-0 rounded-lg border border-green-700 px-3 py-3 text-sm font-semibold text-green-700 hover:bg-green-50">Gerar código</button>
+              </span>
+            </label>
+            <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-3 text-base font-semibold text-white hover:bg-green-800 disabled:opacity-60 md:col-span-2"><Plus size={18} /> Criar região</button>
           </form>
           <div className="mt-5 space-y-3">
-            <select value={regionTarget} onChange={(e) => { setRegionTarget(e.target.value); setRegionUnits([]); }} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <select value={regionTarget} onChange={(e) => { setRegionTarget(e.target.value); setRegionUnits([]); }} className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base">
               <option value="">Selecione uma região para vincular unidades</option>
               {regioes.map((regiao) => <option key={regiao.id} value={regiao.id}>{regiao.nome}</option>)}
             </select>
@@ -605,18 +689,18 @@ export const Operacional: React.FC = () => {
         </section>
       </div>
 
-      <section className="rounded-lg border border-gray-200 bg-white p-5">
+      <section id="secao-centros" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-gray-900">Centros de custo</h2>
+          <h2 className="text-lg font-bold text-gray-900">4 · Centros de custo</h2>
           <span className="text-xs font-semibold text-gray-400">{centros.length} registros</span>
         </div>
         <p className="mt-1 text-sm text-gray-500">Ligável a uma unidade ou à empresa inteira, com código do ERP/contabilidade para rateio de frete, manutenção e combustível.</p>
         {!centrosDisponiveis && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Centros de custo aguardam a migration 101 no banco de produção.</p>}
         <form onSubmit={criarCentroCusto} className="mt-4 grid gap-3 md:grid-cols-5">
-          <input value={centroForm.codigo} onChange={(e) => setCentroForm({ ...centroForm, codigo: e.target.value })} required placeholder="Código" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          <input value={centroForm.nome} onChange={(e) => setCentroForm({ ...centroForm, nome: e.target.value })} required placeholder="Nome do centro de custo" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          <input value={centroForm.codigo_erp} onChange={(e) => setCentroForm({ ...centroForm, codigo_erp: e.target.value })} placeholder="Código ERP (opcional)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          <select value={centroForm.unidade_operacional_id} onChange={(e) => setCentroForm({ ...centroForm, unidade_operacional_id: e.target.value })} aria-label="Unidade do centro de custo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+          <span className="flex gap-2"><input value={centroForm.codigo} onChange={(e) => setCentroForm({ ...centroForm, codigo: e.target.value })} required placeholder="Código (ou gere)" className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base" /><button type="button" onClick={() => setCentroForm({ ...centroForm, codigo: gerarCodigo('CC', centroForm.nome, centros.map((c) => c.codigo)) })} className="shrink-0 rounded-lg border border-green-700 px-3 py-3 text-sm font-semibold text-green-700 hover:bg-green-50">Gerar</button></span>
+          <input value={centroForm.nome} onChange={(e) => setCentroForm({ ...centroForm, nome: e.target.value })} required placeholder="Nome do centro de custo" className="md:col-span-2 rounded-lg border border-gray-300 px-3 py-3 text-base" />
+          <input value={centroForm.codigo_erp} onChange={(e) => setCentroForm({ ...centroForm, codigo_erp: e.target.value })} placeholder="Código ERP (opcional)" className="rounded-lg border border-gray-300 px-3 py-3 text-base" />
+          <select value={centroForm.unidade_operacional_id} onChange={(e) => setCentroForm({ ...centroForm, unidade_operacional_id: e.target.value })} aria-label="Unidade do centro de custo" className="rounded-lg border border-gray-300 px-3 py-3 text-base">
             <option value="">Empresa inteira</option>
             {unidades.filter((u) => u.status === 'ativo').map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
           </select>
@@ -637,32 +721,32 @@ export const Operacional: React.FC = () => {
         </div>
       </section>
 
-      <section className="rounded-lg border border-gray-200 bg-white p-5">
+      <section id="secao-acessos" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-gray-900">Responsabilidades de acesso</h2>
+          <h2 className="text-lg font-bold text-gray-900">5 · Responsabilidades de acesso (quem enxerga o quê)</h2>
           <Users size={18} className="text-gray-400" />
         </div>
         <form onSubmit={criarMembership} className="mt-4 grid gap-3 lg:grid-cols-6">
-          <input value={membershipForm.usuario_id} onChange={(e) => setMembershipForm({ ...membershipForm, usuario_id: e.target.value })} required placeholder="ID do usuário" className="lg:col-span-2 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          <select value={membershipForm.scope_level} onChange={(e) => setMembershipForm({ ...membershipForm, scope_level: e.target.value as Membership['scope_level'], unidade_operacional_id: '', regiao_operacional_id: '' })} className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+          <span className="lg:col-span-2"><input value={usuarioBusca} onChange={(e) => selecionarUsuario(e.target.value)} list="usuarios-sistema" required placeholder="Busque o usuário por nome ou e-mail" aria-label="Buscar usuário" className="w-full rounded-lg border border-gray-300 px-3 py-3 text-base" /><span className="mt-1 block text-xs text-gray-500">{membershipForm.usuario_id ? 'Usuário selecionado.' : 'Selecione na lista — não precisa saber o ID.'}</span></span>
+          <select value={membershipForm.scope_level} onChange={(e) => setMembershipForm({ ...membershipForm, scope_level: e.target.value as Membership['scope_level'], unidade_operacional_id: '', regiao_operacional_id: '' })} className="rounded-lg border border-gray-300 px-3 py-3 text-base">
             <option value="LOCAL">Local</option>
             <option value="REGIONAL">Regional</option>
             <option value="GLOBAL">Global</option>
           </select>
           {membershipForm.scope_level === 'LOCAL' ? (
-            <select value={membershipForm.unidade_operacional_id} onChange={(e) => setMembershipForm({ ...membershipForm, unidade_operacional_id: e.target.value })} required className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <select value={membershipForm.unidade_operacional_id} onChange={(e) => setMembershipForm({ ...membershipForm, unidade_operacional_id: e.target.value })} required className="rounded-lg border border-gray-300 px-3 py-3 text-base">
               <option value="">Unidade</option>
               {unidades.map((unidade) => <option key={unidade.id} value={unidade.id}>{unidade.nome}</option>)}
             </select>
           ) : membershipForm.scope_level === 'REGIONAL' ? (
-            <select value={membershipForm.regiao_operacional_id} onChange={(e) => setMembershipForm({ ...membershipForm, regiao_operacional_id: e.target.value })} required className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <select value={membershipForm.regiao_operacional_id} onChange={(e) => setMembershipForm({ ...membershipForm, regiao_operacional_id: e.target.value })} required className="rounded-lg border border-gray-300 px-3 py-3 text-base">
               <option value="">Região</option>
               {regioes.map((regiao) => <option key={regiao.id} value={regiao.id}>{regiao.nome}</option>)}
             </select>
           ) : (
             <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-500">Todas as unidades</div>
           )}
-          <input value={membershipForm.papel} onChange={(e) => setMembershipForm({ ...membershipForm, papel: e.target.value })} placeholder="Papel" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <input value={membershipForm.papel} onChange={(e) => setMembershipForm({ ...membershipForm, papel: e.target.value })} placeholder="Papel" className="rounded-lg border border-gray-300 px-3 py-3 text-base" />
           <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><ShieldCheck size={16} /> Conceder</button>
         </form>
         <div className="mt-5 overflow-hidden rounded-lg border border-gray-200">
@@ -673,7 +757,7 @@ export const Operacional: React.FC = () => {
             <tbody className="divide-y divide-gray-100">
               {memberships.map((membership) => (
                 <tr key={membership.id}>
-                  <td className="px-3 py-2 font-mono text-xs text-gray-700">{membership.usuario_id}</td>
+                  <td className="px-3 py-2 text-sm text-gray-700">{(() => { const u = usuarios.find((x) => x.id === membership.usuario_id); return u ? rotuloUsuario(u) : membership.usuario_id; })()}</td>
                   <td className="px-3 py-2 font-semibold text-gray-900">{escopoLabel(membership.scope_level)}</td>
                   <td className="px-3 py-2 text-gray-600">
                     {membership.scope_level === 'LOCAL'
@@ -697,13 +781,14 @@ export const Operacional: React.FC = () => {
       </section>
 
       {isSuper && (
-        <section className="rounded-lg border border-gray-200 bg-white p-5">
+        <section id="secao-grupos" className="scroll-mt-24 rounded-lg border border-gray-200 bg-white p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-gray-900">Grupos empresariais</h2>
+            <h2 className="text-lg font-bold text-gray-900">1 · Grupos empresariais (opcional)</h2>
             <Globe2 size={18} className="text-gray-400" />
           </div>
+          <p className="mt-1 text-sm text-gray-500">Grupo empresarial reúne <strong>empresas com CNPJ próprio</strong> da mesma família (ex.: matriz em um estado e outra empresa do mesmo dono em outro), para enxergar o conjunto e, no futuro, consolidar relatórios e mover demanda entre elas. Empresa única não precisa de grupo: comece direto pelas filiais.</p>
           <form onSubmit={criarGrupo} className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <input value={grupoNome} onChange={(e) => setGrupoNome(e.target.value)} placeholder="Nome do grupo" className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={grupoNome} onChange={(e) => setGrupoNome(e.target.value)} placeholder="Nome do grupo" className="flex-1 rounded-lg border border-gray-300 px-3 py-3 text-base" />
             <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Plus size={16} /> Criar grupo</button>
           </form>
           <div className="mt-4 grid gap-2 md:grid-cols-3">
