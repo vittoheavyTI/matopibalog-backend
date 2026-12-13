@@ -8,10 +8,13 @@ const express = require('express');
 const router = express.Router();
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { requirePermission } = require('../middlewares/requirePermission');
 const ctrl = require('../controllers/permissionsController');
 
-router.use(verifyToken, verificarEmpresa, requirePermission('permissions.manage'));
+// verificarPlano antes da permissão: editar templates/overrides é escrita;
+// conta suspensa/pré-ativação não altera permissões (GET e super-admin passam).
+router.use(verifyToken, verificarEmpresa, verificarPlano, requirePermission('permissions.manage'));
 
 router.get('/registry', ctrl.getRegistry);
 router.get('/templates', ctrl.listTemplates);
