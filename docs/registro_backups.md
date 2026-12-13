@@ -34,6 +34,7 @@ Este arquivo é **versionado no Git**. Por isso, registre **apenas metadados**:
 | _(preencher)_ | Storage `fretes-odometro` | `backup_fretes-odometro_AAAA-MM-DD.zip` | — | — | ☐ |
 | _(preencher)_ | Env vars Railway | `railway_envvars_AAAA-MM-DD.txt` | — | — | ☐ |
 | _(preencher)_ | Lista de migrations | `migrations_aplicadas_AAAA-MM-DD.txt` | — | — | ☐ |
+| 2026-12-12 | Banco (automatizado p/ Drive, criptografado) | `.dump.age` + `.sha256` (nomes no Drive) | — | Drive de backups (ref. genérica) | Upload+checksum ✅; restore do estado atual ☐ |
 
 > Copie o bloco de linhas acima a cada novo backup, com a data preenchida.
 
@@ -76,6 +77,12 @@ policies). Salve essa saída como `migrations_aplicadas_AAAA-MM-DD.txt` no cofre
 ✅ **Restore do banco validado em 2026-06-29** numa instância PostgreSQL 18 temporária e
 descartável (não em produção) — 17 tabelas recuperadas, dados principais íntegros. Detalhes
 e ressalvas técnicas na seção 8 do runbook.
+
+O backup automatizado do banco para o Drive (`infra/backup/`, rclone + age)
+teve upload+checksum confirmados em 2026-12-12; o **teste de restore a
+partir dessa cópia remota** continua pendente e é o critério de conclusão
+(`docs/INFRA_VPS_BACKUP_BACKLOG.md`). O painel Saúde da Operação ainda não
+recebe sinal automático de sucesso/falha do backup.
 
 Pendentes (itens separados, ainda manuais): backup dos quatro buckets de **Storage**
 e exportação das **env vars do Railway** para o cofre. A rotina manual (checklist + verificação

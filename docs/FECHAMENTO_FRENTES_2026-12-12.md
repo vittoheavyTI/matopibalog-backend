@@ -1,5 +1,12 @@
 # Fechamento das frentes atuais — 2026-12-12
 
+> **Errata 2026-12-13 (Frente D):** os gates abaixo foram destravados depois
+> deste fechamento — migration 093 aplicada (Gestor/Comercial nas 43
+> empresas), backup no Drive com upload+checksum confirmados e layout do
+> Dashboard no backend resolvido (pessoal + modelo da empresa, PR #567).
+> Estado vigente e fila ordenada: `docs/PLANEJAMENTO_COMPLETO.md`. Este
+> documento fica como registro histórico do fechamento.
+
 Auditoria de encerramento pedida por Jordão ("fechar aberto"). Estado por item:
 
 ## Fechado em produção

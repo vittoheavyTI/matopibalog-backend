@@ -102,5 +102,5 @@ Conferência visual logada continua sendo do Jordão.
 ## Detalhe, agrupamento e notificações (2026-12-13)
 - Incidente clicável: detalhe com empresa, usuário, correlação, ocorrências do mesmo fingerprint e sugestão de ação determinística.
 - Lentidões/erro repetidos agrupados por fingerprint na lista (ocorrências, primeira/última, duração máx/média); resolver atua no grupo inteiro.
-- Notificação interna no sino: super-admins + admins da empresa em incidente novo; anti-ruído por dedupe (1h crítica/alta, 6h lentidão por rota).
+- Notificação interna no sino: **somente super-admins** em incidente novo (decisão de 2026-12-13, PR #589 — gestor/admin da empresa não recebe nem vê contagem de incidente); anti-ruído por dedupe (1h crítica/alta, 6h lentidão por rota).
 - Alerta por e-mail: `OBS_ALERT_EMAILS` ou e-mail admin já existente (`ADMIN_EMAIL`/`EMAIL_ADMIN`), sempre fail-closed com `EMAIL_ENVIO_HABILITADO` + `RESEND_API_KEY` + `EMAIL_REMETENTE` no Railway. Sem isso, o painel mostra "não configurado" — nunca finge aviso.
