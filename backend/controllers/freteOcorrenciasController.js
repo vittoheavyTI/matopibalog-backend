@@ -61,7 +61,7 @@ exports.listar = async (req, res) => {
 
 // POST /fretes/:id/ocorrencias → abre uma ocorrencia.
 exports.criar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
 
   const { tipo, descricao, ocorrido_em, impacto } = req.body;
@@ -92,7 +92,7 @@ exports.criar = async (req, res) => {
 // PATCH /fretes/:id/ocorrencias/:ocorrenciaId → edita campos e/ou anda o status.
 // Mudanca de status (em_analise/resolvida) é so de admin.
 exports.atualizar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
   const ocorrencia = await buscarOcorrenciaDoFrete(req, res, frete);
   if (!ocorrencia) return;
@@ -135,7 +135,7 @@ exports.uploadEvidencia = async (req, res) => {
     return res.status(415).json({ message: 'Formato não permitido. Use PDF, XML ou imagem (JPEG, PNG, WebP).' });
   }
 
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
   const ocorrencia = await buscarOcorrenciaDoFrete(req, res, frete);
   if (!ocorrencia) return;

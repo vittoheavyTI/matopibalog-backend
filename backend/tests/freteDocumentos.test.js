@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 
 const controllerPath = require.resolve('../controllers/freteDocumentosController');
+const acessoPath = require.resolve('../controllers/freteAcesso');
 
 // Carrega o controller com um supabase mockado e configurável por cenário.
 function carregarController(cenario = {}) {
@@ -86,6 +87,7 @@ function carregarController(cenario = {}) {
 
   const originalLoad = Module._load;
   delete require.cache[controllerPath];
+  delete require.cache[acessoPath];
   Module._load = function (request, parent, isMain) {
     if (request === '../config/supabase') return supabaseMock;
     return originalLoad.call(this, request, parent, isMain);
@@ -93,6 +95,7 @@ function carregarController(cenario = {}) {
   const controller = require(controllerPath);
   Module._load = originalLoad;
   delete require.cache[controllerPath];
+  delete require.cache[acessoPath];
   return { controller, chamadas };
 }
 

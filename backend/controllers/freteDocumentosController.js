@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const supabase = require('../config/supabase');
 const { TIPOS_DOCUMENTO } = require('../schemas/freteDocumentos');
+const { buscarFreteComAcesso } = require('./freteAcesso');
 
 // Documentos fiscais de frete. Espelha o padrão do odômetro (bucket PRIVADO +
 // path por empresa/frete + signed URL), mas em recurso próprio (tabela
@@ -19,14 +20,6 @@ const EXTENSAO_POR_MIME = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
-};
-
-// Mesmo modelo de acesso do fretesController: super-admin tudo; admin só a
-// própria empresa; motorista só os próprios fretes.
-const acessoPermitidoAoFrete = (req, frete) => {
-  if (req.user.is_super_admin === true) return true;
-  if (req.user.role === 'admin') return frete.empresa_id === req.empresa_id;
-  return frete.motorista_id === req.user.uid;
 };
 
 const textoOpcional = (v, max = 180) => {
@@ -61,26 +54,8 @@ const eventoDocumento = async ({ documento, evento, req, reason = null, metadata
     });
 };
 
-// Busca o frete e valida acesso. Responde 404/403 e retorna null quando barrado.
-async function buscarFreteComAcesso(req, res) {
-  const { data: frete, error } = await supabase
-    .from('fretes')
-    .select('id, motorista_id, empresa_id, status')
-    .eq('id', req.params.id)
-    .single();
-  if (error || !frete) {
-    res.status(404).json({ message: 'Frete não encontrado.' });
-    return null;
-  }
-  if (!acessoPermitidoAoFrete(req, frete)) {
-    res.status(403).json({ message: 'Acesso negado.' });
-    return null;
-  }
-  return frete;
-}
-
 async function exigirGestaoDocumentosEmpresarial(req, res) {
-  const ehEmpresarial = req.user.is_super_admin !== true && req.user.role === 'admin';
+  const ehEmpresarial = req.user.is_super_admin !== true && req.user.role !== 'motorista' && req.user.tipo !== 'motorista';
   if (!ehEmpresarial) return true;
   try {
     const { ensureEffective } = require('../middlewares/requirePermission');
@@ -97,7 +72,7 @@ async function exigirGestaoDocumentosEmpresarial(req, res) {
 }
 
 exports.listar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'documents.view' });
   if (!frete) return;
   const { data, error } = await supabase
     .from('frete_documentos')
@@ -122,7 +97,7 @@ exports.upload = async (req, res) => {
     return res.status(415).json({ message: 'Formato de arquivo não permitido. Use PDF, XML ou imagem (JPEG, PNG, WebP).' });
   }
 
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'documents.manage' });
   if (!frete) return;
 
   const documentContractVersion = usaContratoV2(req.body) ? 2 : 1;
@@ -227,7 +202,7 @@ exports.upload = async (req, res) => {
 };
 
 exports.getSignedUrl = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'documents.view' });
   if (!frete) return;
   const { data: doc, error } = await supabase
     .from('frete_documentos')
@@ -252,7 +227,7 @@ exports.getSignedUrl = async (req, res) => {
 };
 
 exports.cancelar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'documents.manage' });
   if (!frete) return;
   if (!(await exigirGestaoDocumentosEmpresarial(req, res))) return;
 

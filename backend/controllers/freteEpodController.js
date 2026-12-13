@@ -91,7 +91,7 @@ exports.obter = async (req, res) => {
 
 // POST /fretes/:id/epod → registra a comprovacao (409 se ja existe).
 exports.registrar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
 
   const { data: existente, error: existeError } = await supabase
@@ -130,7 +130,7 @@ exports.registrar = async (req, res) => {
 
 // PATCH /fretes/:id/epod → edita campos da comprovacao (nao muda status).
 exports.atualizar = async (req, res) => {
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
 
   const patch = { updated_at: new Date().toISOString() };
@@ -165,7 +165,7 @@ async function buscarEpodDoFrete(res, freteId) {
 // evidência. Recalcula o status geral e avisa o motorista.
 exports.validarEvidencia = async (req, res) => {
   if (await negarSeNaoGerenciaFrete(req, res)) return;
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'freight.manage' });
   if (!frete) return;
 
   const { status, motivo_rejeicao } = req.body; // 'aprovada' | 'rejeitada'
@@ -200,7 +200,7 @@ exports.validarEvidencia = async (req, res) => {
 // motivo no ePOD. Recalcula (→ rejeitado) e avisa o motorista.
 exports.rejeitarComprovacao = async (req, res) => {
   if (await negarSeNaoGerenciaFrete(req, res)) return;
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'freight.manage' });
   if (!frete) return;
   const epod = await buscarEpodDoFrete(res, frete.id);
   if (!epod) return;
@@ -229,7 +229,7 @@ exports.rejeitarComprovacao = async (req, res) => {
 // evidências pendentes de uma vez. Recalcula e avisa o motorista.
 exports.aprovarPendentes = async (req, res) => {
   if (await negarSeNaoGerenciaFrete(req, res)) return;
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { permissao: 'freight.manage' });
   if (!frete) return;
   const epod = await buscarEpodDoFrete(res, frete.id);
   if (!epod) return;
@@ -258,7 +258,7 @@ exports.uploadEvidencia = async (req, res) => {
     return res.status(415).json({ message: 'Formato não permitido. Use PDF, XML ou imagem (JPEG, PNG, WebP).' });
   }
 
-  const frete = await buscarFreteComAcesso(req, res);
+  const frete = await buscarFreteComAcesso(req, res, { escrita: true });
   if (!frete) return;
 
   const { data: epod, error: epodError } = await supabase

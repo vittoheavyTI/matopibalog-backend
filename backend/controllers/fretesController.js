@@ -11,6 +11,7 @@ const {
 const { revogarTrackingSeSemViagemAtiva } = require('../services/auth/trackingRevocacaoHook');
 const { publicarStatusFrete } = require('../services/campaign/freightRealtimeSignal');
 const { ensureEffective } = require('../middlewares/requirePermission');
+const { buscarFreteComAcesso } = require('./freteAcesso');
 const {
   finalizarFreteComEnvelope,
   normalizarErroEnvelope,
@@ -40,17 +41,6 @@ const EXTENSAO_POR_MIME = {
   'image/webp': 'webp',
 };
 
-const acessoPermitidoAoFrete = (req, frete) => {
-  if (req.user.is_super_admin === true) return true;
-  const isInternal = req.user.role === 'admin' || (req.user.tipo && req.user.tipo !== 'motorista');
-  if (isInternal) {
-    if (frete.empresa_id !== req.empresa_id) return false;
-    if (req.operationalScope) return canAccessUnit(req.operationalScope, frete.unidade_operacional_id || null);
-    return true;
-  }
-  return frete.motorista_id === req.user.uid;
-};
-
 const campoPathOdometro = (tipo) => tipo === 'inicial'
   ? 'foto_odometro_inicial_path'
   : tipo === 'final'
@@ -72,14 +62,9 @@ const uploadOdometro = async (req, res, tipo) => {
   if (!req.file) return res.status(400).json({ message: 'Foto do odômetro não enviada.' });
 
   try {
-    const { data: frete, error: freteError } = await supabase
-      .from('fretes')
-      .select('id, motorista_id, empresa_id, unidade_operacional_id, status, foto_odometro_inicial_path, foto_odometro_final_path')
-      .eq('id', req.params.id)
-      .single();
-
-    if (freteError || !frete) return res.status(404).json({ message: 'Frete não encontrado.' });
-    if (!acessoPermitidoAoFrete(req, frete)) return res.status(403).json({ message: 'Acesso negado.' });
+    // Escrita contextual: motorista dono ou interno com freight.manage + escopo.
+    const frete = await buscarFreteComAcesso(req, res, { escrita: true });
+    if (!frete) return;
     if (frete.status === 'finalizado' || frete.status === 'cancelado') {
       return res.status(409).json({ message: 'Não é possível alterar fotos de um frete finalizado ou cancelado.' });
     }
@@ -518,13 +503,8 @@ exports.getOdometroSignedUrl = async (req, res) => {
   if (!campoPath) return res.status(400).json({ message: 'Tipo de foto de odômetro inválido.' });
 
   try {
-    const { data: frete, error } = await supabase
-      .from('fretes')
-      .select('id, motorista_id, empresa_id, unidade_operacional_id, foto_odometro_inicial_path, foto_odometro_final_path')
-      .eq('id', req.params.id)
-      .single();
-    if (error || !frete) return res.status(404).json({ message: 'Frete não encontrado.' });
-    if (!acessoPermitidoAoFrete(req, frete)) return res.status(403).json({ message: 'Acesso negado.' });
+    const frete = await buscarFreteComAcesso(req, res);
+    if (!frete) return;
 
     const pathPrivado = frete[campoPath];
     if (!pathPrivado) return res.status(404).json({ message: 'Foto do odômetro não enviada.' });
