@@ -39,7 +39,6 @@ const PainelContratos = lazyComRecarga(() => import('./pages/PainelContratos').t
 const PainelBilling = lazyComRecarga(() => import('./pages/PainelBilling').then(m => ({ default: m.PainelBilling })));
 const PainelPromocoes = lazyComRecarga(() => import('./pages/PainelPromocoes').then(m => ({ default: m.PainelPromocoes })));
 const PainelMotoristas = lazyComRecarga(() => import('./pages/PainelMotoristas').then(m => ({ default: m.PainelMotoristas })));
-const PainelRelatorios = lazyComRecarga(() => import('./pages/PainelRelatorios').then(m => ({ default: m.PainelRelatorios })));
 const PainelFinanceiro = lazyComRecarga(() => import('./pages/PainelFinanceiro').then(m => ({ default: m.PainelFinanceiro })));
 const PainelNotificacoes = lazyComRecarga(() => import('./pages/PainelNotificacoes').then(m => ({ default: m.PainelNotificacoes })));
 const PainelTermosLGPD = lazyComRecarga(() => import('./pages/PainelTermosLGPD').then(m => ({ default: m.PainelTermosLGPD })));
@@ -51,6 +50,7 @@ const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
 const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
 const TrocarSenhaObrigatoria = lazyComRecarga(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
+const PaginaNaoEncontrada = lazyComRecarga(() => import('./pages/PaginaNaoEncontrada').then(m => ({ default: m.PaginaNaoEncontrada })));
 const TermosPendentes = lazyComRecarga(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
 
 
@@ -93,7 +93,7 @@ const AppRoutes = () => {
         </ProtectedRoute>
       }>
         <Route index element={<Dashboard />} />
-        <Route path="motoristas" element={<Motoristas />} />
+        <Route path="motoristas" element={<PermissionRoute permission="drivers.view"><Motoristas /></PermissionRoute>} />
         <Route path="relatorios" element={<Relatorios />} />
         <Route path="relatorios/viagens" element={<GerenciamentoViagens />} />
         <Route path="relatorios/resumo" element={<ResumoMotorista />} />
@@ -106,9 +106,9 @@ const AppRoutes = () => {
         <Route path="mesa-frete" element={<PermissionRoute permission="freight.create"><MesaFrete /></PermissionRoute>} />
         {/* Rota Inteligente virou etapa da Mesa de Frete; rota antiga redireciona. */}
         <Route path="rota" element={<Navigate to="/mesa-frete" replace />} />
-        <Route path="admins" element={<Usuarios />} />
+        <Route path="admins" element={<PermissionRoute permission="users.view"><Usuarios /></PermissionRoute>} />
         <Route path="perfis-permissoes" element={<PermissionRoute permission="permissions.manage"><PerfisPermissoes /></PermissionRoute>} />
-        <Route path="operacional" element={<Operacional />} />
+        <Route path="operacional" element={<PermissionRoute permission="estrutura_operacional.gerenciar"><Operacional /></PermissionRoute>} />
         <Route path="frota" element={<PermissionRoute permission="fleet.view"><Frota /></PermissionRoute>} />
         <Route path="campanhas-escoamento" element={<PermissionRoute permission="campaign.view"><OperationCampaigns /></PermissionRoute>} />
         <Route path="rede-parceiros" element={<PermissionRoute permission="partner_network.view"><RedeParceiros /></PermissionRoute>} />
@@ -133,7 +133,9 @@ const AppRoutes = () => {
           <Route path="assinaturas" element={<Navigate to="../financeiro?aba=assinaturas" replace />} />
           <Route path="usuarios" element={<SuperAdminRoute><Usuarios /></SuperAdminRoute>} />
           <Route path="motoristas" element={<SuperAdminRoute><PainelMotoristas /></SuperAdminRoute>} />
-          <Route path="relatorios" element={<SuperAdminRoute><PainelRelatorios /></SuperAdminRoute>} />
+          {/* PainelRelatorios era só 4 cartões para /relatorios e /relatorios/resumo,
+              sem função própria nem item de menu: deep link redireciona (Frente A). */}
+          <Route path="relatorios" element={<Navigate to="/relatorios" replace />} />
           <Route path="financeiro" element={<SuperAdminRoute><PainelFinanceiro /></SuperAdminRoute>} />
           {/* Config. Sistema virou a aba "Sistema" dentro de Configurações. Rota antiga
               redireciona para não quebrar links salvos. */}
@@ -144,22 +146,26 @@ const AppRoutes = () => {
         </Route>
         <Route path="integracoes" element={<SuperAdminRoute><Integracoes /></SuperAdminRoute>} />
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
-        <Route path="minhas-faturas" element={<MinhasFaturas />} />
+        {/* Hub com duas autoridades (useAreaAuthority): finanças OU contratação.
+            Autônomo recebe finance.saas.view no resolver; super-admin passa e a
+            própria página o redireciona ao Financeiro da plataforma. */}
+        <Route path="minhas-faturas" element={<PermissionRoute permissions={['finance.saas.view', 'company.settings.manage']}><MinhasFaturas /></PermissionRoute>} />
         {/* Preparo da reforma tributária (jan/2027): permissão própria
             finance.tax.view, com fallback de leitura do financeiro
             operacional enquanto a migration 096 não é aplicada. */}
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
         <Route path="saude-operacao" element={<SuperAdminRoute><SaudeOperacao /></SuperAdminRoute>} />
-        <Route path="configuracoes" element={<Configuracoes />} />
+        <Route path="configuracoes" element={<PermissionRoute permission="company.settings.view"><Configuracoes /></PermissionRoute>} />
         {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
             cliente não vê a aba em Configurações nem acessa a rota direta. */}
         <Route path="configuracoes/interface" element={<SuperAdminRoute><EdicaoInterface /></SuperAdminRoute>} />
+        <Route path="*" element={<PaginaNaoEncontrada />} />
       </Route>
 
       <Route path="/viagens" element={<Navigate to="/relatorios/viagens" replace />} />
       <Route path="/resumo" element={<Navigate to="/relatorios/resumo" replace />} />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<PaginaNaoEncontrada />} />
     </Routes>
     </Suspense>
   );

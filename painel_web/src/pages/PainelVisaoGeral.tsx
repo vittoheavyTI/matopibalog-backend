@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Shield, Building2, Users, Truck, DollarSign, AlertTriangle, Clock } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import api from '../api';
@@ -15,9 +15,13 @@ export const PainelVisaoGeral: React.FC = () => {
     { label: 'Empresas em Trial', value: '0', change: 'Carregando...', icon: DollarSign, color: 'bg-amber-50 text-amber-600' },
   ]);
   const [empresas, setEmpresas] = useState<any[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+    try {
       const [dashboardRes, empresasRes] = await Promise.all([
         api.get('/painel-admin/dashboard'),
         api.get('/painel-admin/empresas'),
@@ -33,9 +37,15 @@ export const PainelVisaoGeral: React.FC = () => {
         { label: 'Fretes Ativos', value: String(totalFretes || 0), change: 'Em andamento', icon: Truck, color: 'bg-purple-50 text-purple-600' },
         { label: 'Empresas em Trial', value: String(trial), change: 'Período de teste', icon: DollarSign, color: 'bg-amber-50 text-amber-600' },
       ]);
+    } catch (e: any) {
+      // Sem isto a falha virava "0" em tudo — indistinguível de plataforma vazia.
+      setErro(e?.response?.data?.message || 'Não foi possível carregar a visão geral. Verifique a conexão e tente novamente.');
+    } finally {
+      setCarregando(false);
     }
-    load();
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const empresasTrial = empresas.filter(e => e.status === 'trial');
   // E1.3 · F-04 (D-035): inadimplência SaaS migrada do dashboard operacional para a
@@ -51,6 +61,17 @@ export const PainelVisaoGeral: React.FC = () => {
           <p className="text-sm text-gray-500">Resumo da plataforma Matopiba Log</p>
         </div>
       </div>
+
+      {carregando && (
+        <p role="status" className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center text-sm text-gray-500">Carregando visão geral…</p>
+      )}
+      {!carregando && erro && (
+        <div role="alert" className="bg-red-50 rounded-2xl border border-red-200 p-6 text-center">
+          <p className="text-sm font-medium text-red-700">{erro}</p>
+          <button type="button" onClick={load} className="mt-4 min-h-11 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
+      {!carregando && !erro && (<>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {stats.map((s, i) => (
@@ -112,6 +133,7 @@ export const PainelVisaoGeral: React.FC = () => {
           </div>
         </div>
       </div>
+      </>)}
     </div>
   );
 };

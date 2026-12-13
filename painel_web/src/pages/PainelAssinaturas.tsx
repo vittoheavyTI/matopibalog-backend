@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Shield, Search, CheckCircle, XCircle, Clock, CreditCard, Wallet, AlertTriangle, } from 'lucide-react';
 import { BarraMetrica, CartaoAncora, CartaoMetrica, DonutStatus, SecaoGrafico } from '../components/FinanceiroMetricas';
 import api from '../api';
@@ -12,8 +12,13 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
   const [vencimentoFiltro, setVencimentoFiltro] = useState('todos');
   const [planoFiltro, setPlanoFiltro] = useState('todos');
 
-  useEffect(() => {
-    async function load() {
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+    try {
       const response = await api.get('/painel-admin/empresas');
       const empresas = response.data;
       const lista = (empresas || []).map((e: any) => ({
@@ -31,9 +36,15 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
         vencimento: e.trial_ends_at || null,
       }));
       setAssinaturas(lista);
+    } catch (e: any) {
+      // Falha não pode parecer "nenhuma assinatura": estado de erro explícito.
+      setErro(e?.response?.data?.message || 'Não foi possível carregar as assinaturas. Verifique a conexão e tente novamente.');
+    } finally {
+      setCarregando(false);
     }
-    load();
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const planos = Array.from(new Set(assinaturas.map(a => a.plano).filter(Boolean))).sort() as string[];
   const hoje = new Date();
@@ -68,6 +79,16 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
         </div>
       </div>}
 
+      {carregando && (
+        <p role="status" className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center text-sm text-gray-500">Carregando assinaturas…</p>
+      )}
+      {!carregando && erro && (
+        <div role="alert" className="bg-red-50 rounded-2xl border border-red-200 p-6 text-center">
+          <p className="text-sm font-medium text-red-700">{erro}</p>
+          <button type="button" onClick={load} className="mt-4 min-h-11 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-700">Tentar novamente</button>
+        </div>
+      )}
+      {!carregando && !erro && (<>
       {(() => {
         const total = assinaturas.length;
         const trials = assinaturas.filter(a => a.status === 'trial').length;
@@ -145,6 +166,7 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
           </tbody>
         </table>
       </div>
+      </>)}
     </div>
   );
 };

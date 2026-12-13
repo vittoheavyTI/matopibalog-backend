@@ -30,6 +30,16 @@ describe('Assinaturas — métricas no padrão do Financeiro', () => {
     expect(screen.getByText('Empresa Trial')).toBeTruthy();
     expect(screen.queryByText('Empresa Alfa')).toBeNull();
   });
+
+  it('erro mostra alerta com tentar novamente, sem parecer lista vazia', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce({ response: { data: { message: 'Falha ao consultar assinaturas.' } } });
+    render(<PainelAssinaturas embedded />);
+    expect(screen.getByRole('status')).toHaveTextContent(/Carregando assinaturas/);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falha ao consultar assinaturas.');
+    expect(screen.queryByText(/Nenhuma assinatura encontrada/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Tentar novamente/ }));
+    expect(await screen.findByText('Empresa Alfa')).toBeTruthy();
+  });
 });
 
 describe('Faturas — métricas no padrão do Financeiro', () => {

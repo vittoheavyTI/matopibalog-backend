@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../api', () => ({
@@ -54,5 +54,14 @@ describe('PainelVisaoGeral SaaS (F-04)', () => {
     expect(screen.getByText('3 suspensa(s)/bloqueada(s)')).toBeInTheDocument();
     expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
     expect(mockApi.get).toHaveBeenCalledWith('/painel-admin/empresas');
+  });
+
+  test('erro de carregamento mostra alerta com tentar novamente (não zeros falsos)', async () => {
+    mockApi.get.mockRejectedValueOnce({ response: { data: { message: 'Falha ao consultar a plataforma.' } } });
+    render(<MemoryRouter><PainelVisaoGeral /></MemoryRouter>);
+    expect(screen.getByRole('status')).toHaveTextContent(/Carregando visão geral/);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falha ao consultar a plataforma.');
+    fireEvent.click(screen.getByRole('button', { name: /Tentar novamente/ }));
+    expect(await screen.findByText('MRR por Empresa')).toBeInTheDocument();
   });
 });
