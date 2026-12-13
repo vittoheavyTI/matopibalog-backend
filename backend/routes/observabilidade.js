@@ -1,25 +1,24 @@
 'use strict';
 
-// Painel Saúde da Operação (Observabilidade Fase 1).
-// - Super-admin: vê todos os incidentes e o semáforo da plataforma.
-// - Gestor (company.settings.manage): vê só os incidentes da própria empresa.
-// Cliente final/operador comum não acessa (403 honesto).
-// Resolver/reabrir passa pela auditoria global (§12) e notifica admins (§14).
+// Painel Saúde da Operação (Observabilidade Fase 1) — EXCLUSIVO do
+// super-admin (dono da plataforma), por decisão do Jordão (2026-12-13):
+// gestor/administrador da empresa não vê no menu, não abre a rota e a API
+// responde 403. Com impersonação de empresa, o escopo cai para ela.
+// Resolver/reabrir passa pela auditoria global (§12) e notifica super-admins (§14).
 
 const express = require('express');
 const router = express.Router();
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
-const { requirePermission } = require('../middlewares/requirePermission');
 const supabase = require('../config/supabase');
-const { registrarIncidente, destinatariosAlerta, agruparIncidentes, sugestaoDe } = require('../services/observabilidadeService');
+const { registrarIncidente, destinatariosAlerta, agruparIncidentes, sugestaoDe, somenteSuperAdmin } = require('../services/observabilidadeService');
 const { habilitado: emailHabilitado } = require('../services/emailService');
 
-router.use(verifyToken, verificarEmpresa, requirePermission('company.settings.manage'));
+router.use(verifyToken, verificarEmpresa, somenteSuperAdmin);
 
 function escopoEmpresa(req) {
-  // Super-admin sem impersonação vê a plataforma inteira; com ?empresa_id=
-  // (verificarEmpresa já resolveu) e gestor comum veem só a empresa.
+  // Super-admin sem impersonação vê a plataforma inteira; impersonando uma
+  // empresa (?empresa_id= resolvido por verificarEmpresa), vê só ela.
   if (req.user?.is_super_admin === true && !req.impersonating) return null;
   return req.empresa_id || null;
 }
@@ -220,17 +219,23 @@ router.patch('/incidentes/:id', async (req, res) => {
       empresaId: atual.empresa_id,
     };
 
-    if (atual.empresa_id) {
-      try {
-        const { criarParaEmpresa } = require('../services/notificacaoService');
-        await criarParaEmpresa(atual.empresa_id, {
+    try {
+      // Só super-admins (a página é exclusiva deles), exceto quem resolveu.
+      const { criarParaUsuario } = require('../services/notificacaoService');
+      const { data: supers } = await supabase.from('usuarios').select('id')
+        .eq('is_super_admin', true).eq('status', 'ativo').limit(20);
+      for (const u of supers || []) {
+        if (u.id === req.user?.uid) continue;
+        await criarParaUsuario(u.id, {
+          empresa_id: atual.empresa_id || null,
           titulo: novoStatus === 'resolvido' ? 'Incidente resolvido' : 'Incidente reaberto',
           mensagem: `${atual.method || ''} ${atual.path || atual.kind} — ${atual.message}`.slice(0, 300),
           tipo: 'sistema',
+          entidade_tipo: 'system_incident', entidade_id: atual.id,
           metadata: { link: '/saude-operacao', modulo: 'observabilidade' },
-        }, { somenteAdmins: true, excluir_usuario_id: req.user?.uid || null });
-      } catch (_) { /* notificação é best-effort */ }
-    }
+        });
+      }
+    } catch (_) { /* notificação é best-effort */ }
 
     return res.json({ incidente: data });
   } catch (err) {

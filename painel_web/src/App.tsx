@@ -149,7 +149,7 @@ const AppRoutes = () => {
             finance.tax.view, com fallback de leitura do financeiro
             operacional enquanto a migration 096 não é aplicada. */}
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
-        <Route path="saude-operacao" element={<PermissionRoute permission="company.settings.manage"><SaudeOperacao /></PermissionRoute>} />
+        <Route path="saude-operacao" element={<SuperAdminRoute><SaudeOperacao /></SuperAdminRoute>} />
         <Route path="configuracoes" element={<Configuracoes />} />
         <Route path="configuracoes/interface" element={<EdicaoInterface />} />
       </Route>
