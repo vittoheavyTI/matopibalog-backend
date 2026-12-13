@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { UserPlus, Search, Shield, Phone, MapPin, Camera, X, Check, Trash2, AlertTriangle, Key, Copy, KeyRound, Eye, EyeOff, Edit3 } from 'lucide-react';
 import api from '../api';
 import { ErroCarregamento } from '../components/ErroCarregamento';
@@ -15,6 +15,7 @@ import { CampoCepEndereco } from '../components/CampoCepEndereco';
 
 export const Usuarios: React.FC = () => {
   const { user: currentUser } = useAuth();
+  const navigate = useNavigate();
   const currentUserId = currentUser?.uid || 'admin';
 
   // Mesma regra da Sidebar: super-admin passa; senão, permissão efetiva; e só cai
@@ -461,7 +462,7 @@ export const Usuarios: React.FC = () => {
   const categorias: Array<readonly [typeof categoriaFiltro, string, string]> = [
     ['todos', 'Todos', 'Todas as pessoas da busca'],
     ['admins', 'Empresas/Admins', 'Quem administra contas'],
-    ['vinculados', 'Motoristas vinculados', 'Motoristas de empresas'],
+    ['vinculados', 'Motoristas vinculados', 'Cadastro operacional em Motoristas'],
     // Autônomos e Super Admins são conceitos de plataforma → só super-admin.
     ...(currentUser?.is_super_admin
       ? [['autonomos', 'Autônomos', 'Transportadores autônomos'], ['superadmins', 'Super Admins', 'Administração da plataforma']] as const
@@ -505,8 +506,10 @@ export const Usuarios: React.FC = () => {
         )}
       </div>
 
-      {/* Cards de resumo por categoria (client-side, sobre a busca): clicar
-          filtra a lista — mesmo padrão das demais telas. Não altera /admin/usuarios. */}
+      {/* Cards de resumo por categoria (client-side, sobre a busca). Usuários é
+          contas/acessos/perfis; cadastro operacional do motorista vive só em
+          Motoristas — o card de motoristas navega para lá em vez de filtrar
+          duplicando a pesquisa operacional aqui (decisão 2026-12-13). */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {categorias.map(([key, label, sub]) => (
           <ResumoCard
@@ -515,9 +518,15 @@ export const Usuarios: React.FC = () => {
             label={label}
             valor={contadoresConfiaveis ? String(contagem[key]) : '—'}
             sub={sub}
-            acao={`Ver ${label.toLowerCase()}`}
+            acao={key === 'vinculados' ? 'Abrir página Motoristas'
+              : key === 'autonomos' ? 'Abrir Motoristas / Autônomos'
+              : `Ver ${label.toLowerCase()}`}
             ativo={categoriaFiltro === key}
-            onClick={() => setCategoriaFiltro(key)}
+            onClick={() => {
+              if (key === 'vinculados') navigate('/motoristas');
+              else if (key === 'autonomos') navigate('/painel-administrativo/motoristas');
+              else setCategoriaFiltro(key);
+            }}
           />
         ))}
       </div>
@@ -603,6 +612,15 @@ export const Usuarios: React.FC = () => {
                         >
                           <Edit3 size={16} />
                         </button>
+                        {user.nivel === 'motorista' && (
+                          <Link
+                            to={`/motoristas?busca=${encodeURIComponent(user.nome || '')}`}
+                            className="inline-flex items-center text-green-700 hover:bg-green-50 px-2.5 py-1.5 rounded-lg font-bold text-sm transition-colors"
+                            title="Cadastro operacional e comissão ficam na página Motoristas"
+                          >
+                            Cadastro do motorista
+                          </Link>
+                        )}
                         {(currentUser?.is_super_admin || user.nivel === 'motorista') && (
                           <button
                             onClick={() => setResetUserId(user.uid)}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle, Search } from 'lucide-react';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
 import { CampoCepEndereco } from '../components/CampoCepEndereco';
@@ -75,7 +75,8 @@ export const Motoristas: React.FC = () => {
     telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '',
     pagaComissao: true, percentualComissao: '12'
   });
-  const [busca, setBusca] = useState('');
+  const [searchParams] = useSearchParams();
+  const [busca, setBusca] = useState(() => searchParams.get('busca') || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
