@@ -17,7 +17,10 @@
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const EXCLUDED_PREFIXES = ['/auth', '/health', '/realtime'];
-const SENSITIVE_KEY = /(senha|password|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao|cpf|cnpj|chave[_-]?pix|pix[_-]?key|dados[_-]?bancarios|conta[_-]?bancaria|agencia|iban|cartao|card[_-]?number|cvv)/i;
+// Inclui também as chaves reais dos payloads: `pass` (SMTP em Integrações),
+// `codigo_convite`, `chave` genérica e credenciais — auditoria é evidência
+// operacional, não cofre de segredo nem cópia de documento (LGPD).
+const SENSITIVE_KEY = /(senha|password|passwd|^pass$|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao|codigo_convite|chave|credential|credencial|private|certificado|assinatura_eletronica|cpf|cnpj|documento|pix|dados[_-]?bancarios|conta[_-]?bancaria|agencia|iban|cartao|card[_-]?number|cvv)/i;
 const MAX_JSON_CHARS = 20000;
 const MAX_DEPTH = 6;
 
