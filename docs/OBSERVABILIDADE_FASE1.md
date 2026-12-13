@@ -93,3 +93,10 @@ Conferência visual logada continua sendo do Jordão.
   3. Checklist de deploy: após merge que gera novo bundle, validar uma aba
      aberta **antes** do deploy navegando para uma rota lazy (deep-link) e
      conferir `version.json`, health e incidentes 5xx em Saúde da Operação.
+
+
+## Detalhe, agrupamento e notificações (2026-12-13)
+- Incidente clicável: detalhe com empresa, usuário, correlação, ocorrências do mesmo fingerprint e sugestão de ação determinística.
+- Lentidões/erro repetidos agrupados por fingerprint na lista (ocorrências, primeira/última, duração máx/média); resolver atua no grupo inteiro.
+- Notificação interna no sino: super-admins + admins da empresa em incidente novo; anti-ruído por dedupe (1h crítica/alta, 6h lentidão por rota).
+- Alerta por e-mail: `OBS_ALERT_EMAILS` ou e-mail admin já existente (`ADMIN_EMAIL`/`EMAIL_ADMIN`), sempre fail-closed com `EMAIL_ENVIO_HABILITADO` + `RESEND_API_KEY` + `EMAIL_REMETENTE` no Railway. Sem isso, o painel mostra "não configurado" — nunca finge aviso.

@@ -12,7 +12,7 @@ const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { requirePermission } = require('../middlewares/requirePermission');
 const supabase = require('../config/supabase');
-const { registrarIncidente, destinatariosAlerta } = require('../services/observabilidadeService');
+const { registrarIncidente, destinatariosAlerta, agruparIncidentes, sugestaoDe } = require('../services/observabilidadeService');
 const { habilitado: emailHabilitado } = require('../services/emailService');
 
 router.use(verifyToken, verificarEmpresa, requirePermission('company.settings.manage'));
@@ -95,7 +95,7 @@ router.get('/incidentes', async (req, res) => {
   try {
     const empresaId = escopoEmpresa(req);
     const status = ['aberto', 'resolvido'].includes(req.query.status) ? req.query.status : null;
-    const limite = Math.min(200, Math.max(1, Number(req.query.limite) || 50));
+    const limite = Math.min(500, Math.max(1, Number(req.query.limite) || 500));
     let query = supabase
       .from('system_incidents')
       .select('*')
@@ -107,10 +107,84 @@ router.get('/incidentes', async (req, res) => {
     if (error) {
       return res.json({ disponivel: false, aviso: 'Incidentes indisponíveis — migration 102 aplicada?', incidentes: [] });
     }
-    return res.json({ disponivel: true, incidentes: data || [] });
+    return res.json({ disponivel: true, incidentes: agruparIncidentes(data || []), total_bruto: (data || []).length });
   } catch (err) {
     console.error('[observabilidade:incidentes]', err.message || err);
     return res.status(500).json({ message: 'Erro ao listar incidentes.' });
+  }
+});
+
+
+// Detalhe completo do incidente (clique na lista): empresa, usuário,
+// correlação, ocorrências do mesmo fingerprint e sugestão de ação.
+router.get('/incidentes/:id', async (req, res) => {
+  try {
+    const empresaId = escopoEmpresa(req);
+    let busca = supabase.from('system_incidents').select('*').eq('id', req.params.id);
+    if (empresaId) busca = busca.eq('empresa_id', empresaId);
+    const { data: inc, error } = await busca.single();
+    if (error || !inc) return res.status(404).json({ message: 'Incidente não encontrado.' });
+
+    let ocorrenciasQuery = supabase.from('system_incidents').select('*')
+      .eq('fingerprint', inc.fingerprint).order('created_at', { ascending: false }).limit(100);
+    if (empresaId) ocorrenciasQuery = ocorrenciasQuery.eq('empresa_id', empresaId);
+    const { data: ocorrencias } = await ocorrenciasQuery;
+
+    let empresa = null;
+    if (inc.empresa_id) {
+      const { data } = await supabase.from('empresas').select('*').eq('id', inc.empresa_id).maybeSingle();
+      if (data) empresa = { id: data.id, nome: data.nome || data.nome_fantasia || data.razao_social || null };
+    }
+    let usuario = null;
+    if (inc.actor_user_id) {
+      const { data } = await supabase.from('usuarios').select('*').eq('id', inc.actor_user_id).maybeSingle();
+      if (data) usuario = { id: data.id, nome: data.nome || data.name || null, email: data.email || null, tipo: data.tipo || null };
+    }
+    const lista = ocorrencias || [inc];
+    return res.json({
+      incidente: inc,
+      empresa,
+      usuario,
+      ocorrencias: lista,
+      total_ocorrencias: lista.length,
+      primeira_em: lista[lista.length - 1]?.created_at || inc.created_at,
+      ultima_em: lista[0]?.created_at || inc.created_at,
+      sugestao: sugestaoDe(inc, lista.length),
+    });
+  } catch (err) {
+    console.error('[observabilidade:detalhe]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar o detalhe do incidente.' });
+  }
+});
+
+// Resolve/reabre o grupo inteiro (todas as ocorrências do fingerprint).
+router.patch('/incidentes/grupo/:fingerprint', async (req, res) => {
+  try {
+    const novoStatus = req.body?.status;
+    if (!['aberto', 'resolvido'].includes(novoStatus)) {
+      return res.status(400).json({ message: 'Status inválido. Use aberto ou resolvido.' });
+    }
+    const empresaId = escopoEmpresa(req);
+    const patch = novoStatus === 'resolvido'
+      ? { status: 'resolvido', resolved_at: new Date().toISOString(), resolved_by: req.user?.uid || null }
+      : { status: 'aberto', resolved_at: null, resolved_by: null };
+    let query = supabase.from('system_incidents').update(patch)
+      .eq('fingerprint', req.params.fingerprint)
+      .eq('status', novoStatus === 'resolvido' ? 'aberto' : 'resolvido')
+      .select('id, empresa_id');
+    if (empresaId) query = query.eq('empresa_id', empresaId);
+    const { data, error } = await query;
+    if (error) throw error;
+    req.auditContext = {
+      entityType: 'system_incident', entityId: req.params.fingerprint,
+      action: novoStatus === 'resolvido' ? 'incident_group_resolved' : 'incident_group_reopened',
+      after: { status: novoStatus, afetados: (data || []).length },
+      empresaId: empresaId || (data && data[0]?.empresa_id) || null,
+    };
+    return res.json({ afetados: (data || []).length, status: novoStatus });
+  } catch (err) {
+    console.error('[observabilidade:grupo]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao atualizar o grupo de incidentes.' });
   }
 });
 

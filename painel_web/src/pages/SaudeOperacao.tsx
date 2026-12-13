@@ -21,6 +21,16 @@ type Incidente = {
   alert_status: string;
   alert_detail?: string | null;
   created_at: string;
+  fingerprint?: string;
+  empresa_id?: string | null;
+  actor_user_id?: string | null;
+  correlation_id?: string | null;
+  ocorrencias?: number;
+  primeira_em?: string;
+  ultima_em?: string;
+  duracao_max_ms?: number | null;
+  duracao_media_ms?: number | null;
+  empresas_afetadas?: string[];
 };
 
 const SEVERIDADE: Record<string, { rotulo: string; classe: string }> = {
@@ -52,6 +62,9 @@ export const SaudeOperacao: React.FC = () => {
   const [erro, setErro] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<'aberto' | 'resolvido' | 'todos'>('aberto');
+  const [detalheId, setDetalheId] = useState<string | null>(null);
+  const [detalhe, setDetalhe] = useState<any>(null);
+  const [carregandoDetalhe, setCarregandoDetalhe] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
@@ -75,11 +88,28 @@ export const SaudeOperacao: React.FC = () => {
     return () => clearInterval(t);
   }, [carregar]);
 
+  const abrirDetalhe = async (inc: Incidente) => {
+    if (detalheId === inc.id) { setDetalheId(null); setDetalhe(null); return; }
+    setDetalheId(inc.id); setDetalhe(null); setCarregandoDetalhe(true);
+    try {
+      const { data } = await api.get(`/observabilidade/incidentes/${inc.id}`);
+      setDetalhe(data);
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível carregar o detalhe do incidente.');
+    } finally { setCarregandoDetalhe(false); }
+  };
+
   const alternarStatus = async (inc: Incidente) => {
     const novo = inc.status === 'aberto' ? 'resolvido' : 'aberto';
     try {
-      await api.patch(`/observabilidade/incidentes/${inc.id}`, { status: novo });
-      setFeedback(novo === 'resolvido' ? 'Incidente marcado como resolvido.' : 'Incidente reaberto.');
+      if ((inc.ocorrencias || 1) > 1 && inc.fingerprint) {
+        await api.patch(`/observabilidade/incidentes/grupo/${inc.fingerprint}`, { status: novo });
+        setFeedback(novo === 'resolvido' ? `Grupo de ${inc.ocorrencias} ocorrências marcado como resolvido.` : 'Grupo reaberto.');
+      } else {
+        await api.patch(`/observabilidade/incidentes/${inc.id}`, { status: novo });
+        setFeedback(novo === 'resolvido' ? 'Incidente marcado como resolvido.' : 'Incidente reaberto.');
+      }
+      setDetalheId(null); setDetalhe(null);
       await carregar();
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível atualizar o incidente.');
@@ -180,8 +210,11 @@ export const SaudeOperacao: React.FC = () => {
         ) : (
           <ul className="divide-y divide-gray-100">
             {incidentes.map((inc) => (
-              <li key={inc.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
-                <div className="min-w-0 flex-1">
+              <li key={inc.id} className="py-4">
+               <div className="flex flex-wrap items-start justify-between gap-3">
+                <button type="button" onClick={() => abrirDetalhe(inc)} aria-expanded={detalheId === inc.id}
+                  className="min-w-0 flex-1 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-green-600/60">
+                  <span className="sr-only">Ver detalhes do incidente</span>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${SEVERIDADE[inc.severity]?.classe || 'bg-gray-100 text-gray-700'}`}>
                       {SEVERIDADE[inc.severity]?.rotulo || inc.severity}
@@ -194,17 +227,39 @@ export const SaudeOperacao: React.FC = () => {
                   <p className="mt-1 break-words text-sm text-gray-700">{inc.message}</p>
                   <p className="mt-1 text-xs text-gray-500">
                     {ALERTA[inc.alert_status] || inc.alert_status}
-                    {inc.duration_ms != null ? ` · ${inc.duration_ms} ms` : ''}
+                    {(inc.ocorrencias || 1) > 1 ? ` · ${inc.ocorrencias} ocorrências agrupadas` : ''}
+                    {inc.duracao_max_ms != null ? ` · máx ${inc.duracao_max_ms} ms` : (inc.duration_ms != null ? ` · ${inc.duration_ms} ms` : '')}
                     {inc.status === 'resolvido' ? ' · Resolvido' : ' · Aberto'}
+                    {' · Clique para detalhes'}
                   </p>
-                </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => alternarStatus(inc)}
                   className="min-h-11 shrink-0 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60"
                 >
-                  {inc.status === 'aberto' ? 'Marcar resolvido' : 'Reabrir'}
+                  {inc.status === 'aberto' ? ((inc.ocorrencias || 1) > 1 ? `Resolver grupo (${inc.ocorrencias})` : 'Marcar resolvido') : 'Reabrir'}
                 </button>
+               </div>
+               {detalheId === inc.id && (
+                 <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-800">
+                   {carregandoDetalhe ? <p>Carregando detalhes…</p> : detalhe ? (
+                     <div className="space-y-2">
+                       <p><strong>Empresa:</strong> {detalhe.empresa?.nome || detalhe.empresa?.id || 'Plataforma (sem empresa)'} </p>
+                       <p><strong>Usuário:</strong> {detalhe.usuario ? `${detalhe.usuario.nome || ''} ${detalhe.usuario.email || ''}`.trim() : 'Não identificado'}</p>
+                       <p><strong>Correlação:</strong> <span className="font-mono text-xs">{detalhe.incidente?.correlation_id || '—'}</span></p>
+                       <p><strong>Ocorrências:</strong> {detalhe.total_ocorrencias} · primeira {new Date(detalhe.primeira_em).toLocaleString('pt-BR')} · última {new Date(detalhe.ultima_em).toLocaleString('pt-BR')}</p>
+                       <p><strong>Alerta:</strong> {ALERTA[detalhe.incidente?.alert_status] || detalhe.incidente?.alert_status}{detalhe.incidente?.alert_detail ? ` — ${detalhe.incidente.alert_detail}` : ''}</p>
+                       <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><strong>Sugestão:</strong> {detalhe.sugestao}</p>
+                       <ul className="max-h-40 space-y-1 overflow-auto text-xs text-gray-600">
+                         {(detalhe.ocorrencias || []).slice(0, 20).map((o: any) => (
+                           <li key={o.id}>{new Date(o.created_at).toLocaleString('pt-BR')} · {o.status_code || '—'}{o.duration_ms != null ? ` · ${o.duration_ms} ms` : ''} · {o.message}</li>
+                         ))}
+                       </ul>
+                     </div>
+                   ) : <p>Detalhe indisponível.</p>}
+                 </div>
+               )}
               </li>
             ))}
           </ul>
