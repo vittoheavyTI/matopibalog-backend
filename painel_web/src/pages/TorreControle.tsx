@@ -287,7 +287,7 @@ const EmpresaCombobox: React.FC<{
 const LinhaItem: React.FC<{ item: Item }> = ({ item }) => {
   const { can } = usePermissions();
   const [agindo, setAgindo] = useState(false);
-  const podeIntervir = can('freight.manage') && (item.ocorrencias.abertas > 0 || item.epod.pendente_real === true);
+  const podeIntervir = can('freight.manage') && (0 < item.ocorrencias.abertas || item.epod.pendente_real === true);
   return (
   <>
   <div className="grid gap-2 border-b border-gray-100 px-3 py-3 text-xs md:grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(180px,1.2fr)] md:items-center">
