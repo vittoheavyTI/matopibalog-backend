@@ -66,6 +66,10 @@ function baseFronteira() {
       { id: USER_X, shipper_org_id: ORG_X, email: 'x@e.test', nome: 'X', status: 'active' },
       { id: USER_Y, shipper_org_id: ORG_Y, email: 'y@e.test', nome: 'Y', status: 'active' },
     ],
+    shipper_organizations: [
+      { id: ORG_X, status: 'active' },
+      { id: ORG_Y, status: 'active' },
+    ],
     shipper_carrier_relationships: [
       { id: REL_AX, shipper_org_id: ORG_X, empresa_id: EMP_A, status: 'ACTIVE' },
       { id: REL_AY, shipper_org_id: ORG_Y, empresa_id: EMP_A, status: 'ACTIVE' },
@@ -591,6 +595,7 @@ test('081B contexto: token de portal não carrega empresa_id no payload assinado
 test('081B revogação: relacionamento revogado derruba o acesso na requisição seguinte', async () => {
   const supabase = makeSupabase({
     shipper_portal_users: [{ id: USER_X, shipper_org_id: ORG_X, email: 'x@e.test', nome: 'X', status: 'active' }],
+    shipper_organizations: [{ id: ORG_X, status: 'active' }],
     shipper_carrier_relationships: [
       { id: REL_AX, shipper_org_id: ORG_X, empresa_id: EMP_A, status: 'REVOKED' },
     ],

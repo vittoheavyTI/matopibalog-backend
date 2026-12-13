@@ -42,6 +42,10 @@ function carregarController(cenario = {}) {
       return { data: cenario.evid ?? null, error: cenario.evid ? null : { message: 'nf' } }; // getEvidenciaUrl
     }
     if (tabela === 'notificacoes') return { data: cenario.notifExistente ?? { id: 'n1' }, error: null };
+    // Resolver (Frente B): admin do cenário tem template Administrador da
+    // própria empresa; interno sem template é default-deny.
+    if (tabela === 'usuarios' && String(st.eqs.id || '').startsWith('adm')) return { data: { id: st.eqs.id, tipo: 'admin', empresa_id: 'emp-1', permission_template_id: 'tpl-adm', empresas: { tipo: 'transportadora' } }, error: null };
+    if (tabela === 'permission_templates') return { data: { id: 'tpl-adm', empresa_id: 'emp-1', stable_key: 'administrador', display_name: 'Administrador', driver_financial_visibility_mode: null }, error: null };
     return { data: null, error: null };
   }
 
@@ -52,6 +56,7 @@ function carregarController(cenario = {}) {
       if (st.update) return { error: null }; // rejeitarComprovacao (update sem select)
       return { data: cenario.evidLista ?? [], error: null }; // lista / recompute (select 'status')
     }
+    if (tabela === 'permission_template_permissions') return { data: [{ permission_key: 'freight.manage', allowed: true }], error: null };
     if (tabela === 'usuarios') return { data: cenario.usuarios ?? [], error: null };
     return { data: [], error: null };
   }

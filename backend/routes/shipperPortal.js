@@ -19,6 +19,7 @@ const onboarding = require('../services/shipperPortal/shipperOnboardingService')
 const requests = require('../services/shipperPortal/shipperRequestService');
 const tracking = require('../services/shipperPortal/shipperTrackingService');
 const documentos = require('../services/shipperPortal/shipperDocumentService');
+const { confirmarEstadoPortal } = require('../services/shipperPortal/shipperBoundaryService');
 
 const router = express.Router();
 
@@ -68,6 +69,25 @@ router.post('/login', limiteSensivel, (req, res) =>
 // ---- autenticado ---------------------------------------------------------
 
 router.use(verifyPortalToken);
+
+// Relê estado/revogação no banco a cada requisição autenticada: usuário ou
+// organização desativados, relacionamento revogado ou claim de organização
+// divergente encerram o acesso já nesta requisição (não só no fim do JWT).
+router.use((req, res, next) => {
+  confirmarEstadoPortal(supabase, {
+    portalUserId: req.portalUser.id,
+    shipperOrgId: req.portalUser.shipper_org_id,
+  }).then(() => next(), (err) => {
+    const status = err?.status || 500;
+    if (status >= 500) console.error('[shipperPortal:estado]', err?.code || 'erro', err?.message || err);
+    return res.status(status).json({
+      message: status >= 500
+        ? 'Não foi possível concluir a operação agora. Tente novamente em instantes.'
+        : (err?.message || 'Acesso ao portal não autorizado.'),
+      code: err?.code || 'shipper_portal_error',
+    });
+  });
+});
 
 router.get('/contexto', (req, res) =>
   responder(res, onboarding.contextoAtual(supabase, { portalUserId: req.portalUser.id })));

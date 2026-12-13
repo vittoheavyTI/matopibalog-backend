@@ -146,8 +146,10 @@ function hasPermission(effective, key) {
 
 /**
  * Carrega o contexto de permissões de um usuário a partir do Supabase (I/O) e computa
- * o efetivo. Dual-read: se o usuário não tem template atribuído (dados V9 ausentes),
- * cai no baseline do tipo legado. NUNCA lança por tabela ausente (fail-safe legado).
+ * o efetivo. Interno sem template atribuído NÃO cai em Administrador
+ * (default-deny); motorista sem template mantém baseline 'motorista'.
+ * Template/overrides são conferidos contra a empresa do usuário.
+ * NUNCA lança por tabela ausente (fail-safe legado).
  * @param {import('@supabase/supabase-js').SupabaseClient} supabase
  * @param {object} user  {uid|id, tipo|role, is_super_admin, empresa_id, empresa_tipo}
  */
@@ -187,27 +189,35 @@ async function loadEffectivePermissions(supabase, user = {}) {
     base.user.empresa_tipo = empresaTipo;
     const resolvedEmpresaId = base.user.empresa_id;
 
-    // Template: pelo id atribuído; senão baseline do tipo legado (dual-read).
+    // Template: SOMENTE o atribuído ao usuário e pertencente à empresa dele
+    // (Frente B). Antes, interno sem template caía no baseline 'administrador'
+    // pela classe tipo='admin' — um Operador sem perfil virava administrador
+    // em silêncio — e um template_id de OUTRA empresa era aceito sem conferir
+    // o tenant. Motorista sem template mantém o baseline 'motorista' (contexto
+    // próprio, dual-read legado); interno sem template = default-deny
+    // (overrides explícitos continuam valendo).
     let template = null;
-    const stableKey = base.user.tipo === 'admin' ? 'administrador'
-      : base.user.tipo === 'motorista' ? 'motorista' : legacyTipoToStableKey(base.user.tipo);
     if (templateId) {
-      template = await carregarTemplate(supabase, { id: templateId });
-    } else if (resolvedEmpresaId && stableKey) {
-      template = await carregarTemplate(supabase, { empresaId: resolvedEmpresaId, stableKey });
+      template = await carregarTemplate(supabase, { id: templateId, empresaId: resolvedEmpresaId });
+    } else if (base.user.tipo === 'motorista' && resolvedEmpresaId) {
+      template = await carregarTemplate(supabase, { empresaId: resolvedEmpresaId, stableKey: 'motorista' })
+        || baselineTemplateFromRegistry('motorista');
     }
-    // Safety net: sem template no banco (ex.: empresa nova ainda não provisionada),
-    // usa o BASELINE do registry em código pelo stable_key → evita lockout do admin.
-    if (!template && stableKey) template = baselineTemplateFromRegistry(stableKey);
     base.template = template;
 
-    // Overrides do usuário.
+    // Overrides do usuário, conferindo a empresa: override gravado para outro
+    // tenant não concede nada aqui.
     if (uid) {
-      const { data: ovs } = await supabase
+      let ovQuery = supabase
         .from('user_permission_overrides')
-        .select('permission_key, effect')
+        .select('permission_key, effect, empresa_id')
         .eq('usuario_id', uid);
-      for (const o of ovs || []) base.overrides[o.permission_key] = o.effect;
+      if (resolvedEmpresaId) ovQuery = ovQuery.eq('empresa_id', resolvedEmpresaId);
+      const { data: ovs } = await ovQuery;
+      for (const o of ovs || []) {
+        if (resolvedEmpresaId && o.empresa_id && o.empresa_id !== resolvedEmpresaId) continue;
+        base.overrides[o.permission_key] = o.effect;
+      }
     }
 
     // Legado do motorista (dual-read): flags + visibility.
@@ -235,12 +245,18 @@ async function loadEffectivePermissions(supabase, user = {}) {
 
 async function carregarTemplate(supabase, { id, empresaId, stableKey } = {}) {
   let q = supabase.from('permission_templates')
-    .select('id, stable_key, display_name, driver_financial_visibility_mode');
-  if (id) q = q.eq('id', id);
-  else if (empresaId && stableKey) q = q.eq('empresa_id', empresaId).eq('stable_key', stableKey);
+    .select('id, empresa_id, stable_key, display_name, driver_financial_visibility_mode');
+  if (id) {
+    q = q.eq('id', id);
+    // Template atribuído precisa ser da empresa do usuário (sem empresa
+    // resolvida, não há como conferir → não concede).
+    if (!empresaId) return null;
+    q = q.eq('empresa_id', empresaId);
+  } else if (empresaId && stableKey) q = q.eq('empresa_id', empresaId).eq('stable_key', stableKey);
   else return null;
   const { data: tpl } = await q.maybeSingle();
   if (!tpl) return null;
+  if (empresaId && tpl.empresa_id && tpl.empresa_id !== empresaId) return null;
   const { data: perms } = await supabase
     .from('permission_template_permissions')
     .select('permission_key, allowed')
