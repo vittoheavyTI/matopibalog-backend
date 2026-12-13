@@ -434,7 +434,7 @@ exports.register = async (req, res) => {
         entidade_tipo: 'usuario',
         entidade_id: authData.user.id,
         dedupe_key: `conta_vinculada_admin:${authData.user.id}`,
-      }, { somenteAdmins: true, excluir_usuario_id: authData.user.id }).catch(() => {});
+      }, { permissao: 'drivers.view', excluir_usuario_id: authData.user.id }).catch(() => {});
     }
 
     // Fluxo "Autônomo com administrador": o autônomo já está criado acima. Se veio

@@ -10,11 +10,62 @@ const servicePath = require.resolve('../services/notificacaoService');
 const carregarService = (usuariosData) => {
   const usuariosQuery = {
     calls: [],
+    _id: null,
     select() { return this; },
-    eq(...args) { this.calls.push(['eq', ...args]); return this; },
+    eq(...args) { this.calls.push(['eq', ...args]); if (args[0] === 'id') this._id = args[1]; return this; },
     neq(...args) { this.calls.push(['neq', ...args]); return this; },
+    // Resolver de permissão efetiva (Frente B): usuário com template informado
+    // em usuariosData[].template (default administrador).
+    maybeSingle() {
+      const u = (usuariosData || []).find((x) => x.id === this._id) || {};
+      return Promise.resolve({
+        data: {
+          id: this._id, tipo: 'admin', empresa_id: 'empresa-1',
+          permission_template_id: u.template || 'tpl-administrador',
+          empresas: { tipo: 'transportadora' },
+        },
+        error: null,
+      });
+    },
     // Torna a query "awaitable": `await query` resolve com {data, error}.
     then(resolve) { resolve({ data: usuariosData, error: null }); },
+  };
+
+  // Templates baseline reais do registry: administrador tem tudo do evento,
+  // operador não aprova lançamento nem vê frota/financeiro.
+  const { TEMPLATE_BASELINE_ALLOW } = require('../services/permissions/permissionRegistry');
+  const permissaoQuery = (tabela) => {
+    const b = {
+      _eq: {},
+      select() { return b; },
+      eq(col, val) { b._eq[col] = val; return b; },
+      in() { return b; },
+      maybeSingle() {
+        if (tabela === 'empresas') {
+          return Promise.resolve({ data: { id: 'empresa-1', plano_id: 'plano-1', config_empresa: {} }, error: null });
+        }
+        const stable = String(b._eq.id || '').replace('tpl-', '');
+        return Promise.resolve({
+          data: { id: b._eq.id, stable_key: stable, display_name: stable, driver_financial_visibility_mode: null },
+          error: null,
+        });
+      },
+      then(resolve) {
+        if (tabela === 'permission_template_permissions') {
+          const stable = String(b._eq.template_id || '').replace('tpl-', '');
+          const chaves = TEMPLATE_BASELINE_ALLOW[stable] || [];
+          return resolve({ data: chaves.map((k) => ({ permission_key: k, allowed: true })), error: null });
+        }
+        if (tabela === 'funcionalidades') {
+          return resolve({ data: [{ id: 'func-fleet', codigo: 'fleet', ativo: true, status_ciclo_vida: 'disponivel' }], error: null });
+        }
+        if (tabela === 'plano_funcionalidades') {
+          return resolve({ data: [{ funcionalidade_id: 'func-fleet', disponibilidade: 'incluida' }], error: null });
+        }
+        return resolve({ data: [], error: null }); // overrides/empresa_funcionalidades
+      },
+    };
+    return b;
   };
 
   const inserts = [];
@@ -28,7 +79,9 @@ const carregarService = (usuariosData) => {
 
   const supabaseMock = {
     from(tabela) {
-      return tabela === 'usuarios' ? usuariosQuery : notificacoesMock;
+      if (tabela === 'usuarios') return usuariosQuery;
+      if (tabela === 'notificacoes') return notificacoesMock;
+      return permissaoQuery(tabela);
     },
   };
 
@@ -109,4 +162,38 @@ test('notificarEventoOperacional não notifica o autor nem sem empresa/evento', 
     tipo: 'frota_odometro', titulo: 'Odômetro', mensagem: 'msg', event_key: 'k2',
   });
   assert.equal(inserts.length, 0);
+});
+
+test('Frente B: lançamento pendente só notifica quem tem launch.approve (operador fora)', async () => {
+  const { service, inserts } = carregarService([
+    { id: 'gerente-1', template: 'tpl-gerente_frota' },
+    { id: 'operador-1', template: 'tpl-operador' },
+    { id: 'financeiro-1', template: 'tpl-financeiro' },
+  ]);
+  await service.notificarLancamentoCriado(
+    { id: 'lanc-1', empresa_id: 'empresa-1', status: 'pendente' }, 'despesa',
+  );
+  assert.deepEqual(inserts.map((i) => i.usuario_id), ['gerente-1']);
+});
+
+test('Frente B: frete criado notifica freight.view; inadimplência só finance.saas.view', async () => {
+  const a = carregarService([
+    { id: 'operador-1', template: 'tpl-operador' },
+    { id: 'financeiro-1', template: 'tpl-financeiro' },
+  ]);
+  await a.service.criarParaEmpresa('empresa-1',
+    { tipo: 'inadimplencia', titulo: 'Fatura', mensagem: 'msg', dedupe_key: 'k-inad' },
+    { permissao: 'finance.saas.view' });
+  assert.deepEqual(a.inserts.map((i) => i.usuario_id), ['financeiro-1']);
+});
+
+test('Frente B: tipo sem permissão conhecida não faz fan-out (fail-closed)', async () => {
+  const { service, inserts } = carregarService([{ id: 'admin-1' }]);
+  const r = await service.criarParaEmpresa('empresa-1',
+    { tipo: 'tipo_desconhecido', titulo: 'x', mensagem: 'y', dedupe_key: 'k-x' },
+    { somenteAdmins: true });
+  assert.deepEqual(r, []);
+  assert.equal(inserts.length, 0);
+  assert.equal(service.permissaoDoEvento('frota_ativo_criado'), 'fleet.view');
+  assert.equal(service.permissaoDoEvento('estrutura_operacional'), 'estrutura_operacional.gerenciar');
 });

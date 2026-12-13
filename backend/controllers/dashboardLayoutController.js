@@ -35,7 +35,7 @@ function notificarModeloEmpresa(req, action) {
     entidade_id: req.empresa_id,
     dedupe_key: `dashboard_modelo_empresa:${req.empresa_id}:${action}:${Date.now()}`,
     metadata: { link: '/', modulo: 'dashboard', auditoria: 'dashboard_layout_events' },
-  }, { somenteAdmins: true, excluir_usuario_id: req.user?.uid || req.user?.id || null }).catch(() => {});
+  }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user?.uid || req.user?.id || null }).catch(() => {});
 }
 
 const obterLayout = async (req, res) => {
