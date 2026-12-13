@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dataPorExtenso, primeiroNome, saudacaoPorHora } from './CabecalhoSaudacao';
+import { calcularDeslocamentoServidor, dataPorExtenso, horaNoFuso, primeiroNome, saudacaoPorHora, timezoneValido } from './CabecalhoSaudacao';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 
@@ -39,7 +39,29 @@ describe('CabecalhoSaudacao', () => {
     expect(componente).not.toContain('resumo da operação');
     expect(componente).not.toContain('pendências abertas');
     expect(componente).toContain('text-lg');
-    expect(componente).toContain('{dataPorExtenso(agora)}');
+    expect(componente).toContain('{dataPorExtenso(agora, timezone)}');
+  });
+
+  it('sincroniza com o relógio do servidor, com fallback do aparelho', () => {
+    const componente = readFileSync(join(aqui, 'CabecalhoSaudacao.tsx'), 'utf8');
+    expect(componente).toContain("api.get('/auth/server-time')");
+    expect(componente).toContain('calcularDeslocamentoServidor');
+    // Aparelho 1h atrasado, requisição de 200ms: deslocamento ≈ +1h.
+    const inicio = 1_000_000;
+    const fim = inicio + 200;
+    const servidor = fim + 3_600_000;
+    expect(calcularDeslocamentoServidor(servidor, inicio, fim)).toBe(3_600_100);
+  });
+
+  it('hora e data respeitam o fuso da operação, não o do aparelho', () => {
+    // 02:31 UTC = 23:31 do dia anterior em São Paulo (UTC-3).
+    const instante = new Date('2026-12-13T02:31:00.000Z');
+    expect(horaNoFuso(instante, 'America/Sao_Paulo')).toBe(23);
+    expect(saudacaoPorHora(horaNoFuso(instante, 'America/Sao_Paulo'))).toBe('Boa noite');
+    expect(dataPorExtenso(instante, 'America/Sao_Paulo')).toContain('12 de dezembro de 2026');
+    expect(horaNoFuso(instante, 'America/Manaus')).toBe(22);
+    expect(timezoneValido('Fuso/Invalido')).toBeNull();
+    expect(timezoneValido('America/Sao_Paulo')).toBe('America/Sao_Paulo');
   });
 
   it('Central de Pendências é oculta para o super-admin e mantida aos clientes', () => {

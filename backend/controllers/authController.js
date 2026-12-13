@@ -9,6 +9,7 @@ const { iniciarTrialV2PorAceiteTermos } = require('../services/trialV2Service');
 const { gerarSenhaTemporaria } = require('../utils/senhaTemporaria');
 const { getAuthRuntime } = require('../services/auth/authRuntime');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
+const { montarServerTime } = require('../services/serverTimeService');
 
 const REFRESH_COOKIE = 'refresh_token';
 const CLIENT_TYPES = new Set(['web', 'android', 'ios', 'api']);
@@ -745,6 +746,24 @@ exports.getMe = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: 'Erro ao buscar dados do usuário.' });
+  }
+};
+
+// Relógio do servidor + fuso da operação: saudação/data do painel não podem
+// depender do relógio do computador do operador.
+exports.getServerTime = async (req, res) => {
+  noStoreAuth(res);
+  try {
+    const dbClient = req.supabaseClient || supabase;
+    const unidadeSelecionadaId = req.headers?.['x-operational-unit-id'] || null;
+    const payload = await montarServerTime(dbClient, {
+      usuarioId: req.user?.uid,
+      unidadeSelecionadaId,
+    });
+    return res.status(200).json(payload);
+  } catch (error) {
+    console.error('[getServerTime] Erro:', error.message || error);
+    return res.status(500).json({ message: 'Erro ao obter o horário do servidor.' });
   }
 };
 
