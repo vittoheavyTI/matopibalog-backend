@@ -1,10 +1,8 @@
-// Client preguiçoso: importar este serviço não pode exigir SUPABASE_URL/KEY
-// (testes e controllers com client próprio injetam via options.supabase).
-let supabaseSingleton = null;
-function clientPadrao() {
-  if (!supabaseSingleton) supabaseSingleton = require('../config/supabase');
-  return supabaseSingleton;
-}
+// Client padrão capturado na importação (controllers/testes podem injetar
+// outro via options.supabase). Capturar aqui preserva o mock de
+// '../config/supabase' dos testes que carregam controllers via Module._load.
+const supabasePadrao = require('../config/supabase');
+function clientPadrao() { return supabasePadrao; }
 const {
   resolveOperationalScopeState,
   canAccessUnit,

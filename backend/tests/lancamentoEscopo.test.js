@@ -3,6 +3,8 @@
 // Frente B item 1 — escopo de unidade em lançamentos/dashboard e redação
 // financeira interna em GET /fretes. Serviço puro + stub de supabase.
 
+process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost:54321';
+process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'chave-de-teste';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
