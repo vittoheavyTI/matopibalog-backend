@@ -3,13 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle, Search } from 'lucide-react';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
 import { CampoCepEndereco } from '../components/CampoCepEndereco';
+import { ChaveLigaDesliga } from '../components/ChaveLigaDesliga';
 import api from '../api';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
 import { erroComissao, parsePercentualPtBr, formatarPercentual, pagaComissaoDe, motoristaCorrespondeBusca } from '../utils/comissaoMotorista';
 
-// Seletor "Paga comissão?" Sim/Não + percentual (pt-BR). Ao escolher Não o
-// campo desabilita sem apagar o valor, para religar sem redigitar.
+// "Paga comissão?" no mesmo padrão visual do switch "Motorista pode
+// finalizar frete pelo app" (card + descrição + chave). Ao desligar, o
+// percentual desabilita sem apagar o valor, para religar sem redigitar.
 const CamposComissao: React.FC<{
   idPrefixo: string;
   paga: boolean;
@@ -18,31 +20,18 @@ const CamposComissao: React.FC<{
   desabilitado?: boolean;
   ajudaAutonomo?: boolean;
 }> = ({ idPrefixo, paga, percentual, aoAlterar, desabilitado, ajudaAutonomo }) => (
-  <div className="grid grid-cols-2 gap-4">
-    <div>
-      <span id={`${idPrefixo}-paga-rotulo`} className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Paga comissão?</span>
-      <div role="group" aria-labelledby={`${idPrefixo}-paga-rotulo`} className="flex rounded-xl border border-gray-200 overflow-hidden">
-        {([true, false] as const).map((valor) => (
-          <button
-            key={String(valor)}
-            type="button"
-            aria-pressed={paga === valor}
-            disabled={desabilitado}
-            onClick={() => aoAlterar({ pagaComissao: valor, percentualComissao: percentual })}
-            className={`flex-1 min-h-[44px] px-3 py-2.5 text-sm font-bold transition-colors disabled:opacity-50 ${paga === valor ? 'bg-green-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
-          >
-            {valor ? 'Sim' : 'Não'}
-          </button>
-        ))}
-      </div>
-      <p className="text-[11px] text-gray-400 mt-1 ml-1">
-        {ajudaAutonomo
-          ? 'Motorista autônomo não usa comissão percentual. O resultado é faturamento menos gastos.'
-          : paga
-            ? 'A comissão entra no acerto, na rentabilidade e nos relatórios.'
-            : 'Sem comissão nos cálculos. O percentual fica guardado se religar.'}
-      </p>
-    </div>
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+    <ChaveLigaDesliga
+      titulo="Paga comissão?"
+      descricao={ajudaAutonomo
+        ? 'Motorista autônomo não usa comissão percentual. O resultado é faturamento menos gastos.'
+        : paga
+          ? 'A comissão entra no acerto, na rentabilidade e nos relatórios.'
+          : 'Sem comissão nos cálculos. O percentual fica guardado se religar.'}
+      ligado={paga}
+      desabilitado={desabilitado}
+      aoAlterar={(ligado) => aoAlterar({ pagaComissao: ligado, percentualComissao: percentual })}
+    />
     <div>
       <label htmlFor={`${idPrefixo}-percentual`} className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Comissão (%)</label>
       <input
@@ -706,18 +695,13 @@ export const Motoristas: React.FC = () => {
                   aoAlterar={(patch) => setEditingMot((prev: any) => ({ ...prev, ...patch }))}
                 />
               </div>
-              <div className="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 mt-2">
-                <div>
-                  <p className="text-sm font-semibold text-blue-800">Motorista pode finalizar frete pelo app</p>
-                  <p className="text-xs text-blue-600 mt-0.5">Permite que o motorista conclua fretes diretamente no app</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingMot({...editingMot, podeFinalizarViagem: !editingMot.podeFinalizarViagem})}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editingMot.podeFinalizarViagem ? 'bg-blue-600' : 'bg-gray-300'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${editingMot.podeFinalizarViagem ? 'translate-x-6' : 'translate-x-1'}`} />
-                </button>
+              <div className="mt-2">
+                <ChaveLigaDesliga
+                  titulo="Motorista pode finalizar frete pelo app"
+                  descricao="Permite que o motorista conclua fretes diretamente no app"
+                  ligado={!!editingMot.podeFinalizarViagem}
+                  aoAlterar={(ligado) => setEditingMot({ ...editingMot, podeFinalizarViagem: ligado })}
+                />
               </div>
               <p className="text-xs text-gray-400 mt-2">* Administradores agora podem editar todas as informações, exceto o CPF.</p>
             </div>

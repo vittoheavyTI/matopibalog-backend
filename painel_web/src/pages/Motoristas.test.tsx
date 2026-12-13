@@ -56,15 +56,21 @@ describe('Motoristas — busca e comissão', () => {
     await waitFor(() => expect(screen.getByText('Maria Souza')).toBeInTheDocument());
   });
 
-  test('cadastro tem seletor Paga comissão Sim/Não e percentual', async () => {
+  test('cadastro tem chave Paga comissão no padrão switch e percentual', async () => {
     render(<MemoryRouter><Motoristas /></MemoryRouter>);
     expect(await screen.findByText('João da Silva')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Adicionar Motorista/ }));
-    expect(screen.getByText('Paga comissão?')).toBeInTheDocument();
+    const chave = screen.getByRole('switch', { name: 'Paga comissão?' });
+    expect(chave.getAttribute('aria-checked')).toBe('true');
     const campo = screen.getByLabelText('Comissão (%)') as HTMLInputElement;
     expect(campo.disabled).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Não' }));
+    fireEvent.click(chave);
+    expect(chave.getAttribute('aria-checked')).toBe('false');
     expect(campo.disabled).toBe(true);
     expect(campo.value).toBe('12'); // percentual preservado ao desligar
+    fireEvent.click(chave);
+    expect(chave.getAttribute('aria-checked')).toBe('true');
+    expect(campo.disabled).toBe(false);
+    expect(campo.value).toBe('12');
   });
 });
