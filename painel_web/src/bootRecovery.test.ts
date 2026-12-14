@@ -31,7 +31,7 @@ describe('boot recovery — splash estático nunca infinito', () => {
   });
 
   it('recargas pós-deploy furam o cache, nunca reload simples', () => {
-    expect(ler('utils', 'versionCheck.ts')).toContain('recarregarComCacheBust(remoteSha');
+    expect(ler('utils', 'versionCheck.ts')).toContain('recarregarComCacheBust(`');
     expect(ler('utils', 'lazyComRecarga.ts')).toContain('recarregarComCacheBust(`chunk-');
     expect(ler('utils', 'lazyComRecarga.ts')).not.toContain('window.location.reload()');
   });

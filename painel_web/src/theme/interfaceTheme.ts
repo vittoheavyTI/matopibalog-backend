@@ -171,7 +171,10 @@ export function completarTema(base: BaseTema): TemaInterface {
 // previa-matopiba-sem-cara-de-ia): sidebar verde-sálvia médio, fundo areia
 // claro um tom abaixo dos cartões branco quente, relevo tátil ligado e
 // Glass desligado por padrão (continua opcional na Edição da Interface).
-// É só o PADRÃO: tema salvo/personalizado do operador não é sobrescrito.
+// Tema salvo ANTES desta direção (v<=4) é migrado uma única vez para ela
+// (incidente 2026-12-14: navegador normal preso na versão antiga e anônima
+// na nova — era o tema salvo mascarando o padrão). Preferências de
+// comportamento são preservadas e o tema antigo fica em backup local.
 export const TEMA_PADRAO: TemaInterface = {
   ...completarTema({
     nome: 'Sálvia e areia',
@@ -338,10 +341,59 @@ export function normalizarTemas(bruto: unknown): TemasPorDispositivo | null {
   return temas;
 }
 
+export const VERSAO_TEMA_ATUAL = 5;
+export const CHAVE_TEMA_BACKUP_PRE_SALVIA = `${CHAVE_TEMA}_backup_pre_salvia`;
+
+// Preferências que não são cor: sobrevivem à migração para a direção B.
+const CAMPOS_COMPORTAMENTO = [
+  'sidebarLargura', 'sidebarSubmenus', 'sidebarSubmenuModo',
+  'sidebarFonte', 'sidebarFonteTamanho', 'sidebarHoverSalto',
+] as const;
+
+/** Migra tema salvo pré-direção-B: cores/raios/Glass viram o padrão novo,
+ *  comportamento do operador é preservado. Pura, para teste. */
+export function migrarTemasPreSalvia(temas: TemasPorDispositivo): TemasPorDispositivo {
+  const desktop: TemaInterface = { ...TEMA_PADRAO };
+  for (const campo of CAMPOS_COMPORTAMENTO) {
+    (desktop as unknown as Record<string, unknown>)[campo] = temas.desktop[campo];
+  }
+  const migrados: TemasPorDispositivo = { desktop };
+  for (const aparelho of ['tablet', 'celular'] as const) {
+    const dif = temas[aparelho];
+    if (!dif) continue;
+    const comportamento: Partial<TemaInterface> = {};
+    for (const campo of CAMPOS_COMPORTAMENTO) {
+      if (dif[campo] !== undefined) {
+        (comportamento as Record<string, unknown>)[campo] = dif[campo];
+      }
+    }
+    if (Object.keys(comportamento).length > 0) migrados[aparelho] = comportamento;
+  }
+  return migrados;
+}
+
 export function carregarTemas(): TemasPorDispositivo {
   try {
     const salvo = localStorage.getItem(CHAVE_TEMA);
-    if (salvo) return normalizarTemas(JSON.parse(salvo)) ?? { desktop: TEMA_PADRAO };
+    if (!salvo) return { desktop: TEMA_PADRAO };
+    const bruto: unknown = JSON.parse(salvo);
+    const temas = normalizarTemas(bruto);
+    if (!temas) return { desktop: TEMA_PADRAO };
+    const versao = bruto && typeof bruto === 'object'
+      ? Number((bruto as Record<string, unknown>).matopibaLogTema) || 0
+      : 0;
+    if (versao >= VERSAO_TEMA_ATUAL) return temas;
+    // Migração única pré-Sálvia: backup do tema antigo (reversível) e
+    // grava já na versão nova para nunca repetir nem prender o usuário
+    // na aparência antiga atrás de Ctrl+Shift+R / ?__v=.
+    try {
+      if (!localStorage.getItem(CHAVE_TEMA_BACKUP_PRE_SALVIA)) {
+        localStorage.setItem(CHAVE_TEMA_BACKUP_PRE_SALVIA, salvo);
+      }
+    } catch { /* backup é best-effort; a migração segue */ }
+    const migrados = migrarTemasPreSalvia(temas);
+    salvarTemas(migrados);
+    return migrados;
   } catch { /* armazenamento indisponível: padrão */ }
   return { desktop: TEMA_PADRAO };
 }
@@ -358,7 +410,7 @@ export function carregarTema(dispositivo: Dispositivo = detectarDispositivo()): 
 
 export function salvarTemas(temas: TemasPorDispositivo) {
   try {
-    localStorage.setItem(CHAVE_TEMA, JSON.stringify({ matopibaLogTema: 4, ...temas }));
+    localStorage.setItem(CHAVE_TEMA, JSON.stringify({ matopibaLogTema: VERSAO_TEMA_ATUAL, ...temas }));
   } catch { /* segue aplicado na sessão */ }
 }
 
@@ -667,7 +719,7 @@ export function exportarTema(tema: TemaInterface): string {
 
 /** Exporta os três aparelhos juntos (v4). */
 export function exportarTemas(temas: TemasPorDispositivo): string {
-  return JSON.stringify({ matopibaLogTema: 4, ...temas }, null, 2);
+  return JSON.stringify({ matopibaLogTema: VERSAO_TEMA_ATUAL, ...temas }, null, 2);
 }
 
 export function importarTema(texto: string): TemaInterface | null {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { destinoRecargaCacheBust, shouldReloadForVersion } from './versionCheck';
+import { destinoRecargaCacheBust, lerTravaVersao, shouldReloadForVersion } from './versionCheck';
 
 describe('shouldReloadForVersion', () => {
   it('recarrega quando o SHA remoto difere do build', () => {
@@ -10,8 +10,19 @@ describe('shouldReloadForVersion', () => {
     expect(shouldReloadForVersion('aaa', 'aaa', null)).toBe(false);
   });
 
-  it('não entra em loop: já tentou recarregar para esse SHA', () => {
-    expect(shouldReloadForVersion('aaa', 'bbb', 'bbb')).toBe(false);
+  it('não entra em loop, mas a trava não é permanente (incidente 2026-12-14)', () => {
+    const agora = 1_000_000;
+    // Tentativa recente: espera.
+    expect(shouldReloadForVersion('aaa', 'bbb', { sha: 'bbb', tentativas: 1, ultima: agora - 1_000 }, agora)).toBe(false);
+    // Passada a espera, tenta de novo (recarga caiu em HTML antigo).
+    expect(shouldReloadForVersion('aaa', 'bbb', { sha: 'bbb', tentativas: 1, ultima: agora - 31_000 }, agora)).toBe(true);
+    // Teto de tentativas: para, sem loop infinito.
+    expect(shouldReloadForVersion('aaa', 'bbb', { sha: 'bbb', tentativas: 3, ultima: 0 }, agora)).toBe(false);
+    // Trava legada (só o SHA, formato antigo) não prende a aba para sempre.
+    expect(shouldReloadForVersion('aaa', 'bbb', 'bbb', agora)).toBe(true);
+    expect(lerTravaVersao('bbb')).toEqual({ sha: 'bbb', tentativas: 1, ultima: 0 });
+    // SHA novo ignora trava de SHA anterior.
+    expect(shouldReloadForVersion('aaa', 'ccc', { sha: 'bbb', tentativas: 3, ultima: agora }, agora)).toBe(true);
   });
 
   it('ignora build de desenvolvimento e SHA ausente/inválido', () => {

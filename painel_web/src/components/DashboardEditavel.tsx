@@ -93,6 +93,15 @@ export const MODELOS: {
 
 const CORES_SERIE = ['#185428', '#0e7490', '#b45309', '#b42318', '#6d28d9', '#be185d', '#334155', '#65a30d'];
 
+/** Corrige erro de digitação conhecido em título salvo no layout da
+ *  conta (ex.: "EMPRESAS COM FRTES ATIVOS" visto em produção 2026-12-14):
+ *  o título não está no código, veio do layout pessoal/empresa salvo. */
+export const corrigirTituloWidget = (titulo: string): string =>
+  titulo.replace(/\bfrtes\b/gi, (m) => (m === m.toUpperCase() ? 'FRETES' : 'fretes'));
+
+export const normalizarTitulosWidgets = (widgets: WidgetDash[]): WidgetDash[] =>
+  widgets.map((w) => ({ ...w, titulo: corrigirTituloWidget(w.titulo || '') }));
+
 export const layoutPadrao = (): WidgetDash[] => [
   { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Pendências abertas', cor: CORES_SERIE[0], x: 0, y: 0, w: 3, h: 2 },
   { id: 'padrao-2', tipo: 'contador', metrica: 'sla-vencido', titulo: 'SLA vencido', cor: CORES_SERIE[3], x: 3, y: 0, w: 3, h: 2 },
@@ -583,7 +592,7 @@ export const DashboardEditavel: React.FC<Props> = ({
       const salvo = localStorage.getItem(chave);
       if (salvo) {
         const parsed = JSON.parse(salvo);
-        if (Array.isArray(parsed) && parsed.length) return parsed;
+        if (Array.isArray(parsed) && parsed.length) return normalizarTitulosWidgets(parsed);
       }
     } catch { /* usa padrão */ }
     return layoutPadrao();
@@ -669,20 +678,21 @@ export const DashboardEditavel: React.FC<Props> = ({
     api.get('/dashboard/layout').then(({ data }) => {
       if (!ativo || !data?.available) return;
       backendDisponivel.current = true;
-      const pessoal = Array.isArray(data.pessoal?.widgets) ? data.pessoal.widgets : null;
-      const empresa = Array.isArray(data.empresa?.widgets) ? data.empresa.widgets : null;
+      const pessoal = Array.isArray(data.pessoal?.widgets) ? normalizarTitulosWidgets(data.pessoal.widgets) : null;
+      const empresa = Array.isArray(data.empresa?.widgets) ? normalizarTitulosWidgets(data.empresa.widgets) : null;
       setLayoutsSalvos({ pessoal, empresa });
       if (Array.isArray(data.efetivo) && data.efetivo.length) {
-        setWidgets(data.efetivo);
+        const efetivo = normalizarTitulosWidgets(data.efetivo);
+        setWidgets(efetivo);
         setFonte(data.fonte === 'empresa' ? 'empresa' : 'pessoal');
-        try { localStorage.setItem(chave, JSON.stringify(data.efetivo)); } catch { /* cache opcional */ }
+        try { localStorage.setItem(chave, JSON.stringify(efetivo)); } catch { /* cache opcional */ }
         return;
       }
       let local: WidgetDash[] | null = null;
       try {
         const bruto = localStorage.getItem(chave);
         const parsed = bruto ? JSON.parse(bruto) : null;
-        if (Array.isArray(parsed) && parsed.length) local = parsed;
+        if (Array.isArray(parsed) && parsed.length) local = normalizarTitulosWidgets(parsed);
       } catch { /* sem local */ }
       if (local) {
         setFonte('local');

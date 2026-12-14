@@ -9,6 +9,9 @@
     var bruto = localStorage.getItem('matopibalog_tema_interface');
     if (!bruto) return;
     var salvo = JSON.parse(bruto);
+    // Tema pré-direção-B (v<=4) será migrado pelo bundle: não pintar o
+    // splash com a aparência antiga (incidente 2026-12-14).
+    if (!salvo || !(Number(salvo.matopibaLogTema) >= 5)) return;
     var tema = salvo;
     if (salvo && salvo.desktop) {
       var largura = window.innerWidth || 1280;

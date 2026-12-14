@@ -4,7 +4,7 @@ import {
   exportarTema, hexParaHsl, hexParaRgb, hslParaHex, importarTema, misturarCores,
   misturarCoresHsl, normalizarTema, razaoContraste, rgbParaHex, salvarTema,
   apagarTemaSalvo, carregarTemas, detectarDispositivo, exportarTemas, importarTemas,
-  temaEfetivo, CHAVE_TEMA,
+  temaEfetivo, CHAVE_TEMA, CHAVE_TEMA_BACKUP_PRE_SALVIA,
 } from './interfaceTheme';
 
 describe('tema personalizável da interface', () => {
@@ -99,8 +99,8 @@ describe('tema personalizável da interface', () => {
     expect(carregarTemas().celular).toBeUndefined();
   });
 
-  it('restaurar é por aparelho e tema antigo vira base do Computador', () => {
-    localStorage.setItem(CHAVE_TEMA, JSON.stringify(TEMAS_PRONTOS[2])); // v3 único
+  it('restaurar é por aparelho e tema da versão atual vira base do Computador', () => {
+    localStorage.setItem(CHAVE_TEMA, JSON.stringify({ matopibaLogTema: 5, desktop: TEMAS_PRONTOS[2] }));
     expect(carregarTema('desktop').nome).toBe(TEMAS_PRONTOS[2].nome);
     expect(carregarTema('celular').nome).toBe(TEMAS_PRONTOS[2].nome);
     salvarTema({ ...TEMAS_PRONTOS[2], botao: '#ff0000' }, 'tablet');
@@ -116,6 +116,34 @@ describe('tema personalizável da interface', () => {
     const temas = importarTemas(exportarTemas(carregarTemas()));
     expect(temas && temaEfetivo(temas, 'celular').botao).toBe('#ff0000');
     expect(importarTemas(exportarTema(TEMAS_PRONTOS[1]))?.desktop.nome).toBe(TEMAS_PRONTOS[1].nome);
+  });
+
+  it('tema salvo pré-Sálvia (v4) migra uma vez para a direção B com backup', () => {
+    // Shell antigo simulado: navegador normal com tema salvo antigo,
+    // Glass ligado e largura própria (incidente 2026-12-14).
+    const antigo = {
+      matopibaLogTema: 4,
+      desktop: { ...TEMAS_PRONTOS[2], sidebarVidro: true, sidebarLargura: 260, sidebarSubmenus: 'expansivel' },
+      celular: { fundo: '#101010', sidebarLargura: 210 },
+    };
+    localStorage.setItem(CHAVE_TEMA, JSON.stringify(antigo));
+    const temas = carregarTemas();
+    expect(temas.desktop.nome).toBe(TEMA_PADRAO.nome);
+    expect(temas.desktop.sidebarFundo).toBe('#4e6253');
+    expect(temas.desktop.fundo).toBe('#e9e1cf');
+    expect(temas.desktop.sidebarVidro).toBe(false);
+    // Comportamento preservado; cor de aparelho menor não mascara mais.
+    expect(temas.desktop.sidebarLargura).toBe(260);
+    expect(temas.desktop.sidebarSubmenus).toBe('expansivel');
+    expect(temas.celular).toEqual({ sidebarLargura: 210 });
+    // Backup reversível e migração gravada na versão nova (não repete).
+    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA_BACKUP_PRE_SALVIA)!).desktop.nome)
+      .toBe(TEMAS_PRONTOS[2].nome);
+    expect(JSON.parse(localStorage.getItem(CHAVE_TEMA)!).matopibaLogTema).toBe(5);
+    expect(carregarTemas().desktop.sidebarFundo).toBe('#4e6253');
+    // Personalização posterior à migração é respeitada.
+    salvarTema({ ...TEMA_PADRAO, fundo: '#101010' }, 'desktop');
+    expect(carregarTema('desktop').fundo).toBe('#101010');
   });
 
   it('sidebar: submenus, alto-relevo, salto, raio, fonte e Glass normalizam e aplicam', () => {
