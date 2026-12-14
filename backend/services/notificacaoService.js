@@ -1,6 +1,7 @@
 const supabase = require('../config/supabase');
 const pushService = require('./pushService');
 const { loadEffectivePermissions } = require('./permissions/permissionResolver');
+const { categoriaNotificacao, ehPlataforma } = require('./notificacaoEscopo');
 
 // Frente B item 2 — destinatário de notificação de empresa é quem tem a
 // PERMISSÃO EFETIVA do evento (quem precisa saber/agir), não a classe legada
@@ -99,7 +100,7 @@ async function criarNotificacao({
         mensagem,
         referencia_tipo: entidade_tipo,
         referencia_id: entidade_id,
-        metadata: metadataSegura(metadata),
+        metadata: { ...metadataSegura(metadata), categoria: categoriaNotificacao({ tipo, empresa_id, metadata }) },
         dedupe_key: chaveDedupe,
       })
       .select('id, usuario_id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at, read_at')
@@ -160,6 +161,14 @@ async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, perm
     if (error) throw error;
 
     let destinatarios = usuarios || [];
+    // Escopo (2026-12-14): operacional de cliente não entra na caixa/push do
+    // super-admin, mesmo se ele for admin da empresa — ele vê o resumo
+    // agrupado no feed da empresa e só recebe direto o que é plataforma,
+    // escalonado ou SLA estourando (categoriaNotificacao). Nada some: a
+    // empresa continua recebendo normalmente.
+    if (!ehPlataforma({ tipo: dados?.tipo, empresa_id, metadata: dados?.metadata })) {
+      destinatarios = destinatarios.filter((usuario) => usuario.is_super_admin !== true);
+    }
     if (permissaoEvento) {
       const avaliados = await Promise.all(destinatarios.map(async (usuario) => {
         if (usuario.is_super_admin === true) return usuario;
@@ -405,4 +414,5 @@ module.exports = {
   notificarEventoOperacional,
   PERMISSAO_POR_TIPO_NOTIFICACAO,
   permissaoDoEvento,
+  categoriaNotificacao,
 };

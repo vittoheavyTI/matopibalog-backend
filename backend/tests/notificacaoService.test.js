@@ -197,3 +197,24 @@ test('Frente B: tipo sem permissão conhecida não faz fan-out (fail-closed)', a
   assert.equal(service.permissaoDoEvento('frota_ativo_criado'), 'fleet.view');
   assert.equal(service.permissaoDoEvento('estrutura_operacional'), 'estrutura_operacional.gerenciar');
 });
+
+test('escopo: super-admin fora do fan-out operacional, dentro do de plataforma', async () => {
+  const a = carregarService([
+    { id: 'admin-1' },
+    { id: 'super-1', is_super_admin: true },
+  ]);
+  // O mock de usuarios devolve a lista como está; is_super_admin vem da linha.
+  await a.service.criarParaEmpresa('empresa-1', dadosBase, { permissao: 'freight.view' });
+  assert.deepEqual(a.inserts.map((i) => i.usuario_id), ['admin-1']);
+  assert.equal(a.inserts[0].metadata.categoria, 'operacional');
+
+  const b = carregarService([
+    { id: 'admin-1' },
+    { id: 'super-1', is_super_admin: true },
+  ]);
+  await b.service.criarParaEmpresa('empresa-1',
+    { tipo: 'frete_criado', titulo: 'Escalado', mensagem: 'msg', dedupe_key: 'k-esc', metadata: { escalado: true } },
+    { permissao: 'freight.view' });
+  assert.deepEqual(b.inserts.map((i) => i.usuario_id).sort(), ['admin-1', 'super-1']);
+  assert.ok(b.inserts.every((i) => i.metadata.categoria === 'plataforma'));
+});
