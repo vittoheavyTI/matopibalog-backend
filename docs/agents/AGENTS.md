@@ -340,3 +340,17 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
   ativo; texto da Mesa promete aprovação), fechar bypass de cancelamento
   via DELETE/PATCH para comercial/operador, e priorizar/assumir/comentar
   frete (exige estado novo). Não improvisar sem decisão.
+
+## 19. Direção visual B — sálvia e areia (2026-12-14)
+
+- Padrão visual vigente do painel: sidebar verde-sálvia médio `#4e6253`,
+  fundo areia `#e9e1cf`, cartões branco quente `#fffcf4`, relevo tátil
+  ligado, Glass desligado (opcional), raio 8/6px, filete mostarda só no
+  item ativo/card âncora. Detalhe e tokens em
+  `docs/DESIGN_TOKENS_PLATAFORMA.md` (seção Direção B).
+- Fonte única: `TEMA_PADRAO` em `painel_web/src/theme/interfaceTheme.ts` e
+  `@theme`/utilitárias de `painel_web/src/index.css`. Não espalhar cor nova
+  em página; usar tokens/componentes compartilhados (`ResumoCard`,
+  sidebar, cabeçalho, botões, campos, tabelas).
+- Edição da Interface continua mandando: tema salvo do operador não é
+  sobrescrito pelo padrão; alto-relevo e Glass são interruptores dela.

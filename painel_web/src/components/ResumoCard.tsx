@@ -3,9 +3,10 @@ import { ArrowUpRight, TrendingUp } from 'lucide-react';
 
 /**
  * Card de métrica único do sistema — design validado no Financeiro
- * (PR #545/#546) replicado para todas as telas: card âncora em vidro forte claro (direção clara aprovada,
- * sem bloco escuro sólido), cards de vidro arredondados com chip de ícone,
- * número grande tabular, barra de progresso opcional e ação que resolve.
+ * (PR #545/#546) replicado para todas as telas, na direção B aprovada
+ * (2026-12-14): cartão branco quente com relevo tátil sobre fundo areia,
+ * âncora maior com filete mostarda (hierarquia desigual, sem cards iguais
+ * de template), número tabular, progresso sólido e ação que resolve.
  * Contador nunca é só demonstrativo: clicar filtra, seleciona ou leva ao
  * item. `ativo` = filtro vigente (aria-pressed + anel).
  */
@@ -30,14 +31,13 @@ export const ResumoCard: React.FC<{
     return (
       <button type="button" data-testid={dataTestId} onClick={onClick} aria-pressed={ativo === undefined ? undefined : ativo}
         aria-label={`${label}: ${valor}. ${acao}`}
-        className={`group relative overflow-hidden vidro-forte-matopiba rounded-3xl p-5 text-left text-gray-900 transition hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${ativo ? 'ring-2 ring-green-600 ring-offset-1' : ''}`}>
-        <span className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-green-200/50 blur-2xl" />
+        className={`group relative overflow-hidden vidro-forte-matopiba resumo-ancora-matopiba p-5 text-left text-gray-900 transition-shadow ${ativo ? 'ring-2 ring-green-700 ring-offset-1' : ''}`}>
         <span className="flex items-start justify-between">
-          {Icon && <span className="grid h-10 w-10 place-items-center rounded-2xl bg-green-50 text-green-700 ring-1 ring-green-100"><Icon size={19} /></span>}
+          {Icon && <span className="grid h-10 w-10 place-items-center rounded-lg bg-green-50 text-green-700 ring-1 ring-green-100"><Icon size={19} /></span>}
           {badge && <span className="inline-flex items-center gap-1 rounded-full bg-green-50 text-green-700 ring-1 ring-green-100 px-2 py-1 text-[11px] font-bold"><TrendingUp size={12} />{badge}</span>}
         </span>
         <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</span>
-        <span className="mt-1 block font-serif text-[32px] font-bold leading-none tabular-nums text-green-800">{valor}</span>
+        <span className="mt-1 block text-[34px] font-bold leading-none tracking-tight tabular-nums text-green-800">{valor}</span>
         {sub && <span className="mt-2 block text-xs text-gray-500">{sub}</span>}
         {barras && (
           <span className="mt-4 flex h-9 items-end gap-1" aria-hidden="true">
@@ -54,19 +54,19 @@ export const ResumoCard: React.FC<{
   return (
     <button type="button" data-testid={dataTestId} onClick={onClick} aria-pressed={ativo === undefined ? undefined : ativo}
       aria-label={`${label}: ${valor}. ${acao}`}
-      className={`group vidro-matopiba rounded-3xl p-5 text-left transition hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgba(16,59,52,0.12)] focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${ativo ? 'ring-1 ring-green-600' : ''}`}>
+      className={`group vidro-matopiba p-4 text-left transition-shadow hover:shadow-[0_4px_14px_rgba(46,40,24,0.16)] ${ativo ? 'ring-2 ring-green-700' : ''}`}>
       <span className="flex items-start justify-between">
         {Icon
-          ? <span className={`grid h-10 w-10 place-items-center rounded-2xl ${alerta ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-700'}`}><Icon size={19} /></span>
+          ? <span className={`grid h-9 w-9 place-items-center rounded-lg ${alerta ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-700'}`}><Icon size={18} /></span>
           : <span />}
-        <ArrowUpRight size={16} className="text-gray-300 transition group-hover:text-green-700" />
+        <ArrowUpRight size={16} className="text-gray-400 transition group-hover:text-green-700" />
       </span>
-      <span className="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</span>
-      <span className={`mt-1 block font-serif text-[32px] font-bold leading-none tabular-nums ${cor || 'text-gray-900'}`}>{valor}</span>
+      <span className="mt-3 block text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</span>
+      <span className={`mt-1 block text-[28px] font-bold leading-none tracking-tight tabular-nums ${cor || 'text-gray-900'}`}>{valor}</span>
       {sub && <span className="mt-2 block text-xs text-gray-500">{sub}</span>}
       {pct !== undefined && (
         <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-gray-100">
-          <span className={`block h-full rounded-full ${alerta ? 'bg-gradient-to-r from-red-500 to-orange-400' : 'bg-gradient-to-r from-green-700 to-lime-500'}`} style={{ width: `${Math.min(100, Math.max(pct ? 4 : 0, pct))}%` }} />
+          <span className={`block h-full rounded-full ${alerta ? 'bg-red-600' : 'bg-green-600'}`} style={{ width: `${Math.min(100, Math.max(pct ? 4 : 0, pct))}%` }} />
         </span>
       )}
       <span className="mt-3 block text-xs font-bold text-green-700">{acao} →</span>

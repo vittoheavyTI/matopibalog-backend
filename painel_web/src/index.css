@@ -17,120 +17,154 @@
   --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue",
     Arial, sans-serif;
 
-  /* Neutros quentes — fundo claro quente, texto quase-preto esverdeado. */
-  --color-gray-50: #f6f4ef;
-  --color-gray-100: #ede9df;
-  --color-gray-200: #ddd6c6;
-  --color-gray-300: #c4bba6;
-  --color-gray-400: #9a9078;
-  --color-gray-500: #716855;
-  --color-gray-600: #57503f;
-  --color-gray-700: #403b2e;
-  --color-gray-800: #2b2820;
-  --color-gray-900: #1c1a14;
+  /* Direção B (aprovada 2026-12-14): fundo areia, cartões branco quente,
+     texto grafite esverdeado. aplicarTema() sobrescreve pelo tema salvo. */
+  --color-white: #fffcf4;
+  --color-gray-50: #e9e1cf;
+  --color-gray-100: #ddd2ba;
+  --color-gray-200: #d0c2a2;
+  --color-gray-300: #ac9a72;
+  --color-gray-400: #8a7c5c;
+  --color-gray-500: #5c665a;
+  --color-gray-600: #47524a;
+  --color-gray-700: #39423b;
+  --color-gray-800: #2c332d;
+  --color-gray-900: #232a24;
 
   /* Verde da marca — ação primária e estado ativo. */
-  --color-green-50: #eef6ee;
-  --color-green-100: #d9ecd9;
-  --color-green-200: #b3d9b5;
-  --color-green-300: #84bf88;
-  --color-green-400: #4f9d57;
-  --color-green-500: #2e7d3a;
-  --color-green-600: #1f6630;
-  --color-green-700: #185428;
-  --color-green-800: #12431f;
-  --color-green-900: #0d3317;
+  --color-green-50: #e2f0e4;
+  --color-green-100: #cfe6d2;
+  --color-green-200: #a9d3ae;
+  --color-green-300: #6fb877;
+  --color-green-400: #35b558;
+  --color-green-500: #1e7a44;
+  --color-green-600: #17663a;
+  --color-green-700: #175c3a;
+  --color-green-800: #124a2f;
+  --color-green-900: #0d3822;
 
   /* Verde-petróleo — superfícies escuras (sidebar) e destaques contidos. */
-  --color-emerald-50: #edf4f1;
-  --color-emerald-100: #d5e6df;
-  --color-emerald-200: #aecfc2;
-  --color-emerald-300: #7dafa0;
-  --color-emerald-400: #4d8a79;
-  --color-emerald-500: #2f6f5e;
-  --color-emerald-600: #1f5a4b;
-  --color-emerald-700: #17473c;
-  --color-emerald-800: #103b34;
-  --color-emerald-900: #0a2e29;
+  --color-emerald-50: #e6efe9;
+  --color-emerald-100: #d8e6d5;
+  --color-emerald-200: #b3c8ba;
+  --color-emerald-300: #8aa894;
+  --color-emerald-400: #6d8570;
+  --color-emerald-500: #4e6253;
+  --color-emerald-600: #3d5043;
+  --color-emerald-700: #2c4438;
+  --color-emerald-800: #17453a;
+  --color-emerald-900: #0f2f28;
+
+  /* Âmbar/mostarda: atenção e filete de destaque, nunca enfeite. */
+  --color-amber-50: #f7ecd2;
+  --color-amber-100: #f3dfae;
+  --color-amber-300: #ffd97a;
+  --color-amber-400: #e0a92e;
+  --color-amber-500: #c98f14;
+  --color-amber-600: #a87408;
+  --color-amber-700: #8a5705;
+  --color-amber-800: #6d4a05;
+
+  /* Vermelho de erro/vencido sobre fundo suave. */
+  --color-red-50: #f9e3e0;
+  --color-red-100: #f3cdc8;
+  --color-red-600: #b3261e;
+  --color-red-700: #8f1d17;
 
   /* "Blue" vira petróleo dessaturado: link/informação sem arco-íris. */
-  --color-blue-50: #eef3f2;
-  --color-blue-100: #d8e4e1;
-  --color-blue-200: #b0c9c4;
-  --color-blue-300: #82a8a1;
-  --color-blue-400: #56847c;
-  --color-blue-500: #3a6a62;
-  --color-blue-600: #2a554e;
-  --color-blue-700: #21443f;
-  --color-blue-800: #18332f;
-  --color-blue-900: #102622;
+  --color-blue-50: #e0ecf3;
+  --color-blue-100: #c4dcea;
+  --color-blue-200: #9dc2d8;
+  --color-blue-300: #6ea3c2;
+  --color-blue-400: #4483a8;
+  --color-blue-500: #2b6d94;
+  --color-blue-600: #1d5f8a;
+  --color-blue-700: #184e71;
+  --color-blue-800: #143e59;
+  --color-blue-900: #0f3045;
 
   /* Raio e sombra únicos: card, botão, campo e modal falam a mesma língua. */
   --font-serif: Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  /* Direção clara aprovada (2ª prévia): vidro leve, respiro, verde só acento. */
-  --vidro: rgb(255 255 255 / 0.58);
-  --vidro-forte: rgb(255 255 255 / 0.86);
-  --vidro-borda: rgb(255 255 255 / 0.75);
-  --linha-verde: rgb(24 84 40 / 0.11);
-  --tinta: #1c2b22;
+  /* Direção B: superfícies sólidas por padrão; Glass só se o operador
+     ligar na Edição da Interface (aplicarTema troca estes valores). */
+  --vidro: #fffcf4;
+  --vidro-forte: #fffcf4;
+  --vidro-borda: #d0c2a2;
+  --linha-verde: rgb(23 92 58 / 0.14);
+  --tinta: #232a24;
+  --tema-filete: #e0a92e;
+  --tema-foco: #9a6206;
+  --tema-foco-sidebar: #ffd97a;
+  --tema-superficie-2: #ddd2ba;
+  --tema-hover-linha: #f5efdd;
+  /* Relevo tátil contido (padrão ligado; interruptor Alto-relevo). */
+  --relevo-borda-topo: rgb(255 255 255 / 0.95);
+  --relevo-borda-base: #a8946d;
+  --sombra-painel: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 2px 6px rgb(46 40 24 / 0.15), 0 1px 2px rgb(46 40 24 / 0.1);
+  --sombra-botao: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 2px 5px rgb(20 60 45 / 0.35);
+  --sombra-rebaixado: inset 0 2px 4px rgb(46 40 24 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.75);
+  --sombra-pressionado: inset 0 2px 5px rgb(0 0 0 / 0.3), inset 0 -1px 0 rgb(255 255 255 / 0.18);
+  --sombra-sidebar: inset -1px 0 0 rgb(0 0 0 / 0.18), 3px 0 10px rgb(46 40 24 / 0.16);
 
   /* Tema personalizável (Edição da Interface): valores padrão da direção
      clara; aplicarTema() sobrescreve em tempo de execução por navegador. */
-  --tema-fundo: #f6f4ef;
-  --tema-menu: #eef5ee;
-  --tema-card: #ffffff;
-  --tema-texto: #1c2b22;
-  --tema-texto-suave: #57503f;
-  --tema-acento: #1f6630;
-  --tema-botao: #185428;
-  --tema-borda: #ddd6c6;
-  --tema-texto-titulo: #1c2b22;
+  --tema-fundo: #e9e1cf;
+  --tema-menu: #fffcf4;
+  --tema-card: #fffcf4;
+  --tema-texto: #232a24;
+  --tema-texto-suave: #47524a;
+  --tema-acento: #17663a;
+  --tema-botao: #175c3a;
+  --tema-borda: #d0c2a2;
+  --tema-texto-titulo: #232a24;
   --tema-botao-texto: #ffffff;
   /* Sidebar: tokens próprios (seção separada na Edição da Interface).
      Fundo é cor UNIFORME em toda a altura; transparência vira opacidade
      única aplicada por aplicarTema() — sem gradiente cima→baixo. */
-  --tema-sidebar-fundo: rgb(238 245 238 / 0.78);
-  --tema-sidebar-fundo-solido: #eef5ee;
-  --tema-sidebar-transparencia: 22;
-  --tema-sidebar-texto: #1c2b22;
-  --tema-sidebar-texto-suave: #57503f;
-  --tema-sidebar-ativo: #d9ecd9;
-  --tema-sidebar-ativo-texto: #1f6630;
-  --tema-sidebar-hover: #f4f8f4;
-  --tema-sidebar-hover-texto: #1c2b22;
-  --tema-sidebar-borda: #ddd6c6;
+  --tema-sidebar-fundo: #4e6253;
+  --tema-sidebar-fundo-solido: #4e6253;
+  --tema-sidebar-transparencia: 0;
+  --tema-sidebar-texto: #eef3ec;
+  --tema-sidebar-texto-suave: #e2ecdf;
+  --tema-sidebar-ativo: #17453a;
+  --tema-sidebar-ativo-texto: #ffffff;
+  --tema-sidebar-hover: #435647;
+  --tema-sidebar-hover-texto: #eef3ec;
+  --tema-sidebar-borda: #71806f;
   --tema-sidebar-largura: 232px;
-  --tema-card-borda: #ddd6c6;
+  --tema-sidebar-raio: 6px;
+  --tema-card-borda: #d0c2a2;
   --tema-card-borda-espessura: 1px;
-  --tema-card-raio: 22px;
-  --tema-campo-fundo: #ffffff;
-  --tema-campo-borda: #c4bba6;
-  --tema-campo-texto: #1c2b22;
-  --tema-campo-placeholder: #9a9078;
-  --tema-campo-foco: #1f6630;
+  --tema-card-raio: 8px;
+  --tema-campo-fundo: #f2ead8;
+  --tema-campo-borda: #ac9a72;
+  --tema-campo-texto: #232a24;
+  --tema-campo-placeholder: #5c665a;
+  --tema-campo-foco: #9a6206;
   --tema-campo-borda-espessura: 1px;
-  --tema-campo-raio: 12px;
+  --tema-campo-raio: 6px;
 
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
-  --radius-2xl: 1.375rem;
-  --shadow-sm: 0 2px 10px rgb(16 59 52 / 0.05);
-  --shadow: 0 4px 18px rgb(16 59 52 / 0.06);
-  --shadow-md: 0 10px 30px rgb(16 59 52 / 0.08);
-  --shadow-lg: 0 14px 36px rgb(16 59 52 / 0.07);
-  --shadow-xl: 0 22px 52px rgb(16 59 52 / 0.10);
+  /* Raio contido da direção B: 8px painéis, 6px controles, pill só status. */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.5rem;
+  --radius-3xl: 0.5rem;
+  /* Sombra curta direcionada e quente; difusa grande só em modal. */
+  --shadow-sm: 0 1px 2px rgb(46 40 24 / 0.12), 0 2px 6px rgb(46 40 24 / 0.1);
+  --shadow: 0 2px 8px rgb(46 40 24 / 0.14);
+  --shadow-md: 0 4px 14px rgb(46 40 24 / 0.16);
+  --shadow-lg: 0 8px 24px rgb(46 40 24 / 0.18);
+  --shadow-xl: 0 16px 40px rgb(46 40 24 / 0.22);
 }
 
 @layer base {
   body {
+    /* Fundo areia sólido da direção B: sem gradiente decorativo. */
     background-color: var(--tema-fundo, var(--color-gray-50));
-    /* Curvas de nível sutis: identidade agro sem bloco sólido nem ruído. */
-    background-image:
-      radial-gradient(ellipse 90% 55% at 85% -10%, color-mix(in srgb, var(--tema-acento, #1f6630) 14%, transparent), transparent 60%),
-      radial-gradient(ellipse 70% 50% at -10% 110%, color-mix(in srgb, var(--tema-acento, #1f6630) 10%, transparent), transparent 60%);
-    background-attachment: fixed;
+    font-variant-numeric: tabular-nums;
     color: var(--tinta);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -162,8 +196,22 @@
 
   /* Foco visível único (teclado) na cor da marca. */
   :focus-visible {
-    outline: 2px solid var(--color-green-600);
+    outline: 3px solid var(--tema-foco, #9a6206);
     outline-offset: 2px;
+  }
+  /* Sobre a sidebar sálvia o foco é amarelo claro (contraste AA). */
+  .sidebar-matopiba :focus-visible {
+    outline: 3px solid var(--tema-foco-sidebar, #ffd97a);
+    outline-offset: 2px;
+  }
+  /* Linha de tabela sob o cursor no tom areia claro da prévia B. */
+  tbody tr:hover {
+    background-color: var(--tema-hover-linha, #f5efdd);
+  }
+  /* Ação primária com relevo de botão físico (só onde há elevação real). */
+  button.bg-green-700,
+  button.bg-green-600 {
+    box-shadow: var(--sombra-botao);
   }
 
   /* Campo de formulário: borda e foco consistentes mesmo sem classe utilitária. */
@@ -175,8 +223,8 @@
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
   select:focus,
   textarea:focus {
-    border-color: var(--color-green-600);
-    box-shadow: 0 0 0 3px rgb(31 102 48 / 0.16);
+    border-color: var(--tema-campo-foco, #9a6206);
+    box-shadow: var(--sombra-rebaixado), 0 0 0 3px rgb(154 98 6 / 0.22);
     outline: none;
   }
 
@@ -210,21 +258,27 @@
 
 @layer utilities {
   /* Superfície de vidro da direção clara: translúcida, borda fina, sombra difusa. */
-  .vidro-matopiba {
+  .vidro-matopiba,
+  .vidro-forte-matopiba {
     background: var(--vidro);
     border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, var(--vidro-borda));
-    border-radius: var(--tema-card-raio, 22px);
-    box-shadow: var(--shadow-lg);
-    backdrop-filter: blur(14px) saturate(1.1);
-    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    border-top-color: var(--relevo-borda-topo, var(--tema-card-borda, #d0c2a2));
+    border-bottom-color: var(--relevo-borda-base, var(--tema-card-borda, #d0c2a2));
+    border-radius: var(--tema-card-raio, 8px);
+    box-shadow: var(--sombra-painel);
   }
   .vidro-forte-matopiba {
     background: var(--vidro-forte);
-    border: var(--tema-card-borda-espessura, 1px) solid var(--tema-card-borda, var(--vidro-borda));
-    border-radius: var(--tema-card-raio, 22px);
-    box-shadow: var(--shadow-lg);
-    backdrop-filter: blur(16px) saturate(1.12);
-    -webkit-backdrop-filter: blur(16px) saturate(1.12);
+  }
+  /* Card âncora: filete mostarda à esquerda marca a hierarquia desigual. */
+  .resumo-ancora-matopiba {
+    box-shadow: inset 3px 0 0 var(--tema-filete, #e0a92e), var(--sombra-painel);
+  }
+  /* Glass opcional: blur só quando o operador liga na Edição da Interface. */
+  [data-sidebar-vidro='1'] .vidro-matopiba,
+  [data-sidebar-vidro='1'] .vidro-forte-matopiba {
+    backdrop-filter: blur(14px) saturate(1.1);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
   }
 
   /* Spinner único: trilha completa + arco na cor do texto (currentColor). */
@@ -260,32 +314,33 @@
 @layer utilities {
   /* Itens da sidebar nos tokens próprios do tema. */
   .sidebar-link-matopiba {
-    color: var(--tema-sidebar-texto, #1c2b22);
+    color: var(--tema-sidebar-texto, #eef3ec);
   }
   .sidebar-link-matopiba:hover {
-    background-color: var(--tema-sidebar-hover, #f4f8f4);
-    color: var(--tema-sidebar-hover-texto, #1c2b22);
+    background-color: var(--tema-sidebar-hover, #435647);
+    color: var(--tema-sidebar-hover-texto, #eef3ec);
   }
   .sidebar-link-ativo-matopiba {
-    background-color: var(--tema-sidebar-ativo, #d9ecd9);
-    color: var(--tema-sidebar-ativo-texto, #1f6630);
+    background-color: var(--tema-sidebar-ativo, #17453a);
+    color: var(--tema-sidebar-ativo-texto, #ffffff);
+    /* Pressionado/encaixado, com filete mostarda de 3px à esquerda. */
+    box-shadow: inset 3px 0 0 var(--tema-filete, #e0a92e), var(--sombra-pressionado);
   }
   .sidebar-link-ativo-matopiba:hover {
-    background-color: var(--tema-sidebar-ativo, #d9ecd9);
-    color: var(--tema-sidebar-ativo-texto, #1f6630);
+    background-color: var(--tema-sidebar-ativo, #17453a);
+    color: var(--tema-sidebar-ativo-texto, #ffffff);
   }
   .sidebar-alfinete-matopiba {
-    color: var(--tema-sidebar-texto-suave, #57503f);
+    color: var(--tema-sidebar-texto-suave, #e2ecdf);
   }
   .sidebar-alfinete-matopiba:hover {
-    background-color: var(--tema-sidebar-hover, #f4f8f4);
-    color: var(--tema-sidebar-hover-texto, #1c2b22);
+    background-color: var(--tema-sidebar-hover, #435647);
+    color: var(--tema-sidebar-hover-texto, #eef3ec);
   }
   /* Alto-relevo opcional de menus e títulos da sidebar (Edição da Interface). */
-  [data-sidebar-alto-relevo='1'] .sidebar-link-matopiba,
+  [data-sidebar-alto-relevo='1'] .sidebar-link-matopiba:not(.sidebar-link-ativo-matopiba),
   [data-sidebar-alto-relevo='1'] .sidebar-titulo-matopiba {
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -1px 0 rgba(0,0,0,0.08), 0 3px 8px rgba(16,59,52,0.14);
-    border: 1px solid var(--tema-sidebar-borda, rgba(24,84,40,0.11));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.18);
   }
   /* Salto opcional para a frente ao passar o mouse (sem movimento reduzido). */
   @media (prefers-reduced-motion: no-preference) {
@@ -304,21 +359,23 @@
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]),
   select,
   textarea {
-    background-color: var(--tema-campo-fundo, #ffffff);
-    border: var(--tema-campo-borda-espessura, 1px) solid var(--tema-campo-borda, #c4bba6);
-    border-radius: var(--tema-campo-raio, 12px);
-    color: var(--tema-campo-texto, #1c2b22);
+    background-color: var(--tema-campo-fundo, #f2ead8);
+    border: var(--tema-campo-borda-espessura, 1px) solid var(--tema-campo-borda, #ac9a72);
+    border-radius: var(--tema-campo-raio, 6px);
+    color: var(--tema-campo-texto, #232a24);
+    /* Campo levemente rebaixado em relação ao cartão. */
+    box-shadow: var(--sombra-rebaixado);
   }
   input::placeholder,
   textarea::placeholder {
-    color: var(--tema-campo-placeholder, #9a9078);
+    color: var(--tema-campo-placeholder, #5c665a);
     opacity: 1;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):focus,
   select:focus,
   textarea:focus {
-    border-color: var(--tema-campo-foco, #1f6630);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tema-campo-foco, #1f6630) 22%, transparent);
+    border-color: var(--tema-campo-foco, #9a6206);
+    box-shadow: var(--sombra-rebaixado), 0 0 0 3px color-mix(in srgb, var(--tema-campo-foco, #9a6206) 25%, transparent);
     outline: none;
   }
 
@@ -363,9 +420,13 @@
      sidebar arredondada — com tonalidade escura parecia quebrado (Jordão). */
   .cabecalho-superior-matopiba {
     margin: 10px 10px 0 0;
-    border-radius: 24px;
-    border: 1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)));
-    box-shadow: 0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,0.35);
+    border-radius: var(--tema-card-raio, 8px);
+    border: 1px solid var(--tema-card-borda, #d0c2a2);
+    border-top-color: var(--relevo-borda-topo, #d0c2a2);
+    border-bottom-color: var(--relevo-borda-base, #d0c2a2);
+    box-shadow: var(--sombra-painel);
+  }
+  [data-sidebar-vidro='1'] .cabecalho-superior-matopiba {
     backdrop-filter: blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27));
     -webkit-backdrop-filter: blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27));
   }
