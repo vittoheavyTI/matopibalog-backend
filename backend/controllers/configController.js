@@ -52,6 +52,13 @@ const ADMIN_EXTRA_KEYS = ['cardOffsetX', 'cardOffsetY', 'printers', 'sidebarLogo
 // Config de SISTEMA — só super-admin (PainelConfigSistema)
 const SYSTEM_KEYS = ['nome_sistema', 'email_suporte', 'whatsapp_suporte', 'telefone_suporte', 'trial_dias', 'manutencao', 'registros_abertos'];
 
+// Cache em memória da config pública do login (aparência, sem segredo):
+// medido em produção ~1,1–1,4s e ~100KB por montagem da tela de login.
+// 60s de TTL + invalidação na escrita; Cache-Control acompanha para o
+// navegador/CDN reaproveitar. Erro/vazio nunca entra no cache.
+let cachePublico = { expira: 0, dados: null };
+function invalidarCachePublico() { cachePublico = { expira: 0, dados: null }; }
+
 // Monta objeto só com as chaves permitidas (whitelist — nunca blacklist)
 function pick(obj, keys) {
   const out = {};
@@ -158,6 +165,10 @@ exports.get = async (req, res) => {
 };
 
 exports.getPublic = async (req, res) => {
+  if (cachePublico.dados && cachePublico.expira > Date.now()) {
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json(cachePublico.dados);
+  }
   try {
     const { data, error } = await supabase
       .from('configuracoes')
@@ -173,6 +184,8 @@ exports.getPublic = async (req, res) => {
     if (publico.loginDispositivos !== undefined) {
       publico.loginDispositivos = sanitizarLoginDispositivos(publico.loginDispositivos);
     }
+    cachePublico = { expira: Date.now() + 60_000, dados: publico };
+    res.set('Cache-Control', 'public, max-age=60');
     res.json(publico);
   } catch (err) {
     res.status(200).json({});
@@ -230,6 +243,7 @@ exports.update = async (req, res) => {
       });
 
     if (error) throw error;
+    invalidarCachePublico();
     res.json({ message: 'Configurações salvas com sucesso.' });
   } catch (err) {
     console.error('Erro ao salvar configuracoes:', err);

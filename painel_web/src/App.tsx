@@ -1,6 +1,6 @@
 import { useEffect, Suspense } from 'react';
 import { lazyComRecarga } from './utils/lazyComRecarga';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { SuperAdminRoute } from './components/SuperAdminRoute';
@@ -55,9 +55,19 @@ const PaginaNaoEncontrada = lazyComRecarga(() => import('./pages/PaginaNaoEncont
 const TermosPendentes = lazyComRecarga(() => import('./pages/TermosPendentes').then(m => ({ default: m.TermosPendentes })));
 
 
+// Rotas públicas não esperam a restauração de sessão: com token velho no
+// navegador, o formulário de login (e planos/cadastro) aparece de imediato,
+// sem aguardar /auth/me + refresh + retry. A invariante R1A continua intacta:
+// rota protegida só renderiza após /auth/me autoritativo (ProtectedRoute).
+const ROTAS_PUBLICAS = new Set([
+  '/login', '/reset-password', '/planos', '/cadastro', '/confirmado',
+  '/motorista-codigo',
+]);
+
 const AppRoutes = () => {
   const { inicializando } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     const hash = window.location.hash;
@@ -69,7 +79,7 @@ const AppRoutes = () => {
   // Só a restauração inicial mostra splash — mesmo cartão suave do
   // index.html, nas cores do tema salvo (sem verde forte nem flash).
   // Pós-login/revalidação mantêm a tela atual montada.
-  if (inicializando) return <SplashInicial />;
+  if (inicializando && !ROTAS_PUBLICAS.has(location.pathname)) return <SplashInicial />;
 
   return (
     <Suspense fallback={<CarregandoRota />}>

@@ -370,3 +370,25 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
   sidebar, cabeçalho, botões, campos, tabelas).
 - Edição da Interface continua mandando: tema salvo do operador não é
   sobrescrito pelo padrão; alto-relevo e Glass são interruptores dela.
+
+## 21. Latência de login, lote 2 (2026-12-14)
+
+- Rota pública (`/login`, planos, cadastro etc.) não espera a restauração
+  de sessão: com token velho o formulário pinta de imediato, sem aguardar
+  `/auth/me` + refresh + retry. R1A intacta: rota protegida continua
+  exigindo `/auth/me` autoritativo.
+- Rajada pós-login: não-críticos vão para idle (`utils/idle.ts` —
+  capabilities do copiloto, primeira contagem do sino, primeira sync do
+  relógio do cabeçalho); dedupe de `version.json` e `/auth/server-time`
+  (focus + visibilitychange disparavam juntos); TTL de 5 min no cache GET
+  de `/configuracoes*` e `/ai/capabilities` (mutação limpa tudo) e na
+  config pública do login. Dados úteis (Dashboard, pendências, contexto
+  operacional, contratação) continuam imediatos.
+- Backend: update de atividade da sessão é fire-and-forget de verdade
+  (idle/absoluto checados antes; update condicional atômico); trial não
+  é consultado para papel sem autoridade (skip com tipo/empresa já lidos);
+  timeout fail-fast de 3s (`AUTH_DB_TIMEOUT_MS`, clamp 1–10s) nas leituras
+  de sessão, termos e usuário do getMe — mesmo desfecho fail-closed, antes.
+  Fora deste lote: timeout em `signInWithPassword`/RPCs de rotação
+  (mascararia senha errada / ambiguidade de escrita) e embed do trial.
+

@@ -319,3 +319,24 @@ test('7. super-admin => no mandatory terms => normal 200', async () => {
   assert.equal(body.is_super_admin, true);
   assert.equal(trialChamado, false, 'Super admin não deve acionar trial');
 });
+
+// ── Latência: papel sem autoridade de trial não chama o serviço ────────────
+test('getMe de operador não chama trial (skip com dados já lidos)', async () => {
+  let trialChamado = false;
+  const req = {
+    user: { uid: 'user-operador-1' },
+    supabaseClient: mockDbUser({
+      id: 'user-operador-1', tipo: 'operador', is_super_admin: false,
+      empresa_id: 'emp-1', nome: 'Operador', empresas: { nome: 'Transportadora', tipo: 'transportadora' },
+    }),
+    termsAuthorityService: {
+      verificarTermosObrigatoriosPendentes: async () => ({ temPendentes: false, count: 0 }),
+    },
+    iniciarTrialV2PorAceiteTermos: async () => { trialChamado = true; return { iniciado: false }; },
+  };
+  const res = mockRes();
+  await authController.getMe(req, res);
+  assert.equal(res.getStatus(), 200);
+  assert.equal(trialChamado, false);
+  assert.equal(res.getBody().trial_v2, null);
+});

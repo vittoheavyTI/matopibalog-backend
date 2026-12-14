@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Bot, Send, X, Plus, Sparkles, Info } from 'lucide-react';
 import api from '../api';
+import { agendarIdle } from '../utils/idle';
 
 // Copiloto Operacional (AI Copilot V1) — painel/drawer read-only.
 // Estado efêmero na memória do componente (sem persistência, §40). Se o assistente
@@ -28,10 +29,14 @@ export const AiCopilot: React.FC = () => {
 
   useEffect(() => {
     let vivo = true;
-    api.get('/ai/capabilities')
-      .then(({ data }) => { if (vivo) setCaps(data); })
-      .catch(() => { if (vivo) setCaps({ enabled: false, provider_available: false, read_only: true }); });
-    return () => { vivo = false; };
+    // Capabilities não são dado útil da primeira pintura: idle, sem competir
+    // com Dashboard/pendências na rajada pós-login.
+    const cancelar = agendarIdle(() => {
+      api.get('/ai/capabilities')
+        .then(({ data }) => { if (vivo) setCaps(data); })
+        .catch(() => { if (vivo) setCaps({ enabled: false, provider_available: false, read_only: true }); });
+    });
+    return () => { vivo = false; cancelar(); };
   }, []);
 
   useEffect(() => {
