@@ -20,19 +20,29 @@ function criarSupabaseMock({ planoCategoria = 'ambos', planoExiste = true, empre
       insert(p) { ctx.op = 'insert'; ctx.payload = p; if (tabela === 'empresas') reg.insertEmpresa = p; return api; },
       update(p) { ctx.op = 'update'; ctx.payload = p; if (tabela === 'empresas') reg.updateEmpresa = p; return api; },
       eq(k, v) { ctx.filtros[k] = v; return api; },
+      neq() { return api; },
       order() { return api; },
       maybeSingle() {
         if (tabela === 'planos') return Promise.resolve({ data: planoExiste ? { id: ctx.filtros.id, categoria: planoCategoria, dias_trial: 7 } : null, error: null });
         if (tabela === 'empresas') {
           // Checagem de unicidade de código-convite (empresaService) → null = livre.
           if ('codigo_convite' in ctx.filtros) return Promise.resolve({ data: null, error: null });
-          // Consulta de tipo atual no PUT (filtro por id).
-          return Promise.resolve({ data: { tipo: empresaTipoAtual }, error: null });
+          // Registro atual no PUT (filtro por id): tipo/status/plano do BANCO.
+          return Promise.resolve({
+            data: {
+              id: ctx.filtros.id, nome: 'Conta Teste', tipo: empresaTipoAtual,
+              status: 'ativo', plano_id: 'plano-atual',
+              email_contato: 'a@b.com', telefone_contato: '(77) 9 9999-1234',
+            },
+            error: null,
+          });
         }
         return Promise.resolve({ data: null, error: null });
       },
       single() { return Promise.resolve({ data: { id: 'nova', ...(ctx.payload || {}) }, error: null }); },
     };
+    // notificacaoService aguarda a query de usuários direto (thenable).
+    if (tabela === 'usuarios') api.then = (resolve) => resolve({ data: [], error: null });
     return api;
   }
   return { __reg: reg, from };
@@ -133,4 +143,76 @@ test('PUT /empresas/:id: plano empresa numa transportadora → atualiza', async 
     { user: superAdmin, params: { id: 'e1' }, body: { plano_id: UUID } }, res, () => {});
   assert.notEqual(res.statusCode, 400);
   assert.ok(supabase.__reg.updateEmpresa, 'deve atualizar');
+});
+
+// ── Lote 1 (2026-12-14): truque plano×tipo + validações do PUT ──────────────
+
+// O truque: conta transportadora no banco + tipo:'autonomo' no corpo +
+// plano de autônomo. Antes passava (tipo vinha do corpo, nunca gravado).
+test('PUT: tipo no corpo NÃO veste a conta — plano autônomo em transportadora → 400', async () => {
+  const supabase = criarSupabaseMock({ planoCategoria: 'autonomo', empresaTipoAtual: 'transportadora' });
+  const router = carregarRouter(supabase);
+  const res = fakeRes();
+  await getHandler(router, 'put', '/empresas/:id')(
+    { user: superAdmin, params: { id: 'e1' }, body: { tipo: 'autonomo', plano_id: UUID } }, res, () => {});
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /autônomos/i);
+  assert.equal(supabase.__reg.updateEmpresa, null, 'não pode atualizar empresa');
+});
+
+test('PUT: plano_id vazio sem remover_plano preserva o plano atual', async () => {
+  const supabase = criarSupabaseMock({});
+  const router = carregarRouter(supabase);
+  const res = fakeRes();
+  await getHandler(router, 'put', '/empresas/:id')(
+    { user: superAdmin, params: { id: 'e1' }, body: { nome: 'Novo Nome', plano_id: null } }, res, () => {});
+  assert.equal(res.statusCode, 200);
+  assert.equal(supabase.__reg.updateEmpresa.nome, 'Novo Nome');
+  assert.ok(!('plano_id' in supabase.__reg.updateEmpresa), 'plano não pode ser zerado em silêncio');
+});
+
+test('PUT: remover_plano explícito limpa o plano', async () => {
+  const supabase = criarSupabaseMock({});
+  const router = carregarRouter(supabase);
+  const res = fakeRes();
+  await getHandler(router, 'put', '/empresas/:id')(
+    { user: superAdmin, params: { id: 'e1' }, body: { plano_id: null, remover_plano: true } }, res, () => {});
+  assert.equal(res.statusCode, 200);
+  assert.equal(supabase.__reg.updateEmpresa.plano_id, null);
+});
+
+test('PUT: nome vazio, e-mail inválido, telefone inválido e status inválido → 400 pt-BR', async () => {
+  const casos = [
+    [{ nome: '   ' }, /nome/i],
+    [{ email: 'nao-e-email' }, /e-mail/i],
+    [{ telefone: '123' }, /telefone/i],
+    [{ status: 'voando' }, /status/i],
+  ];
+  for (const [body, re] of casos) {
+    const supabase = criarSupabaseMock({});
+    const router = carregarRouter(supabase);
+    const res = fakeRes();
+    await getHandler(router, 'put', '/empresas/:id')(
+      { user: superAdmin, params: { id: 'e1' }, body }, res, () => {});
+    assert.equal(res.statusCode, 400, JSON.stringify(body));
+    assert.match(res.body.message, re);
+    assert.equal(supabase.__reg.updateEmpresa, null, 'não pode atualizar com dado inválido');
+  }
+});
+
+test('PUT: telefone com DDI e status válido passam; auditoria ganha antes/depois', async () => {
+  const supabase = criarSupabaseMock({});
+  const router = carregarRouter(supabase);
+  const res = fakeRes();
+  const req = {
+    user: superAdmin, params: { id: 'e1' },
+    body: { telefone: '+55 (77) 9 9999-1234', email: ' contato@empresa.com ', status: 'suspenso' },
+  };
+  await getHandler(router, 'put', '/empresas/:id')(req, res, () => {});
+  assert.equal(res.statusCode, 200);
+  assert.equal(supabase.__reg.updateEmpresa.status, 'suspenso');
+  assert.equal(supabase.__reg.updateEmpresa.email_contato, 'contato@empresa.com');
+  assert.equal(req.auditContext.entityType, 'empresa');
+  assert.equal(req.auditContext.before.status, 'ativo');
+  assert.equal(req.auditContext.after.status, 'suspenso');
 });

@@ -10,6 +10,10 @@ import { freteContaComoReceitaRealizada } from '../utils/fretesFinanceiro';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
 import { CardParametros, CampoParametro, ComboboxParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
+// Cor do cabeçalho das tabelas do PDF: verde da direção B (acento #17663a),
+// o mesmo da tela — antes era o azul genérico [59, 130, 246].
+const COR_CABECALHO_PDF: [number, number, number] = [23, 102, 58];
+
 const estaVinculadoAFreteCancelado = (item: any, fretesCanceladosIds: Set<any>) =>
   item.frete_id !== null && item.frete_id !== undefined && fretesCanceladosIds.has(item.frete_id);
 
@@ -61,7 +65,7 @@ const renderResumoGrupo = (
       : [['Motorista', 'Fretes', 'Total Frete', 'Comissão', 'Despesas', 'Saldo Líq.', 'Média']],
     body: tableBody,
     theme: 'striped',
-    headStyles: { fillColor: [59, 130, 246] },
+    headStyles: { fillColor: COR_CABECALHO_PDF },
     foot: [isAuto
       ? ['TOTAIS', totals.viagens.toString(), formatCurrency(totals.totalFrete), formatCurrency(totals.totalGastos), formatCurrency(totals.totalFrete - totals.totalGastos), mediaGlobal]
       : ['TOTAIS', totals.viagens.toString(), formatCurrency(totals.totalFrete), formatCurrency(totals.comissao), formatCurrency(totals.totalGastos), formatCurrency(totals.saldoLiq), mediaGlobal]
@@ -432,7 +436,7 @@ export const Relatorios: React.FC = () => {
             formatCurrency(mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.valorFrete || 0), 0)),
             '', ''
           ]],
-          headStyles: { fillColor: [59, 130, 246], fontSize: 7 },
+          headStyles: { fillColor: COR_CABECALHO_PDF, fontSize: 7 },
           footStyles: { fillColor: [241, 245, 249], textColor: [31, 41, 55], fontStyle: 'bold', fontSize: 7 },
           styles: { fontSize: 7, cellPadding: 1.5 },
           columnStyles: { 0: { cellWidth: 18 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 14 }, 3: { cellWidth: 16, halign: 'right' }, 4: { cellWidth: 16, halign: 'right' }, 5: { cellWidth: 18, halign: 'right' }, 6: { cellWidth: 16, halign: 'right' }, 7: { cellWidth: 22, halign: 'right' }, 8: { cellWidth: 16 }, 9: { cellWidth: 18 } }
@@ -697,7 +701,7 @@ export const Relatorios: React.FC = () => {
             formatCurrency(mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.valorFrete || 0), 0)),
             '', ''
           ]],
-          headStyles: { fillColor: [59, 130, 246], fontSize: 7 },
+          headStyles: { fillColor: COR_CABECALHO_PDF, fontSize: 7 },
           footStyles: { fillColor: [241, 245, 249], textColor: [31, 41, 55], fontStyle: 'bold', fontSize: 7 },
           styles: { fontSize: 7, cellPadding: 1.5 },
           columnStyles: { 0: { cellWidth: 18 }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 14 }, 3: { cellWidth: 16, halign: 'right' }, 4: { cellWidth: 16, halign: 'right' }, 5: { cellWidth: 18, halign: 'right' }, 6: { cellWidth: 16, halign: 'right' }, 7: { cellWidth: 22, halign: 'right' }, 8: { cellWidth: 16 }, 9: { cellWidth: 18 } }
@@ -848,7 +852,7 @@ export const Relatorios: React.FC = () => {
           <h2 className="text-2xl font-bold text-gray-800">Centro de Relatórios</h2>
           <p className="text-gray-500 text-sm">Gere auditorias financeiras completas da sua frota</p>
         </div>
-        <FileText size={40} className="text-blue-500 opacity-20" />
+        <FileText size={40} className="text-green-600 opacity-20" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -931,7 +935,7 @@ export const Relatorios: React.FC = () => {
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 min-h-[400px]">
             <div className="flex items-center justify-between mb-8 border-b pb-4">
               <h3 className="font-bold text-gray-800">Prévia do Relatório</h3>
-              <div className="flex items-center text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-full uppercase">
+              <div className="flex items-center text-xs font-bold text-green-700 bg-green-50 px-3 py-1 rounded-full uppercase">
                 <Calendar size={14} className="mr-1" /> 
                 {reportType === 'mensal' ? (/^\d{4}-\d{2}$/.test(selectedDate) ? format(new Date(selectedDate + '-01T12:00:00'), 'MMMM / yyyy', { locale: ptBR }) : 'Selecione o mês') :
                  reportType === 'anual' ? selectedDate.split('-')[0] : 'Período Customizado'}
@@ -948,7 +952,7 @@ export const Relatorios: React.FC = () => {
                 <p className="text-sm text-gray-600 max-w-sm mb-4">{erro}</p>
                 <button
                   onClick={loadReportData}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-colors active:scale-95"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-green-700 text-white rounded-xl font-bold text-sm hover:bg-green-800 transition-colors active:scale-95"
                 >
                   <RotateCcw size={16} /> Tentar novamente
                 </button>
@@ -993,7 +997,7 @@ export const Relatorios: React.FC = () => {
                         {card('Faturamento realizado', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
                         {card('Gastos', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
                         {card('Resultado', resultado, { acao: 'Selecionar viagens do período', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: resultado >= 0 ? 'text-green-700' : 'text-red-700' })}
-                        {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
+                        {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-700', valCls: 'text-green-800', raw: true })}
                       </div>
                     );
                   }
@@ -1053,7 +1057,7 @@ export const Relatorios: React.FC = () => {
                       {card('Receita realizada', totalFrete, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas) })}
                       {card('Comissões', comissaoVinc, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-600', valCls: 'text-green-700' })}
                       {card('Despesas', gastosTotais, { box: 'bg-red-50 border-red-100', labelCls: 'text-red-600', valCls: 'text-red-700' })}
-                      {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-blue-50 border-blue-100', labelCls: 'text-blue-600', valCls: 'text-blue-700', raw: true })}
+                      {card('Viagens', fretes.filter(f => freteContaComoReceitaRealizada(f)).length, { acao: 'Selecionar viagens realizadas', onClick: () => selecionar(idsRealizadas), box: 'bg-green-50 border-green-100', labelCls: 'text-green-700', valCls: 'text-green-800', raw: true })}
                     </div>
                   );
                 })()}
@@ -1071,9 +1075,9 @@ export const Relatorios: React.FC = () => {
                           onClick={() => setSelectedTripIds(prev => allSel
                             ? prev.filter(id => !idsVinculados.includes(id))
                             : [...new Set([...prev, ...idsVinculados])])}
-                          className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all active:scale-95 ${allSel ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700' : 'border-blue-200 text-blue-600 hover:bg-blue-50'}`}
+                          className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all active:scale-95 ${allSel ? 'bg-green-700 text-white border-green-700 hover:bg-green-800' : 'border-green-200 text-green-700 hover:bg-green-50'}`}
                         >
-                          Selecionar Vinculados ({idsVinculados.length})
+                          Selecionar viagens dos motoristas ({idsVinculados.length})
                         </button>
                       );
                     })()}
@@ -1086,7 +1090,7 @@ export const Relatorios: React.FC = () => {
                             : [...new Set([...prev, ...idsAutonomos])])}
                           className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all active:scale-95 ${allSel ? 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600' : 'border-amber-200 text-amber-600 hover:bg-amber-50'}`}
                         >
-                          Selecionar Autônomos ({idsAutonomos.length})
+                          Selecionar viagens dos autônomos ({idsAutonomos.length})
                         </button>
                       );
                     })()}
@@ -1100,7 +1104,7 @@ export const Relatorios: React.FC = () => {
                     <select
                       value={pageSize}
                       onChange={e => setPageSize(Number(e.target.value))}
-                      className="border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-600 outline-none focus:border-blue-500 bg-white"
+                      className="border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-600 outline-none focus:border-green-700 bg-white"
                     >
                       {[5, 10, 15, 20, 30, 50].map(n => <option key={n} value={n}>{n}</option>)}
                     </select>
@@ -1175,8 +1179,8 @@ export const Relatorios: React.FC = () => {
                             <tr className="bg-gray-100/30">
                               <td className="p-4"></td>
                               <td className="p-4 flex items-center">
-                                <div className="bg-blue-100 p-1.5 rounded-lg mr-3">
-                                  <User size={16} className="text-blue-600" />
+                                <div className="bg-green-100 p-1.5 rounded-lg mr-3">
+                                  <User size={16} className="text-green-700" />
                                 </div>
                                 <span className="text-base font-black text-gray-800">{m.nomeCompleto}</span>
                                 {isAut && <span className="ml-2 text-[9px] font-bold uppercase bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Autônomo</span>}
@@ -1189,7 +1193,7 @@ export const Relatorios: React.FC = () => {
                                     <p className="text-[9px] font-bold text-gray-400 uppercase">Resultado · Gastos {formatCurrency(mGastos)}</p>
                                   </div>
                                 ) : (
-                                  <span className="text-blue-600">{formatCurrency(total * ((m.percentualComissao || 0)/100))}</span>
+                                  <span className="text-green-700">{formatCurrency(total * ((m.percentualComissao || 0)/100))}</span>
                                 )}
                               </td>
                             </tr>
@@ -1209,7 +1213,7 @@ export const Relatorios: React.FC = () => {
                               return (
                                 <React.Fragment key={f.id}>
                                   <tr
-                                    className={`border-b border-gray-50 transition-colors cursor-pointer ${isExpanded ? 'bg-blue-50/50' : 'hover:bg-blue-50/30'}`}
+                                    className={`border-b border-gray-50 transition-colors cursor-pointer ${isExpanded ? 'bg-green-50/50' : 'hover:bg-green-50/30'}`}
                                     onClick={() => setExpandedTripId(isExpanded ? null : f.id)}
                                   >
                                     <td className="pl-4 py-2" onClick={(e) => e.stopPropagation()}>
@@ -1222,14 +1226,14 @@ export const Relatorios: React.FC = () => {
                                             prev.includes(f.id) ? prev.filter(id => id !== f.id) : [...prev, f.id]
                                           );
                                         }}
-                                        className="w-4 h-4 rounded border-gray-300 text-blue-600 cursor-pointer"
+                                        className="w-4 h-4 rounded border-gray-300 text-green-700 cursor-pointer"
                                       />
                                     </td>
                                     <td colSpan={3} className="pr-4 py-2">
                                       <div className="flex items-center justify-between">
                                         <div className="flex items-center text-xs font-bold text-gray-600 min-w-0">
                                           <span className="w-10 text-gray-400">{format(new Date(f.data), 'dd/MM')}</span>
-                                          <Truck size={12} className="mx-2 text-blue-400 flex-shrink-0" />
+                                          <Truck size={12} className="mx-2 text-green-500 flex-shrink-0" />
                                           <span className="truncate">{f.origem}</span>
                                           <span className="mx-2 text-gray-300 flex-shrink-0">➔</span>
                                           <span className="truncate">{f.destino}</span>
@@ -1237,7 +1241,7 @@ export const Relatorios: React.FC = () => {
                                         <div className="flex items-center gap-3 text-[10px] font-bold flex-shrink-0">
                                           <span className="text-gray-400">INI: <span className="text-gray-600">{kmInicial > 0 ? kmInicial.toLocaleString() : '-'}</span></span>
                                           <span className="text-gray-400">FIM: <span className="text-gray-600">{kmFinal > 0 ? kmFinal.toLocaleString() : '-'}</span></span>
-                                          <span className="text-gray-400">DIST: <span className="text-blue-600">{distancia > 0 ? `${distancia.toLocaleString()} KM` : '-'}</span></span>
+                                          <span className="text-gray-400">DIST: <span className="text-green-700">{distancia > 0 ? `${distancia.toLocaleString()} KM` : '-'}</span></span>
                                           <span className="text-gray-400">MÉD: <span className="text-green-600">{media ? `${media} KM/L` : '-'}</span></span>
                                           <span className="text-gray-800 ml-1">{formatCurrency(f.valorFrete)}</span>
                                         </div>
@@ -1246,7 +1250,7 @@ export const Relatorios: React.FC = () => {
                                   </tr>
                                   {isExpanded && (
                                     <tr>
-                                      <td colSpan={4} className="bg-blue-50/30 px-6 py-4">
+                                      <td colSpan={4} className="bg-green-50/30 px-6 py-4">
                                         <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
                                           <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                                             <p className="text-[9px] font-bold text-gray-400 uppercase mb-0.5">Data</p>
@@ -1258,7 +1262,7 @@ export const Relatorios: React.FC = () => {
                                           </div>
                                           <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                                             <p className="text-[9px] font-bold text-gray-400 uppercase mb-0.5">Valor Frete</p>
-                                            <p className="text-sm font-bold text-blue-600">{formatCurrency(f.valorFrete)}</p>
+                                            <p className="text-sm font-bold text-green-700">{formatCurrency(f.valorFrete)}</p>
                                           </div>
                                           <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                                             <p className="text-[9px] font-bold text-gray-400 uppercase mb-0.5">Status</p>
@@ -1280,7 +1284,7 @@ export const Relatorios: React.FC = () => {
                                           </div>
                                           <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                                             <p className="text-[9px] font-bold text-gray-400 uppercase mb-0.5">Distância</p>
-                                            <p className="text-sm font-bold text-blue-600">{distancia > 0 ? `${distancia.toLocaleString()} KM` : '-'}</p>
+                                            <p className="text-sm font-bold text-green-700">{distancia > 0 ? `${distancia.toLocaleString()} KM` : '-'}</p>
                                           </div>
                                           <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                                             <p className="text-[9px] font-bold text-gray-400 uppercase mb-0.5">Média Consumo</p>
@@ -1294,9 +1298,9 @@ export const Relatorios: React.FC = () => {
                                           <div className="space-y-3">
                                             {fAbs.length > 0 && (
                                               <div>
-                                                <p className="text-[9px] font-bold text-blue-600 uppercase mb-1.5 flex items-center gap-1">⛽ Abastecimentos</p>
+                                                <p className="text-[9px] font-bold text-green-700 uppercase mb-1.5 flex items-center gap-1">⛽ Abastecimentos</p>
                                                 {fAbs.map((a, i) => (
-                                                  <div key={`a-${i}`} className="flex justify-between items-center text-xs bg-white rounded px-3 py-1.5 border border-blue-100 mb-1">
+                                                  <div key={`a-${i}`} className="flex justify-between items-center text-xs bg-white rounded px-3 py-1.5 border border-green-100 mb-1">
                                                     <span className="text-gray-700">{a.posto} <span className="text-gray-400">({a.litros}L{a.arlaLitros ? ` + ARLA ${a.arlaLitros}L` : ''})</span></span>
                                                     <span className="font-bold text-gray-800">{formatCurrency(a.valorTotal)}</span>
                                                   </div>

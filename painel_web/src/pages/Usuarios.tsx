@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { UserPlus, Search, Shield, Phone, MapPin, Camera, X, Check, Trash2, AlertTriangle, Key, Copy, KeyRound, Eye, EyeOff, Edit3 } from 'lucide-react';
+import { UserPlus, Shield, Phone, MapPin, Camera, X, Check, Trash2, AlertTriangle, Key, Copy, KeyRound, Eye, EyeOff, Edit3 } from 'lucide-react';
 import api from '../api';
 import { ErroCarregamento } from '../components/ErroCarregamento';
 import { ResumoCard } from '../components/ResumoCard';
 import { useCarregamento } from '../hooks/useCarregamento';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone } from '../utils/masks';
+import { CampoBusca } from '../components/CampoBusca';
+import { correspondeBusca } from '../utils/busca';
+import { PLACEHOLDER_TELEFONE, exibirTelefone } from '../utils/telefone';
 import { useAuth } from '../contexts/AuthContext';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
 import { SeletorPerfilAcesso, useePerfisAcesso } from '../components/SeletorPerfilAcesso';
@@ -439,8 +442,7 @@ export const Usuarios: React.FC = () => {
 
   // Estágio 1: busca por nome/email (base para os contadores).
   const buscados = usuarios.filter(u =>
-    (u.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    u.email.toLowerCase().includes(searchTerm.toLowerCase())) &&
+    correspondeBusca(searchTerm, [u.nome, u.email]) &&
     (empresaFiltro === 'todas' || u.empresaId === empresaFiltro)
   );
 
@@ -495,18 +497,15 @@ export const Usuarios: React.FC = () => {
       </div>
 
       <div className={`bg-white p-3 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 gap-3 ${currentUser?.is_super_admin ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,320px)]' : ''}`}>
-        <div className="flex items-center border border-gray-200 rounded-lg px-3">
-          <Search className="text-gray-400 mr-2" size={18} />
-          <input
-            type="search"
-            name="usuarios_busca_filtro"
-            autoComplete="off"
-            placeholder="Buscar por nome ou e-mail..."
-            className="flex-1 py-2 outline-none text-gray-700 text-sm"
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-          />
-        </div>
+        <CampoBusca
+          id="busca-usuarios"
+          valor={searchTerm}
+          aoMudar={setSearchTerm}
+          rotulo="Pesquisar usuário"
+          placeholder="Buscar por nome ou e-mail..."
+          contagem={filtered.length}
+          rotuloContagem="usuário(s)"
+        />
         {currentUser?.is_super_admin && (
           <select value={empresaFiltro} onChange={e => setEmpresaFiltro(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white">
             <option value="todas">Todas as contas</option>
@@ -550,11 +549,11 @@ export const Usuarios: React.FC = () => {
             <table className="w-full table-auto text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider">
-                  <th className="p-3 border-b">Usuário</th>
-                  <th className="p-3 border-b">Contato</th>
-                  <th className="p-3 border-b">Perfil de acesso</th>
-                  <th className="p-3 border-b">Status</th>
-                  <th className="p-3 border-b text-center">Ações</th>
+                  <th className="px-3 py-2 border-b">Usuário</th>
+                  <th className="px-3 py-2 border-b">Contato</th>
+                  <th className="px-3 py-2 border-b">Perfil de acesso</th>
+                  <th className="px-3 py-2 border-b">Status</th>
+                  <th className="px-3 py-2 border-b text-center">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -563,28 +562,28 @@ export const Usuarios: React.FC = () => {
                 )}
                 {filtered.map(user => (
                   <tr key={user.uid} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-3">
+                    <td className="px-3 py-1 align-middle">
                       <div className="flex items-center space-x-2 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold overflow-hidden border border-blue-50">
+                        <div className="w-8 h-8 shrink-0 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold overflow-hidden border border-blue-50">
                           {user.fotoUrl ? <img src={user.fotoUrl} alt="" className="w-full h-full object-cover" /> : user.nome?.charAt(0).toUpperCase() || '?'}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-gray-800 truncate">{user.nome}</p>
-                          <p className="text-xs text-gray-500 truncate">{user.email}</p>
-                          {currentUser?.is_super_admin && <p className="text-[10px] font-semibold text-gray-400 truncate">Conta: {getEmpresaLabel(user)}</p>}
+                          <p className="font-bold text-gray-800 truncate text-sm leading-tight">{user.nome}</p>
+                          <p className="text-xs text-gray-500 truncate leading-tight">{user.email}</p>
+                          {currentUser?.is_super_admin && <p className="text-[10px] font-semibold text-gray-400 truncate leading-tight">Conta: {getEmpresaLabel(user)}</p>}
                         </div>
                       </div>
                     </td>
-                    <td className="p-3">
-                      <p className="text-sm text-gray-700 flex items-center"><Phone size={14} className="mr-1.5 text-gray-400" /> {user.celular || '-'}</p>
-                      <p className="text-[10px] text-gray-400 flex items-center mt-1">
+                    <td className="px-3 py-1 align-middle">
+                      <p className="text-sm text-gray-700 flex items-center leading-tight"><Phone size={14} className="mr-1.5 text-gray-400" /> {exibirTelefone(user.celular)}</p>
+                      <p className="text-[10px] text-gray-400 flex items-center mt-0.5 leading-tight">
                         <MapPin size={12} className="mr-1.5 flex-shrink-0" /> 
                         <span className="truncate max-w-[160px] block">
                           {user.cidade ? `${user.cidade} - ${user.endereco}` : (user.endereco || 'Sem endereço')}
                         </span>
                       </p>
                     </td>
-                    <td className="p-3 align-top">
+                    <td className="px-3 py-1 align-middle">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest ${getTipoBadgeClasses(user)}`}>
                         {user.perfilAcessoNome || getTipoLabel(user)}
                       </span>
@@ -598,16 +597,16 @@ export const Usuarios: React.FC = () => {
                         </p>
                       )}
                     </td>
-                    <td className="p-3 align-top">
+                    <td className="px-3 py-1 align-middle">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest ${user.status === 'ativo' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                         {user.status || 'ATIVO'}
                       </span>
                     </td>
-                    <td className="p-3 text-right align-top">
+                    <td className="px-3 py-1 text-right align-middle">
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => { setEditingUser(user); setPerfilAcessoId(user.perfilAcessoId || null); setSomenteLeitura(true); setShowModal(true); }}
-                          className="inline-flex items-center text-gray-600 hover:bg-gray-100 p-1.5 rounded-lg transition-colors"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
                           title="Ver"
                           aria-label="Ver usuário"
                         >
@@ -615,7 +614,7 @@ export const Usuarios: React.FC = () => {
                         </button>
                         <button
                           onClick={() => { setEditingUser(user); setPerfilAcessoId(user.perfilAcessoId || null); setSomenteLeitura(false); setShowModal(true); }}
-                          className="inline-flex items-center text-blue-600 hover:bg-blue-50 p-1.5 rounded-lg transition-colors"
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                           title="Editar"
                           aria-label="Editar usuário"
                         >
@@ -624,7 +623,7 @@ export const Usuarios: React.FC = () => {
                         {user.nivel === 'motorista' && (
                           <Link
                             to={`/motoristas?busca=${encodeURIComponent(user.nome || '')}`}
-                            className="inline-flex items-center text-green-700 hover:bg-green-50 px-2.5 py-1.5 rounded-lg font-bold text-sm transition-colors"
+                            className="inline-flex min-h-[44px] items-center text-green-700 hover:bg-green-50 px-2.5 rounded-lg font-bold text-sm transition-colors"
                             title="Cadastro operacional e comissão ficam na página Motoristas"
                           >
                             Cadastro do motorista
@@ -633,7 +632,7 @@ export const Usuarios: React.FC = () => {
                         {(currentUser?.is_super_admin || user.nivel === 'motorista') && (
                           <button
                             onClick={() => setResetUserId(user.uid)}
-                            className="inline-flex items-center text-orange-600 hover:bg-orange-50 px-2.5 py-1.5 rounded-lg font-bold text-sm transition-colors"
+                            className="inline-flex min-h-[44px] items-center text-orange-600 hover:bg-orange-50 px-2.5 rounded-lg font-bold text-sm transition-colors"
                             title="Resetar senha"
                             aria-label="Resetar senha"
                           >
@@ -643,7 +642,7 @@ export const Usuarios: React.FC = () => {
                         {podeAdministrarUsuarios && user.uid !== currentUserId && (
                           <button
                             onClick={() => setDeleteTarget(user)}
-                            className="inline-flex items-center text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-red-500 hover:bg-red-50 rounded-lg transition-colors"
                             title="Excluir"
                             aria-label="Excluir usuário"
                           >
@@ -739,8 +738,11 @@ export const Usuarios: React.FC = () => {
             <Campo id="usuario-celular" rotulo="Celular">
               <input
                 id="usuario-celular"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 className={CLASSE_INPUT}
-                placeholder="(00) 0 0000-0000"
+                placeholder={PLACEHOLDER_TELEFONE}
                 value={editingUser ? editingUser.celular : newUser.celular}
                 onChange={e => {
                   const masked = maskPhone(e.target.value);

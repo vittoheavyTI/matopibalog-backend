@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { maskPhone, maskCNPJ, maskCEP } from '../utils/masks';
+import { PLACEHOLDER_TELEFONE, digitosTelefone, formatPhone } from '../utils/telefone';
 import api from '../api';
 import {
   writeToLS, normalizarLoginDispositivos,
@@ -748,8 +749,8 @@ export const Configuracoes: React.FC = () => {
           <div className="grid md:grid-cols-2 gap-4">
             <InfoPerfil label="Nome" value={perfil.nome} />
             <InfoPerfil label="E-mail" value={perfil.email} />
-            <CampoPerfil label="Telefone" value={perfil.telefone} onChange={(v) => setPerfil({ ...perfil, telefone: maskPhone(v) })} />
-            <CampoPerfil label="Celular" value={perfil.celular} onChange={(v) => setPerfil({ ...perfil, celular: maskPhone(v) })} />
+            <CampoPerfil label="Telefone" type="tel" placeholder={PLACEHOLDER_TELEFONE} value={perfil.telefone} onChange={(v) => setPerfil({ ...perfil, telefone: maskPhone(v) })} />
+            <CampoPerfil label="Celular" type="tel" placeholder={PLACEHOLDER_TELEFONE} value={perfil.celular} onChange={(v) => setPerfil({ ...perfil, celular: maskPhone(v) })} />
             <CampoPerfil label="CEP" value={perfil.cep} onChange={(v) => setPerfil({ ...perfil, cep: maskCEP(v) })} />
             <CampoPerfil label="Cidade" value={perfil.cidade} onChange={(v) => setPerfil({ ...perfil, cidade: v })} />
             <CampoPerfil label="Endereço" value={perfil.endereco} onChange={(v) => setPerfil({ ...perfil, endereco: v })} className="md:col-span-2" />
@@ -780,7 +781,7 @@ export const Configuracoes: React.FC = () => {
               {[
                 { label: 'Razão Social / Nome', field: 'nome', placeholder: 'Nome da empresa ou do transportador', type: 'text' },
                 { label: 'CNPJ', field: 'cnpj', placeholder: '00.000.000/0000-00', type: 'text', mask: maskCNPJ },
-                { label: 'Telefone de Contato', field: 'telefone', placeholder: '(00) 0 0000-0000', type: 'text', mask: maskPhone },
+                { label: 'Telefone de Contato', field: 'telefone', placeholder: PLACEHOLDER_TELEFONE, type: 'tel', mask: maskPhone },
                 { label: 'Email Corporativo', field: 'email', placeholder: 'contato@empresa.com', type: 'email' },
               ].map(({ label, field, placeholder, type, mask }) => (
                 <div key={field}>
@@ -972,12 +973,12 @@ export const Configuracoes: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">WhatsApp de Suporte</label>
-            <input type="tel" placeholder="Ex.: 5599999999999 (com DDI e DDD)" className="w-full border-2 border-gray-50 rounded-xl p-2.5 outline-none focus:border-green-700 bg-gray-50/50" value={sistema.whatsapp_suporte} onChange={e => setSistema({ ...sistema, whatsapp_suporte: e.target.value })} />
+            <input type="tel" inputMode="tel" autoComplete="tel" placeholder={PLACEHOLDER_TELEFONE} className="w-full border-2 border-gray-50 rounded-xl p-2.5 outline-none focus:border-green-700 bg-gray-50/50" value={formatPhone(sistema.whatsapp_suporte)} onChange={e => { const d = digitosTelefone(e.target.value).slice(0, 11); setSistema({ ...sistema, whatsapp_suporte: d.length >= 10 ? `55${d}` : d }); }} />
             <p className="text-xs text-gray-400 mt-1 ml-1">Número usado no botão de WhatsApp do app durante a regularização. Vazio = não exibir.</p>
           </div>
           <div>
             <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Telefone de Suporte</label>
-            <input type="tel" placeholder="Ex.: (99) 99999-9999" className="w-full border-2 border-gray-50 rounded-xl p-2.5 outline-none focus:border-green-700 bg-gray-50/50" value={sistema.telefone_suporte} onChange={e => setSistema({ ...sistema, telefone_suporte: e.target.value })} />
+            <input type="tel" inputMode="tel" autoComplete="tel" placeholder={PLACEHOLDER_TELEFONE} className="w-full border-2 border-gray-50 rounded-xl p-2.5 outline-none focus:border-green-700 bg-gray-50/50" value={sistema.telefone_suporte} onChange={e => setSistema({ ...sistema, telefone_suporte: maskPhone(e.target.value) })} />
             <p className="text-xs text-gray-400 mt-1 ml-1">Telefone alternativo exibido ao cliente. Se vazio, o app usa o telefone de contato da aparência do login, quando houver.</p>
           </div>
           {/* Recursos ainda sem efeito no servidor — marcados como "Em preparação" para não confundir. */}
@@ -1244,8 +1245,8 @@ export const Configuracoes: React.FC = () => {
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
                     <label htmlFor="aparencia-telefone" className="mb-1 block text-sm font-medium" style={{ color: 'var(--tema-texto, #1c2b22)' }}>Telefone</label>
-                    <input id="aparencia-telefone" type="text" placeholder="(11) 99999-9999" value={efetivoLogin.contactPhone}
-                      onChange={(e) => definirLogin('contactPhone', e.target.value)}
+                    <input id="aparencia-telefone" type="tel" inputMode="tel" autoComplete="tel" placeholder={PLACEHOLDER_TELEFONE} value={efetivoLogin.contactPhone}
+                      onChange={(e) => definirLogin('contactPhone', maskPhone(e.target.value))}
                       className="w-full rounded-xl border-2 p-3 outline-none"
                       style={{ borderColor: 'var(--tema-campo-borda, #ddd6c6)', background: 'var(--tema-campo-fundo, #ffffff)', color: 'var(--tema-campo-texto, #1c2b22)' }} />
                   </div>
@@ -1418,12 +1419,15 @@ function InfoPerfil({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CampoPerfil({ label, value, onChange, className = '' }: { label: string; value: string; onChange: (value: string) => void; className?: string }) {
+function CampoPerfil({ label, value, onChange, className = '', type = 'text', placeholder }: { label: string; value: string; onChange: (value: string) => void; className?: string; type?: string; placeholder?: string }) {
   return (
     <div className={className}>
       <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">{label}</label>
       <input
-        type="text"
+        type={type}
+        inputMode={type === 'tel' ? 'tel' : undefined}
+        autoComplete={type === 'tel' ? 'tel' : undefined}
+        placeholder={placeholder}
         className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50"
         value={value}
         onChange={(e) => onChange(e.target.value)}

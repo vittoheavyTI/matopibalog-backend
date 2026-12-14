@@ -1,22 +1,14 @@
 // ============================================================
 // Utilitário de Máscaras — Matopiba Log
 // Aplicar como onChange: e => setField(maskPhone(e.target.value))
+// Telefone mora em utils/telefone.ts (fonte única); aqui só reexporta
+// para não quebrar os importadores existentes.
 // ============================================================
 
-/**
- * Máscara de telefone brasileiro
- * Celular (11 dígitos): (00) 0 0000-0000
- * Fixo   (10 dígitos): (00) 0000-0000
- */
-export const maskPhone = (value: string): string => {
-  const digits = value.replace(/\D/g, '').slice(0, 11);
-  if (digits.length === 0) return '';
-  if (digits.length <= 2)  return `(${digits}`;
-  if (digits.length <= 6)  return `(${digits.slice(0,2)}) ${digits.slice(2)}`;
-  if (digits.length <= 10) return `(${digits.slice(0,2)}) ${digits.slice(2,6)}-${digits.slice(6)}`;
-  // 11 dígitos: celular com 9
-  return `(${digits.slice(0,2)}) ${digits.slice(2,3)} ${digits.slice(3,7)}-${digits.slice(7,11)}`;
-};
+import { formatPhone } from './telefone';
+
+/** Máscara de telefone brasileiro: celular (00) 0 0000-0000, fixo (00) 0000-0000. */
+export const maskPhone = formatPhone;
 
 /**
  * Máscara de CNPJ: 00.000.000/0000-00

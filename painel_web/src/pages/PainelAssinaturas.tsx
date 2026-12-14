@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, Search, CheckCircle, XCircle, Clock, CreditCard, Wallet, AlertTriangle, } from 'lucide-react';
+import { Shield, CheckCircle, XCircle, Clock, CreditCard, Wallet, AlertTriangle, } from 'lucide-react';
 import { BarraMetrica, CartaoAncora, CartaoMetrica, DonutStatus, SecaoGrafico } from '../components/FinanceiroMetricas';
 import api from '../api';
+import { CampoBusca } from '../components/CampoBusca';
+import { correspondeBusca } from '../utils/busca';
 import { calculateContractedMrr, formatCurrency, formatTechnicalDate, getActiveRecurringContracts, hasActiveRecurringContract } from '../utils';
 
 export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
@@ -50,7 +52,7 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
   const filtered = assinaturas.filter(a => {
-    const porBusca = a.empresa.toLowerCase().includes(searchTerm.toLowerCase()) || a.plano.toLowerCase().includes(searchTerm.toLowerCase());
+    const porBusca = correspondeBusca(searchTerm, [a.empresa, a.plano]);
     const porTipo = tipoFiltro === 'todos' || (tipoFiltro === 'autonomos' ? a.tipo === 'autonomo' : a.tipo !== 'autonomo');
     const porStatus = statusFiltro === 'todos' || a.status === statusFiltro;
     const porPlano = planoFiltro === 'todos' || a.plano === planoFiltro;
@@ -136,7 +138,7 @@ export const PainelAssinaturas: React.FC<{ embedded?: boolean }> = ({ embedded =
       })()}
 
       <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div className="flex items-center border border-gray-200 rounded-xl px-3"><Search size={18} className="text-gray-400 mr-2" /><input type="text" placeholder="Empresa ou plano" className="w-full py-2 outline-none text-sm" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} /></div>
+        <CampoBusca id="busca-assinaturas" valor={searchTerm} aoMudar={setSearchTerm} rotulo="Pesquisar assinatura" placeholder="Empresa ou plano" contagem={filtered.length} rotuloContagem="assinatura(s)" />
         <select value={tipoFiltro} onChange={e => setTipoFiltro(e.target.value)} className="border border-gray-200 rounded-xl px-3 py-2 text-sm"><option value="todos">Empresas e autônomos</option><option value="autonomos">Autônomos</option><option value="empresas">Empresas</option></select>
         <select value={statusFiltro} onChange={e => setStatusFiltro(e.target.value)} className="border border-gray-200 rounded-xl px-3 py-2 text-sm"><option value="todos">Todos os status</option><option value="trial">Trial</option><option value="ativo">Ativo</option><option value="suspenso">Suspenso</option><option value="bloqueado">Bloqueado</option><option value="expirado">Expirado</option></select>
         <select value={vencimentoFiltro} onChange={e => setVencimentoFiltro(e.target.value)} className="border border-gray-200 rounded-xl px-3 py-2 text-sm"><option value="todos">Todos os vencimentos</option><option value="vencidas">Vencidos</option><option value="proximos7">Próximos 7 dias</option><option value="sem_data">Sem vencimento</option></select>

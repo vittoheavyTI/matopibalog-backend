@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Truck, User, Building2, Mail, Lock, Phone, Eye, EyeOff, ArrowLeft, Tag, Check } from 'lucide-react';
 import api from '../api';
 import { maskCNPJ, maskPhone } from '../utils/masks';
+import { PLACEHOLDER_TELEFONE } from '../utils/telefone';
 import { useLoginConfig } from '../hooks/useLoginConfig';
 import { PlanosVitrine } from '../components/PlanosVitrine';
 import { normalizarRecursos, primeiroPlanoSelfService } from '../utils/planosCatalogo';
@@ -406,7 +407,7 @@ export const CadastroPublico: React.FC = () => {
               <div className="space-y-4">
                 <InputField icon={<User size={18} />} placeholder="Nome completo" value={form.nome} onChange={(v) => updateField('nome', v)} required />
                 <InputField icon={<Mail size={18} />} placeholder="Email" type="email" value={form.email} onChange={(v) => updateField('email', v)} required />
-                <InputField icon={<Phone size={18} />} placeholder="Telefone" value={form.telefone} onChange={(v) => updateField('telefone', maskPhone(v))} required />
+                <InputField icon={<Phone size={18} />} placeholder={PLACEHOLDER_TELEFONE} type="tel" value={form.telefone} onChange={(v) => updateField('telefone', maskPhone(v))} required />
                 <InputField icon={<Lock size={18} />} placeholder="Senha" type="password" value={form.senha} onChange={(v) => updateField('senha', v)} required />
                 <InputField icon={<Lock size={18} />} placeholder="Confirmar senha" type="password" value={form.confirmarSenha} onChange={(v) => updateField('confirmarSenha', v)} required />
               </div>
@@ -561,6 +562,8 @@ function InputField({ icon, placeholder, type = 'text', value, onChange, require
       <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">{icon}</div>
       <input
         type={inputType}
+        inputMode={type === 'tel' ? 'tel' : undefined}
+        autoComplete={type === 'tel' ? 'tel' : undefined}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}

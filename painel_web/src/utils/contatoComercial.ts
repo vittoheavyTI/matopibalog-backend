@@ -9,6 +9,8 @@
 // fluxo cai para e-mail; quando uma fonte pública de WhatsApp existir, basta
 // alimentá-la aqui.
 
+import { numeroWhatsapp } from './telefone';
+
 export interface CanalContatoInput {
   whatsapp?: string | null;  // número com DDI/DDD; só dígitos são usados
   email?: string | null;
@@ -39,10 +41,14 @@ export function montarLinkComercial(
   canal: CanalContatoInput,
   opts: { assunto?: string; mensagem?: string } = {}
 ): LinkComercial {
-  const wpp = apenasDigitos(canal.whatsapp);
+  // WhatsApp/telefone passam pela regra única (utils/telefone): mascarado
+  // ou nacional ganha o DDI 55; já com DDI não duplica. Telefone fora do
+  // padrão BR mantém o comportamento antigo (tel:+dígitos) em vez de sumir.
+  const wpp = numeroWhatsapp(canal.whatsapp);
   const email = textoValido(canal.email);
   const telDigitos = apenasDigitos(canal.telefone);
-  const telHref = telDigitos ? `tel:+${telDigitos}` : null;
+  const telNumero = numeroWhatsapp(canal.telefone) || telDigitos;
+  const telHref = telNumero ? `tel:+${telNumero}` : null;
 
   // 1. WhatsApp (preferencial), quando houver número.
   if (wpp) {

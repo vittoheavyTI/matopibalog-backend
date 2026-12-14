@@ -3,9 +3,12 @@ import { ErroCarregamento } from '../components/ErroCarregamento';
 import { SolicitacoesComerciais } from '../components/SolicitacoesComerciais';
 import { useCarregamento } from '../hooks/useCarregamento';
 import { useNavigate } from 'react-router-dom';
-import { Shield, Search, Plus, X, Check, AlertTriangle, Eye, Ban, Unlock, Trash2, KeyRound, CalendarClock, ShieldAlert, UserPlus, CreditCard, Archive, ArchiveRestore, FileText } from 'lucide-react';
+import { Shield, Plus, X, Check, AlertTriangle, Eye, Ban, Unlock, Trash2, KeyRound, CalendarClock, ShieldAlert, UserPlus, CreditCard, Archive, ArchiveRestore, FileText } from 'lucide-react';
 import api from '../api';
 import { maskCNPJ, maskCPF, maskPhone } from '../utils/masks';
+import { CampoBusca } from '../components/CampoBusca';
+import { correspondeBusca } from '../utils/busca';
+import { PLACEHOLDER_TELEFONE } from '../utils/telefone';
 
 // Formata ISO → DD/MM/AAAA (pt-BR). Retorna '-' se inválido.
 function formatData(iso?: string) {
@@ -274,7 +277,9 @@ export const PainelEmpresas: React.FC = () => {
     if (emailTrim && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) { setToast({ message: 'E-mail inválido', tipo: 'erro' }); return; }
     setSalvando(true);
     try {
-    const payload = { nome: formDados.nome, cnpj: formDados.cnpj, email: formDados.email, telefone: formDados.telefone, plano_id: formDados.plano_id || null };
+    // "Sem plano" escolhido na tela é remoção EXPLÍCITA; plano vazio sozinho
+    // não limpa nada no servidor (salvar nome nunca zera o plano em silêncio).
+    const payload = { nome: formDados.nome, cnpj: formDados.cnpj, email: formDados.email, telefone: formDados.telefone, plano_id: formDados.plano_id || null, remover_plano: !!(editing?.plano_id && !formDados.plano_id) };
     if (editing) {
       try { await api.put('/painel-admin/empresas/' + editing.id, payload); }
       catch (err: any) { setToast({ message: err?.response?.data?.message || 'Não foi possível salvar a conta.', tipo: 'erro' }); return; }
@@ -511,7 +516,7 @@ export const PainelEmpresas: React.FC = () => {
   }
 
   const filtered = empresas.filter(e => {
-    const porBusca = (e.nome || '').toLowerCase().includes(searchTerm.toLowerCase()) || (e.cnpj || '').includes(searchTerm);
+    const porBusca = correspondeBusca(searchTerm, [e.nome], [e.cnpj]);
     // 'autonomos' → só tipo autonomo; 'empresas' → todo o resto (transportadora, fazenda etc).
     const porTipo = tipoFiltro === 'todos' || (tipoFiltro === 'autonomos' ? e.tipo === 'autonomo' : e.tipo !== 'autonomo');
     return porBusca && porTipo;
@@ -565,10 +570,16 @@ export const PainelEmpresas: React.FC = () => {
 
       <div className="flex flex-wrap justify-between items-center gap-4">
         <div className="flex items-center gap-2 flex-1 flex-wrap">
-          <div className="bg-white p-2.5 rounded-xl shadow-sm border border-gray-100 flex items-center flex-1 min-w-[180px] max-w-md">
-            <Search size={18} className="text-gray-400 mr-2 flex-shrink-0" />
-            <input type="text" placeholder="Buscar por nome ou CNPJ..." className="flex-1 outline-none text-gray-700 text-sm" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-          </div>
+          <CampoBusca
+            id="busca-empresas"
+            className="flex-1 min-w-[180px] max-w-md"
+            valor={searchTerm}
+            aoMudar={setSearchTerm}
+            rotulo="Pesquisar empresa ou autônomo"
+            placeholder="Buscar por nome ou CNPJ..."
+            contagem={filtered.length}
+            rotuloContagem="conta(s)"
+          />
           <select value={tipoFiltro} onChange={e => setTipoFiltro(e.target.value)} className="bg-white border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-gray-700 shadow-sm">
             <option value="todos">Todos os tipos</option>
             <option value="empresas">Empresas</option>
@@ -721,7 +732,7 @@ export const PainelEmpresas: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Telefone de contato da conta</label>
-                <input type="text" className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-blue-500 bg-gray-50/50" value={formDados.telefone || ''} onChange={e => setFormDados({ ...formDados, telefone: maskPhone(e.target.value) })} />
+                <input type="tel" inputMode="tel" autoComplete="tel" placeholder={PLACEHOLDER_TELEFONE} className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-blue-500 bg-gray-50/50" value={formDados.telefone || ''} onChange={e => setFormDados({ ...formDados, telefone: maskPhone(e.target.value) })} />
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Plano</label>

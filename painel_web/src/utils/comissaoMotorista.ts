@@ -2,6 +2,7 @@
 // paga_comissao === false → empresa não paga comissão: percentual efetivo 0
 // em qualquer cálculo/apresentação, sem apagar o percentual cadastrado.
 // Ausente/null (legado pré-migration 104) → percentual cadastrado manda.
+import { correspondeBusca } from './busca';
 
 export function percentualEfetivo(
   percentual: number | string | null | undefined,
@@ -46,21 +47,14 @@ export function erroComissao(paga: boolean, percentualTexto: string | number): s
   return null;
 }
 
-// Busca de motoristas: sem acento/caixa; CPF/telefone só dígitos.
-export function normalizarBusca(s: string): string {
-  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-}
+// Busca de motoristas: mesma regra compartilhada (utils/busca) — texto sem
+// acento/caixa; CPF/telefone só dígitos. Campos idênticos aos de antes.
+export { normalizarBusca } from './busca';
 
 export function motoristaCorrespondeBusca(m: any, busca: string): boolean {
-  const termo = normalizarBusca(busca);
-  if (!termo) return true;
-  const campos = [m?.nomeCompleto, m?.nome, m?.email, m?.placaVeiculo, m?.placa, m?.cidade]
-    .map((c) => normalizarBusca(c || ''));
-  if (campos.some((c) => c.includes(termo))) return true;
-  const digitos = termo.replace(/\D/g, '');
-  if (digitos.length >= 3) {
-    const ids = [m?.cpf, m?.telefone].map((c) => String(c || '').replace(/\D/g, ''));
-    if (ids.some((c) => c.includes(digitos))) return true;
-  }
-  return false;
+  return correspondeBusca(
+    busca,
+    [m?.nomeCompleto, m?.nome, m?.email, m?.placaVeiculo, m?.placa, m?.cidade],
+    [m?.cpf, m?.telefone],
+  );
 }
