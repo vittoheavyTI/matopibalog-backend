@@ -665,3 +665,33 @@ motoristas em viagem/empresas em frete) continuam alimentadas.
   Railway segue pendente (conversão agendada só efetiva com ele ou
   execução manual). Migration 107 **não aplicada** — ordem 105→106→107
   no login Supabase do Jordão.
+
+## 32. Lote 6 — Torre de Controle, lotes 0–3 do desenho (2026-12-14)
+
+- **Lote 0 (trava Saúde)**: já estava em produção (rota/API/sidebar/
+  notificação só super-admin); conferido com teste de vazamento.
+- **Lote 1 (precisão/ao vivo)**: modo **Agora** padrão (abertos sem recorte
+  de mês + finalizados com pendência; período é filtro secundário),
+  polling de 60s + selo "atualizado às / dados até", **todos os alertas**
+  por viagem com severidade **S1–S4** e idade (um nível só mascarava
+  simultaneidade), status desconhecido = atenção de qualidade de dado,
+  sem comprovante/comprovação pendente escalam com a idade, localização
+  com confiança (idade + precisão + relógio futuro sem confiança),
+  total real no servidor + aviso de limite + paginação, super-admin com
+  **todas as empresas** e ranking de risco (cliente nunca).
+- **Lote 2 (subpágina)**: Torre embutida filtrada já entregue no Lote 4,
+  agora com os mesmos alertas/ciência (componente único).
+- **Lote 3 (motor de alertas)**: migration **108** (após 105→106→107;
+  não aplicada sem login Supabase) com regras/estados/eventos e
+  severidade/ciência em notificações ("marcar todas como lidas" não dá
+  ciência). Ciência/assumir/adiar (S1 não adia) com auditoria, banner
+  enfático S1/S2, escalonamento empresa → super-admin só em
+  perigo/estouro (S2 em resumo), anti-spam por janela, horário
+  silencioso 22h–6h p/ S3/S4, job one-shot `torreAlertas` com claim CAS,
+  e-mail S1 fail-closed. **Regras só super-admin**, com simulação e
+  antes/depois auditado; padrões nascem prontos.
+- **Pendências registradas**: migration **108 não aplicada** (ordem
+  105→106→107→108 no login Supabase do Jordão) e cron Railway de 5 min
+  do job `torreAlertas` **pendente de registrar** — sem eles, ciência/
+  regras respondem 503 honesto e o escalonamento automático não roda;
+  a Torre de leitura (Agora/todas as empresas) funciona sem a 108.

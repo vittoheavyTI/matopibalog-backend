@@ -174,6 +174,7 @@ app.use('/abastecimentos', abastecimentosRoutes);
 app.use('/vales', valesRoutes);
 app.use('/dashboard', dashboardRoutes);
 app.use('/relatorios', relatoriosRoutes);
+app.use('/torre', require('./routes/torre')); // Lote 6: motor de alertas (ciência/regras)
 app.use('/configuracoes', configRoutes);
 app.use('/operacional', require('./routes/operacional'));
 app.use('/impressoras', require('./routes/impressoras'));

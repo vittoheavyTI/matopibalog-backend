@@ -50,19 +50,39 @@ async function carregarCommandCenter(supabase, {
   limite = LIMITE_FRETES_PADRAO,
 } = {}) {
   const { inicio, fim, motorista_id, status, nivel } = filtros;
+  // Lote 6 (Torre lote 1): modo "agora" = abertos sem recorte de mês +
+  // finalizados com pendência; período vira filtro secundário (modo periodo).
+  const modo = filtros.modo === 'periodo' ? 'periodo' : 'agora';
+  const pagina = Math.max(1, Number(filtros.pagina) || 1);
+  const tamanho = Math.min(200, Math.max(10, Number(filtros.tamanho) || 100));
 
-  let fretesQuery = supabase
-    .from('fretes')
-    .select('id, empresa_id, motorista_id, data, origem, destino, placa, status, valor_frete');
-  fretesQuery = aplicarEscopoOperacionalQuery(fretesQuery, operationalScope);
-  if (inicio) fretesQuery = fretesQuery.gte('data', inicio);
-  if (fim) fretesQuery = fretesQuery.lte('data', fim);
-  if (motorista_id) fretesQuery = fretesQuery.eq('motorista_id', motorista_id);
-  if (status === 'em_andamento') fretesQuery = fretesQuery.in('status', STATUS_ATIVOS_FILTRO);
-  else if (status) fretesQuery = fretesQuery.eq('status', status);
-  fretesQuery = fretesQuery.order('data', { ascending: false }).limit(limite);
+  const montarQueryFretes = (comContagem = false) => {
+    let q = supabase.from('fretes').select(
+      'id, empresa_id, motorista_id, data, origem, destino, placa, status, valor_frete',
+      comContagem ? { count: 'exact', head: true } : undefined,
+    );
+    q = aplicarEscopoOperacionalQuery(q, operationalScope);
+    if (modo === 'periodo') {
+      if (inicio) q = q.gte('data', inicio);
+      if (fim) q = q.lte('data', fim);
+    }
+    if (motorista_id) q = q.eq('motorista_id', motorista_id);
+    if (status === 'em_andamento') q = q.in('status', STATUS_ATIVOS_FILTRO);
+    else if (status) q = q.eq('status', status);
+    else if (modo === 'agora') q = q.in('status', [...STATUS_ATIVOS_FILTRO, 'finalizado']);
+    return q;
+  };
 
-  const { data: fretesRaw, error: fretesErr } = await fretesQuery;
+  // Total REAL no servidor (sem truncamento silencioso): contagem exata com
+  // os mesmos filtros; o resumo declara quando a lista foi limitada.
+  let totalReal = null;
+  try {
+    const { count, error: countErr } = await montarQueryFretes(true);
+    if (!countErr && typeof count === 'number') totalReal = count;
+  } catch { totalReal = null; }
+
+  const { data: fretesRaw, error: fretesErr } = await montarQueryFretes()
+    .order('data', { ascending: false }).limit(limite);
   if (fretesErr) throw fretesErr;
   const fretesBase = fretesRaw || [];
 
@@ -94,16 +114,58 @@ async function carregarCommandCenter(supabase, {
   }
 
   let torre = montarTorreControle({ fretes, ocorrencias, epods, evidencias, localizacoes, localizacaoEstados, financialVisibility });
+  if (modo === 'agora' && !status) {
+    // Finalizados só ficam se tiverem pendência (alerta ativo); concluído
+    // limpo sai do "agora" (continua no modo período).
+    const itensAgora = torre.itens.filter((item) => item.status !== 'finalizado' || (item.alertas || []).length > 0);
+    torre = { ...torre, resumo: resumirItensTorre(itensAgora), itens: itensAgora };
+  }
   if (nivel) {
     const itensFiltrados = torre.itens.filter((item) => item.nivel === nivel);
     torre = { ...torre, resumo: resumirItensTorre(itensFiltrados), itens: itensFiltrados };
   }
 
+  // dados_ate: evento-fonte mais novo carregado (frescor honesto na tela).
+  const fontes = [
+    ...ocorrencias.map((o) => o.ocorrido_em || o.created_at),
+    ...epods.map((e) => e.validado_em || e.comprovado_em),
+    ...localizacoes.map((l) => l.received_at || l.captured_at),
+    ...fretesBase.map((f) => f.data),
+  ].filter(Boolean).sort();
+  const dadosAte = fontes.length ? fontes[fontes.length - 1] : null;
+
+  // Ranking por empresa (super-admin, todas as empresas): severidade × idade.
+  const porEmpresa = new Map();
+  for (const item of torre.itens) {
+    if (!item.empresa_id) continue;
+    if (!porEmpresa.has(item.empresa_id)) {
+      porEmpresa.set(item.empresa_id, { empresa_id: item.empresa_id, criticos: 0, atencao: 0, alertas: 0, idade_max_min: 0 });
+    }
+    const r = porEmpresa.get(item.empresa_id);
+    if (item.nivel === 'critico') r.criticos += 1;
+    if (item.nivel === 'atencao') r.atencao += 1;
+    r.alertas += (item.alertas || []).length;
+    r.idade_max_min = Math.max(r.idade_max_min, ...((item.alertas || []).map((a) => a.idade_min || 0)), 0);
+  }
+  const rankingEmpresas = [...porEmpresa.values()]
+    .sort((a, b) => (b.criticos - a.criticos) || (b.atencao - a.atencao) || (b.idade_max_min - a.idade_max_min));
+
+  const totalItens = torre.itens.length;
+  const itensPagina = torre.itens.slice((pagina - 1) * tamanho, pagina * tamanho);
   return {
     resumo: torre.resumo,
     attention_summary: resumirPorCodigo(torre.itens),
-    itens: torre.itens,
+    itens: itensPagina,
+    modo,
+    total_real: totalReal,
+    carregados: fretesBase.length,
     limite_aplicado: fretesBase.length >= limite,
+    dados_ate: dadosAte,
+    ranking_empresas: rankingEmpresas,
+    paginacao: {
+      pagina, tamanho, total_itens: totalItens,
+      total_paginas: Math.max(1, Math.ceil(totalItens / tamanho)),
+    },
   };
 }
 

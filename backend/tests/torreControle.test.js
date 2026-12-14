@@ -64,7 +64,7 @@ test('torre: ePOD validado com rejeicao historica superada fica concluido', () =
   assert.equal(item.epod.evidencias_rejeitadas, 1);
 });
 
-test('torre: finalizado sem ePOD registrado vira sem comprovacao informativa', () => {
+test('torre: finalizado sem ePOD escala sem comprovante com a idade (lote 6)', () => {
   const { resumo, itens } = montarTorreControle({
     fretes: [frete({ status: 'finalizado' })],
     ocorrencias: [],
@@ -73,8 +73,12 @@ test('torre: finalizado sem ePOD registrado vira sem comprovacao informativa', (
   });
   const item = itens[0];
 
-  assert.equal(item.nivel, 'informativo');
+  // Lote 6: sem comprovante não é mais só informativo — alerta S3 que
+  // escala para S2 com a idade (frete antigo) e nível legado de atenção.
+  assert.equal(item.nivel, 'atencao');
   assert.equal(item.situacao, 'Sem comprovante');
+  assert.equal(item.alertas[0].regra, 'sem_comprovante');
+  assert.equal(item.alertas[0].severidade, 'S2');
   assert.equal(item.epod.status, 'sem_epod');
   assert.equal(item.epod.pendente_real, false);
   assert.equal(item.epod.sem_comprovacao, true);
