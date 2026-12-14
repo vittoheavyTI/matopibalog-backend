@@ -210,6 +210,35 @@ describe('tema personalizável da interface', () => {
     expect(carregarTema('desktop').sidebarFundo).toBe('#202020');
   });
 
+  it('títulos de seção em negrito: padrão ligado, seletor persiste por aparelho', () => {
+    // Padrão direção B já diferencia título de item (item é font-medium).
+    expect(TEMA_PADRAO.sidebarTituloNegrito).toBe(true);
+    expect(TEMAS_PRONTOS.every((t) => t.sidebarTituloNegrito)).toBe(true);
+    // Tema salvo antigo, sem o campo, nasce ligado; desligado é respeitado.
+    const { sidebarTituloNegrito: _omitido, ...antigo } = TEMA_PADRAO;
+    expect(normalizarTema(antigo)!.sidebarTituloNegrito).toBe(true);
+    expect(normalizarTema({ ...TEMA_PADRAO, sidebarTituloNegrito: false })!.sidebarTituloNegrito).toBe(false);
+    // Aplica no documento (CSS [data-sidebar-titulo-negrito='1']).
+    aplicarTema(TEMA_PADRAO);
+    expect(document.documentElement.dataset.sidebarTituloNegrito).toBe('1');
+    aplicarTema({ ...TEMA_PADRAO, sidebarTituloNegrito: false });
+    expect(document.documentElement.dataset.sidebarTituloNegrito).toBe('0');
+    // Por aparelho: celular desliga sem mexer na base do Computador.
+    salvarTema({ ...carregarTema('celular'), sidebarTituloNegrito: false }, 'celular');
+    expect(carregarTema('celular').sidebarTituloNegrito).toBe(false);
+    expect(carregarTema('desktop').sidebarTituloNegrito).toBe(true);
+  });
+
+  it('botão de função padrão é o verde da seleção da sidebar (fonte única)', () => {
+    expect(TEMA_PADRAO.botao).toBe(TEMA_PADRAO.sidebarAtivo);
+    expect(TEMA_PADRAO.botao).toBe('#17453a');
+    aplicarTema(TEMA_PADRAO);
+    const st = document.documentElement.style;
+    expect(st.getPropertyValue('--tema-botao')).toBe('#17453a');
+    expect(st.getPropertyValue('--color-green-700')).toBe('#17453a');
+    expect(avisosContraste(TEMA_PADRAO).every((a) => a.ok)).toBe(true);
+  });
+
   it('fundo dos títulos de grupo: sem cor é o padrão e sobrevive salvar/carregar', () => {
     expect(TEMA_PADRAO.sidebarTituloFundo).toBe('transparent');
     const tema = normalizarTema({ ...TEMA_PADRAO, sidebarTituloFundo: 'transparent' })!;

@@ -39,7 +39,7 @@
   --color-green-400: #35b558;
   --color-green-500: #1e7a44;
   --color-green-600: #17663a;
-  --color-green-700: #175c3a;
+  --color-green-700: #17453a;
   --color-green-800: #124a2f;
   --color-green-900: #0d3822;
 
@@ -216,13 +216,18 @@
   /* Botões de função padronizados no verde da seleção da sidebar
      (pedido de Jordão 2026-12-14): regra única na fonte, sem caçar
      página a página. Estados semânticos (vermelho/âmbar) e selos
-     claros não são botões de função e ficam como estão. */
+     claros não são botões de função e ficam como estão. Auditoria
+     2026-12-14: cinza-escuro (800/900) de função (abas, fechar,
+     validar, pendências) entra na mesma regra; vermelho/âmbar/
+     laranja de estado e selos claros preservados. */
   button.bg-green-500, button.bg-green-600, button.bg-green-700, button.bg-green-800,
   a.bg-green-500, a.bg-green-600, a.bg-green-700, a.bg-green-800,
   button.bg-emerald-500, button.bg-emerald-600, button.bg-emerald-700, button.bg-emerald-800,
   a.bg-emerald-500, a.bg-emerald-600, a.bg-emerald-700, a.bg-emerald-800,
   button.bg-blue-500, button.bg-blue-600, button.bg-blue-700,
-  a.bg-blue-500, a.bg-blue-600, a.bg-blue-700 {
+  a.bg-blue-500, a.bg-blue-600, a.bg-blue-700,
+  button.bg-gray-800, button.bg-gray-900,
+  a.bg-gray-800, a.bg-gray-900 {
     background-color: var(--tema-sidebar-ativo, #17453a);
     color: var(--tema-sidebar-ativo-texto, #ffffff);
   }
@@ -231,7 +236,9 @@
   button.bg-emerald-500:hover, button.bg-emerald-600:hover, button.bg-emerald-700:hover, button.bg-emerald-800:hover,
   a.bg-emerald-500:hover, a.bg-emerald-600:hover, a.bg-emerald-700:hover, a.bg-emerald-800:hover,
   button.bg-blue-500:hover, button.bg-blue-600:hover, button.bg-blue-700:hover,
-  a.bg-blue-500:hover, a.bg-blue-600:hover, a.bg-blue-700:hover {
+  a.bg-blue-500:hover, a.bg-blue-600:hover, a.bg-blue-700:hover,
+  button.bg-gray-800:hover, button.bg-gray-900:hover,
+  a.bg-gray-800:hover, a.bg-gray-900:hover {
     background-color: var(--tema-sidebar-hover, #435647);
   }
   /* Títulos de seção da sidebar em negrito (seletor na Edição da Interface). */
