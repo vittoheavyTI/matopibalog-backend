@@ -565,3 +565,17 @@ Regra: nenhuma trava anti-loop pode ser permanente na sessão; toda
 migração de dado local é única, com backup e sem apagar dado do usuário.
 - Título de card salvo no layout da conta com erro conhecido ("FRTES") é
   corrigido na carga do Dashboard, sem apagar o layout do usuário.
+
+## 28. Dashboard do super admin sem operação de cliente (2026-12-14)
+
+Jordão marcou com X o bloco "Motoristas em Frete" do Dashboard do
+super admin (filtros Todas as empresas/Autônomos e vinculados/Todos os
+status, tabela MOTORISTA (EM CURSO/PENDENTE), "Ver no Painel Admin" e
+"Abrir Histórico de Fretes"): é operação de cliente lotando a visão da
+plataforma, mesma regra das notificações (§23). O bloco inteiro some
+para super admin; cliente mantém cabeçalho, tabela e "Gerenciar Frete"
+sem mudança. Motoristas em viagem seguem acessíveis ao super admin na
+Torre de Controle, em Motoristas/Autônomos e, com o lote 3, na
+subpágina de cada empresa; Histórico de Fretes segue na sidebar até o
+lote 3 transferi-lo. As métricas do painel editável (contagem de
+motoristas em viagem/empresas em frete) continuam alimentadas.

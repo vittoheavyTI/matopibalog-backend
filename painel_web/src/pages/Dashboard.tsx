@@ -27,58 +27,6 @@ const extrairMensagemPlano = (err: any): string | null => {
 // financeiro. Os valores vivem em Acerto de Motoristas / Rentabilidade (protegidas
 // por finance.operational.view).
 
-// Seletor de empresa pesquisável (combobox) — substitui o <select> nativo do filtro
-// "Todas as empresas" no Dashboard do super-admin. Permite digitar para filtrar a lista.
-// Sem dependência nova: input + lista filtrada + fecha ao selecionar / clicar fora.
-const EmpresaCombobox: React.FC<{
-  empresas: { id: string; nome: string }[];
-  value: string;
-  onChange: (v: string) => void;
-}> = ({ empresas, value, onChange }) => {
-  const [open, setOpen] = useState(false);
-  const [busca, setBusca] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  const selecionada = empresas.find(e => e.id === value);
-  const label = value === 'todas' ? '' : (selecionada?.nome || '');
-  const filtradas = empresas.filter(e => e.nome.toLowerCase().includes(busca.toLowerCase()));
-
-  useEffect(() => {
-    const onDoc = (ev: MouseEvent) => {
-      if (ref.current && !ref.current.contains(ev.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
-
-  const selecionar = (v: string) => { onChange(v); setBusca(''); setOpen(false); };
-
-  return (
-    <div className="relative" ref={ref}>
-      <input
-        type="text"
-        value={open ? busca : label}
-        placeholder="Todas as empresas"
-        onFocus={() => { setBusca(''); setOpen(true); }}
-        onChange={e => { setBusca(e.target.value); setOpen(true); }}
-        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-green-600/30"
-      />
-      {open && (
-        <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-auto">
-          <button type="button" onMouseDown={() => selecionar('todas')} className={`block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${value === 'todas' ? 'text-green-700 font-semibold' : 'text-gray-700'}`}>
-            Todas as empresas
-          </button>
-          {filtradas.map(e => (
-            <button key={e.id} type="button" onMouseDown={() => selecionar(e.id)} className={`block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${value === e.id ? 'text-green-700 font-semibold' : 'text-gray-700'}`}>
-              {e.nome}
-            </button>
-          ))}
-          {filtradas.length === 0 && <p className="px-3 py-2 text-sm text-gray-400">Nenhuma empresa encontrada</p>}
-        </div>
-      )}
-    </div>
-  );
-};
-
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermissions();
@@ -96,9 +44,6 @@ export const Dashboard: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
   const [motoristasEmViagem, setMotoristasEmViagem] = useState<any[]>([]);
-  const [empresaFiltro, setEmpresaFiltro] = useState('todas');
-  const [vinculoFiltro, setVinculoFiltro] = useState('todos');
-  const [statusFiltro, setStatusFiltro] = useState('todos');
   const [fretes, setFretes] = useState<any[]>([]);
   const [despesas, setDespesas] = useState<any[]>([]);
   const [abastecimentos, setAbastecimentos] = useState<any[]>([]);
@@ -510,16 +455,7 @@ export const Dashboard: React.FC = () => {
   const empresasEmFrete = Array.from(
     new Map(motoristasEmViagem.map(m => [m.empresaId, { id: m.empresaId, nome: m.empresaNome }])).values()
   ).filter(e => e.id).sort((a, b) => a.nome.localeCompare(b.nome));
-  const motoristasEmViagemFiltrados = isSuperAdmin
-    ? motoristasEmViagem.filter(m => {
-        const porEmpresa = empresaFiltro === 'todas' || m.empresaId === empresaFiltro;
-        const porVinculo = vinculoFiltro === 'todos'
-          || (vinculoFiltro === 'autonomos' ? m.empresaTipo === 'autonomo' : m.empresaTipo !== 'autonomo');
-        const porStatus = statusFiltro === 'todos'
-          || (statusFiltro === 'bloqueado' ? m.statusCadastro === 'bloqueado' : m.statusCadastro !== 'bloqueado');
-        return porEmpresa && porVinculo && porStatus;
-      })
-    : motoristasEmViagem;
+  const motoristasEmViagemFiltrados = motoristasEmViagem;
 
   if (planoBloqueadoMsg) {
     return <div className="pt-10"><PlanoBloqueadoCard message={planoBloqueadoMsg} onRegularizar={() => navigate('/minhas-faturas')} /></div>;
@@ -562,38 +498,27 @@ export const Dashboard: React.FC = () => {
         />
       )}
 
+      {/* Super admin: visão da plataforma, sem a lista operacional de
+          motoristas dos clientes (2026-12-14). Motoristas em viagem seguem
+          acessíveis na Torre de Controle, em Motoristas/Autônomos e, no
+          lote 3, na subpágina de cada empresa. Cliente mantém o bloco. */}
+      {!isSuperAdmin && (
       <div className="space-y-4">
         {!selectedMot && (
           <div className="flex justify-between items-center px-2 animate-fade-in">
             <button
-              onClick={() => { if (!isSuperAdmin) window.open('/relatorios/viagens', '_blank', 'noopener,noreferrer'); }}
-              className={`text-xl font-bold text-gray-700 flex items-center ${isSuperAdmin ? 'cursor-default' : 'hover:text-blue-600 transition-colors cursor-pointer'}`}
-              title={isSuperAdmin ? 'Visão global de fretes ativos' : 'Ir para Gerenciamento de Fretes'}
+              onClick={() => window.open('/relatorios/viagens', '_blank', 'noopener,noreferrer')}
+              className="text-xl font-bold text-gray-700 flex items-center hover:text-blue-600 transition-colors cursor-pointer"
+              title="Ir para Gerenciamento de Fretes"
             >
               <DollarSign size={20} className="mr-2 text-green-600" /> Motoristas em Frete
             </button>
-            {!isSuperAdmin && <button
+            <button
               onClick={() => navigate('/relatorios/viagens?novoFrete=1')}
               className="flex items-center px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-all shadow-md active:scale-95 font-bold text-sm"
             >
               <Plus size={18} className="mr-1" /> Adicionar Frete
-            </button>}
-          </div>
-        )}
-
-        {!selectedMot && isSuperAdmin && (
-          <div className="bg-white rounded-xl border border-gray-100 p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
-            <EmpresaCombobox empresas={empresasEmFrete} value={empresaFiltro} onChange={setEmpresaFiltro} />
-            <select value={vinculoFiltro} onChange={e => setVinculoFiltro(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700">
-              <option value="todos">Autônomos e vinculados</option>
-              <option value="autonomos">Somente autônomos</option>
-              <option value="vinculados">Somente vinculados</option>
-            </select>
-            <select value={statusFiltro} onChange={e => setStatusFiltro(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700">
-              <option value="todos">Todos os status</option>
-              <option value="em_viagem">Em viagem</option>
-              <option value="bloqueado">Bloqueados</option>
-            </select>
+            </button>
           </div>
         )}
 
@@ -800,7 +725,6 @@ export const Dashboard: React.FC = () => {
               <thead>
                 <tr className="bg-gray-50 text-gray-600 text-xs uppercase font-bold tracking-wider">
                   <th className="px-4 py-2.5 border-b">Motorista (Em Curso/Pendente)</th>
-                  {isSuperAdmin && <th className="px-4 py-2.5 border-b">Empresa</th>}
                   <th className="px-4 py-2.5 border-b">Placa</th>
                   <th className="px-4 py-2.5 border-b">Status</th>
                   <th className="px-4 py-2.5 border-b text-center">Ação</th>
@@ -809,21 +733,21 @@ export const Dashboard: React.FC = () => {
               <tbody className="divide-y divide-gray-50">
                 {loadingEmViagem ? (
                   <tr>
-                    <td colSpan={isSuperAdmin ? 5 : 4} className="py-8 text-center text-gray-600 italic">
+                    <td colSpan={4} className="py-8 text-center text-gray-600 italic">
                       Carregando motoristas em frete...
                     </td>
                   </tr>
                 ) : erroEmViagem ? (
                   <tr>
-                    <td colSpan={isSuperAdmin ? 5 : 4} className="py-8 text-center text-red-700">
+                    <td colSpan={4} className="py-8 text-center text-red-700">
                       <span role="alert" className="font-semibold">Não foi possível carregar os motoristas em frete.</span>{' '}
                       <button type="button" onClick={loadDashboardData} className="font-bold underline">Tentar novamente</button>
                     </td>
                   </tr>
                 ) : motoristasEmViagemFiltrados.length === 0 ? (
                   <tr>
-                    <td colSpan={isSuperAdmin ? 5 : 4} className="py-8 text-center text-gray-600 italic">
-                      Nenhum motorista corresponde aos filtros atuais.
+                    <td colSpan={4} className="py-8 text-center text-gray-600 italic">
+                      Nenhum motorista em frete no momento.
                     </td>
                   </tr>
                 ) : (
@@ -839,7 +763,6 @@ export const Dashboard: React.FC = () => {
                           <span className="font-semibold text-gray-700">{mot.nomeCompleto}</span>
                         </div>
                       </td>
-                      {isSuperAdmin && <td className="px-4 py-2.5 text-sm text-gray-600">{mot.empresaNome}</td>}
                       <td className="px-4 py-2.5 text-gray-600 font-medium">{mot.placaVeiculo}</td>
                       <td className="px-4 py-2.5">
                         <span className={`flex items-center text-xs font-bold px-2 py-1 rounded-full w-fit ${mot.statusCadastro === 'bloqueado' ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}`}>
@@ -849,10 +772,10 @@ export const Dashboard: React.FC = () => {
                       </td>
                       <td className="px-4 py-2.5 text-center">
                         <button
-                          onClick={() => navigate(isSuperAdmin ? '/painel-administrativo/motoristas' : '/relatorios/viagens?motorista=' + mot.uid)}
+                          onClick={() => navigate('/relatorios/viagens?motorista=' + mot.uid)}
                           className="px-4 py-2 bg-green-700 text-white rounded-lg font-bold text-sm hover:bg-green-800 shadow-sm transition-all active:scale-95"
                         >
-                          {isSuperAdmin ? 'Ver no Painel Admin' : 'Gerenciar Frete'}
+                          Gerenciar Frete
                         </button>
                       </td>
                     </tr>
@@ -863,10 +786,6 @@ export const Dashboard: React.FC = () => {
         )}
       </div>
 
-      {!selectedMot && isSuperAdmin && (
-        <button onClick={() => navigate('/relatorios/resumo')} className="w-full bg-white border border-blue-100 rounded-xl p-4 text-left text-blue-700 font-bold hover:bg-blue-50 transition-colors">
-          Abrir Histórico de Fretes
-        </button>
       )}
 
       {/* P2 (D-044 / Review 10) — a TABELA financeira por-motorista (Total Fretes/
