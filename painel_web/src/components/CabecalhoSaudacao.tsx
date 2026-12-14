@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { agendarIdle } from '../utils/idle';
 
 // Cabeçalho superior: à esquerda só a saudação com o nome (fonte maior,
 // proporcional à barra) e a data por extenso embaixo. Sem texto de resumo
@@ -77,7 +78,16 @@ export const CabecalhoSaudacao: React.FC = () => {
   useEffect(() => {
     let cancelado = false;
 
+    let ultimaSync = 0;
+    let syncEmVoo = false;
     const sincronizar = async () => {
+      // Dedupe: focus + visibilitychange disparam juntos ao voltar à aba e
+      // cada um fazia seu /auth/server-time. Um em voo ou sync recente basta;
+      // o relógio local já avança pelo deslocamento medido.
+      const agoraMs = Date.now();
+      if (syncEmVoo || agoraMs - ultimaSync < 60_000) return;
+      syncEmVoo = true;
+      ultimaSync = agoraMs;
       try {
         const inicio = Date.now();
         const res = await api.get('/auth/server-time');
@@ -96,10 +106,15 @@ export const CabecalhoSaudacao: React.FC = () => {
         }
       } catch {
         // Fallback: relógio e fuso do aparelho (comportamento anterior).
+      } finally {
+        syncEmVoo = false;
       }
     };
 
-    sincronizar();
+    // Primeira sincronização em idle: saudação/data já pintam do relógio do
+    // aparelho e corrigem quando o servidor responder, sem competir com os
+    // dados úteis pós-login.
+    const cancelarIdle = agendarIdle(() => { void sincronizar(); }, 1500);
     // Ressincroniza periodicamente e ao voltar para a aba (relógio do
     // aparelho pode ter sido ajustado / máquina pode ter dormido).
     const timerSync = window.setInterval(sincronizar, 5 * 60_000);
@@ -114,6 +129,7 @@ export const CabecalhoSaudacao: React.FC = () => {
     );
     return () => {
       cancelado = true;
+      cancelarIdle();
       window.clearInterval(timer);
       window.clearInterval(timerSync);
       document.removeEventListener('visibilitychange', aoVoltar);
