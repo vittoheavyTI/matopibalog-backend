@@ -42,6 +42,7 @@ export interface TemaInterface {
   sidebarSubmenus: 'sempre' | 'expansivel'; // itens ocultos até abrir o título
   sidebarSubmenuModo: 'unico' | 'multiplo'; // abrir um recolhe o anterior ou mantém
   sidebarAltoRelevo: boolean; // menus e títulos em alto-relevo
+  sidebarTituloNegrito: boolean; // títulos de seção em negrito (diferencia dos itens)
   sidebarHoverSalto: boolean; // item salta para a frente ao passar o mouse
   sidebarRaio: number; // px, arredondamento de itens e títulos
   sidebarFonte: string; // família da fonte de menus e títulos
@@ -64,7 +65,7 @@ export interface TemaInterface {
 
 export type CampoNumeroTema = 'sidebarTransparencia' | 'sidebarLargura' | 'sidebarRaio' | 'sidebarFonteTamanho' | 'sidebarVidroIntensidade' | 'cardBordaEspessura' | 'cardRaio' | 'campoBordaEspessura' | 'campoRaio';
 export type CampoOpcaoTema = 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte';
-export type CampoInterruptorTema = 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro';
+export type CampoInterruptorTema = 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro' | 'sidebarTituloNegrito';
 export type CampoCorTema = Exclude<keyof TemaInterface, 'nome' | CampoNumeroTema | CampoOpcaoTema | CampoInterruptorTema>;
 export type CampoTema = CampoCorTema | CampoNumeroTema | CampoOpcaoTema | CampoInterruptorTema;
 
@@ -148,6 +149,7 @@ export function completarTema(base: BaseTema): TemaInterface {
     sidebarSubmenus: 'sempre',
     sidebarSubmenuModo: 'unico',
     sidebarAltoRelevo: false,
+    sidebarTituloNegrito: true,
     sidebarHoverSalto: false,
     sidebarRaio: 24, // >=22 já é pílula na altura do item
     sidebarFonte: 'sistema',
@@ -262,6 +264,7 @@ export function normalizarTema(bruto: unknown): TemaInterface | null {
   if (o.sidebarSubmenus === 'expansivel' || o.sidebarSubmenus === 'sempre') base.sidebarSubmenus = o.sidebarSubmenus;
   if (o.sidebarSubmenuModo === 'multiplo' || o.sidebarSubmenuModo === 'unico') base.sidebarSubmenuModo = o.sidebarSubmenuModo;
   if (typeof o.sidebarAltoRelevo === 'boolean') base.sidebarAltoRelevo = o.sidebarAltoRelevo;
+  if (typeof o.sidebarTituloNegrito === 'boolean') base.sidebarTituloNegrito = o.sidebarTituloNegrito;
   if (typeof o.sidebarHoverSalto === 'boolean') base.sidebarHoverSalto = o.sidebarHoverSalto;
   if (typeof o.sidebarVidro === 'boolean') base.sidebarVidro = o.sidebarVidro;
   base.sidebarVidroIntensidade = numeroLimitado(o.sidebarVidroIntensidade, 0, 100, base.sidebarVidroIntensidade);
@@ -321,6 +324,7 @@ export function normalizarTemaParcial(bruto: unknown): Partial<TemaInterface> | 
   if (o.sidebarSubmenus === 'expansivel' || o.sidebarSubmenus === 'sempre') parcial.sidebarSubmenus = o.sidebarSubmenus;
   if (o.sidebarSubmenuModo === 'multiplo' || o.sidebarSubmenuModo === 'unico') parcial.sidebarSubmenuModo = o.sidebarSubmenuModo;
   if (typeof o.sidebarAltoRelevo === 'boolean') parcial.sidebarAltoRelevo = o.sidebarAltoRelevo;
+  if (typeof o.sidebarTituloNegrito === 'boolean') parcial.sidebarTituloNegrito = o.sidebarTituloNegrito;
   if (typeof o.sidebarHoverSalto === 'boolean') parcial.sidebarHoverSalto = o.sidebarHoverSalto;
   if (typeof o.sidebarVidro === 'boolean') parcial.sidebarVidro = o.sidebarVidro;
   if (FONTES_SIDEBAR.some((f) => f.id === o.sidebarFonte)) parcial.sidebarFonte = o.sidebarFonte as string;
@@ -490,6 +494,7 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   s.setProperty('--tema-sidebar-fonte', FONTES_SIDEBAR.find((f) => f.id === tema.sidebarFonte)?.familia ?? 'inherit');
   s.setProperty('--tema-sidebar-fonte-tamanho', `${tema.sidebarFonteTamanho}px`);
   raiz.dataset.sidebarAltoRelevo = tema.sidebarAltoRelevo ? '1' : '0';
+  raiz.dataset.sidebarTituloNegrito = tema.sidebarTituloNegrito ? '1' : '0';
   raiz.dataset.sidebarHoverSalto = tema.sidebarHoverSalto ? '1' : '0';
   // Glass: intensidade escala blur (0-28px), saturação e brilho da borda.
   const vidro = tema.sidebarVidro ? tema.sidebarVidroIntensidade : 0;
