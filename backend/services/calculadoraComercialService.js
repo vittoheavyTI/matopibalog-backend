@@ -31,7 +31,7 @@
 //   sobre dinheiro é provável sem rede/DB, e trocar preços não exige tocar código.
 //
 // NEGOCIAÇÃO 41+ (decisão comercial explícita do prompt)
-//   Acima de LIMITE_NEGOCIACAO_PADRAO (40) motoristas/caminhões, não há preço de
+//   Acima de LIMITE_NEGOCIACAO_PADRAO (40) motoristas, não há preço de
 //   tabela: é "sob proposta". O cálculo retorna requer_negociacao=true e NÃO
 //   inventa um valor. O teto é global por padrão, mas sobrescrevível por plano
 //   (plano.limite_negociacao) sem migration.
@@ -62,13 +62,13 @@ function falha(motivo, message, extra = {}) {
   return { ok: false, motivo, message, ...extra };
 }
 
-// Quantidade desejada de motoristas/caminhões. EXIGIDA como inteiro >= 1.
+// Quantidade desejada de motoristas. EXIGIDA como inteiro >= 1.
 // String ('7') é recusada de propósito: quem chama normaliza o tipo antes (a
 // rota faz Number(...)); string aqui denuncia caller esquecido, num campo que
 // multiplica dinheiro. Mesmo contrato de planoPrecoService.validarQuantidade.
 function validarQuantidade(quantidade) {
   if (quantidade === undefined || quantidade === null) {
-    return falha(MOTIVOS.QUANTIDADE_INVALIDA, 'Informe a quantidade de motoristas/caminhões desejada.');
+    return falha(MOTIVOS.QUANTIDADE_INVALIDA, 'Informe a quantidade de motoristas desejada.');
   }
   if (typeof quantidade !== 'number' || !Number.isInteger(quantidade)) {
     return falha(MOTIVOS.QUANTIDADE_INVALIDA, 'A quantidade deve ser um número inteiro.');
@@ -306,7 +306,7 @@ function recomendarPlano({ planos, quantidade, planoAtualId = null, limiteNegoci
       economia: null,
       requerNegociacao: true,
       mensagem:
-        `Acima de ${teto} motoristas/caminhões o valor é sob proposta. ` +
+        `Acima de ${teto} motoristas o valor é sob proposta. ` +
         'Fale com o suporte para uma negociação personalizada.',
       opcoes,
     };

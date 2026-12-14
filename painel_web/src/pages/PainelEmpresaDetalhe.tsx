@@ -83,6 +83,18 @@ export const PainelEmpresaDetalhe: React.FC = () => {
   const [qcPreview, setQcPreview] = useState<any>(null);
   const [qcMsg, setQcMsg] = useState('');
   const [qcLoading, setQcLoading] = useState(false);
+  const [qcConfirmarAbaixo, setQcConfirmarAbaixo] = useState(false);
+  const [qcMotivo, setQcMotivo] = useState('');
+  // Conversão guiada de tipo de conta (Lote 5, só super-admin nesta tela)
+  const [convAberta, setConvAberta] = useState(false);
+  const [convPlanoId, setConvPlanoId] = useState('');
+  const [convQuantidade, setConvQuantidade] = useState('');
+  const [convMotivo, setConvMotivo] = useState('');
+  const [convConfirmacao, setConvConfirmacao] = useState('');
+  const [convVigencia, setConvVigencia] = useState('');
+  const [convPre, setConvPre] = useState<any>(null);
+  const [convMsg, setConvMsg] = useState('');
+  const [convLoading, setConvLoading] = useState(false);
 
   // Modais de ação (mesmas APIs da antiga lista; só mudou o lugar)
   const [modal, setModal] = useState<null | 'trial' | 'prazo' | 'arquivar' | 'excluir' | 'assinatura' | 'reset-senha' | 'contratacao'>(null);
@@ -306,14 +318,56 @@ export const PainelEmpresaDetalhe: React.FC = () => {
     if (!Number.isInteger(q) || q < 1) { setQcMsg('Informe um inteiro ≥ 1.'); return; }
     setQcLoading(true); setQcMsg('');
     try {
-      const { data } = await api.patch(`/painel-admin/empresas/${id}/quantidade-contratada`, { quantidade_contratada: q, motivo: 'ajuste_painel' });
+      const { data } = await api.patch(`/painel-admin/empresas/${id}/quantidade-contratada`, {
+        quantidade_contratada: q,
+        motivo: qcMotivo.trim() || 'ajuste_painel',
+        confirmar_abaixo_do_uso: qcConfirmarAbaixo,
+      });
       setQcPreview(data);
-      setQcMsg('Quantidade aplicada. Sync Asaas marcado (vale para a próxima competência).');
+      setQcMsg(data.abaixo_do_uso
+        ? 'Quantidade aplicada abaixo do uso atual: nenhum motorista foi removido, mas novos só entram quando o uso couber no contratado.'
+        : 'Quantidade aplicada. Sync Asaas marcado (vale para a próxima competência).');
       await carregarEmpresa();
     } catch (err: any) {
       const d = err?.response?.data;
       setQcMsg(d?.requer_negociacao ? (d.message || 'Acima do limite — negociação.') : (d?.message || 'Não foi possível aplicar.'));
     } finally { setQcLoading(false); }
+  }
+
+  const tipoDestinoConversao = isAutonomo ? 'transportadora' : 'autonomo';
+  async function preChecarConversao() {
+    setConvLoading(true); setConvMsg('');
+    try {
+      const params: Record<string, string> = { tipo_destino: tipoDestinoConversao };
+      if (convPlanoId) params.plano_id = convPlanoId;
+      if (convQuantidade) params.quantidade_contratada = convQuantidade;
+      if (convVigencia) params.vigencia = convVigencia;
+      const { data } = await api.get(`/painel-admin/empresas/${id}/conversao-tipo/pre-checagens`, { params });
+      setConvPre(data);
+    } catch (err: any) { setConvMsg(err?.response?.data?.message || 'Não foi possível pré-checar a conversão.'); }
+    finally { setConvLoading(false); }
+  }
+  async function aplicarConversao() {
+    if (convLoading) return;
+    setConvLoading(true); setConvMsg('');
+    try {
+      const { data } = await api.post(`/painel-admin/empresas/${id}/conversao-tipo`, {
+        tipo_destino: tipoDestinoConversao,
+        plano_id: convPlanoId || null,
+        quantidade_contratada: convQuantidade ? Number(convQuantidade) : null,
+        motivo: convMotivo.trim(),
+        confirmacao: convConfirmacao.trim(),
+        vigencia: convVigencia || null,
+      });
+      setConvMsg(data.imediata
+        ? 'Conta convertida. Nenhuma cobrança foi gerada nesta conversão.'
+        : `Conversão agendada para ${String(data.vigencia).slice(0, 10)}. Nenhuma cobrança foi gerada.`);
+      setConvPre(null);
+      await carregarEmpresa();
+    } catch (err: any) {
+      const d = err?.response?.data;
+      setConvMsg((d?.bloqueios && d.bloqueios.join(' ')) || d?.message || 'Não foi possível converter a conta.');
+    } finally { setConvLoading(false); }
   }
 
   // Contratação (mesmo fluxo da antiga lista)
@@ -652,8 +706,8 @@ export const PainelEmpresaDetalhe: React.FC = () => {
 
           {!isAutonomo && form.plano_id && (
             <section className={classeCartao} aria-label="Capacidade contratada">
-              <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Capacidade contratada (motoristas/caminhões)</h2>
-              <p className="mb-3 text-xs text-gray-500">Cobrança por capacidade contratada (não por motoristas ativos). Extras acima da capacidade inclusa do plano.</p>
+              <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Capacidade contratada (motoristas)</h2>
+              <p className="mb-3 text-xs text-gray-500">Conta motoristas utilizáveis (pendente ou aprovado); caminhões não entram nesta quantidade. Cobrança pela capacidade contratada, não pelo uso. Extras acima da capacidade inclusa do plano.</p>
               <div className="flex flex-wrap items-end gap-2">
                 <CampoParametro label="Quantidade">
                   <input type="number" min="1" value={qcValue} onChange={(e) => { setQcValue(e.target.value); setQcPreview(null); }} className={`${classeCampoParametro} w-32`} />
@@ -666,8 +720,26 @@ export const PainelEmpresaDetalhe: React.FC = () => {
                   <div>Base: <b>R$ {Number(qcPreview.valor_base ?? 0).toFixed(2)}</b> (inclui {qcPreview.capacidade_inclusa})</div>
                   {qcPreview.quantidade_extra > 0 && <div>Extras: {qcPreview.quantidade_extra} × → <b>R$ {Number(qcPreview.valor_extra ?? 0).toFixed(2)}</b></div>}
                   <div>Total mensal: <b className="text-green-800">R$ {qcPreview.valor_depois != null ? Number(qcPreview.valor_depois).toFixed(2) : '—'}</b></div>
-                  {qcPreview.requer_negociacao && <div className="text-amber-700 font-medium">Acima de 40 → sob negociação.</div>}
+                  {qcPreview.uso_real != null && (
+                    <div>Uso real: <b>{qcPreview.uso_real}</b> de <b>{qcPreview.quantidade_contratada}</b> contratado(s)
+                      {qcPreview.acima_do_contratado
+                        ? <span className="font-semibold text-amber-700"> — acima do contratado em {qcPreview.excedente}; novos motoristas ficam bloqueados até caber.</span>
+                        : <span> — {qcPreview.vagas_disponiveis} vaga(s) livre(s).</span>}
+                    </div>
+                  )}
+                  {qcPreview.requer_negociacao && <div className="text-amber-700 font-medium">Acima de {qcPreview.teto_negociacao ?? 40} → sob negociação.</div>}
                   {qcPreview.recomendacao_upgrade && <div className="mt-1 rounded-lg bg-amber-50 border border-amber-200 p-2 text-amber-800 text-xs">{qcPreview.mensagem_upgrade || `Com essa quantidade, o plano ${qcPreview.plano_recomendado_nome} fica mais vantajoso.`}</div>}
+                </div>
+              )}
+              {qcPreview?.acima_do_contratado && (
+                <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-amber-900">
+                    <input type="checkbox" checked={qcConfirmarAbaixo} onChange={(e) => setQcConfirmarAbaixo(e.target.checked)} className="h-5 w-5" />
+                    Confirmo contratar abaixo do uso atual (ninguém é removido; novos motoristas só entram quando o uso couber)
+                  </label>
+                  <CampoParametro label="Motivo (obrigatório abaixo do uso)">
+                    <input type="text" value={qcMotivo} onChange={(e) => setQcMotivo(e.target.value)} className={classeCampoParametro} placeholder="Ex.: redução combinada com o cliente" />
+                  </CampoParametro>
                 </div>
               )}
               {qcMsg && <p className="mt-2 text-xs text-gray-600">{qcMsg}</p>}
@@ -762,10 +834,65 @@ export const PainelEmpresaDetalhe: React.FC = () => {
                 <input type="text" className={classeCampoParametro} value={isAutonomo ? 'Autônomo' : 'Empresa / Transportadora'} disabled aria-describedby="tipo-conta-ajuda" />
               </CampoParametro>
             </div>
-            <p id="tipo-conta-ajuda" className="mt-2 text-xs text-gray-400">O tipo da conta não pode ser alterado após a criação neste momento. Escolher “Sem plano” remove o plano de propósito ao salvar.</p>
+            <p id="tipo-conta-ajuda" className="mt-2 text-xs text-gray-400">O tipo só muda pela conversão guiada abaixo (super-admin, com pré-checagens e registro). Escolher “Sem plano” remove o plano de propósito ao salvar.</p>
             <button type="button" onClick={salvarDados} disabled={salvando} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-5 py-2 text-sm font-semibold text-white outline-none transition hover:bg-green-800 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-60">
               <Check size={16} aria-hidden="true" /> {salvando ? 'Salvando…' : 'Salvar dados da conta'}
             </button>
+          </section>
+
+          <section className={classeCartao} aria-label="Conversão de tipo de conta">
+            <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Conversão de tipo de conta</h2>
+            <p className="mb-3 text-xs text-gray-500">
+              Converter para {isAutonomo ? 'empresa / transportadora' : 'autônomo'} exige pré-checagens, motivo e confirmação digitada.
+              Nenhuma cobrança real é gerada na conversão.
+              {empresa.tipo_pendente ? ` Já há conversão agendada para ${empresa.tipo_pendente} com vigência em ${String(empresa.tipo_pendente_vigencia || '').slice(0, 10)}.` : ''}
+            </p>
+            {!convAberta ? (
+              <button type="button" className={classeBotaoSensivel} onClick={() => { setConvAberta(true); setConvPre(null); setConvMsg(''); }}>
+                Converter tipo de conta…
+              </button>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <CampoParametro label="Plano de destino (compatível com o novo tipo)">
+                    <select className={classeCampoParametro} value={convPlanoId} onChange={(e) => { setConvPlanoId(e.target.value); setConvPre(null); }}>
+                      <option value="">Sem plano na conversão</option>
+                      {planos.filter((p: any) => (p.categoria || 'ambos') === 'ambos' || (isAutonomo ? p.categoria === 'empresa' : p.categoria === 'autonomo')).map((p: any) => (
+                        <option key={p.id} value={p.id}>{p.nome} — R$ {Number(p.preco_mensal || 0).toFixed(2)}</option>
+                      ))}
+                    </select>
+                  </CampoParametro>
+                  <CampoParametro label={isAutonomo ? 'Motoristas contratados' : 'Motoristas contratados (autônomo = 1)'}>
+                    <input type="number" min="1" className={classeCampoParametro} value={convQuantidade} disabled={!isAutonomo} placeholder={isAutonomo ? 'Ex.: 5' : '1'} onChange={(e) => { setConvQuantidade(e.target.value); setConvPre(null); }} />
+                  </CampoParametro>
+                  <CampoParametro label="Vigência (vazio = imediata)">
+                    <input type="date" className={classeCampoParametro} value={convVigencia} onChange={(e) => { setConvVigencia(e.target.value); setConvPre(null); }} />
+                  </CampoParametro>
+                  <CampoParametro label="Motivo da conversão">
+                    <input type="text" className={classeCampoParametro} value={convMotivo} onChange={(e) => setConvMotivo(e.target.value)} placeholder="Por que esta conta muda de tipo?" />
+                  </CampoParametro>
+                  <CampoParametro label={`Digite o nome da empresa para confirmar: ${empresa.nome}`}>
+                    <input type="text" className={classeCampoParametro} value={convConfirmacao} onChange={(e) => setConvConfirmacao(e.target.value)} autoComplete="off" />
+                  </CampoParametro>
+                </div>
+                {convPre && (
+                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700" role="status">
+                    <p>Uso real: <b>{convPre.uso_real ?? '—'}</b> motorista(s) · destino: <b>{convPre.tipo_destino}</b> · quantidade: <b>{convPre.quantidade_destino ?? '—'}</b></p>
+                    {(convPre.bloqueios || []).map((b: string) => <p key={b} className="font-medium text-red-700">{b}</p>)}
+                    {(convPre.avisos || []).map((a: string) => <p key={a} className="text-amber-700">{a}</p>)}
+                    {convPre.ok && <p className="font-medium text-green-800">Pré-checagens aprovadas. Confira motivo e confirmação digitada antes de converter.</p>}
+                  </div>
+                )}
+                {convMsg && <p className="text-sm font-medium text-gray-700" role="status">{convMsg}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={classeBotaoRotina} onClick={preChecarConversao} disabled={convLoading}>Pré-checar conversão</button>
+                  <button type="button" className={classeBotaoSensivel} onClick={aplicarConversao} disabled={convLoading || !convMotivo.trim() || !convConfirmacao.trim()}>
+                    {convLoading ? 'Convertendo…' : 'Converter conta'}
+                  </button>
+                  <button type="button" className={classeBotaoRotina} onClick={() => setConvAberta(false)} disabled={convLoading}>Cancelar</button>
+                </div>
+              </div>
+            )}
           </section>
 
           <GrupoAcoes titulo="Ações sensíveis" descricao="Interrompem ou devolvem o acesso da conta inteira.">

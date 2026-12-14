@@ -634,3 +634,34 @@ motoristas em viagem/empresas em frete) continuam alimentadas.
 - **Backend**: `GET /painel-admin/empresas/:id` (inclui arquivada, para
   a subpágina restaurar) e o POST de modo de trabalho acima; UUID
   malformado = 400 pt-BR nos dois. Sem migration nova.
+
+## 31. Lote 5 — capacidade contratada e conversão de tipo (2026-12-14)
+
+- **Gate real pela quantidade contratada**: `planoLimiteService` limita
+  motoristas utilizáveis (pendente/aprovado) pela
+  `empresas.quantidade_contratada`; sem ela, capacidade inclusa →
+  `limite_motoristas`, sempre com a fonte declarada
+  (`capacidadeContratadaService.resolverLimiteEfetivo`). O que conta é
+  **motorista**; caminhão/veículo não entra — rótulos corrigidos para
+  "Capacidade contratada (motoristas)" (antes "motoristas/caminhões").
+- **Uso real × contratado** no preview (`valor-efetivo`) e na subpágina:
+  uso, vagas livres e excedente. **Contratar abaixo do uso** só com
+  confirmação explícita + motivo; ninguém é removido, novos motoristas
+  ficam bloqueados até o uso caber. **Troca de plano revalida**
+  contratado × uso × acomodação do plano novo (PUT empresas).
+- **Sem queda silenciosa para preço base**: contratado acima da capacidade
+  inclusa sem preço de extra bloqueia contratar/trocar e faz a recorrência
+  pular (`capacidade_sem_preco_extra`), em vez de cobrar só a base.
+  **Teto** = `limite_negociacao` do plano (NULL = 40), não mais fixo.
+- **Conversão guiada de tipo** (autônomo ⇄ transportadora) só super-admin:
+  pré-checagens (`GET .../conversao-tipo/pre-checagens`), motivo,
+  confirmação digitada com o nome da empresa, vigência (imediata ou
+  agendada), auditoria global e notificação à conta excluindo o autor.
+  **Nenhuma cobrança real** na conversão. Migration **107** (aditiva,
+  após 105→106) guarda conversão pendente; job one-shot
+  `aplicarConversoesTipo` efetiva na vigência (idempotente, CAS).
+- **Job de vigência**: `aplicarConversoesTipo` é one-shot no padrão
+  cron externo Railway (como `expirarTrials`); registrar o cron no
+  Railway segue pendente (conversão agendada só efetiva com ele ou
+  execução manual). Migration 107 **não aplicada** — ordem 105→106→107
+  no login Supabase do Jordão.
