@@ -1,7 +1,10 @@
 # Matopiba Log — Estrutura do sistema atualizada
 
-> Atualizado em 2026-12-13 (auditoria Frente D): Estrutura Operacional etapa 4,
-> Observabilidade Fase 1, rota OSM/Mesa persistida e Tributação renomeada.
+> Atualizado em 2026-12-14: direção visual B (sálvia/areia/relevo), latência
+> de login PR #623, lote 1 busca/telefone/Relatórios/PUT empresas (#626),
+> escopo de notificações plataforma × empresa (#627) e fila aprovada de
+> Empresas/Torre/tickets-SLA. Estado e pendências em
+> `docs/agents/AGENTS.md` §22–§24. Validação visual logada pendente.
 > Este é o documento de estrutura vigente para guardar na pasta do sistema.
 > Ele resume o que existe e o que ainda falta; não substitui o código,
 > as migrations nem os documentos históricos de cada frente.

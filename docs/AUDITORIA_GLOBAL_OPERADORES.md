@@ -49,13 +49,20 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 
 ## Lacunas restantes (próximos passos, em ordem)
 
-1. Aplicar a migration 092 em produção e validar o relatório com ação
-   real de operador (gate de produção, como nas migrations 088–090).
+1. ~~Aplicar a migration 092~~ — aplicada em produção em 2026-12-11;
+   validar o relatório com ação real de operador segue no checklist visual.
 2. Enriquecer handlers críticos com `req.auditContext` antes/depois:
    usuários/permissões, configurações/SLA, frota (arquivar/cancelar),
    fretes (cancelar), financeiro/acerto, planos/contratação.
-3. Tela no painel (Relatórios → Auditoria) consumindo o endpoint, com
-   filtros e exportação CSV — hoje o relatório é via API.
+3. Tela no painel (Relatórios → Auditoria de Operadores) com filtros,
+   paginação, PDF padronizado e CSV — correção preparada e autorizada a
+   repetir em 2026-12-14, aguardando migrations 105 (login GitHub no
+   Supabase) e 106 (`audit.view` + `drivers.view` do Financeiro). Hoje o
+   relatório continua via API/CSV, sem tela e sem PDF de auditoria.
+   Contradição a fechar nessa correção: este documento registra
+   `reports.operational.view`; auditoria de 2026-12-14 registrou
+   `permissions.manage` na rota. A permissão específica `audit.view`
+   (Administrador, Gestor e gerentes no escopo) substitui as duas.
 4. Motivo obrigatório na UI para cancelar/arquivar/excluir onde ainda
    não é exigido, para o campo `reason` vir sempre preenchido.
 5. Retenção/arquivamento da trilha (política de prazo + exportação
@@ -66,3 +73,16 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 A ação do operador aparece em `GET /relatorios/auditoria-operadores`
 com quem/quando/motivo/antes/depois conferíveis. Se não aparece, a
 funcionalidade não está pronta (§12).
+
+
+## Atualização 2026-12-14 — PDFs, Relatórios e identidade do gerador
+
+Auditoria pedida por Jordão concluiu: empresa sem logo caía na logo global
+Matopiba no PDF e nenhum PDF registrava quem gerou; Relatórios quebrava
+para o perfil Financeiro, imprimia período errado em Mensal/Anual e não
+tinha tela de auditoria nem item no menu do super-admin. Regra vigente:
+PDF sai com dados/logo da empresa de quem gera; identidade do super-admin
+só quando ele gera; todo PDF registra gerador, data/hora e filtros/período.
+Correção preparada (branding na fonte única, tela Auditoria de Operadores,
+`audit.view`, migration 106 após a 105) aguarda a repetição autorizada.
+Estado detalhado em `docs/agents/AGENTS.md` §24.
