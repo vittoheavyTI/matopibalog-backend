@@ -25,10 +25,10 @@ describe('Edição da Interface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Aplicar mistura/ }));
     expect(screen.getByRole('button', { name: /Salvar tema do/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Descartar alterações' }));
-    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#f6f4ef');
+    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#e9e1cf');
     fireEvent.click(screen.getByRole('button', { name: /Azul noite/ }));
     fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão do/ }));
-    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#f6f4ef');
+    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#e9e1cf');
     expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').tablet).toBeUndefined();
   });
 
@@ -50,18 +50,18 @@ describe('Edição da Interface v2 — sidebar separada', () => {
     expect(screen.getByRole('heading', { name: /Sidebar \(menu lateral\)/ })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Transparência da sidebar'), { target: { value: '60' } });
-    // Glass ligado por padrão reduz ainda mais a opacidade para o efeito
-    // aparecer (60% de transparência + Glass = piso de 18% de opacidade).
-    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('18%');
+    // Direção B: Glass desligado por padrão, opacidade é só a transparência
+    // (60% de transparência = 40% de opacidade; restaurar volta a sólido).
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('40%');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Transparência da sidebar' }));
-    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('53%');
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo')).toContain('100%');
 
     fireEvent.change(screen.getByLabelText('Escolher cor: Fundo da sidebar'), { target: { value: '#123456' } });
     expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo-solido')).toBe('#123456');
     // Fundo da tela não muda junto: controles separados.
-    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#f6f4ef');
+    expect(document.documentElement.style.getPropertyValue('--tema-fundo')).toBe('#e9e1cf');
     fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão da seção Sidebar/ }));
-    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo-solido')).toBe('#eef5ee');
+    expect(document.documentElement.style.getPropertyValue('--tema-sidebar-fundo-solido')).toBe('#4e6253');
   });
 
   test('sidebar: fundo/fonte do selecionado, fundo/fonte do hover e fonte normal separados', () => {
@@ -78,15 +78,15 @@ describe('Edição da Interface v2 — sidebar separada', () => {
     expect(estilo.getPropertyValue('--tema-sidebar-hover')).toBe('#444444');
     expect(estilo.getPropertyValue('--tema-sidebar-hover-texto')).toBe('#555555');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Fonte ao passar o mouse' }));
-    expect(estilo.getPropertyValue('--tema-sidebar-hover-texto')).toBe('#1c2b22');
+    expect(estilo.getPropertyValue('--tema-sidebar-hover-texto')).toBe('#eef3ec');
   });
 
   test('RGB/HSL editam a cor e restaurar individual volta ao padrão', () => {
     render(<MemoryRouter><EdicaoInterface /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('R de Texto principal'), { target: { value: '255' } });
-    expect(document.documentElement.style.getPropertyValue('--tema-texto')).toBe('#ff2b22');
+    expect(document.documentElement.style.getPropertyValue('--tema-texto')).toBe('#ff2a24');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Texto principal' }));
-    expect(document.documentElement.style.getPropertyValue('--tema-texto')).toBe('#1c2b22');
+    expect(document.documentElement.style.getPropertyValue('--tema-texto')).toBe('#232a24');
     expect(screen.getByLabelText('H de Texto principal')).toBeInTheDocument();
   });
 });
@@ -107,12 +107,12 @@ describe('Edição da Interface v3 — cards e campos separados', () => {
     fireEvent.change(screen.getByLabelText('Espessura da borda dos campos'), { target: { value: '3' } });
     expect(document.documentElement.style.getPropertyValue('--tema-campo-borda-espessura')).toBe('3px');
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrão: Fundo dos campos' }));
-    expect(document.documentElement.style.getPropertyValue('--tema-campo-fundo')).toBe('#ffffff');
+    expect(document.documentElement.style.getPropertyValue('--tema-campo-fundo')).toBe('#f2ead8');
 
     fireEvent.change(screen.getByLabelText('Arredondamento dos cards'), { target: { value: '4' } });
     expect(document.documentElement.style.getPropertyValue('--tema-card-raio')).toBe('4px');
     fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão da seção Cards/ }));
-    expect(document.documentElement.style.getPropertyValue('--tema-card-raio')).toBe('22px');
+    expect(document.documentElement.style.getPropertyValue('--tema-card-raio')).toBe('8px');
   });
 });
 
@@ -133,7 +133,7 @@ describe('Edição da Interface — aparelhos independentes', () => {
     fireEvent.click(screen.getByRole('button', { name: /Salvar tema do Celular/ }));
     const salvo = JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}');
     expect(salvo.celular?.nome).toBe('Azul noite');
-    expect(salvo.desktop?.nome).toBe('Clara Matopiba'); // base intacta
+    expect(salvo.desktop?.nome).toBe('Sálvia e areia'); // base intacta
     fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão do Celular/ }));
     expect(JSON.parse(localStorage.getItem(CHAVE_TEMA) || '{}').celular).toBeUndefined();
   });
@@ -144,10 +144,12 @@ describe('Edição da Interface — aparelhos independentes', () => {
     expect(screen.getByLabelText('Comportamento ao abrir um submenu')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Submenus por título de grupo'), { target: { value: 'expansivel' } });
     expect(screen.getByLabelText('Comportamento ao abrir um submenu')).toBeEnabled();
-    expect(screen.getByLabelText(/Efeito Glass/)).toBeChecked();
+    // Direção B: Glass desligado e alto-relevo ligado por padrão.
+    expect(screen.getByLabelText(/Efeito Glass/)).not.toBeChecked();
     expect(screen.getByLabelText('Intensidade do efeito Glass')).toBeInTheDocument();
+    expect(screen.getByLabelText(/alto-relevo/)).toBeChecked();
     fireEvent.click(screen.getByLabelText(/alto-relevo/));
-    expect(document.documentElement.dataset.sidebarAltoRelevo).toBe('1');
+    expect(document.documentElement.dataset.sidebarAltoRelevo).toBe('0');
     fireEvent.click(screen.getByLabelText(/Saltar para a frente/));
     expect(document.documentElement.dataset.sidebarHoverSalto).toBe('1');
   });

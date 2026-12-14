@@ -20,7 +20,7 @@ describe('Avatar do cabeçalho', () => {
     expect(layout).not.toContain('border-b border-gray-200 flex items-center justify-between');
     expect(css).toContain('.cabecalho-superior-matopiba');
     expect(css).toContain('margin: 10px 10px 0 0;');
-    expect(css).toContain('border-radius: 24px;');
+    expect(css).toContain('border-radius: var(--tema-card-raio, 8px);'); // direção B: raio contido
   });
 
   it('menu do usuário acessível e responsivo', () => {

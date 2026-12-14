@@ -1,5 +1,5 @@
 {
-    "background_color": "#f6f4ef",
+    "background_color": "#e9e1cf",
     "display": "standalone",
     "icons": [
         {
@@ -26,5 +26,5 @@
     "scope": "/",
     "short_name": "Matopiba Log",
     "start_url": "/",
-    "theme_color": "#185428"
+    "theme_color": "#4e6253"
 }
