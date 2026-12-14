@@ -30,3 +30,13 @@ export function comContextoEmpresa(caminho: string, empresaId: string, modoTraba
   const base = `${caminho}${sep}empresa=${encodeURIComponent(empresaId)}`;
   return modoTrabalho ? `${base}&modo=trabalho` : base;
 }
+
+// Páginas de trabalho (requisito 2026-12-14): tickets abre sem sidebar em
+// outra aba para analista/super-admin/cliente (permissões conferidas na
+// rota/API, modo não libera nada); operacional da empresa continua só
+// super-admin. Deep-link com ?modo=trabalho abre direto no alvo.
+export function modoTrabalhoPagina(search: string, pathname: string, isSuperAdmin: boolean): boolean {
+  if (new URLSearchParams(search).get('modo') !== 'trabalho') return false;
+  if (pathname.startsWith('/tickets')) return true;
+  return isSuperAdmin;
+}

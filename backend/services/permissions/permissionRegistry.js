@@ -32,6 +32,7 @@ const CATEGORIES = Object.freeze({
   governance: 'governance', // estrutura/ERP/SSO — já existem como PERMISSOES_PORTAL
   partner_network: 'partner_network', // E3.6: rede privada de parceiros
   shipper_portal: 'shipper_portal', // Portal do Embarcador (identidade externa)
+  support: 'support', // Tickets/SLA + analista (Lote 7)
 });
 
 /**
@@ -130,6 +131,13 @@ const PERMISSIONS = Object.freeze([
   { key: 'estrutura_operacional.gerenciar', category: CATEGORIES.governance, label: 'Gerenciar estrutura operacional', scoped: false, entitlementCodigo: 'estrutura_operacional' },
   { key: 'integracoes_erp.gerenciar', category: CATEGORIES.governance, label: 'Gerenciar integrações ERP', scoped: false, entitlementCodigo: 'integracoes_erp' },
   { key: 'acesso_corporativo_sso.gerenciar', category: CATEGORIES.governance, label: 'Gerenciar acesso corporativo (SSO)', scoped: false, entitlementCodigo: 'acesso_corporativo_sso' },
+
+  // ── SUPORTE / TICKETS (Lote 7) — analista operacional, sem poderes de dono:
+  // sem exclusão, cobrança, segredos, regra de SLA ou permissions.manage.
+  { key: 'tickets.view_all', category: CATEGORIES.support, label: 'Ver fila de tickets de todas as empresas', scoped: false },
+  { key: 'tickets.assign', category: CATEGORIES.support, label: 'Assumir/transferir/escalar tickets', scoped: false },
+  { key: 'tickets.pause_sla', category: CATEGORIES.support, label: 'Pausar SLA aguardando cliente (com motivo)', scoped: false },
+  { key: 'support.impersonate_audited', category: CATEGORIES.support, label: 'Entrar na empresa em modo suporte auditado', scoped: false },
 ]);
 
 const PERMISSION_KEYS = Object.freeze(PERMISSIONS.map((p) => p.key));
@@ -158,6 +166,7 @@ const TEMPLATE_KEYS = Object.freeze({
   EMBARCADOR: 'embarcador',
   COMERCIAL: 'comercial',
   MOTORISTA: 'motorista',
+  ANALISTA_SUPORTE: 'analista_suporte',
 });
 
 // Tipos de usuário atualmente suportados pela UI (os demais ficam "preparados").
@@ -175,6 +184,7 @@ const UI_ENABLED_TEMPLATE_KEYS = Object.freeze([
   TEMPLATE_KEYS.GERENTE_NACIONAL,
   TEMPLATE_KEYS.EMBARCADOR,
   TEMPLATE_KEYS.COMERCIAL,
+  TEMPLATE_KEYS.ANALISTA_SUPORTE,
 ]);
 
 // Mapa tipo-legado (usuarios.tipo) → template baseline. Só 'admin'/'motorista'
@@ -197,6 +207,7 @@ const TEMPLATE_META = Object.freeze({
   [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Acompanha fretes e documentos da própria demanda. Sem financeiro nem criação direta de frete por padrão.' },
   [TEMPLATE_KEYS.COMERCIAL]: { display_name: 'Comercial / Mesa de Frete', descricao: 'Fecha frete com o embarcador: estima rota/custos na Mesa de Frete e lança o frete para aprovação. Sem administração, usuários ou financeiro por padrão.' },
   [TEMPLATE_KEYS.MOTORISTA]: { display_name: 'Motorista', descricao: 'Acesso ao próprio contexto no app: fretes atribuídos, documentos e lançamentos.' },
+  [TEMPLATE_KEYS.ANALISTA_SUPORTE]: { display_name: 'Analista de Suporte e Operação', descricao: 'Fila de tickets de todas as empresas, contexto do solicitante e modo suporte auditado. Sem exclusão, cobrança, segredos ou regra de SLA.' },
 });
 
 // Permissões ALLOW por template baseline (default-deny para o que não estiver aqui).
@@ -327,6 +338,12 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'reports.operational.view',
     'partner_network.view',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
+  ),
+  [TEMPLATE_KEYS.ANALISTA_SUPORTE]: _A(
+    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited',
+    'company.settings.view', 'users.view',
+    'freight.view', 'documents.view', 'drivers.view',
+    'reports.operational.view', 'audit.view',
   ),
   [TEMPLATE_KEYS.MOTORISTA]: _A(
     // Motorista: acesso ao próprio contexto (app). freight.create=false por default;

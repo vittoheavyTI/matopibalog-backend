@@ -695,3 +695,52 @@ motoristas em viagem/empresas em frete) continuam alimentadas.
   do job `torreAlertas` **pendente de registrar** — sem eles, ciência/
   regras respondem 503 honesto e o escalonamento automático não roda;
   a Torre de leitura (Agora/todas as empresas) funciona sem a 108.
+
+## 33. Lote 7 — Tickets/SLA e modo trabalho (2026-12-14)
+
+- **Cliente**: "Meus chamados" + "Abrir chamado" na sidebar de qualquer
+  perfil (grupo Suporte; super-admin vê "Fila de tickets"); abertura com
+  parte do sistema/categoria/urgência, contexto capturado
+  (tela/empresa/solicitante) e anexos validados (imagem/PDF/Word/Excel/
+  TXT, 10 MB, máx. 5, bucket privado `support-tickets`, download por URL
+  assinada com escopo conferido). Segredo óbvio é bloqueado — chamado
+  nunca pede senha/chave. Cliente acompanha os próprios chamados
+  (gestor/admin da empresa, os da empresa), com status, SLA, linha do
+  tempo (mensagem × nota interna separadas; interna nunca chega ao
+  cliente), responsáveis, transferências e e-mails registrados.
+- **Elevação de permissão** exige autorização do gestor por e-mail
+  (link `FRONTEND_URL/tickets/:id?autorizar=1&token=…&decisao=…`, token
+  hasheado, expira em 7 dias, decisão só com confirmação na tela) +
+  notificação interna; ninguém autoriza a própria elevação e o analista
+  não aprova sozinho. Decisão registrada na linha do tempo; sem
+  autorização, nada muda. Autorizar não aplica a permissão sozinho: a
+  equipe de suporte aplica e confirma no chamado.
+- **Analista** (`analista_suporte`, permissões granulares
+  `tickets.view_all/assign/pause_sla`, `support.impersonate_audited`):
+  fila por risco com relógio SLA, assumir/transferir/escalar/pausar/
+  retomar/resolver/reabrir com motivo/resolução registrados, nota
+  interna × mensagem ao cliente, contexto completo do solicitante
+  (empresa/plano/contato) e WhatsApp/Teams diretos. Sem poderes de
+  dono: sem exclusão, cobrança, segredos, regra de SLA ou
+  `permissions.manage`; não assume ticket de outro por cima — escala.
+  Gestor da empresa não recebe a fila.
+- **Super-admin**: definições de SLA (valem para tickets novos; aberto
+  mantém a regra de nascimento), fila completa e **assume qualquer
+  ticket** com motivo obrigatório, transferência registrada, SLA/
+  histórico/anexos preservados e notificação a solicitante, analista
+  anterior e empresa (autor excluído). E-mail às duas partes nos
+  marcos (abertura confirma ao solicitante), com log; fail-closed pelo
+  gate existente (`EMAIL_ENVIO_HABILITADO` + Resend), sem custo novo.
+  Notificação de ticket é escopo **plataforma** (§23): suporte é da
+  plataforma, não operacional da empresa — aparece na caixa do
+  super-admin/analista e continua visível ao cliente no escopo dele.
+- **Modo trabalho**: Tickets e operacional da empresa são links reais;
+  clique normal entra com sidebar, Ctrl/Shift+clique, clique do meio e
+  link ↗ abrem outra aba só com a página, sem sidebar, mesma sessão/
+  permissões/deep-link (`/tickets/:id?modo=trabalho`).
+- **Pendências registradas**: migration **109 não aplicada** (ordem
+  105→106→107→108→109 no login Supabase do Jordão) — sem ela, `/tickets`
+  responde 503 honesto e o restante do sistema não é afetado; empresas
+  novas precisam do seed do analista (a RPC de baseline da 106 não foi
+  recriada); e-mail real depende do gate acima; visual logado
+  (cliente/analista/super, outra aba, largura intermediária) pendente.

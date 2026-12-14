@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { empresaDoDeepLink, modoTrabalhoAtivo } from '../utils/empresaDeepLink';
+import { empresaDoDeepLink, modoTrabalhoPagina } from '../utils/empresaDeepLink';
 import { Sidebar } from './Sidebar';
 import { CarregandoRota } from './CarregandoRota';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -54,7 +54,7 @@ export const Layout: React.FC = () => {
   // empresa em outra aba (?modo=trabalho&empresa=). Some só a sidebar; a
   // sessão, as permissões e as guardas de rota são as mesmas. Para o
   // cliente o parâmetro é ignorado por completo.
-  const modoTrabalho = modoTrabalhoAtivo(location.search, user?.is_super_admin === true);
+  const modoTrabalho = modoTrabalhoPagina(location.search, location.pathname, user?.is_super_admin === true);
   const empresaTrabalhoId = modoTrabalho ? empresaDoDeepLink(location.search, true) : null;
   const [empresaTrabalhoNome, setEmpresaTrabalhoNome] = useState<string | null>(null);
   useEffect(() => {
@@ -158,7 +158,9 @@ export const Layout: React.FC = () => {
         {modoTrabalho && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-green-900 px-3 py-2 text-sm text-green-50 md:px-6" role="status">
             <strong>Modo de trabalho</strong>
-            <span>{empresaTrabalhoNome ? `Trabalhando na conta ${empresaTrabalhoNome}` : 'Trabalhando em uma conta da plataforma'} — mesma sessão e permissões do super-admin; assumir pela subpágina registra e notifica a conta.</span>
+            <span>{location.pathname.startsWith('/tickets')
+              ? `Tickets — sessão de ${user?.nome || 'usuário'}; sem sidebar para trabalhar lado a lado, mesmas permissões.`
+              : `${empresaTrabalhoNome ? `Trabalhando na conta ${empresaTrabalhoNome}` : 'Trabalhando em uma conta da plataforma'} — mesma sessão e permissões; assumir pela subpágina registra e notifica a conta.`}</span>
             <span className="ml-auto flex items-center gap-3">
               {empresaTrabalhoId && (
                 <Link to={`/painel-administrativo/empresas/${empresaTrabalhoId}`} className="font-semibold underline underline-offset-2">Voltar à subpágina da empresa</Link>

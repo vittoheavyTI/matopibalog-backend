@@ -15,7 +15,12 @@ test('gestor: todas as chaves do tenant, exceto a resposta do motorista', () => 
   const gestor = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR];
   assert.ok(gestor, 'baseline do gestor existe');
   const faltam = PERMISSION_KEYS.filter((k) => !gestor.includes(k));
-  assert.deepEqual(faltam, ['campaign.dispatch_respond']);
+  // Lote 7: chaves de suporte (fila de todas as empresas) são do analista/
+  // super-admin — gestor da empresa não as recebe.
+  assert.deepEqual(faltam, [
+    'campaign.dispatch_respond',
+    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited',
+  ]);
   // Mesmo conjunto do Administrador; a diferença é a autoridade de
   // plataforma, que nenhum dos dois templates concede.
   assert.deepEqual([...gestor].sort(), [...TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR]].sort());

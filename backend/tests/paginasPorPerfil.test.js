@@ -90,10 +90,14 @@ test('migration 106: audit.view p/ admin/gestor/gerentes e drivers.view do finan
   }
   assert.ok(sql.includes("('financeiro', 'drivers.view')"));
   assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.FINANCEIRO].includes('drivers.view'));
-  // Paridade total: toda chave baseline vigente está na RPC da 106.
+  // Paridade total: toda chave baseline vigente está na RPC da 106 —
+  // exceto o analista_suporte (Lote 7), seedado pela migration 109.
+  const sql109 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '109_tickets_sla.sql'), 'utf8');
   for (const [k, chaves] of Object.entries(TEMPLATE_BASELINE_ALLOW)) {
     for (const chave of chaves) {
-      assert.ok(sql.includes(`('${k}', '${chave}')`), `106 sem ${k}/${chave}`);
+      const fonte = k === 'analista_suporte' ? sql109 : sql;
+      assert.ok(fonte.includes(`('${k}', '${chave}')`), `seed sem ${k}/${chave}`);
     }
   }
 });

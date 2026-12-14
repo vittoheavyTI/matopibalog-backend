@@ -51,6 +51,7 @@ const MotoristaCodigo = lazyComRecarga(() => import('./pages/MotoristaCodigo').t
 const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
+const Tickets = lazyComRecarga(() => import('./pages/Tickets').then(m => ({ default: m.Tickets })));
 const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
 const TrocarSenhaObrigatoria = lazyComRecarga(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
 const PaginaNaoEncontrada = lazyComRecarga(() => import('./pages/PaginaNaoEncontrada').then(m => ({ default: m.PaginaNaoEncontrada })));
@@ -173,6 +174,12 @@ const AppRoutes = () => {
             operacional enquanto a migration 096 não é aplicada. */}
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
         <Route path="saude-operacao" element={<SuperAdminRoute><SaudeOperacao /></SuperAdminRoute>} />
+        {/* Tickets/SLA (Lote 7): cliente abre/acompanha no próprio escopo;
+            fila é do analista (tickets.view_all) e do super-admin — a API
+            recorta, a rota só exige sessão. Modo trabalho (?modo=trabalho)
+            abre em outra aba sem sidebar, mesmas permissões. */}
+        <Route path="tickets" element={<Tickets />} />
+        <Route path="tickets/:id" element={<Tickets />} />
         <Route path="configuracoes" element={<PermissionRoute permission="company.settings.view"><Configuracoes /></PermissionRoute>} />
         {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
             cliente não vê a aba em Configurações nem acessa a rota direta. */}
