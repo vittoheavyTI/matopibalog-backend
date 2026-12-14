@@ -5,9 +5,16 @@
 // consistente e a robustez (logo ausente/inválida/lenta, formato, aspecto) vive
 // num lugar só.
 //
-// A logo é resolvida do cache local `matopibalog_logo`, que o Sidebar/Configuracoes
-// hidratam do backend (/configuracoes.sidebarLogo) — sempre da PRÓPRIA empresa
-// logada (multi-tenant). Sem logo → fallback textual profissional.
+// IDENTIDADE DO GERADOR (Lote 2, 2026-12-14): quem gera manda no cabeçalho.
+// - Usuário de EMPRESA: só logo/dados da PRÓPRIA empresa (logomarca per-tenant
+//   `matopibalog_empresa_logo` + dados `matopibalog_company`, hidratados pelo
+//   Sidebar/Configurações). Sem logo da empresa → fallback TEXTUAL da empresa,
+//   NUNCA a logo global do Matopiba (antes caía nela e o comprovante parecia
+//   da plataforma).
+// - SUPER-ADMIN gerando: identidade da plataforma (logo global
+//   `matopibalog_logo` + "MATOPIBA LOG"). Só nesse caso.
+// - Todo PDF carimba "Gerado em …" e "Gerado por …" (nome informado pelo
+//   chamador ou e-mail do JWT).
 //
 // Este helper desenha SÓ o branding (topo). Cada relatório mantém o seu título e
 // os parâmetros filtrados (período/alvo) logo abaixo — nada de layout de tabela.
@@ -45,13 +52,17 @@ export type LogoDims = { w: number; h: number; ok: boolean };
 // (nesse caso NÃO se deve desenhar — evita imagem quebrada no PDF).
 export function carregarDimsLogo(dataUrl: string, maxW = LOGO_MAX_W, maxH = LOGO_MAX_H): Promise<LogoDims> {
   return new Promise((resolve) => {
+    // Timeout: logo inválida/lenta NUNCA pode travar a geração do PDF
+    // (Image sem onload/onerror deixava o botão "Processando…" para sempre).
+    const timer = setTimeout(() => resolve({ w: maxW, h: maxH, ok: false }), 3000);
+    const done = (dims: LogoDims) => { clearTimeout(timer); resolve(dims); };
     try {
       const img = new Image();
-      img.onload = () => resolve({ ...calcularDimsLogo(img.naturalWidth, img.naturalHeight, maxW, maxH), ok: true });
-      img.onerror = () => resolve({ w: maxW, h: maxH, ok: false });
+      img.onload = () => done({ ...calcularDimsLogo(img.naturalWidth, img.naturalHeight, maxW, maxH), ok: true });
+      img.onerror = () => done({ w: maxW, h: maxH, ok: false });
       img.src = dataUrl;
     } catch {
-      resolve({ w: maxW, h: maxH, ok: false });
+      done({ w: maxW, h: maxH, ok: false });
     }
   });
 }
@@ -82,65 +93,146 @@ export function formatarGeradoEm(d: Date): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-// Logo efetiva do relatório (PURO): PREFERE a logomarca da EMPRESA (per-tenant); a
-// logo global do sistema é só fallback. String vazia/whitespace conta como "sem logo".
-export function resolverLogoRelatorio(empresaLogo: string | null, globalLogo: string | null): string | null {
+// Logo efetiva do relatório (PURO): usuário de empresa usa SÓ a logomarca da
+// empresa; a logo global é exclusiva do super-admin gerando. String
+// vazia/whitespace conta como "sem logo" (fallback textual, sem herdar global).
+export function resolverLogoRelatorio(
+  empresaLogo: string | null,
+  globalLogo: string | null,
+  isSuperAdmin = false,
+): string | null {
+  if (isSuperAdmin) {
+    const glob = typeof globalLogo === 'string' ? globalLogo.trim() : '';
+    return glob || null;
+  }
   const emp = typeof empresaLogo === 'string' ? empresaLogo.trim() : '';
-  if (emp) return emp;
-  const glob = typeof globalLogo === 'string' ? globalLogo.trim() : '';
-  return glob || null;
+  return emp || null;
+}
+
+export type IdentidadeRelatorio =
+  | { tipo: 'empresa'; logo: string | null; nome: string; linhaEndereco: string; linhaContato: string }
+  | { tipo: 'plataforma'; logo: string | null };
+
+// Identidade completa do cabeçalho (PURO): decide empresa × plataforma a
+// partir de quem gera. Empresa sem dados cacheados usa o nome informado pelo
+// chamador (empresa_nome da sessão); sem nenhum nome, título textual genérico
+// da empresa — nunca "MATOPIBA LOG" para usuário de empresa.
+export function resolverIdentidadeRelatorio(input: {
+  isSuperAdmin: boolean;
+  empresaLogo: string | null;
+  globalLogo: string | null;
+  empresa: EmpresaCabecalho;
+  empresaNome?: string | null;
+}): IdentidadeRelatorio {
+  if (input.isSuperAdmin) {
+    return { tipo: 'plataforma', logo: resolverLogoRelatorio(null, input.globalLogo, true) };
+  }
+  const logo = resolverLogoRelatorio(input.empresaLogo, null, false);
+  if (input.empresa.temEmpresa) {
+    return { tipo: 'empresa', logo, nome: input.empresa.nome, linhaEndereco: input.empresa.linhaEndereco, linhaContato: input.empresa.linhaContato };
+  }
+  const nome = (input.empresaNome || '').trim();
+  return {
+    tipo: 'empresa',
+    logo,
+    nome: nome ? nome.toUpperCase() : 'EMPRESA',
+    linhaEndereco: '',
+    linhaContato: '',
+  };
+}
+
+// Quem gera (PURO): nome informado > e-mail do JWT > rótulo por tipo.
+// Nunca inventa nome de pessoa.
+export function resolverGeradoPor(input: {
+  geradoPor?: string | null;
+  emailJwt?: string | null;
+  isSuperAdmin: boolean;
+}): string {
+  const nome = (input.geradoPor || '').trim();
+  if (nome) return nome;
+  const email = (input.emailJwt || '').trim();
+  if (email) return email;
+  return input.isSuperAdmin ? 'Super-admin da plataforma' : 'Usuário da empresa';
+}
+
+// Claims mínimas do JWT da sessão (sem logar token): is_super_admin + e-mail.
+// Retorna null se não decodificar — nesse caso trata como usuário de empresa
+// (fail-safe: nunca empresta identidade da plataforma por dúvida).
+export function lerClaimsSessao(token: string | null): { isSuperAdmin: boolean; email: string | null } | null {
+  try {
+    if (!token) return null;
+    const parte = token.split('.')[1];
+    if (!parte) return null;
+    let b64 = parte.replace(/-/g, '+').replace(/_/g, '/');
+    const resto = b64.length % 4;
+    if (resto) b64 += '='.repeat(4 - resto);
+    const payload = JSON.parse(atob(b64));
+    return {
+      isSuperAdmin: payload?.is_super_admin === true,
+      email: typeof payload?.email === 'string' ? payload.email : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Desenha o cabeçalho de branding padrão no topo do PDF:
- *   - logo da empresa (per-tenant, robusta: só desenha se decodificar);
- *   - nome + endereço + contato da empresa, OU fallback "MATOPIBA LOG";
- *   - carimbo "Gerado em dd/MM/yyyy HH:mm" (topo direito, discreto);
- *   - identificação discreta "Matopiba Log" quando há logo/empresa própria.
+ * Desenha o cabeçalho de branding padrão no topo do PDF, com a identidade de
+ * QUEM GERA:
+ *   - empresa: logo/dados da própria empresa (sem logo → texto da empresa);
+ *   - super-admin: logo global + "MATOPIBA LOG - GESTÃO DE FROTAS";
+ *   - carimbos "Gerado em …" e "Gerado por …" (topo direito, discretos);
+ *   - identificação discreta "Matopiba Log" só no PDF de empresa.
  * Best-effort: NUNCA lança — um problema no cabeçalho jamais quebra o relatório.
  * NÃO desenha o título do relatório (cada tela mantém o seu logo abaixo).
  */
-export async function desenharBrandingRelatorio(doc: jsPDF, opts: { geradoEm?: Date } = {}): Promise<void> {
+export async function desenharBrandingRelatorio(
+  doc: jsPDF,
+  opts: { geradoEm?: Date; geradoPor?: string | null; isSuperAdmin?: boolean; empresaNome?: string | null } = {},
+): Promise<void> {
   try {
-    // PREFERE a logomarca da EMPRESA (per-tenant, config_empresa.logomarca cacheada
-    // em matopibalog_empresa_logo); a logo global do sistema (matopibalog_logo) é só
-    // fallback. Sem nenhuma → fallback textual.
-    const savedLogo = resolverLogoRelatorio(
-      localStorage.getItem('matopibalog_empresa_logo'),
-      localStorage.getItem('matopibalog_logo'),
-    );
-    const empresa = resolverEmpresaCabecalho(localStorage.getItem('matopibalog_company'));
+    const claims = lerClaimsSessao(localStorage.getItem('auth_token'));
+    const isSuperAdmin = opts.isSuperAdmin ?? claims?.isSuperAdmin ?? false;
+    const identidade = resolverIdentidadeRelatorio({
+      isSuperAdmin,
+      empresaLogo: localStorage.getItem('matopibalog_empresa_logo'),
+      globalLogo: localStorage.getItem('matopibalog_logo'),
+      empresa: resolverEmpresaCabecalho(localStorage.getItem('matopibalog_company')),
+      empresaNome: opts.empresaNome,
+    });
+    const geradoPor = resolverGeradoPor({ geradoPor: opts.geradoPor, emailJwt: claims?.email, isSuperAdmin });
 
     // Logo (só desenha se decodificar de verdade → sem imagem quebrada).
-    if (savedLogo) {
-      const dims = await carregarDimsLogo(savedLogo, LOGO_MAX_W, LOGO_MAX_H);
+    if (identidade.logo) {
+      const dims = await carregarDimsLogo(identidade.logo, LOGO_MAX_W, LOGO_MAX_H);
       if (dims.ok) {
         try {
-          doc.addImage(savedLogo, detectarFormatoImagem(savedLogo), 12, 8 + (LOGO_MAX_H - dims.h) / 2, dims.w, dims.h);
+          doc.addImage(identidade.logo, detectarFormatoImagem(identidade.logo), 12, 8 + (LOGO_MAX_H - dims.h) / 2, dims.w, dims.h);
         } catch { /* addImage falhou → segue sem logo */ }
       }
     }
 
-    // Empresa (ou fallback).
+    // Identidade (empresa do gerador OU plataforma, só super-admin).
     doc.setFontSize(16).setFont('helvetica', 'bold').setTextColor(0, 0, 0);
-    if (empresa.temEmpresa) {
-      doc.text(empresa.nome, 48, 14);
+    if (identidade.tipo === 'empresa') {
+      doc.text(identidade.nome, 48, 14);
       doc.setFontSize(8).setFont('helvetica', 'normal');
-      doc.text(empresa.linhaEndereco, 48, 22);
-      doc.text(empresa.linhaContato, 48, 28);
+      if (identidade.linhaEndereco.replace(/[,-]/g, '').trim()) doc.text(identidade.linhaEndereco, 48, 22);
+      if (identidade.linhaContato.replace(/CNPJ:|\| Tel:/g, '').trim()) doc.text(identidade.linhaContato, 48, 28);
     } else {
       doc.text('MATOPIBA LOG - GESTÃO DE FROTAS', 48, 20);
     }
 
-    // Carimbo de geração (discreto, topo direito).
+    // Carimbos de geração (discretos, topo direito): quando + quem.
     doc.setFontSize(8).setFont('helvetica', 'normal').setTextColor(107, 114, 128);
     doc.text(`Gerado em ${formatarGeradoEm(opts.geradoEm || new Date())}`, 196, 12, { align: 'right' });
+    doc.text(`Gerado por ${geradoPor}`, 196, 17, { align: 'right' });
 
-    // Identificação discreta do sistema (só quando a empresa tem branding próprio,
-    // para não repetir com o fallback textual já rotulado "MATOPIBA LOG").
-    if (empresa.temEmpresa) {
+    // Identificação discreta do sistema no PDF da empresa (no da plataforma o
+    // título já é Matopiba Log — não repetir).
+    if (identidade.tipo === 'empresa') {
       doc.setFontSize(7);
-      doc.text('Matopiba Log', 196, 18, { align: 'right' });
+      doc.text('Matopiba Log', 196, 22, { align: 'right' });
     }
 
     doc.setTextColor(0, 0, 0);

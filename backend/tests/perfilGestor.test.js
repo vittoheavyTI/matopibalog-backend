@@ -37,8 +37,13 @@ test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {
   // Chaves shipper_portal.* seedadas pela migration 097.
   const sql097 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '097_portal_embarcador_permissoes_provisionamento.sql'), 'utf8');
+  // audit.view nasceu depois, seedada pela migration 106.
+  const sql106 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '106_audit_view_financeiro_drivers.sql'), 'utf8');
   for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR]) {
-    const fonte = chave.startsWith('finance.tax.') ? sql096 : chave.startsWith('shipper_portal.') ? sql097 : sql;
+    const fonte = chave.startsWith('finance.tax.') ? sql096
+      : chave.startsWith('shipper_portal.') ? sql097
+      : chave === 'audit.view' ? sql106 : sql;
     assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });
