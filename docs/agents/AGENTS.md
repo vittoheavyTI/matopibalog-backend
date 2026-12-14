@@ -435,3 +435,105 @@ continua filtrando pelos mesmos campos):
   Fora deste lote: timeout em `signInWithPassword`/RPCs de rotação
   (mascararia senha errada / ambiguidade de escrita) e embed do trial.
 
+## 23. Notificações: plataforma × empresa (2026-12-14)
+
+- Regra de Jordão: super-admin recebe visão da **plataforma** (incidente/
+  Saúde da Operação, escalonado, SLA estourando, ação do dono); operacional
+  de cliente fica na empresa, agrupado e filtrável, sem lotar a caixa do
+  dono. Cliente só vê a própria empresa. Nada é apagado: o operacional
+  continua acessível por filtro (`?escopo=operacional|todos`).
+- Classificação única em `backend/services/notificacaoEscopo.js`; toda
+  notificação nova nasce com `metadata.categoria` carimbada na origem.
+  Para escalar ao dono, o chamador marca `metadata.escalado`,
+  `sla_estourado` ou `acao_super_admin` — sem sistema novo.
+- Saúde da Operação e incidentes internos são exclusivos do super-admin:
+  menu, rota, API e notificações nunca vazam para cliente.
+- Detalhe, inventário antes × agora e checklist em
+  `docs/NOTIFICACOES_ESCOPO.md`. Validação visual logada de Jordão pendente.
+
+## 24. Fila aprovada em 2026-12-14 — Empresas, Torre, tickets/SLA
+
+Decisões de Jordão (2026-12-14): implementar na fila e seguir em frente
+pelas recomendações, sem pedir aprovação rotineira; gates de gasto,
+exclusão destrutiva, segredos e cobrança real permanecem.
+
+- **Empresas e Autônomos** vira porta de entrada: lista compacta clicável
+  sem botões-ícone; cada empresa abre subpágina de operações e informações
+  (métricas clicáveis, gráficos, pendências, abas Operação/Pessoas/
+  Financeiro/Relatórios/Auditoria/Conta), com todas as ações agrupadas
+  dentro, padronizadas e com rótulo de texto. Histórico de Fretes e Acerto
+  de Motoristas saem da sidebar do super-admin e vivem na subpágina
+  (rotas e perfis de empresa intactos).
+- **Capacidade contratada** passa a ser o limite real de uso (antes o gate
+  era fixo em 40 para todos os planos e "caminhões" não contava); rótulo
+  deve dizer exatamente o que conta. **Tipo de conta** só troca por
+  conversão guiada do super-admin, com pré-checagens, motivo, confirmação
+  e auditoria — nunca select solto nem pela empresa sozinha.
+- **Torre de Controle** nos dois lugares com escopos diferentes: sidebar
+  (plataforma para o super-admin, empresa para o cliente) e filtrada dentro
+  da subpágina da empresa. Alerta sério é enfático: severidade, confirmação
+  de ciência, repetição por prazo e escalonamento empresa → super-admin em
+  perigo ou sem resposta. Regras/limiares/possibilidades editáveis só pelo
+  super-admin; cliente vê e age só no seu escopo.
+- **Tickets/SLA**: página do analista estilo ServiceNow simplificada (fila
+  por risco, SLA restante visível, assumir/transferir/escalar/pausar com
+  motivo, nota interna × mensagem ao cliente, visões salvas, indicadores),
+  perfil analista dedicado com liberdade operacional sem poderes de dono, e
+  administração do super-admin para prazos de SLA, calendário, filas e
+  escalonamento. Super-admin pode assumir qualquer ticket, registrado.
+- **Lado cliente**: botão na sidebar, abertura em sobreposição por parte do
+  sistema, anexos de imagem/documento validados e escopados, acompanhamento
+  completo (quem assumiu, transferências, status, prazo), e-mail e
+  notificação nos marcos para os dois lados. Solicitação de permissão e
+  qualquer elevação exigem autorização do gestor, registrada. Analista vê
+  identidade/empresa/perfil/contato/contexto do solicitante e abre WhatsApp
+  ou Teams direto, sem adivinhar quem chamou.
+- **Páginas de trabalho** (tickets e operacional da empresa) abrem normal e
+  também em outra aba sem sidebar via Ctrl/Shift+clique (link real),
+  preservando autenticação, permissões e deep-link.
+- Prévia isolada antes de implantar página nova; correções seguras de
+  escopo podem ir antes. Reaproveitar Central de Pendências, Saúde da
+  Operação e notificações por permissão — não duplicar sistemas.
+
+## 25. Estado documental e pendências reais (2026-12-14)
+
+Separar sempre fato verificado, relatado e pendente. Merge, migration,
+deploy e validação visual são estados distintos.
+
+- **Verificado nesta data**: PR #623 latência de login, #624 direção B, #626 lote 1
+  (busca/telefone/Relatórios/densidade/PUT empresas), #627 escopo de
+  notificações e #629 lote 2 de latência mergeados; propagação conferida
+  por `version.json` até `4df5e5f` (#627), reconferir após #629. Validação visual logada de Jordão da direção B e
+  do escopo de notificações ainda pendente — UX não declarada validada.
+- **Em andamento**: fila da seção 24 por macrofrentes, com relatório por
+  marco; medição/validação visual do lote 2 de latência (#629).
+- **Pendentes com dono/gate**: migration 105 aguarda login GitHub no
+  Supabase (dono: Jordão, cartão seguro); migration 106 e correção
+  PDFs/Relatórios/Auditoria depois da 105, já autorizada a repetir;
+  contratação comercial/Asaas validar sem cobrança real (gate comercial);
+  correções do Antigravity local bloqueadas por permissão headless, prompt
+  reversível com Jordão para o Gemini interativo (fora do sistema, não
+  bloqueia o Matopiba).
+- Documento vivo desatualizado é defeito: ao fechar macrofrente, atualizar
+  este arquivo, `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md` e o documento do
+  tema, removendo planejamento concluído sem apagar histórico útil.
+
+## 26. Skills e padrões que governam cada frente
+
+Nada fora do padrão: toda frente declara a skill/padrão que a governa e
+confere consistência terminológica pt-BR antes de fechar.
+
+| Frente | Skill/padrão governante |
+|---|---|
+| Interface, sidebar, dashboard, cards, Torre, tickets, subpágina | `matopiba_design` (direção B, anti-cara-de-IA) + `ui-ux-pro-max` (acessibilidade, toque, tokens) + `shadcn`/`magicui`/`lucide` adaptadas, subordinadas à primeira |
+| Prévia antes de implantar página/visual novo | `interface_preview_approval` (prévia isolada, aprovação explícita, estado honesto) |
+| Verificação de entrega, CI, produção, regressão | `software_completion_verification` (evidência substantiva, head exato, tela real, nada de falso positivo) |
+| Auditoria, permissões, notificações | §§12–14 e 17–18 e 22 deste documento (trilha completa, responsável notificado sem spam, menu = rota = API) |
+| Latência | `docs/LATENCIA_MACROFRENTE.md` + §19 (medir antes, paralelizar independente, sem consulta sequencial nova no login) |
+| Documentação | §11 e §24 (documento vivo atualizado ao fechar macrofrente, fato × relatado × pendente) |
+
+Terminologia pt-BR consistente: "ticket" e "chamado" são o mesmo objeto
+(usar "chamado" na tela do cliente e "ticket" só onde já consagrado);
+"vinculados" é reservado a autônomos ligados a empresas, nunca sinônimo de
+motoristas da empresa; "capacidade contratada" nomeia exatamente o que
+conta; textos visíveis revisados em acentuação/ortografia (§6).
