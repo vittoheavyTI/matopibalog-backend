@@ -34,6 +34,10 @@ const { categoriaCompativelComTipo, mensagemIncompatibilidade } = require('../ut
 const { resumirBillingHealth } = require('../services/billingHealthService');
 const { resumoBillingProductionGate } = require('../services/billing/billingProductionGate');
 const { recomendarPlano, valorEfetivoEmpresa } = require('../services/calculadoraComercialService');
+const {
+  tetoNegociacao, resumirUso, avaliarContratacao, revalidarTrocaPlano, avaliarConversaoTipo,
+} = require('../services/capacidadeContratadaService');
+const { contarMotoristasUtilizaveis } = require('../services/planoLimiteService');
 const asaasSync = require('../services/asaasSyncDomainService');
 const {
   aceitarContrato,
@@ -90,12 +94,12 @@ async function resolverPlanoId(valor) {
   }
   const { data, error } = await supabase
     .from('planos')
-    .select('id, categoria')
+    .select('id, categoria, nome, capacidade_inclusa, preco_motorista_extra, limite_motoristas, limite_negociacao, requer_negociacao')
     .eq('id', plano_id)
     .maybeSingle();
   if (error) return { status: 500, message: 'Erro ao validar plano.' };
   if (!data) return { status: 400, message: 'Plano informado não foi encontrado.' };
-  return { plano_id, categoria: data.categoria };
+  return { plano_id, categoria: data.categoria, plano: data };
 }
 
 // Trava de compatibilidade categoria×tipo. Retorna { status, message } quando
@@ -670,7 +674,7 @@ router.put('/empresas/:id', async (req, res) => {
   // autônomo só para passar na trava). Também é o "antes" da auditoria.
   const { data: atual, error: atualErr } = await supabase
     .from('empresas')
-    .select('id, nome, tipo, status, plano_id, email_contato, telefone_contato')
+    .select('id, nome, tipo, status, plano_id, email_contato, telefone_contato, quantidade_contratada')
     .eq('id', req.params.id)
     .maybeSingle();
   if (atualErr) return res.status(500).json({ message: 'Erro ao atualizar empresa.' });
@@ -683,6 +687,26 @@ router.put('/empresas/:id', async (req, res) => {
     if (r.status) return res.status(r.status).json({ message: r.message });
     const incompat = checarCategoriaPlano(atual.tipo, r.categoria);
     if (incompat) return res.status(incompat.status).json({ message: incompat.message });
+    // Lote 5: troca de plano REVALIDA a capacidade contratada × uso real.
+    // Plano novo que não acomoda o contratado (ou uso acima dele sem
+    // confirmação+motivo) bloqueia a troca — nada cai para preço base.
+    if (r.plano_id !== atual.plano_id) {
+      let usoReal = null;
+      try { usoReal = await contarMotoristasUtilizaveis(supabase, req.params.id); } catch { usoReal = null; }
+      const revalidacao = revalidarTrocaPlano({
+        empresa: atual, planoNovo: r.plano, usoReal,
+        confirmarAbaixoDoUso: req.body.confirmar_abaixo_do_uso === true,
+        motivo: req.body.motivo || null,
+      });
+      if (!revalidacao.ok) {
+        return res.status(revalidacao.status || 422).json({
+          message: revalidacao.message, codigo: revalidacao.codigo || null,
+          requer_negociacao: revalidacao.requer_negociacao === true,
+          uso_real: revalidacao.uso_real ?? usoReal,
+          quantidade_contratada: atual.quantidade_contratada ?? null,
+        });
+      }
+    }
     upd.plano_id = r.plano_id;
   } else if (validacao.plano.remover) {
     // Limpar o plano só com pedido explícito (remover_plano: true).
@@ -772,19 +796,19 @@ function colunaQuantidadeAusente(error) {
 async function carregarParaValorEfetivo(empresaId) {
   const { data: empresa, error } = await supabase
     .from('empresas')
-    .select('*, planos(id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo, limite_motoristas)')
+    .select('*, planos(id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo, limite_motoristas, limite_negociacao)')
     .eq('id', empresaId).maybeSingle();
   if (error || !empresa) return { erro: true };
   const plano = Array.isArray(empresa.planos) ? empresa.planos[0] : empresa.planos;
   const { data: catalogo } = await supabase
     .from('planos')
-    .select('id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo')
+    .select('id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo, limite_motoristas, limite_negociacao')
     .eq('ativo', true).in('categoria', ['empresa', 'ambos']);
   const candidatos = (catalogo || []).filter((p) => p.requer_negociacao !== true);
   return { empresa, plano, candidatos };
 }
 
-function montarPreviewValorEfetivo({ empresa, plano, candidatos, quantidade }) {
+function montarPreviewValorEfetivo({ empresa, plano, candidatos, quantidade, usoReal = null }) {
   const atualQtd = empresa.quantidade_contratada != null ? Number(empresa.quantidade_contratada) : (plano && plano.capacidade_inclusa != null ? Number(plano.capacidade_inclusa) : null);
   const antes = atualQtd != null ? valorEfetivoEmpresa({ plano, quantidade_contratada: atualQtd, planos: candidatos }) : null;
   const depois = valorEfetivoEmpresa({ plano, quantidade_contratada: quantidade, planos: candidatos });
@@ -799,7 +823,11 @@ function montarPreviewValorEfetivo({ empresa, plano, candidatos, quantidade }) {
     valor_base: depois && depois.ok ? depois.valor_base : null,
     quantidade_extra: depois && depois.ok ? depois.quantidade_extra : null,
     valor_extra: depois && depois.ok ? depois.valor_extra : null,
-    requer_negociacao: quantidade > TETO_SELF_SERVICE || (depois && depois.requer_negociacao === true),
+    requer_negociacao: quantidade > tetoNegociacao(plano) || (depois && depois.requer_negociacao === true),
+    teto_negociacao: tetoNegociacao(plano),
+    // Uso real × contratado (o que conta: motoristas utilizáveis).
+    ...resumirUso({ quantidadeContratada: quantidade, usoReal }),
+    uso_atual: resumirUso({ quantidadeContratada: atualQtd, usoReal }),
     recomendacao_upgrade: depois && depois.ok ? depois.recomendacao_upgrade : null,
     plano_recomendado_nome: depois && depois.ok ? depois.plano_recomendado_nome : null,
     economia_upgrade: depois && depois.ok ? depois.economia_upgrade : null,
@@ -814,10 +842,14 @@ router.get('/empresas/:id/valor-efetivo', async (req, res) => {
   if (!ctx.plano) return res.status(422).json({ message: 'Empresa sem plano vinculado.' });
   const q = req.query.quantidade !== undefined ? Number(req.query.quantidade) : (ctx.empresa.quantidade_contratada != null ? Number(ctx.empresa.quantidade_contratada) : Number(ctx.plano.capacidade_inclusa));
   if (!Number.isInteger(q) || q < 1) return res.status(422).json({ message: 'Quantidade inválida.' });
-  res.json(montarPreviewValorEfetivo({ ...ctx, quantidade: q }));
+  let usoReal = null;
+  try { usoReal = await contarMotoristasUtilizaveis(supabase, req.params.id); } catch { usoReal = null; }
+  res.json(montarPreviewValorEfetivo({ ...ctx, quantidade: q, usoReal }));
 });
 
 // PATCH /empresas/:id/quantidade-contratada — aplica (marca sync; nao toca fatura).
+// Lote 5: teto = limite_negociacao DO PLANO; abaixo do uso real só com
+// confirmar_abaixo_do_uso + motivo (ninguém é removido; gate barra novos).
 router.patch('/empresas/:id/quantidade-contratada', async (req, res) => {
   const q = Number(req.body && req.body.quantidade_contratada);
   const motivo = req.body && req.body.motivo != null ? String(req.body.motivo).slice(0, 200) : null;
@@ -827,15 +859,22 @@ router.patch('/empresas/:id/quantidade-contratada', async (req, res) => {
   if (ctx.erro) return res.status(404).json({ message: 'Empresa não encontrada.' });
   if (!ctx.plano) return res.status(422).json({ message: 'Empresa sem plano vinculado.' });
 
-  // Acima do teto self-service → negociacao (regra 8). Nao aplica.
-  if (q > TETO_SELF_SERVICE) {
-    return res.status(422).json({
-      requer_negociacao: true,
-      message: `Acima de ${TETO_SELF_SERVICE} a contratação é sob negociação. Fale com o comercial.`,
+  let usoReal = null;
+  try { usoReal = await contarMotoristasUtilizaveis(supabase, req.params.id); } catch { usoReal = null; }
+  const decisao = avaliarContratacao({
+    quantidade: q, usoReal, plano: ctx.plano,
+    confirmarAbaixoDoUso: req.body && req.body.confirmar_abaixo_do_uso === true,
+    motivo,
+  });
+  if (!decisao.ok) {
+    return res.status(decisao.status || 422).json({
+      message: decisao.message, codigo: decisao.codigo,
+      requer_negociacao: decisao.requer_negociacao === true,
+      teto_negociacao: decisao.teto_negociacao ?? tetoNegociacao(ctx.plano),
+      uso_real: decisao.uso_real ?? usoReal, quantidade_contratada: q,
     });
   }
-  // Autônomo/plano sem extra que não acomoda → orienta plano adequado (regra 10).
-  const preview = montarPreviewValorEfetivo({ ...ctx, quantidade: q });
+  const preview = montarPreviewValorEfetivo({ ...ctx, quantidade: q, usoReal });
   if (preview.valor_depois == null) {
     return res.status(422).json({ message: 'Este plano não acomoda essa quantidade. Selecione um plano de empresa adequado.' });
   }
@@ -851,6 +890,12 @@ router.patch('/empresas/:id/quantidade-contratada', async (req, res) => {
     if (colunaQuantidadeAusente(error)) return res.status(503).json({ message: 'Quantidade contratada ainda não provisionada (migration 044 pendente).' });
     return res.status(500).json({ message: 'Erro ao atualizar a quantidade contratada.' });
   }
+  req.auditContext = {
+    entityType: 'empresa', entityId: req.params.id, empresaId: req.params.id,
+    action: 'update', reason: motivo,
+    before: { quantidade_contratada: ctx.empresa.quantidade_contratada ?? null, uso_real: usoReal },
+    after: { quantidade_contratada: q, uso_real: usoReal, abaixo_do_uso: decisao.abaixo_do_uso === true },
+  };
 
   // Marca sync Asaas pendente (valor futuro) — best-effort/defensivo.
   try {
@@ -859,7 +904,124 @@ router.patch('/empresas/:id/quantidade-contratada', async (req, res) => {
       { onConflict: 'empresa_id' });
   } catch (_) { /* migration 042 ausente / falha transitória — não bloqueia */ }
 
-  res.json({ ok: true, ...preview });
+  res.json({ ok: true, abaixo_do_uso: decisao.abaixo_do_uso === true, ...preview });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CONVERSÃO GUIADA DE TIPO DE CONTA (Lote 5) — só super-admin (router.use).
+// Autônomo ⇄ transportadora com pré-checagens, motivo, confirmação digitada
+// (nome da empresa), vigência e auditoria. NENHUMA cobrança real: muda
+// tipo/plano/quantidade e marca sync pendente; fatura/Asaas não são tocados.
+// Vigência futura grava a conversão pendente (migration 107) e o job
+// aplicarConversoesTipo a efetiva na data; sem a migration, 503 honesto.
+// ═══════════════════════════════════════════════════════════════════════════
+async function carregarParaConversao(empresaId, planoDestinoId) {
+  const { data: empresa, error } = await supabase.from('empresas').select('*').eq('id', empresaId).maybeSingle();
+  if (error || !empresa) return { erro: true };
+  let planoDestino = null;
+  if (planoDestinoId) {
+    const r = await resolverPlanoId(planoDestinoId);
+    if (r.status) return { erroPlano: r };
+    planoDestino = r.plano;
+  }
+  let usoReal = null;
+  try { usoReal = await contarMotoristasUtilizaveis(supabase, empresaId); } catch { usoReal = null; }
+  return { empresa, planoDestino, usoReal };
+}
+
+function colunaConversaoAusente(error) {
+  if (!error) return false;
+  if (error.code === 'PGRST204' || error.code === '42703') return true;
+  return /tipo_(pendente|conversao)/i.test(error.message || '') && /column|does not exist|schema cache/i.test(error.message || '');
+}
+
+// GET pré-checagens (read-only): ?tipo_destino=&plano_id=&quantidade_contratada=
+router.get('/empresas/:id/conversao-tipo/pre-checagens', async (req, res) => {
+  if (!empresaIdValido(req.params.id)) return res.status(400).json({ message: 'Empresa informada é inválida.' });
+  const ctx = await carregarParaConversao(req.params.id, req.query.plano_id || null);
+  if (ctx.erro) return res.status(404).json({ message: 'Empresa não encontrada.' });
+  if (ctx.erroPlano) return res.status(ctx.erroPlano.status).json({ message: ctx.erroPlano.message });
+  const avaliacao = avaliarConversaoTipo({
+    empresa: ctx.empresa, tipoDestino: req.query.tipo_destino || null,
+    planoDestino: ctx.planoDestino,
+    quantidadeDestino: req.query.quantidade_contratada != null ? Number(req.query.quantidade_contratada) : null,
+    usoReal: ctx.usoReal, motivo: 'pre-checagem', confirmacao: ctx.empresa.nome,
+    vigencia: req.query.vigencia || null,
+  });
+  // Pré-checagem não exige motivo/confirmação reais: remove esses bloqueios.
+  avaliacao.bloqueios = avaliacao.bloqueios.filter((b) => !/motivo|Confirmação digitada/.test(b));
+  avaliacao.ok = avaliacao.bloqueios.length === 0;
+  res.json({
+    empresa: { id: ctx.empresa.id, nome: ctx.empresa.nome, tipo: ctx.empresa.tipo, plano_id: ctx.empresa.plano_id, quantidade_contratada: ctx.empresa.quantidade_contratada ?? null },
+    uso_real: ctx.usoReal,
+    conversao_pendente: ctx.empresa.tipo_pendente
+      ? { tipo_destino: ctx.empresa.tipo_pendente, vigencia: ctx.empresa.tipo_pendente_vigencia || null, motivo: ctx.empresa.tipo_conversao_motivo || null }
+      : null,
+    ...avaliacao,
+  });
+});
+
+router.post('/empresas/:id/conversao-tipo', async (req, res) => {
+  if (!empresaIdValido(req.params.id)) return res.status(400).json({ message: 'Empresa informada é inválida.' });
+  const body = req.body || {};
+  const ctx = await carregarParaConversao(req.params.id, body.plano_id || null);
+  if (ctx.erro) return res.status(404).json({ message: 'Empresa não encontrada.' });
+  if (ctx.erroPlano) return res.status(ctx.erroPlano.status).json({ message: ctx.erroPlano.message });
+  const avaliacao = avaliarConversaoTipo({
+    empresa: ctx.empresa, tipoDestino: body.tipo_destino || null,
+    planoDestino: ctx.planoDestino,
+    quantidadeDestino: body.quantidade_contratada != null ? Number(body.quantidade_contratada) : null,
+    usoReal: ctx.usoReal, motivo: body.motivo || null,
+    confirmacao: body.confirmacao || null, vigencia: body.vigencia || null,
+  });
+  if (!avaliacao.ok) {
+    return res.status(422).json({ message: avaliacao.bloqueios[0], bloqueios: avaliacao.bloqueios, avisos: avaliacao.avisos });
+  }
+  const agora = new Date().toISOString();
+  const base = {
+    tipo_conversao_motivo: String(body.motivo).trim().slice(0, 500),
+    tipo_conversao_por: req.user && req.user.uid ? req.user.uid : null,
+    tipo_conversao_em: agora,
+  };
+  const upd = avaliacao.imediata
+    ? {
+      ...base,
+      tipo: avaliacao.tipo_destino,
+      plano_id: ctx.planoDestino ? ctx.planoDestino.id : null,
+      quantidade_contratada: avaliacao.quantidade_destino,
+      quantidade_contratada_atualizada_em: agora,
+      quantidade_contratada_atualizada_por: base.tipo_conversao_por,
+      quantidade_contratada_motivo: 'conversao_tipo_conta',
+      tipo_pendente: null, tipo_pendente_vigencia: null, tipo_pendente_plano_id: null, tipo_pendente_quantidade: null,
+    }
+    : {
+      ...base,
+      tipo_pendente: avaliacao.tipo_destino,
+      tipo_pendente_vigencia: avaliacao.vigencia,
+      tipo_pendente_plano_id: ctx.planoDestino ? ctx.planoDestino.id : null,
+      tipo_pendente_quantidade: avaliacao.quantidade_destino,
+    };
+  const { error } = await supabase.from('empresas').update(upd).eq('id', req.params.id);
+  if (error) {
+    if (colunaConversaoAusente(error)) return res.status(503).json({ message: 'Conversão de tipo ainda não provisionada (migration 107 pendente). Nada foi alterado.' });
+    return res.status(500).json({ message: 'Erro ao converter o tipo da conta.' });
+  }
+  req.auditContext = {
+    entityType: 'empresa', entityId: req.params.id, empresaId: req.params.id,
+    action: 'update', reason: base.tipo_conversao_motivo,
+    before: { tipo: ctx.empresa.tipo, plano_id: ctx.empresa.plano_id, quantidade_contratada: ctx.empresa.quantidade_contratada ?? null, uso_real: ctx.usoReal },
+    after: { ...upd, imediata: avaliacao.imediata, cobranca_real: false },
+  };
+  criarParaEmpresa(req.params.id, {
+    tipo: 'empresa_atualizada',
+    titulo: avaliacao.imediata ? 'Tipo da conta convertido' : 'Conversão do tipo da conta agendada',
+    mensagem: avaliacao.imediata
+      ? `A conta ${ctx.empresa.nome || ''} foi convertida para ${avaliacao.tipo_destino === 'autonomo' ? 'autônomo' : 'transportadora'} pela administração da plataforma. Nenhuma cobrança foi gerada nesta conversão.`
+      : `A conversão da conta ${ctx.empresa.nome || ''} para ${avaliacao.tipo_destino === 'autonomo' ? 'autônomo' : 'transportadora'} foi agendada para ${String(avaliacao.vigencia).slice(0, 10)}. Nenhuma cobrança foi gerada.`,
+    entidade_tipo: 'empresa', entidade_id: req.params.id,
+    dedupe_key: `conversao_tipo:${req.params.id}:${avaliacao.tipo_destino}:${avaliacao.vigencia || agora.slice(0, 10)}`,
+  }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user.uid }).catch(() => {});
+  res.json({ ok: true, imediata: avaliacao.imediata, vigencia: avaliacao.vigencia, tipo_destino: avaliacao.tipo_destino, quantidade_destino: avaliacao.quantidade_destino, avisos: avaliacao.avisos, cobranca_real: false });
 });
 
 // TRIAL — prorrogar/liberar trial de uma empresa (super-admin only, herda do router.use)

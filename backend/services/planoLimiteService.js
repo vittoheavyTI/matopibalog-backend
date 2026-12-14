@@ -10,10 +10,17 @@
 //      AND motoristas.status_cadastro IN ('pendente','aprovado').
 //  - Pendente e aprovado CONTAM; bloqueado NÃO conta; hard-deleted não existe.
 //  - Admin/proprietário/super-admin não são tipo='motorista' → nunca contam.
-//  - limite_motoristas = null (ou empresa sem plano) → ILIMITADO (fail-open:
-//    nunca bloqueia criação por falta de dado de plano; o sistema é operacional).
+//  - Lote 5 (2026-12-14): o limite do gate é a QUANTIDADE CONTRATADA da
+//    empresa (o que ela comprou), não mais o limite fixo do plano. Sem
+//    quantidade contratada (legado), capacidade inclusa → limite_motoristas,
+//    sempre com a fonte declarada (capacidadeContratadaService). O que conta
+//    é MOTORISTA utilizável; caminhão/veículo não conta neste gate.
+//  - Sem plano e sem quantidade → ILIMITADO (fail-open: nunca bloqueia
+//    criação por falta de dado de plano; o sistema é operacional).
 
 // Estados de motoristas.status_cadastro que ocupam vaga.
+const { resolverLimiteEfetivo } = require('./capacidadeContratadaService');
+
 const STATUS_CADASTRO_UTILIZAVEL = ['pendente', 'aprovado'];
 
 // Mensagem exata levantada pelo trigger legado trg_check_motorista_limit
@@ -45,7 +52,7 @@ async function contarMotoristasUtilizaveis(supabase, empresaId) {
 async function carregarLimiteMotoristas(supabase, empresaId) {
   const { data, error } = await supabase
     .from('empresas')
-    .select('plano_id, planos(nome, limite_motoristas)')
+    .select('plano_id, quantidade_contratada, planos(nome, limite_motoristas, capacidade_inclusa, requer_negociacao)')
     .eq('id', empresaId)
     .maybeSingle();
 
@@ -55,14 +62,17 @@ async function carregarLimiteMotoristas(supabase, empresaId) {
     throw e;
   }
   if (!data) {
-    return { encontrada: false, semPlano: true, limite: null, planoAtual: null };
+    return { encontrada: false, semPlano: true, limite: null, fonteLimite: 'sem_limite', quantidadeContratada: null, planoAtual: null };
   }
   const plano = Array.isArray(data.planos) ? (data.planos[0] || null) : (data.planos || null);
   const semPlano = !data.plano_id || !plano;
+  const efetivo = resolverLimiteEfetivo({ empresa: data, plano });
   return {
     encontrada: true,
     semPlano,
-    limite: plano && plano.limite_motoristas !== undefined ? plano.limite_motoristas : null,
+    limite: efetivo.limite,
+    fonteLimite: efetivo.fonte,
+    quantidadeContratada: data.quantidade_contratada != null ? Number(data.quantidade_contratada) : null,
     planoAtual: plano ? plano.nome ?? null : null,
   };
 }
@@ -81,6 +91,8 @@ async function avaliarLimiteMotoristas(supabase, empresaId) {
       ok: true,
       ilimitado: true,
       limite: null,
+      fonteLimite: info.fonteLimite,
+      quantidadeContratada: info.quantidadeContratada,
       totalAtual: null,
       planoAtual: info.planoAtual,
     };
@@ -92,21 +104,28 @@ async function avaliarLimiteMotoristas(supabase, empresaId) {
     ok: totalAtual < limite,
     ilimitado: false,
     limite,
+    fonteLimite: info.fonteLimite,
+    quantidadeContratada: info.quantidadeContratada,
     totalAtual,
+    vagasDisponiveis: Math.max(0, limite - totalAtual),
     planoAtual: info.planoAtual,
   };
 }
 
 // Monta o payload 409 amigável (contrato fixo da frente #7).
-function montarErroLimiteMotoristas({ limite, totalAtual, planoAtual }) {
+function montarErroLimiteMotoristas({ limite, totalAtual, planoAtual, fonteLimite = null, quantidadeContratada = null }) {
   const nome = planoAtual || 'atual';
   const usados = totalAtual != null ? totalAtual : limite;
   return {
     limiteMotoristasAtingido: true,
     limite,
+    fonteLimite,
+    quantidadeContratada,
     totalAtual: usados,
     planoAtual: planoAtual || null,
-    message: `Seu plano ${nome} permite ${limite} motorista(s) e você já utiliza ${usados}. Faça upgrade do plano para adicionar mais motoristas.`,
+    message: fonteLimite === 'quantidade_contratada'
+      ? `Sua capacidade contratada é de ${limite} motorista(s) e você já utiliza ${usados}. Aumente a quantidade contratada para adicionar mais motoristas.`
+      : `Seu plano ${nome} permite ${limite} motorista(s) e você já utiliza ${usados}. Faça upgrade do plano para adicionar mais motoristas.`,
   };
 }
 

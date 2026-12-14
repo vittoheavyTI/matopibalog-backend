@@ -192,7 +192,10 @@ test('plano requer_negociacao=true → pular (plano_requer_negociacao), antes da
 
 // ─── 7.2 quantidade contratada acima do teto não cobra (sob proposta) ────────
 test('quantidade_contratada > teto → pular (quantidade_requer_negociacao); no teto e abaixo → cobrar', () => {
-  const plano = { ...PLANO_FIXO, limite_negociacao: 40 };
+  // Lote 5: plano declara capacidade inclusa + preço de extra, senão
+  // contratado acima da inclusa pula (capacidade_sem_preco_extra) em vez
+  // de cobrar só a base — aqui o foco é o teto de negociação.
+  const plano = { ...PLANO_FIXO, limite_negociacao: 40, capacidade_inclusa: 10, preco_motorista_extra: 50 };
   // 41 > 40 → sob proposta.
   const acima = avaliarElegibilidadeFaturaRecorrente({
     empresa: { ...EMPRESA_OK, quantidade_contratada: 41 },

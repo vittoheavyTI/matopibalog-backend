@@ -59,7 +59,7 @@ const CAMPOS_EMPRESA =
 // Snapshot do plano vive na fatura (migration 030). Aqui só carregamos o plano
 // e deixamos o domínio montar o snapshot dentro do payload.
 const CAMPOS_PLANO =
-  'id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra';
+  'id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra, limite_negociacao, requer_negociacao';
 
 function planoDe(empresa) {
   const p = empresa && empresa.planos;
@@ -263,7 +263,9 @@ async function gerarFaturaRecorrenteParaEmpresa({ supabase, http, config, empres
   // payload é puro; a client_request_id determinística serve tanto para a reserva
   // quanto para localizar/recuperar uma recorrente já existente do período.
   // Valor EFETIVO (base + extras) pela quantidade CONTRATADA (mega-frente extras).
-  // Forward-safe: sem quantidade_contratada / não acomoda → cai para preco_mensal.
+  // Sem quantidade_contratada → valor = base (capacidade inclusa). Com
+  // quantidade que o plano não acomoda, o domínio já pulou acima
+  // (capacidade_sem_preco_extra): nunca cai para o preço base em silêncio.
   const { valorEfetivo, extras } = derivarValorEfetivoFatura({ plano, quantidade_contratada: empresa && empresa.quantidade_contratada });
   const payload = montarPayloadFaturaRecorrente({ empresa, plano, dataReferencia, valorEfetivo, extras });
 

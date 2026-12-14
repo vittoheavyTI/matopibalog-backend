@@ -30,7 +30,7 @@ const TIPO_PAGAMENTO = 'PIX';
 // índice único parcial da 031 observa.
 const ORIGEM_RECORRENTE = 'recorrente';
 
-// Teto comercial padrão (motoristas/caminhões) acima do qual não há preço de
+// Teto comercial padrão (motoristas) acima do qual não há preço de
 // tabela — é "sob proposta". Espelha LIMITE_NEGOCIACAO_PADRAO da
 // calculadoraComercialService de propósito: este módulo é ZERO-REQUIRE (pura
 // decisão, sem I/O e sem acoplar a calculadora). A regra "acima do teto → sob
@@ -55,6 +55,7 @@ const MOTIVOS = Object.freeze({
   // A quantidade contratada estoura o teto comercial do plano (> limite_negociacao,
   // padrão 40): acima disso é "sob proposta", sem preço de tabela para cobrar.
   QUANTIDADE_REQUER_NEGOCIACAO: 'quantidade_requer_negociacao',
+  CAPACIDADE_SEM_PRECO_EXTRA: 'capacidade_sem_preco_extra',
   FATURA_RECORRENTE_JA_EXISTE: 'fatura_recorrente_ja_existe',
 });
 
@@ -248,6 +249,17 @@ function avaliarElegibilidadeFaturaRecorrente({ empresa, plano, faturasExistente
   const qtd = empresa.quantidade_contratada;
   if (qtd != null && Number.isFinite(Number(qtd)) && Number(qtd) > tetoNegociacaoDe(plano)) {
     return { resultado: 'pular', motivo: MOTIVOS.QUANTIDADE_REQUER_NEGOCIACAO, elegivel: false, periodo };
+  }
+
+  // 7.6 Quantidade contratada acima da capacidade inclusa SEM preço de
+  // motorista extra: não há valor de tabela para o excedente. A recorrência
+  // NÃO cobra — antes caía em silêncio para o preço base (só a base,
+  // ignorando o excedente contratado). Lote 5 (2026-12-14).
+  const capacidadeInclusa = Number(plano.capacidade_inclusa != null ? plano.capacidade_inclusa : plano.limite_motoristas);
+  const temPrecoExtra = plano.preco_motorista_extra != null && Number(plano.preco_motorista_extra) > 0;
+  if (qtd != null && Number.isFinite(Number(qtd)) && Number.isFinite(capacidadeInclusa)
+      && Number(qtd) > capacidadeInclusa && !temPrecoExtra) {
+    return { resultado: 'pular', motivo: MOTIVOS.CAPACIDADE_SEM_PRECO_EXTRA, elegivel: false, periodo };
   }
 
   // 8. Já existe fatura recorrente desta competência → idempotência.
