@@ -315,7 +315,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // 8. post-login /auth/me transient failure => protected app NOT entered.
   test('8. post-login /auth/me transient failure => protected app NOT entered', async () => {
     // Ao tentar post-login, o /auth/login salva o token mas /auth/me falha com 503
-    mockApi.get.mockRejectedValueOnce({ response: { status: 503, data: { error: 'Service Unavailable' } } });
+    mockApi.get.mockRejectedValue({ response: { status: 503, data: { error: 'Service Unavailable' } } });
 
     let loginOutcome: any = null;
     render(
@@ -330,6 +330,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
 
     await act(async () => {
       btnLogin.click();
+      await new Promise((r) => setTimeout(r, 2600));
     });
 
     // login() deve retornar null (não User)
@@ -343,7 +344,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // C1.5-D: recoverable post-login authority hydration failure (401 + _sec1RefreshRecoverable)
   test('C1.5-D: recoverable post-login authority hydration failure => token preserved, no protected shell', async () => {
     localStorage.setItem('auth_token', 'newly-issued-login-token');
-    mockApi.get.mockRejectedValueOnce({
+    mockApi.get.mockRejectedValue({
       response: { status: 401, data: { error: 'Unauthorized' } },
       config: { _sec1RefreshRecoverable: true },
     });
@@ -361,6 +362,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
 
     await act(async () => {
       btnLogin.click();
+      await new Promise((r) => setTimeout(r, 2600));
     });
 
     // login() deve retornar null
@@ -371,5 +373,54 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     expect(screen.getByTestId('post-login-unavailable')).toBeInTheDocument();
     // Invariante: token recém-emitido NÃO deve ser descartado em falha recuperável
     expect(localStorage.getItem('auth_token')).toBe('newly-issued-login-token');
+  });
+
+  // Incidente 2026-12-14: login aceito, /auth/me com soluço transitório e
+  // depois OK => entra (retry), sem "validação indisponível".
+  test('9. post-login /auth/me 503 uma vez e depois sucesso => entra', async () => {
+    localStorage.setItem('auth_token', 'newly-issued-login-token');
+    mockApi.get
+      .mockRejectedValueOnce({ response: { status: 503 } })
+      .mockResolvedValueOnce({
+        data: { id: 'u-super', email: 'super@matopiba.com.br', nome: 'Super Admin', tipo: 'admin', status: 'ativo', is_super_admin: true },
+      });
+    let loginOutcome: any = null;
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <PostLoginTester onLoginResult={(val) => { loginOutcome = val; }} />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    const btnLogin = await screen.findByTestId('btn-login');
+    await act(async () => {
+      btnLogin.click();
+      await new Promise((r) => setTimeout(r, 1200));
+    });
+    expect(loginOutcome?.res?.nome).toBe('Super Admin');
+    expect(screen.getByTestId('post-login-user')).toBeInTheDocument();
+    expect(screen.queryByTestId('post-login-unavailable')).not.toBeInTheDocument();
+  });
+
+  // Guarda de geração (PR #631): restauração antiga em voo + login rápido
+  // trocando o token; o 401 antigo NÃO apaga o token novo.
+  test('10. restauração obsoleta 401 após troca de token => token novo preservado', async () => {
+    localStorage.setItem('auth_token', 'token-antigo');
+    let rejeitar: (e: any) => void = () => {};
+    mockApi.get.mockImplementationOnce(() => new Promise((_, reject) => { rejeitar = reject; }));
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <div data-testid="tela-login">LOGIN</div>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    // Login rápido emite token novo enquanto a restauração ainda espera.
+    localStorage.setItem('auth_token', 'token-novo-do-login');
+    await act(async () => {
+      rejeitar({ response: { status: 401, data: { error: 'Unauthorized' } } });
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(localStorage.getItem('auth_token')).toBe('token-novo-do-login');
   });
 });

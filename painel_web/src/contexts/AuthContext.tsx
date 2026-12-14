@@ -73,6 +73,17 @@ const mapMeToUser = (data: any): User => ({
   termos_pendentes_count: data.termos_pendentes_count ?? 0,
 });
 
+// Falha transitória de /auth/me (soluço de rede/servidor): vale repetir uma
+// vez antes de barrar um login cuja sessão já foi emitida. 401/403 definitivo
+// NÃO repete. Incidente 2026-12-14: login aceito + /auth/me 503/rede =
+// "validação de sessão indisponível" mesmo com a API no ar.
+function isTransientFailure(err: any): boolean {
+  if (isRecoverableFailure(err)) return true;
+  const status = err?.response?.status;
+  if (status === undefined) return true; // sem resposta: rede/timeout
+  return status === 408 || status === 429 || status >= 500;
+}
+
 function isRecoverableFailure(err: any): boolean {
   if (err?._sec1RefreshRecoverable === true) return true;
   if (err?.config?._sec1RefreshRecoverable === true) return true;
@@ -106,11 +117,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setLoading(true);
     loadingRef.current = true;
+    // Guarda de geração (fecha o PR #631): a rota pública pinta durante a
+    // restauração; se um login rápido trocar o token enquanto esta
+    // revalidação está em voo, a resposta antiga (sucesso ou erro) NÃO vale
+    // mais — não apaga o token novo nem derruba o usuário recém-logado.
+    const tokenDaRevalidacao = token;
+    const respostaObsoleta = () => {
+      const atual = localStorage.getItem('auth_token');
+      return !!atual && atual !== tokenDaRevalidacao;
+    };
     try {
       const res = await api.get('/auth/me');
+      if (respostaObsoleta()) return;
       setUser(mapMeToUser(res.data));
       setSessionValidationUnavailable(false);
     } catch (err: any) {
+      if (respostaObsoleta()) return;
       const status = err?.response?.status;
       const recoverableRefresh = isRecoverableFailure(err);
       const authFalhouDefinitivo = !recoverableRefresh && (
@@ -130,8 +152,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSessionValidationUnavailable(true);
       }
     } finally {
-      loadingRef.current = false;
-      setLoading(false);
+      // Se o token foi trocado por um login em andamento, quem encerra o
+      // loading é o login(); aqui só liberamos a inicialização.
+      if (!respostaObsoleta()) {
+        loadingRef.current = false;
+        setLoading(false);
+      }
       setInicializando(false);
     }
   };
@@ -201,7 +227,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // botão até navegar. loadingRef só protege o handler de unauthorized.
     loadingRef.current = true;
     try {
-      const res = await api.get('/auth/me');
+      // Hidratação pós-login com até 2 repetições em falha transitória:
+      // a sessão já foi emitida; um soluço isolado de /auth/me não pode
+      // barrar a entrada. Falha definitiva não repete (fail-closed R1A).
+      let res: any;
+      for (let tentativa = 0; ; tentativa++) {
+        try {
+          res = await api.get('/auth/me');
+          break;
+        } catch (err: any) {
+          if (tentativa >= 2 || !isTransientFailure(err)) throw err;
+          await new Promise((r) => setTimeout(r, tentativa === 0 ? 600 : 1500));
+        }
+      }
       const hydrated = mapMeToUser(res.data);
       setUser(hydrated);
       setSessionValidationUnavailable(false);
