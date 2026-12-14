@@ -563,3 +563,5 @@ navegador normal de Jordão seguia na antiga atrás de Ctrl+Shift+R e
 
 Regra: nenhuma trava anti-loop pode ser permanente na sessão; toda
 migração de dado local é única, com backup e sem apagar dado do usuário.
+- Título de card salvo no layout da conta com erro conhecido ("FRTES") é
+  corrigido na carga do Dashboard, sem apagar o layout do usuário.
