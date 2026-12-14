@@ -25,6 +25,8 @@ type Resumo = {
   epods_pendentes: number;
   sem_comprovacao: number;
   dados_incompletos: number;
+  alertas_total?: number;
+  por_severidade?: Record<string, number>;
 };
 type Item = {
   frete_id: string;
@@ -42,6 +44,8 @@ type Item = {
   situacao: string;
   motivo: string;
   dados_incompletos: string[];
+  severidade_maxima?: string | null;
+  alertas?: { regra: string; severidade: string; titulo: string; motivo: string; idade_min: number | null }[];
   ocorrencias: { total: number; abertas: number; atraso_aberto: boolean; tipos_abertos: string[] };
   epod: {
     status: string;
@@ -298,6 +302,16 @@ const LinhaItem: React.FC<{ item: Item }> = ({ item }) => {
         <span className="font-semibold text-gray-800">{situacaoAmigavel(item)}</span>
       </div>
       <p className="mt-1 truncate text-gray-500">{fmtData(item.data)} - {item.origem || '-'} para {item.destino || '-'}</p>
+      {(item.alertas || []).length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1" aria-label="Alertas ativos desta viagem">
+          {(item.alertas || []).map((alerta) => (
+            <span key={alerta.regra} title={alerta.motivo}
+              className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${alerta.severidade === 'S1' ? 'border-red-200 bg-red-50 text-red-700' : alerta.severidade === 'S2' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-600'}`}>
+              {alerta.severidade} · {alerta.titulo}{alerta.idade_min != null && alerta.idade_min >= 60 ? ` · há ${Math.floor(alerta.idade_min / 60)}h` : ''}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
     <div className="min-w-0 text-gray-700">
       <p className="truncate font-medium">{item.motorista_nome || 'Motorista não informado'}</p>
@@ -394,6 +408,18 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
   const [itens, setItens] = useState<Item[]>([]);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  // Lote 6: modo Agora (padrão) × período; frescor; todas as empresas (super)
+  const [modo, setModo] = useState<'agora' | 'periodo'>('agora');
+  const [todasEmpresas, setTodasEmpresas] = useState(false);
+  const [atualizadoEm, setAtualizadoEm] = useState<string | null>(null);
+  const [dadosAte, setDadosAte] = useState<string | null>(null);
+  const [totalReal, setTotalReal] = useState<number | null>(null);
+  const [limiteAplicado, setLimiteAplicado] = useState(false);
+  const [ranking, setRanking] = useState<any[]>([]);
+  const [alertasMotor, setAlertasMotor] = useState<any[]>([]);
+  const [regras, setRegras] = useState<any[] | null>(null);
+  const [regrasAbertas, setRegrasAbertas] = useState(false);
+  const [regraMsg, setRegraMsg] = useState('');
   const requisicaoAtual = useRef(0);
 
   useEffect(() => {
@@ -406,7 +432,7 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
           .map((e) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
           .sort((a, b) => a.nome.localeCompare(b.nome));
         setEmpresas(lista);
-        if (!empresaTravadaId) setEmpresaId((atual) => (atual && lista.some((empresa) => empresa.id === atual) ? atual : (lista[0]?.id || '')));
+        if (!empresaTravadaId) setTodasEmpresas((atual) => atual || !empresaId);
       })
       .catch(() => setEmpresas([]));
     return () => { vivo = false; };
@@ -433,6 +459,7 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
   const trocarEmpresa = (id: string) => {
     if (empresaTravadaId) return;
     if (!empresas.some((empresa) => empresa.id === id)) return;
+    setTodasEmpresas(false);
     setEmpresaId(id);
     setMotoristaId('');
     setErro('');
@@ -441,7 +468,7 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
   };
 
   const carregar = useCallback(async () => {
-    if (isSuperAdmin && !empresaId) return;
+    if (isSuperAdmin && !empresaId && !todasEmpresas) return;
     const requisicao = requisicaoAtual.current + 1;
     requisicaoAtual.current = requisicao;
     setCarregando(true);
@@ -449,9 +476,11 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
     try {
       const { data } = await api.get('/relatorios/torre-controle', {
         params: {
-          inicio: inicio || undefined,
-          fim: fim || undefined,
-          empresa_id: isSuperAdmin ? empresaId : undefined,
+          modo,
+          inicio: modo === 'periodo' ? (inicio || undefined) : undefined,
+          fim: modo === 'periodo' ? (fim || undefined) : undefined,
+          todas_empresas: isSuperAdmin && todasEmpresas && !empresaTravadaId ? 1 : undefined,
+          empresa_id: isSuperAdmin && !todasEmpresas ? empresaId : undefined,
           motorista_id: motoristaId || undefined,
           status: status || undefined,
           nivel: nivel || undefined,
@@ -460,6 +489,11 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
       if (requisicaoAtual.current !== requisicao) return;
       setResumo(data?.resumo || null);
       setItens(Array.isArray(data?.itens) ? data.itens : []);
+      setAtualizadoEm(data?.generated_at || new Date().toISOString());
+      setDadosAte(data?.dados_ate || null);
+      setTotalReal(data?.total_real ?? null);
+      setLimiteAplicado(data?.limite_aplicado === true);
+      setRanking(Array.isArray(data?.ranking_empresas) ? data.ranking_empresas : []);
     } catch (e) {
       if (requisicaoAtual.current !== requisicao) return;
       const err = e as ApiError;
@@ -469,13 +503,67 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
     } finally {
       if (requisicaoAtual.current === requisicao) setCarregando(false);
     }
-  }, [empresaId, fim, inicio, isSuperAdmin, motoristaId, nivel, setCarregando, setErro, setItens, setResumo, status]);
+  }, [empresaId, empresaTravadaId, fim, inicio, isSuperAdmin, modo, motoristaId, nivel, setCarregando, setErro, setItens, setResumo, status, todasEmpresas]);
 
   useEffect(() => {
     queueMicrotask(() => { void carregar(); });
   }, [carregar]);
 
+  // Ao vivo: polling de segurança de 60s (SSE refaz o mesmo fetch canônico
+  // nos fluxos de frete; aqui o relógio garante frescor sem ação manual).
+  useEffect(() => {
+    const t = setInterval(() => { void carregar(); }, 60000);
+    return () => clearInterval(t);
+  }, [carregar]);
+
+  const carregarAlertasMotor = useCallback(async () => {
+    try {
+      const params = isSuperAdmin && empresaId && !todasEmpresas ? { empresa_id: empresaId } : undefined;
+      const { data } = await api.get('/torre/alertas', { params });
+      setAlertasMotor(data?.disponivel ? (data.alertas || []) : []);
+    } catch { setAlertasMotor([]); }
+  }, [empresaId, isSuperAdmin, todasEmpresas]);
+
+  useEffect(() => { queueMicrotask(() => { void carregarAlertasMotor(); }); }, [carregarAlertasMotor]);
+
+  async function darCiencia(alertaId: string) {
+    try {
+      await api.post(`/torre/alertas/${alertaId}/ciencia`);
+      await carregarAlertasMotor();
+    } catch { /* banner permanece; próximo polling tenta de novo */ }
+  }
+
+  async function sincronizarAlertas() {
+    try {
+      await api.post('/torre/alertas/sincronizar', isSuperAdmin && empresaId ? { empresa_id: empresaId } : {});
+      await carregarAlertasMotor();
+    } catch { setRegraMsg('Motor de alertas ainda não provisionado (migration 108 pendente).'); }
+  }
+
+  async function abrirRegras() {
+    setRegrasAbertas((v) => !v);
+    if (regras) return;
+    try {
+      const { data } = await api.get('/torre/regras');
+      setRegras(data?.regras || []);
+      if (!data?.provisionado) setRegraMsg('Regras padrão exibidas; edição libera após a migration 108.');
+    } catch { setRegraMsg('Não foi possível carregar as regras da Torre.'); }
+  }
+
+  async function salvarRegra(regra: any, patch: Record<string, unknown>) {
+    try {
+      const sim = await api.post('/torre/regras/simular', { ...regra, ...patch });
+      const { data } = await api.put(`/torre/regras/${regra.regra}`, patch);
+      setRegras((atuais) => (atuais || []).map((r) => (r.regra === data.regra ? data : r)));
+      setRegraMsg(`Regra ${data.regra} salva (antes/depois auditado). Simulação: ${sim.data?.alertas_abertos ?? 0} aberto(s), ${sim.data?.escalariam_agora ?? 0} escalaria(m) agora.`);
+    } catch (e) {
+      const err = e as ApiError;
+      setRegraMsg(err?.response?.data?.message || 'Não foi possível salvar a regra.');
+    }
+  }
+
   const limpar = () => {
+    setModo('agora');
     setInicio(format(startOfMonth(hoje), 'yyyy-MM-dd'));
     setFim(format(endOfMonth(hoje), 'yyyy-MM-dd'));
     setMotoristaId('');
@@ -538,6 +626,108 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
         <span>Acompanhe suas viagens e veja rapidamente quais precisam de atenção.</span>
       </p>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Modo da Torre">
+        <button type="button" onClick={() => setModo('agora')} aria-pressed={modo === 'agora'}
+          className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${modo === 'agora' ? 'border-green-700 bg-green-700 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>
+          Agora (ao vivo)
+        </button>
+        <button type="button" onClick={() => setModo('periodo')} aria-pressed={modo === 'periodo'}
+          className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${modo === 'periodo' ? 'border-green-700 bg-green-700 text-white' : 'border-gray-200 bg-white text-gray-700'}`}>
+          Por período
+        </button>
+        {isSuperAdmin && !empresaTravadaId && (
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700">
+            <input type="checkbox" checked={todasEmpresas} onChange={(e) => setTodasEmpresas(e.target.checked)} className="h-5 w-5" />
+            Todas as empresas (ranking de risco)
+          </label>
+        )}
+        <span className="text-xs text-gray-500" role="status">
+          {atualizadoEm ? `Atualizado às ${fmtDataHora(atualizadoEm)}` : 'Carregando…'}
+          {dadosAte ? ` · dados até ${fmtDataHora(dadosAte)}` : ''}
+          {totalReal != null ? ` · ${totalReal} viagem(ns) no recorte` : ''}
+          {limiteAplicado ? ' · lista limitada: refine os filtros' : ''}
+        </span>
+        <button type="button" onClick={sincronizarAlertas}
+          className="ml-auto min-h-11 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+          Sincronizar alertas
+        </button>
+        {isSuperAdmin && (
+          <button type="button" onClick={abrirRegras} aria-expanded={regrasAbertas}
+            className="min-h-11 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 outline-none focus-visible:ring-2 focus-visible:ring-green-600">
+            Regras da Torre (super-admin)
+          </button>
+        )}
+      </div>
+
+      {alertasMotor.filter((a) => ['S1', 'S2'].includes(a.severidade) && !a.ack_at).length > 0 && (
+        <div className="mb-3 space-y-2" role="alert" aria-label="Alertas que exigem ciência">
+          {alertasMotor.filter((a) => ['S1', 'S2'].includes(a.severidade) && !a.ack_at).slice(0, 5).map((a) => (
+            <div key={a.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${a.severidade === 'S1' ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50'}`}>
+              <ShieldAlert size={18} aria-hidden="true" className={a.severidade === 'S1' ? 'text-red-700' : 'text-amber-700'} />
+              <p className="min-w-0 flex-1 text-sm font-semibold text-gray-800">
+                {a.severidade} · {a.titulo}
+                <span className="block text-xs font-normal text-gray-600">Aguardando ciência desde {fmtDataHora(a.first_seen_at)}{a.escalation_level > 0 ? ` · escalado (degrau ${a.escalation_level})` : ''}</span>
+              </p>
+              <button type="button" onClick={() => darCiencia(a.id)}
+                className="min-h-11 rounded-xl bg-green-700 px-4 py-2 text-sm font-semibold text-white outline-none hover:bg-green-800 focus-visible:ring-2 focus-visible:ring-green-600">
+                Dar ciência
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isSuperAdmin && regrasAbertas && (
+        <section className="mb-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm" aria-label="Regras da Torre">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Regras da Torre — só super-admin</h2>
+          <p className="mb-3 text-xs text-gray-500">Ligar/desligar, severidade e relógios de ciência/resolução. Salvar simula o impacto e audita antes/depois. Cliente não edita regra.</p>
+          {regraMsg && <p className="mb-2 text-xs font-medium text-gray-700" role="status">{regraMsg}</p>}
+          <div className="space-y-2">
+            {(regras || []).map((regra) => (
+              <div key={regra.regra} className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 p-2 text-xs">
+                <span className="min-w-44 font-semibold text-gray-800">{regra.regra}</span>
+                <label className="flex items-center gap-1">Severidade
+                  <select aria-label={`Severidade de ${regra.regra}`} value={regra.severidade}
+                    onChange={(e) => salvarRegra(regra, { severidade: e.target.value })}
+                    className="min-h-11 rounded-lg border border-gray-200 px-2">
+                    {['S1', 'S2', 'S3', 'S4'].map((sev) => <option key={sev} value={sev}>{sev}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">Ciência (min)
+                  <input aria-label={`Ciência em minutos de ${regra.regra}`} type="number" min="0" defaultValue={regra.ciencia_min}
+                    onBlur={(e) => { const v = Number(e.target.value); if (v !== regra.ciencia_min) void salvarRegra(regra, { ciencia_min: v }); }}
+                    className="min-h-11 w-24 rounded-lg border border-gray-200 px-2" />
+                </label>
+                <label className="flex min-h-11 items-center gap-2 font-medium">
+                  <input type="checkbox" checked={regra.ativo !== false} onChange={(e) => salvarRegra(regra, { ativo: e.target.checked })} className="h-5 w-5" />
+                  Ativa
+                </label>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {todasEmpresas && ranking.length > 0 && (
+        <section className="mb-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm" aria-label="Ranking de risco por empresa">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-gray-700">Empresas por risco agora</h2>
+          <ul className="divide-y divide-gray-50">
+            {ranking.slice(0, 10).map((r) => (
+              <li key={r.empresa_id} className="flex min-h-11 flex-wrap items-center gap-3 py-2 text-sm">
+                <span className="font-medium text-gray-800">{empresaLabel(empresas, r.empresa_id) || r.empresa_id}</span>
+                <span className="text-red-700">{r.criticos} crítico(s)</span>
+                <span className="text-amber-700">{r.atencao} em atenção</span>
+                <span className="text-gray-500">{r.alertas} alerta(s)</span>
+                <button type="button" className="ml-auto font-semibold text-green-800 hover:underline"
+                  onClick={() => { setTodasEmpresas(false); trocarEmpresa(r.empresa_id); }}>
+                  Abrir empresa
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <CardParametros titulo="Filtros" className="mb-3">
         <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6">
           {isSuperAdmin && !empresaTravadaId && (
@@ -545,12 +735,16 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
               <EmpresaCombobox empresas={empresas} value={empresaId} onChange={trocarEmpresa} />
             </div>
           )}
-          <CampoParametro label="Início">
-            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className={classeCampoParametro} />
-          </CampoParametro>
-          <CampoParametro label="Fim">
-            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
-          </CampoParametro>
+          {modo === 'periodo' && (
+            <>
+              <CampoParametro label="Início">
+                <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className={classeCampoParametro} />
+              </CampoParametro>
+              <CampoParametro label="Fim">
+                <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className={classeCampoParametro} />
+              </CampoParametro>
+            </>
+          )}
           <CampoParametro label="Motorista">
             <ComboboxParametro
               valor={motoristaId}
@@ -617,7 +811,7 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
           {resumo && (resumo.criticos > 0 || resumo.atencao > 0) && (
             <p className="mt-2 inline-flex items-center gap-1 text-[11px] text-amber-700">
               {resumo.criticos > 0 ? <ShieldAlert size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
-              Pendências exibidas são calculadas a partir dos dados existentes; esta tela não cria nem altera registros.
+              Alertas são derivados dos dados existentes; ciência e tratamento ficam registrados no motor de alertas.
             </p>
           )}
         </>

@@ -423,11 +423,23 @@ exports.getTorreControle = async (req, res) => {
   try {
     const isSuperAdmin = req.user.is_super_admin === true;
     const grupoAlvo = getGrupoAlvo(req);
+    // Lote 6: super-admin pode ver TODAS as empresas (ranking de risco);
+    // cliente nunca — o parâmetro é ignorado fora do super-admin.
+    const todasEmpresas = isSuperAdmin && String(req.query.todas_empresas || '') === '1' && !req.query.empresa_id;
     const empresaAlvo = isSuperAdmin ? (req.query.empresa_id || null) : req.empresa_id;
-    if (!empresaAlvo && !grupoAlvo) {
+    if (!empresaAlvo && !grupoAlvo && !todasEmpresas) {
       return res.status(400).json({ message: 'Empresa nao identificada.' });
     }
-    const operationalScope = await resolverEscopoOperacional(req, { empresaId: empresaAlvo, grupoId: grupoAlvo });
+    let operationalScope = await resolverEscopoOperacional(req, { empresaId: empresaAlvo, grupoId: grupoAlvo });
+    if (todasEmpresas) {
+      const { data: empresasTodas, error: empresasErr } = await supabase
+        .from('empresas').select('id').is('arquivada_em', null).limit(500);
+      if (empresasErr) throw empresasErr;
+      operationalScope = {
+        ...operationalScope, mode: 'SUPER_ALL',
+        authorized_empresa_ids: (empresasTodas || []).map((e) => e.id),
+      };
+    }
     if (operationalScope.mode === 'NO_ACCESS') {
       return res.status(403).json({ message: 'Escopo operacional nao autorizado.' });
     }
@@ -435,7 +447,10 @@ exports.getTorreControle = async (req, res) => {
       return res.status(403).json({ message: 'Unidade operacional selecionada fora do seu escopo.' });
     }
 
-    const { inicio, fim, motorista_id, status, nivel } = req.query;
+    const { inicio, fim, motorista_id, status, nivel, modo, pagina, tamanho } = req.query;
+    if (modo && !['agora', 'periodo'].includes(modo)) {
+      return res.status(400).json({ message: 'Modo invalido. Use agora ou periodo.' });
+    }
     const niveisValidos = new Set(['critico', 'atencao', 'ok', 'informativo']);
     if (nivel && !niveisValidos.has(nivel)) {
       return res.status(400).json({ message: 'Prioridade invalida.' });
@@ -481,7 +496,7 @@ exports.getTorreControle = async (req, res) => {
     const cc = await carregarCommandCenter(supabase, {
       empresaAlvo,
       operationalScope,
-      filtros: { inicio, fim, motorista_id, status, nivel },
+      filtros: { inicio, fim, motorista_id, status, nivel, modo, pagina, tamanho },
       financialVisibility,
       limite: LIMITE_FRETES,
     });
@@ -507,6 +522,13 @@ exports.getTorreControle = async (req, res) => {
       itens: cc.itens,
       campaign_attention: campaignAttention,
       periodo: { inicio: inicio || null, fim: fim || null },
+      modo: cc.modo,
+      todas_empresas: todasEmpresas,
+      total_real: cc.total_real,
+      carregados: cc.carregados,
+      dados_ate: cc.dados_ate,
+      ranking_empresas: cc.ranking_empresas,
+      paginacao: cc.paginacao,
       limite_aplicado: cc.limite_aplicado,
     });
   } catch (error) {

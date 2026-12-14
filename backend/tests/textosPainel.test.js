@@ -60,7 +60,10 @@ test('torre: itens encaminham para telas operacionais sem alterar status diretam
   assert.match(torre, /params\.set\('frete', item\.frete_id\)/);
   assert.match(viagens, /searchParams\.get\('frete'\)/);
   assert.match(viagens, /scrollIntoView/);
-  assert.doesNotMatch(torre, /api\.(post|patch|put|delete)\(/);
+  // Lote 6: a Torre escreve SÓ no motor de alertas (ciência/sincronizar/
+  // regras) — nunca altera status de frete diretamente da lista.
+  const escritas = [...torre.matchAll(/api\.(?:post|patch|put|delete)\((?:`|'|")([^`'"]*)/g)].map((m) => m[1]);
+  assert.ok(escritas.length > 0 && escritas.every((u) => u.startsWith('/torre/')), escritas.join(','));
 });
 
 test('gerenciamento: localizacao usa estados calculados compartilhados', () => {

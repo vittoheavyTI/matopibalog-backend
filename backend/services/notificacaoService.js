@@ -24,6 +24,7 @@ const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   reforma_tributaria_configuracao: 'finance.tax.view',
   inadimplencia: 'finance.saas.view',
   estrutura_operacional: 'estrutura_operacional.gerenciar',
+  torre_alerta: 'reports.operational.view',
 });
 
 function permissaoDoEvento(tipo, permissaoExplicita) {
@@ -57,6 +58,9 @@ async function criarNotificacao({
   entidade_id = null,
   metadata = {},
   dedupe_key = null,
+  severity = null,
+  alert_key = null,
+  requires_ack = false,
 }) {
   if (!usuario_id || !tipo || !titulo || !mensagem) {
     logFalha('payload_invalido', new Error('usuario_id, tipo, titulo e mensagem sao obrigatorios'));
@@ -90,21 +94,35 @@ async function criarNotificacao({
       if (existente) return existente;
     }
 
-    const { data, error } = await supabase
+    const linha = {
+      usuario_id,
+      empresa_id,
+      tipo,
+      titulo,
+      mensagem,
+      referencia_tipo: entidade_tipo,
+      referencia_id: entidade_id,
+      metadata: { ...metadataSegura(metadata), categoria: categoriaNotificacao({ tipo, empresa_id, metadata }) },
+      dedupe_key: chaveDedupe,
+    };
+    // Severidade/ciência (migration 108): só entra quando informado; antes
+    // da migration, o insert tenta com e repete sem (nunca perde o aviso).
+    const comSeveridade = severity || alert_key || requires_ack
+      ? { ...linha, severity, alert_key, requires_ack: requires_ack === true }
+      : linha;
+    let { data, error } = await supabase
       .from('notificacoes')
-      .insert({
-        usuario_id,
-        empresa_id,
-        tipo,
-        titulo,
-        mensagem,
-        referencia_tipo: entidade_tipo,
-        referencia_id: entidade_id,
-        metadata: { ...metadataSegura(metadata), categoria: categoriaNotificacao({ tipo, empresa_id, metadata }) },
-        dedupe_key: chaveDedupe,
-      })
+      .insert(comSeveridade)
       .select('id, usuario_id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at, read_at')
       .single();
+    if (error && comSeveridade !== linha
+        && (error.code === 'PGRST204' || error.code === '42703' || /severity|alert_key|requires_ack/i.test(error.message || ''))) {
+      ({ data, error } = await supabase
+        .from('notificacoes')
+        .insert(linha)
+        .select('id, usuario_id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at, read_at')
+        .single());
+    }
 
     if (error) throw error;
 
@@ -165,7 +183,8 @@ async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, perm
     // super-admin, mesmo se ele for admin da empresa — ele vê o resumo
     // agrupado no feed da empresa e só recebe direto o que é plataforma,
     // escalonado ou SLA estourando (categoriaNotificacao). Nada some: a
-    // empresa continua recebendo normalmente.
+    // empresa continua recebendo normalmente. Alerta da Torre escalado
+    // (metadata.escalado) é plataforma e chega ao super-admin.
     if (!ehPlataforma({ tipo: dados?.tipo, empresa_id, metadata: dados?.metadata })) {
       destinatarios = destinatarios.filter((usuario) => usuario.is_super_admin !== true);
     }
