@@ -59,14 +59,14 @@ describe('LoginVisual — prévia fiel ao login real', () => {
     expect(app).toContain('SplashInicial');
   });
 
-  it('abas de Configurações são botões separados, sem fundo forte, uma linha só', () => {
+  it('abas de Configurações são botões separados, sem fundo forte, duas linhas', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     const bloco = css.slice(css.indexOf('.config-abas-matopiba'), css.indexOf('.config-aba-matopiba {'));
     expect(bloco).toContain('background: transparent');
     expect(bloco).not.toContain('var(--tema-menu');
     const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Configuracoes.tsx'), 'utf8');
-    expect(pagina).toContain('flex-nowrap gap-2 overflow-x-auto');
-    expect(pagina).not.toContain('config-abas-matopiba flex flex-wrap');
+    expect(pagina).toContain('flex-wrap gap-2');
+    expect(pagina).not.toContain('flex-nowrap');
   });
 });
 
