@@ -371,7 +371,50 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
 - Edição da Interface continua mandando: tema salvo do operador não é
   sobrescrito pelo padrão; alto-relevo e Glass são interruptores dela.
 
-## 21. Latência de login, lote 2 (2026-12-14)
+## 21. Lote 1 da fila de 2026-12-14 — busca, telefone, Relatórios, densidade, PUT empresas
+
+Inventário antes × agora (nada de semântica de filtro mudou; cada página
+continua filtrando pelos mesmos campos):
+
+- **Busca**: antes, só Motoristas tinha o padrão completo (limpar, Escape,
+  contagem, sem acento/caixa, deep-link `?busca=`); Empresas, Gerenciamento
+  de Fretes, Usuários, Motoristas/Autônomos e Assinaturas tinham input
+  próprio com `toLowerCase().includes` (acento quebrava a busca). Agora:
+  `components/CampoBusca.tsx` + `utils/busca.ts` (`normalizarBusca`,
+  `correspondeBusca`) adotados nas seis telas; documento (CNPJ/CPF) e
+  telefone comparam por dígitos (3+). Deep-link continua onde já existia
+  (Motoristas `?busca=`, vindo de Usuários). Gerenciamento: com motorista
+  selecionado a busca segue ignorada como antes (contagem oculta nesse caso).
+- **Telefone**: antes, `maskPhone` cortava em 11 dígitos (colar com DDI
+  virava DDD 55), suporte/aparência do login sem máscara e placeholders
+  divergentes. Agora: `utils/telefone.ts` é a fonte única (`formatPhone`,
+  `numeroWhatsapp`, `exibirTelefone`, `PLACEHOLDER_TELEFONE`
+  `(00) 0 0000-0000`); `maskPhone` reexporta `formatPhone`. Todo campo de
+  telefone é `type=tel` com o placeholder único; colar `+55 ...` ou
+  `0 ...` é tratado. **Formato salvo não mudou**: WhatsApp de suporte
+  continua gravando dígitos com DDI (o app consome cru via
+  `suporte_whatsapp`) — só a edição exibe máscara. Exibições (Motoristas,
+  Usuários, rodapé do login, cabeçalho do PDF) formatadas; legado estranho
+  aparece como está, nunca some. `contatoComercial` usa `numeroWhatsapp`
+  (mascarado/nacional ganha DDI; inválido não gera wa.me quebrado).
+- **Relatórios**: botão "Selecionar Vinculados (N)" virou "Selecionar
+  viagens dos motoristas (N)" (N sempre foi nº de viagens; idem autônomos).
+  Azul genérico saiu da tela e do PDF: classes `blue-*` → verde e
+  `COR_CABECALHO_PDF = [23, 102, 58]` (acento `#17663a` da direção B).
+  Âmbar/violeta/vermelho dos grupos autônomos/despesas permanecem.
+- **Densidade**: listas de Motoristas, Motoristas/Autônomos e Usuários
+  compactas (linha ~52–56px, ações com alvo ≥44px). Empresas fica para o
+  lote da subpágina, como combinado.
+- **PUT /painel-admin/empresas/:id**: fechado o truque plano×tipo — a
+  elegibilidade usa o `tipo` **do banco**; `tipo` no corpo é ignorado.
+  Nome/e-mail/telefone/status validados no servidor
+  (`services/empresaAtualizacaoService.js`, erros pt-BR). `plano_id`
+  vazio **não** limpa mais em silêncio: só remove com `remover_plano: true`
+  explícito (o painel envia quando "Sem plano" é escolhido de propósito).
+  Auditoria global ganha antes/depois; mudança de status/plano notifica
+  quem tem `company.settings.manage` na conta, excluindo o autor.
+
+## 22. Latência de login, lote 2 (2026-12-14)
 
 - Rota pública (`/login`, planos, cadastro etc.) não espera a restauração
   de sessão: com token velho o formulário pinta de imediato, sem aguardar

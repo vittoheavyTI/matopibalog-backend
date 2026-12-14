@@ -14,3 +14,4 @@ export function agendarIdle(callback: () => void, timeoutMs = 2000): () => void 
   return () => window.clearTimeout(id);
 }
 
+
