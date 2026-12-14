@@ -199,7 +199,7 @@ const rotulosLocalizacao = {
   rastreamento_encerrado: 'Rastreamento encerrado',
 };
 
-const montarLocalizacao = ({ frete, loc, estado, agora = new Date() }) => {
+const montarLocalizacao = ({ frete, loc, estado, agora = new Date(Date.now()) }) => {
   const agoraMs = (agora instanceof Date ? agora : new Date(agora)).getTime();
   const status = statusTexto(frete.status);
   const rastreamentoAtivo = STATUS_RASTREAMENTO_ATIVO.has(status);
@@ -344,7 +344,7 @@ function construirAlertas({ frete, ocorrenciasAbertas, epodResumo, faltantes, lo
   return alertas;
 }
 
-function montarTorreControle({ fretes, ocorrencias, epods, evidencias, localizacoes, localizacaoEstados, financialVisibility = true, agora = new Date() }) {
+function montarTorreControle({ fretes, ocorrencias, epods, evidencias, localizacoes, localizacaoEstados, financialVisibility = true, agora = new Date(Date.now()) }) {
   const ocorrPorFrete = contarPorFrete(ocorrencias);
   const epodPorFrete = new Map((epods || []).map((e) => [e.frete_id, e]));
   const evidPorFrete = contarPorFrete(evidencias);
