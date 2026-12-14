@@ -256,13 +256,25 @@ export function useLoginConfig(): LoginConfigResult {
     return () => window.removeEventListener('storage', handleStorageEvent);
   }, []);
 
-  // Busca configurações do servidor uma vez na montagem — só mostra login após retorno
+  // Busca configurações do servidor na montagem, com TTL: config visual do
+  // login muda raramente; com cache fresco (<5 min) nem chama a rede — a tela
+  // pinta do localStorage e a rajada de entrada perde uma requisição. Sem
+  // cache ou com cache velho, busca e carimba o horário.
   useEffect(() => {
+    const CHAVE_TTL = `${PREFIX}login_config_fetched_at`;
+    try {
+      const fetchedAt = Number(localStorage.getItem(CHAVE_TTL)) || 0;
+      if (temCacheLoginConfig() && Date.now() - fetchedAt < 5 * 60_000) {
+        setConfigLoading(false);
+        return;
+      }
+    } catch { /* sem localStorage: busca normalmente */ }
     api.get('/configuracoes/public')
       .then((response) => {
         const data = response.data;
         if (data && Object.keys(data).length > 0) {
           writeToLS(data);
+          try { localStorage.setItem(CHAVE_TTL, String(Date.now())); } catch { /* ignore */ }
           setConfig(readFromLS());
         }
       })

@@ -309,6 +309,15 @@ export function escopoCacheGet(token: string | null, headersOperacionais: Record
 export function podeCachearGet(url: string): boolean {
   return !url.includes('/auth/');
 }
+
+// TTL por rota: configurações e capabilities mudam raramente e qualquer
+// mutação do operador limpa todo o cache, então 5 min aqui só corta a
+// rajada de remontagens (Layout/Sidebar/copiloto) sem servir dado velho
+// depois de uma escrita. O padrão segue 15s.
+export function ttlCacheGet(url: string): number {
+  if (url.startsWith('/configuracoes') || url === '/ai/capabilities') return 5 * 60_000;
+  return GET_CACHE_TTL_MS;
+}
 const getOriginal = api.get.bind(api);
 (api as any).get = (url: string, config?: any) => {
   if (!podeCachearGet(url) || config?.signal || config?.responseType === 'blob') {
@@ -325,7 +334,7 @@ const getOriginal = api.get.bind(api);
     cacheGet.delete(chave);
     throw err;
   });
-  cacheGet.set(chave, { expira: agora + GET_CACHE_TTL_MS, promessa });
+  cacheGet.set(chave, { expira: agora + ttlCacheGet(url), promessa });
   return promessa;
 };
 api.interceptors.request.use((config) => {

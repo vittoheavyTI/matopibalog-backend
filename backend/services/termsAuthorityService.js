@@ -9,6 +9,19 @@
 // - Carrega apenas 'id' de termos e 'termo_id' de termos_aceites (sem payload textual desnecessário).
 // - Fail-closed: qualquer exceção, erro de query do Supabase ou cliente indisponível lança erro.
 
+// Timeout fail-fast (mesmo racional do sessionService): termos são
+// fail-closed; abortar em 3s antecipa o 503 em vez de pendurar o login.
+function comTimeoutAuth(query) {
+  const bruto = Number(process.env.AUTH_DB_TIMEOUT_MS);
+  const ms = Number.isFinite(bruto) && bruto > 0
+    ? Math.min(10000, Math.max(1000, bruto)) : 3000;
+  if (query && typeof query.abortSignal === 'function' && typeof AbortSignal !== 'undefined'
+    && typeof AbortSignal.timeout === 'function') {
+    return query.abortSignal(AbortSignal.timeout(ms));
+  }
+  return query;
+}
+
 function getSupabase(injected) {
   if (injected !== undefined) return injected;
   if (process.env.SUPABASE_SERVICE_KEY && process.env.SUPABASE_URL) {
@@ -57,15 +70,15 @@ async function verificarTermosObrigatoriosPendentes({
   // (latência de login 2026-12-14 — cada round-trip ao Supabase custa centenas
   // de ms; em série, somavam). Seleciona APENAS ids (sem payload textual).
   const [resAtivos, resAceites] = await Promise.all([
-    client
+    comTimeoutAuth(client
       .from('termos')
       .select('id')
       .eq('ativo', true)
-      .contains('obrigatorio_para', [role]),
-    client
+      .contains('obrigatorio_para', [role])),
+    comTimeoutAuth(client
       .from('termos_aceites')
       .select('termo_id')
-      .eq('usuario_id', usuarioId),
+      .eq('usuario_id', usuarioId)),
   ]);
 
   if (resAtivos.error) {
