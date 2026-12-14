@@ -65,9 +65,35 @@ test('migration 105 paridade com baseline dos gerentes', () => {
   const sql = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '105_gerentes_paridade_operacional.sql'), 'utf8');
   assert.match(sql, /ON CONFLICT \(template_id, permission_key\) DO NOTHING/);
+  // audit.view nasceu depois, seedada pela migration 106.
+  const sql106 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '106_audit_view_financeiro_drivers.sql'), 'utf8');
   for (const k of [TEMPLATE_KEYS.GERENTE_FILIAL, TEMPLATE_KEYS.GERENTE_REGIONAL, TEMPLATE_KEYS.GERENTE_NACIONAL]) {
     for (const chave of TEMPLATE_BASELINE_ALLOW[k]) {
-      assert.ok(sql.includes(`('${k}', '${chave}')`), `105 sem ${k}/${chave}`);
+      const fonte = chave === 'audit.view' ? sql106 : sql;
+      assert.ok(fonte.includes(`('${k}', '${chave}')`), `migration sem ${k}/${chave}`);
+    }
+  }
+});
+
+test('migration 106: audit.view p/ admin/gestor/gerentes e drivers.view do financeiro', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '106_audit_view_financeiro_drivers.sql'), 'utf8');
+  assert.match(sql, /ON CONFLICT \(template_id, permission_key\) DO NOTHING/);
+  for (const k of ['administrador', 'gestor', 'gerente_frota', 'gerente_filial', 'gerente_regional', 'gerente_nacional']) {
+    assert.ok(sql.includes(`('${k}', 'audit.view')`), `106 sem audit.view/${k}`);
+    assert.ok(TEMPLATE_BASELINE_ALLOW[k].includes('audit.view'), `baseline sem audit.view/${k}`);
+  }
+  for (const k of ['operador', 'financeiro', 'comercial', 'embarcador', 'motorista']) {
+    assert.ok(!sql.includes(`('${k}', 'audit.view')`), `106 nao deve dar audit.view/${k}`);
+    assert.ok(!TEMPLATE_BASELINE_ALLOW[k].includes('audit.view'), `baseline nao deve ter audit.view/${k}`);
+  }
+  assert.ok(sql.includes("('financeiro', 'drivers.view')"));
+  assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.FINANCEIRO].includes('drivers.view'));
+  // Paridade total: toda chave baseline vigente está na RPC da 106.
+  for (const [k, chaves] of Object.entries(TEMPLATE_BASELINE_ALLOW)) {
+    for (const chave of chaves) {
+      assert.ok(sql.includes(`('${k}', '${chave}')`), `106 sem ${k}/${chave}`);
     }
   }
 });

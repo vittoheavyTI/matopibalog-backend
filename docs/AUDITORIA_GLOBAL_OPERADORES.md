@@ -38,10 +38,18 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 - **Fail-open**: se a migration ainda não foi aplicada ou o insert
   falhar, a operação do operador não é afetada (log único de aviso).
 - **Relatório**: `GET /relatorios/auditoria-operadores` com permissão
-  `reports.operational.view`, tenant-scoped, filtros
-  `modulo/acao/ator/entidade_id/de/ate/limite` e exportação
-  `?formato=csv` (quando, quem, papel, ação, módulo, entidade, motivo,
-  IP, antes, depois).
+  própria `audit.view` (Administrador/Gestor/gerentes no baseline —
+  migration 106; `permissions.manage` aceita como transição pré-106),
+  tenant-scoped, filtros
+  `modulo/acao/ator/entidade_id/de/ate/resultado/limite/offset` com
+  `total` real, `ate` só-data inclusivo e exportação `?formato=csv`
+  com BOM e aviso de truncamento no teto de 500. Gerente sem
+  `permissions.manage` só enxerga módulos operacionais (a trilha não
+  guarda unidade/região; recorte por módulo é o limite vigente).
+- **Tela**: Relatórios → Auditoria de Operadores
+  (`/relatorios/auditoria-operadores`), com cards de métrica, filtros,
+  paginação, PDF padronizado numerado e CSV. Super-admin escolhe a
+  empresa; menu/rota/API na mesma permissão.
 - **Antes/depois reais**: handler pode informar
   `req.auditContext = { entityType, entityId, action, reason, before, after }`.
   Sem isso, `before_snapshot` fica nulo e payload+resposta são a
@@ -54,15 +62,12 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 2. Enriquecer handlers críticos com `req.auditContext` antes/depois:
    usuários/permissões, configurações/SLA, frota (arquivar/cancelar),
    fretes (cancelar), financeiro/acerto, planos/contratação.
-3. Tela no painel (Relatórios → Auditoria de Operadores) com filtros,
-   paginação, PDF padronizado e CSV — correção preparada e autorizada a
-   repetir em 2026-12-14, aguardando migrations 105 (login GitHub no
-   Supabase) e 106 (`audit.view` + `drivers.view` do Financeiro). Hoje o
-   relatório continua via API/CSV, sem tela e sem PDF de auditoria.
-   Contradição a fechar nessa correção: este documento registra
-   `reports.operational.view`; auditoria de 2026-12-14 registrou
-   `permissions.manage` na rota. A permissão específica `audit.view`
-   (Administrador, Gestor e gerentes no escopo) substitui as duas.
+3. ~~Tela no painel~~ — entregue no lote 2 de 2026-12-14 (Relatórios →
+   Auditoria de Operadores, `audit.view` substituindo
+   `reports.operational.view`/`permissions.manage`, PDF padronizado e
+   CSV). Restam aplicar as migrations 105 (login GitHub no Supabase) e
+   depois 106 (`audit.view` + `drivers.view` do Financeiro); até lá
+   `permissions.manage` segue aceita como transição.
 4. Motivo obrigatório na UI para cancelar/arquivar/excluir onde ainda
    não é exigido, para o campo `reason` vir sempre preenchido.
 5. Retenção/arquivamento da trilha (política de prazo + exportação
@@ -83,6 +88,6 @@ para o perfil Financeiro, imprimia período errado em Mensal/Anual e não
 tinha tela de auditoria nem item no menu do super-admin. Regra vigente:
 PDF sai com dados/logo da empresa de quem gera; identidade do super-admin
 só quando ele gera; todo PDF registra gerador, data/hora e filtros/período.
-Correção preparada (branding na fonte única, tela Auditoria de Operadores,
-`audit.view`, migration 106 após a 105) aguarda a repetição autorizada.
-Estado detalhado em `docs/agents/AGENTS.md` §24.
+Correção entregue no lote 2 (branding na fonte única, tela Auditoria de
+Operadores, `audit.view`, migration 106 após a 105). Estado detalhado em
+`docs/agents/AGENTS.md` §29.

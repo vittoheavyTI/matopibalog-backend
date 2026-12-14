@@ -53,7 +53,7 @@ export function obterNomeArquivoEnvelope(freteId: string, sealedAt?: string | nu
 
 export async function gerarPdfEnvelopeDigital(
   data: EnvelopeDigitalPayload,
-  opcoes: { autoSave?: boolean } = { autoSave: true }
+  opcoes: { autoSave?: boolean; geradoPor?: string | null; isSuperAdmin?: boolean; empresaNome?: string | null } = { autoSave: true }
 ): Promise<GerarPdfEnvelopeResult> {
   const envelope = data?.envelope;
   if (!envelope || data.status !== 'FORMAL_ENVELOPE_SEALED') {
@@ -78,7 +78,8 @@ export async function gerarPdfEnvelopeDigital(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   // 1. Cabeçalho de Branding
-  await desenharBrandingRelatorio(doc, { geradoEm: sealedDate ? new Date(sealedDate) : new Date() });
+  // Carimbo = geração DESTE PDF; a data de selagem vai no corpo do envelope.
+  await desenharBrandingRelatorio(doc, { geradoEm: new Date(), geradoPor: opcoes.geradoPor, isSuperAdmin: opcoes.isSuperAdmin, empresaNome: opcoes.empresaNome });
 
   // 2. Título do Documento
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(15, 23, 42);

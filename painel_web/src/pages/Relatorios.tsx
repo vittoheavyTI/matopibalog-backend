@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { format, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils';
 import { Calendar, FileText, User, Download, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
 import api from '../api';
 import { freteContaComoReceitaRealizada } from '../utils/fretesFinanceiro';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
+import { resolverPeriodoRelatorio } from '../utils/periodoRelatorio';
+import { useAuth } from '../contexts/AuthContext';
 import { CardParametros, CampoParametro, ComboboxParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
 
 // Cor do cabeçalho das tabelas do PDF: verde da direção B (acento #17663a),
@@ -119,6 +121,13 @@ const renderResumoGrupo = (
 };
 
 export const Relatorios: React.FC = () => {
+  const { user } = useAuth();
+  // Identidade de quem gera o PDF (empresa × super-admin + "Gerado por").
+  const brandingOpts = {
+    geradoPor: user?.nome || user?.email || null,
+    isSuperAdmin: user?.is_super_admin === true,
+    empresaNome: user?.empresa_nome || null,
+  };
   const [motoristas, setMotoristas] = useState<any[]>([]);
   const [selectedMot, setSelectedMot] = useState<string>('todos');
   const [reportType, setReportType] = useState<'individual' | 'mensal' | 'anual' | 'personalizado'>('mensal');
@@ -134,6 +143,7 @@ export const Relatorios: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [erro, setErro] = useState<string>('');
+  const [erroMotoristas, setErroMotoristas] = useState<string>('');
   const [selectedTripIds, setSelectedTripIds] = useState<string[]>([]);
   const [expandedTripId, setExpandedTripId] = useState<string | null>(null);
 
@@ -147,6 +157,7 @@ export const Relatorios: React.FC = () => {
   useEffect(() => {
     const fetchMotoristas = async () => {
       try {
+        setErroMotoristas('');
         const response = await api.get('/admin/motoristas');
         setMotoristas((response.data || []).map((m: any) => ({
           uid: m.id,
@@ -155,32 +166,29 @@ export const Relatorios: React.FC = () => {
           pagaComissao: m.paga_comissao,
           empresaTipo: m.empresa_tipo
         })));
-      } catch (err) {
+      } catch (err: any) {
+        // Nunca silencioso: sem motoristas o relatório sai vazio/errado.
+        // (Financeiro sem drivers.view caía aqui com 403 e combobox vazio.)
         console.error('Erro ao buscar motoristas:', err);
+        setErroMotoristas(
+          err?.response?.status === 403
+            ? 'Seu perfil não tem permissão para listar motoristas (drivers.view). Peça a um administrador para liberar, ou gere o relatório após a atualização de permissões.'
+            : 'Não foi possível carregar a lista de motoristas. Verifique sua conexão e recarregue a página.',
+        );
       }
     };
     fetchMotoristas();
   }, []);
 
-  const loadReportData = async () => {
-    let start: Date;
-    let end: Date;
+  // Período é fonte única (tela + PDF): resolverPeriodoRelatorio valida e
+  // rotula; inválido mostra mensagem e não busca nem gera PDF.
+  const periodo = resolverPeriodoRelatorio({ tipo: reportType, selectedDate, startDate, endDate });
+  const erroPeriodo = periodo.ok ? '' : periodo.erro;
 
-    if (reportType === 'mensal') {
-      const date = new Date(selectedDate + '-01T12:00:00');
-      start = startOfMonth(date);
-      end = endOfMonth(date);
-    } else if (reportType === 'anual') {
-      const year = parseInt(selectedDate.split('-')[0]);
-      const date = new Date(year, 0, 1);
-      start = startOfYear(date);
-      end = endOfYear(date);
-    } else {
-      start = new Date(startDate + 'T00:00:00');
-      end = new Date(endDate + 'T23:59:59');
-    }
-    const sIso = start.toISOString();
-    const eIso = end.toISOString();
+  const loadReportData = async () => {
+    if (!periodo.ok) return;
+    const sIso = periodo.inicio.toISOString();
+    const eIso = periodo.fim.toISOString();
 
     setLoadingData(true);
     setErro('');
@@ -280,6 +288,7 @@ export const Relatorios: React.FC = () => {
   }, [reportType, selectedDate, startDate, endDate, selectedMot]);
 
   const generatePDF = async () => {
+    if (isGenerating || loadingData || erro || erroPeriodo || erroMotoristas) return;
     try {
       setIsGenerating(true);
       
@@ -291,12 +300,9 @@ export const Relatorios: React.FC = () => {
       const doc = new jsPDF();
 
     // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
-    await desenharBrandingRelatorio(doc);
+    await desenharBrandingRelatorio(doc, brandingOpts);
 
-    const periodLabel = reportType === 'mensal' ? format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR }) :
-                        reportType === 'anual' ? selectedDate.split('-')[0] :
-                        'PERÍODO PERSONALIZADO';
-    const displayPeriod = periodLabel.toUpperCase();
+    const displayPeriod = periodo.ok ? periodo.rotulo : '';
 
     doc.setFontSize(16).setFont("helvetica", "bold");
     doc.text(`RELATÓRIO FINANCEIRO - ${displayPeriod}`, 105, 65, { align: 'center' });
@@ -304,9 +310,7 @@ export const Relatorios: React.FC = () => {
     doc.setFontSize(10).setFont("helvetica", "normal");
     const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : motoristas.find(m => String(m.uid).trim() === String(selectedMot).trim())?.nomeCompleto;
     doc.text(`ALVO: ${motLabel}`, 14, 75);
-    const startF = format(new Date(startDate + 'T12:00:00'), 'dd/MM/yyyy');
-    const endF = format(new Date(endDate + 'T12:00:00'), 'dd/MM/yyyy');
-    doc.text(`PERÍODO: ${startF} até ${endF}`, 14, 82);
+    doc.text(`PERÍODO: ${periodo.ok ? periodo.periodoTexto : ''}`, 14, 82);
 
     // Consolidated Table Data
     const targetMotsForSummary = motoristas.filter(m => selectedMot === 'todos' || String(m.uid).trim() === String(selectedMot).trim());
@@ -549,27 +553,27 @@ export const Relatorios: React.FC = () => {
     }
   };
 
-  const generatePDFSelected = async () => {
+  // ids explícitos = botão "Gerar Relatório de Frete" daquele frete (antes
+  // gerava da seleção da tela, não do frete clicado). Sem ids = seleção atual.
+  const generatePDFSelected = async (idsExplicitos?: string[]) => {
+    if (isGenerating || loadingData || erro || erroPeriodo || erroMotoristas) return;
+    const ids = idsExplicitos && idsExplicitos.length > 0 ? idsExplicitos : selectedTripIds;
     try {
       setIsGenerating(true);
 
-      if (selectedTripIds.length === 0) {
+      if (ids.length === 0) {
         alert("Nenhum frete selecionado.");
-        setIsGenerating(false);
         return;
       }
 
-      const selectedFretes = fretes.filter(f => selectedTripIds.includes(f.id));
+      const selectedFretes = fretes.filter(f => ids.includes(f.id));
 
       const doc = new jsPDF();
 
     // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
-    await desenharBrandingRelatorio(doc);
+    await desenharBrandingRelatorio(doc, brandingOpts);
 
-    const periodLabel = reportType === 'mensal' ? format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR }) :
-                        reportType === 'anual' ? selectedDate.split('-')[0] :
-                        'PERÍODO PERSONALIZADO';
-    const displayPeriod = periodLabel.toUpperCase();
+    const displayPeriod = periodo.ok ? periodo.rotulo : '';
 
     doc.setFontSize(16).setFont("helvetica", "bold");
     doc.text(`RELATÓRIO FINANCEIRO - ${displayPeriod}`, 105, 65, { align: 'center' });
@@ -577,9 +581,7 @@ export const Relatorios: React.FC = () => {
     doc.setFontSize(10).setFont("helvetica", "normal");
     const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : motoristas.find(m => String(m.uid).trim() === String(selectedMot).trim())?.nomeCompleto;
     doc.text(`ALVO: ${motLabel}`, 14, 75);
-    const startF = format(new Date(startDate + 'T12:00:00'), 'dd/MM/yyyy');
-    const endF = format(new Date(endDate + 'T12:00:00'), 'dd/MM/yyyy');
-    doc.text(`PERÍODO: ${startF} até ${endF}`, 14, 82);
+    doc.text(`PERÍODO: ${periodo.ok ? periodo.periodoTexto : ''}`, 14, 82);
 
     doc.setFontSize(9).setFont("helvetica", "italic");
     doc.text(`FRETES SELECIONADOS: ${selectedFretes.length}`, 14, 89);
@@ -590,9 +592,9 @@ export const Relatorios: React.FC = () => {
 
     const rawStats = targetMots.map(m => {
       const mFretes = selectedFretes.filter(f => String(f.motoristaUid).trim() === String(m.uid).trim());
-      const mDesp = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim() && selectedTripIds.includes(d.frete_id));
-      const mAbs = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim() && selectedTripIds.includes(a.frete_id));
-      const mVales = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim() && selectedTripIds.includes(v.frete_id));
+      const mDesp = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim() && ids.includes(d.frete_id));
+      const mAbs = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim() && ids.includes(a.frete_id));
+      const mVales = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim() && ids.includes(v.frete_id));
       const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
       const despesasParaCalculo = mDesp.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
       const abastecimentosParaCalculo = mAbs.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
@@ -847,7 +849,7 @@ export const Relatorios: React.FC = () => {
 
   return (
     <div className="space-y-5 animate-fade-in pb-20">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Centro de Relatórios</h2>
           <p className="text-gray-500 text-sm">Gere auditorias financeiras completas da sua frota</p>
@@ -898,7 +900,7 @@ export const Relatorios: React.FC = () => {
               )}
 
               {reportType === 'personalizado' && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                   <CampoParametro label="Início">
                     <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={classeCampoParametro} />
                   </CampoParametro>
@@ -908,9 +910,20 @@ export const Relatorios: React.FC = () => {
                 </div>
               )}
 
+              {erroPeriodo && (
+                <p role="alert" className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {erroPeriodo}
+                </p>
+              )}
+              {erroMotoristas && (
+                <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {erroMotoristas}
+                </p>
+              )}
+
               <BotaoPrimarioParametro
                 onClick={generatePDF}
-                disabled={isGenerating || (fretes.length === 0 && despesas.length === 0)}
+                disabled={isGenerating || loadingData || !!erro || !!erroPeriodo || !!erroMotoristas || (fretes.length === 0 && despesas.length === 0)}
               >
                 {isGenerating ? (
                   <>
@@ -932,7 +945,7 @@ export const Relatorios: React.FC = () => {
 
         {/* Preview / Resumo */}
         <div className="lg:col-span-2 space-y-5">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 min-h-[400px]">
+          <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 min-h-[400px]">
             <div className="flex items-center justify-between mb-8 border-b pb-4">
               <h3 className="font-bold text-gray-800">Prévia do Relatório</h3>
               <div className="flex items-center text-xs font-bold text-green-700 bg-green-50 px-3 py-1 rounded-full uppercase">
@@ -1111,8 +1124,8 @@ export const Relatorios: React.FC = () => {
                   </div>
                 )}
 
-                <div id="relatorios-lista-viagens" className="border rounded-2xl overflow-hidden scroll-mt-4">
-                  <table className="w-full text-left">
+                <div id="relatorios-lista-viagens" className="border rounded-2xl overflow-x-auto scroll-mt-4">
+                  <table className="w-full min-w-[560px] text-left">
                     <thead className="bg-gray-50 text-[10px] font-bold uppercase text-gray-400 border-b">
                       <tr>
                         <th className="p-4 w-8"></th>
@@ -1334,11 +1347,13 @@ export const Relatorios: React.FC = () => {
 
                                         <div className="flex justify-center mt-4">
                                           <button
+                                            type="button"
+                                            disabled={isGenerating || loadingData || !!erro || !!erroPeriodo}
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              generatePDFSelected();
+                                              generatePDFSelected([f.id]);
                                             }}
-                                            className="flex items-center gap-1.5 px-4 py-2 bg-green-700 text-white rounded-lg font-bold text-xs hover:bg-green-800 transition-all active:scale-95 shadow-md"
+                                            className="flex items-center gap-1.5 px-4 py-2 bg-green-700 text-white rounded-lg font-bold text-xs hover:bg-green-800 transition-all active:scale-95 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                                           >
                                             <Download size={14} /> Gerar Relatório de Frete
                                           </button>
@@ -1382,8 +1397,9 @@ export const Relatorios: React.FC = () => {
                 {selectedTripIds.length > 0 && (
                   <div className="flex justify-center mt-4">
                     <button
-                      onClick={generatePDFSelected}
-                      disabled={isGenerating}
+                      type="button"
+                      onClick={() => generatePDFSelected()}
+                      disabled={isGenerating || loadingData || !!erro || !!erroPeriodo}
                       className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold shadow-lg transition-all active:scale-95 ${
                         isGenerating
                           ? 'bg-gray-100 text-gray-400 cursor-not-allowed shadow-none'

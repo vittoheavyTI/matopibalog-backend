@@ -106,6 +106,11 @@ const PERMISSIONS = Object.freeze([
   // ── REPORTS ────────────────────────────────────────────────────────────────
   { key: 'reports.operational.view', category: CATEGORIES.reports, label: 'Relatórios operacionais', scoped: true, legacyMenuKey: 'relatorios' },
   { key: 'reports.financial.view', category: CATEGORIES.reports, label: 'Relatórios financeiros', scoped: true },
+  // Auditoria de operadores (quem fez o quê): permissão PRÓPRIA (Lote 2,
+  // 2026-12-14) — antes exigia permissions.manage e gerente não acessava.
+  // Baseline: Administrador, Gestor e gerentes (estes só módulos
+  // operacionais, recorte no controller). Migration 106 seeda os templates.
+  { key: 'audit.view', category: CATEGORIES.reports, label: 'Ver auditoria de operadores', scoped: true },
 
   // ── PARTNER NETWORK (E3.6A) ────────────────────────────────────────────────
   // Rede PRIVADA: quem vê, quem administra o relacionamento, quem compartilha
@@ -211,7 +216,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.operational.view', 'finance.operational.manage',
     'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
-    'reports.operational.view', 'reports.financial.view',
+    'reports.operational.view', 'reports.financial.view', 'audit.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
@@ -229,7 +234,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.operational.view', 'finance.operational.manage',
     'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
-    'reports.operational.view', 'reports.financial.view',
+    'reports.operational.view', 'reports.financial.view', 'audit.view',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
@@ -251,7 +256,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'reports.operational.view',
+    'reports.operational.view', 'audit.view',
     // §43: a rede é operacional, então o Gerente de Frota recebe. O Operador NÃO —
     // fica DEFAULT_DENY e a empresa delega depois, se quiser, pelo template editável.
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
@@ -265,7 +270,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'reports.operational.view',
+    'reports.operational.view', 'audit.view',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
@@ -277,7 +282,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'reports.operational.view',
+    'reports.operational.view', 'audit.view',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
@@ -289,7 +294,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'reports.operational.view',
+    'reports.operational.view', 'audit.view',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
@@ -298,6 +303,9 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'freight.view',
     'launch.view',
     'documents.view',
+    // Relatórios financeiros listam motoristas (combobox/PDF): sem
+    // drivers.view a tela quebrava com 403 silencioso (Lote 2). Só leitura.
+    'drivers.view',
     'finance.operational.view', 'finance.operational.manage',
     'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
