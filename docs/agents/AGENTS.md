@@ -778,3 +778,15 @@ Decisão de Jordão em 2026-12-14 18:17–18:23, que **revoga em parte o
   cliente. Mês/ano continuam como atalho que preenche o intervalo do
   mês inteiro — o comportamento validado não muda; o rótulo do período
   na tela e nos PDFs é o intervalo real quando não é o mês inteiro.
+
+## 35. Integrações em Configurações e abas em duas linhas (2026-12-14)
+
+Decisão de Jordão em 2026-12-14 18:50 — somente isso, não reverter sem
+decisão dele:
+
+- **Integrações saiu da sidebar do super-admin** e vive como aba dentro
+  de **Configurações**, exclusiva do super-admin com o mesmo gate da rota
+  `/integracoes` (rota e permissões intactas; cliente não vê a aba).
+- **Abas de Configurações em duas linhas**: em uma linha só faltava
+  espaço e cortava palavras. As abas quebram em duas linhas no desktop
+  (cinco por linha) e o rótulo aparece inteiro, sem truncar.
