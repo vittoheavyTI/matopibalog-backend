@@ -340,3 +340,19 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
   ativo; texto da Mesa promete aprovação), fechar bypass de cancelamento
   via DELETE/PATCH para comercial/operador, e priorizar/assumir/comentar
   frete (exige estado novo). Não improvisar sem decisão.
+
+## 19. Latência de login /auth/me (2026-12-14)
+
+- Medido em produção com usuário de teste: `POST /auth/login` ~1,0–1,4s e
+  `GET /auth/me` ~3,2–4,5s. Causa: termos, permissões efetivas, governança
+  do portal e trial consultados **em série**, com leituras duplicadas de
+  `usuarios` (resolver e portal relendo o perfil que o getMe já tinha).
+  Cada round-trip backend→Supabase custa centenas de ms; em série, somam.
+- Correção: termos ∥ permissões no getMe (trial ∥ permissões, depois dos
+  termos), ativos ∥ aceites, template ∥ overrides ∥ legado ∥ entitlements,
+  empresa ∥ catálogo e plano ∥ overrides na governança; perfil já carregado
+  é reaproveitado (`perfil_carregado`/`usuario_carregado`). Semântica
+  preservada: termos fail-closed 503, trial/permissões não-fatais,
+  default-deny e conferência de empresa intactos.
+- Regra: caminho de login/autoridade não ganha consulta sequencial nova sem
+  justificativa; independentes rodam em paralelo e perfil lido é reusado.

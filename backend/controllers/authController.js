@@ -708,18 +708,46 @@ exports.getMe = async (req, res) => {
 
     if (error) throw error;
 
-    // R1B-A C1: Consulta autoritativa centralizada de termos obrigatórios.
-    // Fail-closed: se a autoridade de termos falhar / lançar erro / banco indisponível,
-    // DEVE retornar 503 com erro semântico de dependência (UNKNOWN authority não pode virar false).
+    // Latência de login (2026-12-14): termos, permissões efetivas e trial
+    // eram consultados EM SÉRIE depois da linha do usuário — /auth/me levava
+    // 3–4,5s medidos em produção. Termos e permissões são independentes e
+    // rodam em paralelo; o trial depende só dos termos e roda em paralelo
+    // com as permissões. Semântica preservada: termos fail-closed (503),
+    // trial e permissões não-fatais.
     const termsService = req.termsAuthorityService || termsAuthorityService;
+    const termosPromise = termsService.verificarTermosObrigatoriosPendentes({
+      usuarioId: data.id,
+      role: data.tipo,
+      isSuperAdmin: data.is_super_admin === true,
+      supabaseClient: dbClient,
+    });
+    const permissoesPromise = (async () => {
+      try {
+        const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
+        return await loadEffectivePermissions(dbClient, {
+          uid: data.id,
+          tipo: data.tipo,
+          is_super_admin: data.is_super_admin === true,
+          empresa_id: data.empresa_id,
+          empresa_tipo: data.empresas?.tipo ?? null,
+          // Perfil já lido acima: evita reler usuarios/motoristas/portal.
+          perfil_carregado: true,
+          permission_template_id: data.permission_template_id || null,
+          permissoes: data.permissoes || null,
+          motorista_carregado: Array.isArray(data.motoristas)
+            ? (data.motoristas[0] || null)
+            : (data.motoristas || null),
+        });
+      } catch (permErr) {
+        console.error('[getMe] Falha ao calcular permissões efetivas:', permErr.message || permErr);
+        return null;
+      }
+    })();
+
+    // R1B-A C1: autoridade de termos fail-closed — falha vira 503, nunca false.
     let termosResult;
     try {
-      termosResult = await termsService.verificarTermosObrigatoriosPendentes({
-        usuarioId: data.id,
-        role: data.tipo,
-        isSuperAdmin: data.is_super_admin === true,
-        supabaseClient: dbClient,
-      });
+      termosResult = await termosPromise;
     } catch (termosErr) {
       console.error('[getMe] Falha autoritativa ao consultar termos pendentes:', termosErr.message || termosErr);
       return res.status(503).json({
@@ -732,13 +760,13 @@ exports.getMe = async (req, res) => {
     const termos_pendentes = termosResult.temPendentes === true;
     const termos_pendentes_count = termosResult.count || 0;
 
-    // Trial V2: Separado da autoridade de termos.
-    // Falha na inicialização do trial v2 é NÃO-FATAL e não bloqueia autenticação (/auth/me 200).
-    let trial_v2 = null;
-    if (termos_pendentes_count === 0 && data.empresa_id && data.is_super_admin !== true) {
+    // Trial V2: separado da autoridade de termos, não-fatal, em paralelo
+    // com as permissões que ainda estiverem carregando.
+    const trialPromise = (async () => {
+      if (!(termos_pendentes_count === 0 && data.empresa_id && data.is_super_admin !== true)) return null;
       try {
         const trialFn = req.iniciarTrialV2PorAceiteTermos || iniciarTrialV2PorAceiteTermos;
-        trial_v2 = await trialFn({
+        return await trialFn({
           supabase: dbClient,
           empresaId: data.empresa_id,
           usuario: {
@@ -751,29 +779,14 @@ exports.getMe = async (req, res) => {
         });
       } catch (trialErr) {
         console.error('[getMe] Falha não-fatal ao iniciar trial v2:', trialErr.message || trialErr);
+        return null;
       }
-    }
+    })();
 
-    // P2 — permissões efetivas V9 (templates+overrides). Aditivo e fail-safe:
-    // NUNCA derruba /auth/me se o modelo V9 ainda não existir no banco.
-    let effective_permissions = null;
-    let driver_financial_visibility = null;
-    let permission_template = null;
-    try {
-      const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
-      const eff = await loadEffectivePermissions(dbClient, {
-        uid: data.id,
-        tipo: data.tipo,
-        is_super_admin: data.is_super_admin === true,
-        empresa_id: data.empresa_id,
-        empresa_tipo: data.empresas?.tipo ?? null,
-      });
-      effective_permissions = eff.permissions;
-      driver_financial_visibility = eff.driverFinancialVisibility;
-      permission_template = eff.templateStableKey;
-    } catch (permErr) {
-      console.error('[getMe] Falha ao calcular permissões efetivas:', permErr.message || permErr);
-    }
+    const [trial_v2, eff] = await Promise.all([trialPromise, permissoesPromise]);
+    const effective_permissions = eff ? eff.permissions : null;
+    const driver_financial_visibility = eff ? eff.driverFinancialVisibility : null;
+    const permission_template = eff ? eff.templateStableKey : null;
 
     res.status(200).json({
       ...data,

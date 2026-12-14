@@ -96,7 +96,9 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
   };
 
   try {
-    if (usuario.id) {
+    // usuario_carregado: chamador (ex.: /auth/me) já leu a linha de usuarios;
+    // reler aqui era um round-trip duplicado no caminho do login.
+    if (usuario.id && user?.usuario_carregado !== true) {
       const { data, error } = await supabase
         .from('usuarios')
         .select('id, tipo, is_super_admin, empresa_id, permissoes')
@@ -126,18 +128,23 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
 
     if (!resolvedEmpresaId) return respostaFallback({ usuario, motivo: 'empresa_indisponivel' });
 
-    const { data: empresa, error: empresaError } = await supabase
-      .from('empresas')
-      .select('id, plano_id, config_empresa')
-      .eq('id', resolvedEmpresaId)
-      .maybeSingle();
+    const codigos = Object.values(CODIGOS_PORTAL);
+    // Empresa e catálogo de funcionalidades são independentes: paralelo.
+    const [resEmpresa, resFunc] = await Promise.all([
+      supabase
+        .from('empresas')
+        .select('id, plano_id, config_empresa')
+        .eq('id', resolvedEmpresaId)
+        .maybeSingle(),
+      supabase
+        .from('funcionalidades')
+        .select('*')
+        .in('codigo', codigos),
+    ]);
+    const { data: empresa, error: empresaError } = resEmpresa;
     if (empresaError || !empresa) return respostaFallback({ usuario, motivo: 'empresa_indisponivel' });
 
-    const codigos = Object.values(CODIGOS_PORTAL);
-    const { data: funcionalidades, error: fError } = await supabase
-      .from('funcionalidades')
-      .select('*')
-      .in('codigo', codigos);
+    const { data: funcionalidades, error: fError } = resFunc;
     if (fError) {
       if (tabelaAusente(fError)) return respostaFallback({ usuario });
       throw fError;
@@ -146,33 +153,27 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
     const porCodigo = new Map((funcionalidades || []).map((f) => [f.codigo, f]));
     const ids = (funcionalidades || []).map((f) => f.id).filter(Boolean);
 
-    let planoFuncs = [];
-    if (empresa.plano_id && ids.length) {
-      const { data, error } = await supabase
-        .from('plano_funcionalidades')
-        .select('*')
-        .eq('plano_id', empresa.plano_id)
-        .in('funcionalidade_id', ids);
-      if (error) {
-        if (!tabelaAusente(error)) throw error;
-      } else {
-        planoFuncs = data || [];
-      }
-    }
-
-    let empresaFuncs = [];
-    if (ids.length) {
-      const { data, error } = await supabase
-        .from('empresa_funcionalidades')
-        .select('*')
-        .eq('empresa_id', resolvedEmpresaId)
-        .in('funcionalidade_id', ids);
-      if (error) {
-        if (!tabelaAusente(error)) throw error;
-      } else {
-        empresaFuncs = data || [];
-      }
-    }
+    // Plano e overrides da empresa são independentes entre si: paralelo.
+    const [resPlanoFuncs, resEmpresaFuncs] = await Promise.all([
+      empresa.plano_id && ids.length
+        ? supabase
+          .from('plano_funcionalidades')
+          .select('*')
+          .eq('plano_id', empresa.plano_id)
+          .in('funcionalidade_id', ids)
+        : Promise.resolve({ data: [], error: null }),
+      ids.length
+        ? supabase
+          .from('empresa_funcionalidades')
+          .select('*')
+          .eq('empresa_id', resolvedEmpresaId)
+          .in('funcionalidade_id', ids)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (resPlanoFuncs.error && !tabelaAusente(resPlanoFuncs.error)) throw resPlanoFuncs.error;
+    if (resEmpresaFuncs.error && !tabelaAusente(resEmpresaFuncs.error)) throw resEmpresaFuncs.error;
+    const planoFuncs = resPlanoFuncs.error ? [] : (resPlanoFuncs.data || []);
+    const empresaFuncs = resEmpresaFuncs.error ? [] : (resEmpresaFuncs.data || []);
 
     const pfPorFunc = new Map(planoFuncs.map((pf) => [pf.funcionalidade_id, pf]));
     const efPorFunc = new Map(empresaFuncs.map((ef) => [ef.funcionalidade_id, ef]));
