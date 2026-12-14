@@ -262,3 +262,12 @@ describe('Histórico volta ao menu do super-admin; Acerto segue fora (2026-12-14
     expect(screen.getByRole('link', { name: /acerto de motoristas/i })).toBeInTheDocument();
   });
 });
+
+describe('Integrações dentro de Configurações (2026-12-14)', () => {
+  test('super-admin não vê Integrações na sidebar; Configurações segue', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/');
+    expect(screen.queryByRole('link', { name: /^integrações$/i })).toBeNull();
+    expect(screen.getByRole('link', { name: /^configurações$/i })).toBeInTheDocument();
+  });
+});

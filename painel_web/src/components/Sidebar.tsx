@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, LifeBuoy, ExternalLink, Plus } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, LifeBuoy, ExternalLink, Plus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -351,7 +351,8 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/termos-lgpd', icon: FileText, label: 'Termos LGPD' },
       { to: '/painel-administrativo/notificacoes', icon: Bell, label: 'Notificações' },
       { to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' },
-      { to: '/integracoes', icon: Plug, label: 'Integrações' },
+      // Integrações saiu da sidebar (decisão de Jordão, 2026-12-14):
+      // vive como aba dentro de Configurações, só super-admin, rota viva.
     ] },
     { titulo: 'Configurações', itens: [
       { to: '/configuracoes', icon: Settings, label: 'Configurações' },
