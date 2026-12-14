@@ -357,7 +357,21 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
 - Regra: caminho de login/autoridade não ganha consulta sequencial nova sem
   justificativa; independentes rodam em paralelo e perfil lido é reusado.
 
-## 20. Latência de login, lote 2 (2026-12-14)
+## 20. Direção visual B — sálvia e areia (2026-12-14)
+
+- Padrão visual vigente do painel: sidebar verde-sálvia médio `#4e6253`,
+  fundo areia `#e9e1cf`, cartões branco quente `#fffcf4`, relevo tátil
+  ligado, Glass desligado (opcional), raio 8/6px, filete mostarda só no
+  item ativo/card âncora. Detalhe e tokens em
+  `docs/DESIGN_TOKENS_PLATAFORMA.md` (seção Direção B).
+- Fonte única: `TEMA_PADRAO` em `painel_web/src/theme/interfaceTheme.ts` e
+  `@theme`/utilitárias de `painel_web/src/index.css`. Não espalhar cor nova
+  em página; usar tokens/componentes compartilhados (`ResumoCard`,
+  sidebar, cabeçalho, botões, campos, tabelas).
+- Edição da Interface continua mandando: tema salvo do operador não é
+  sobrescrito pelo padrão; alto-relevo e Glass são interruptores dela.
+
+## 21. Latência de login, lote 2 (2026-12-14)
 
 - Rota pública (`/login`, planos, cadastro etc.) não espera a restauração
   de sessão: com token velho o formulário pinta de imediato, sem aguardar
