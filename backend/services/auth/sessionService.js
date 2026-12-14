@@ -29,6 +29,23 @@ function menorDataIso(a, b) {
 }
 
 const STATUS_USUARIO_AUTENTICAVEL = new Set(['ativo']);
+
+// Timeout fail-fast das leituras de autoridade: sem ele, um Supabase
+// pendurado segura a requisição por minutos. 3s ≈ 4–10× o RTT típico
+// (centenas de ms); o desfecho é o mesmo 503 fail-closed de hoje, só antes.
+// AUTH_DB_TIMEOUT_MS permite ajustar (clamp 1–10s) sem deploy de código.
+function timeoutAuthMs() {
+  const bruto = Number(process.env.AUTH_DB_TIMEOUT_MS);
+  if (!Number.isFinite(bruto) || bruto <= 0) return 3000;
+  return Math.min(10000, Math.max(1000, bruto));
+}
+function comTimeoutAuth(query) {
+  if (query && typeof query.abortSignal === 'function' && typeof AbortSignal !== 'undefined'
+    && typeof AbortSignal.timeout === 'function') {
+    return query.abortSignal(AbortSignal.timeout(timeoutAuthMs()));
+  }
+  return query;
+}
 const WEB_IDLE_TTL_SECONDS = 1800;
 
 function obterIdleTtlSegundosParaCliente(clientType, cfg) {
@@ -153,10 +170,10 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
     if (!sid) throw new E.SessionInvalid('sid ausente');
     let sess, erroSess;
     try {
-      ({ data: sess, error: erroSess } = await supabase
+      ({ data: sess, error: erroSess } = await comTimeoutAuth(supabase
         .from('auth_sessions')
         .select('id, usuario_id, empresa_id, client_type, revoked_at, idle_expires_at, absolute_expires_at, last_activity_at')
-        .eq('id', sid).maybeSingle());
+        .eq('id', sid).maybeSingle()));
     } catch (e) {
       throw new E.SessionDependencyUnavailable(e.message);
     }
@@ -175,10 +192,10 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
     // Usuário ATUAL do banco (autoridade de papel/tenant), não os claims do token.
     let user, erroUser;
     try {
-      ({ data: user, error: erroUser } = await supabase
+      ({ data: user, error: erroUser } = await comTimeoutAuth(supabase
         .from('usuarios')
         .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria')
-        .eq('id', sess.usuario_id).maybeSingle());
+        .eq('id', sess.usuario_id).maybeSingle()));
     } catch (e) {
       throw new E.SessionDependencyUnavailable(e.message);
     }
@@ -188,7 +205,11 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
       throw new E.SessionRevoked(`usuario_status_${user.status || 'ausente'}`);
     }
 
-    await atualizarAtividadeThrottled(sess).catch(() => {}); // best-effort; não bloqueia
+    // Best-effort de verdade: NÃO aguardar. Idle/absoluto já foram checados
+    // acima sobre os valores gravados e o update é condicional atômico
+    // (não reativa revogada, clampa no absoluto); aguardar só somava um RTT
+    // à primeira requisição após o throttle — e a TODAS se o update falhasse.
+    atualizarAtividadeThrottled(sess).catch(() => {});
 
     return {
       uid: user.id,

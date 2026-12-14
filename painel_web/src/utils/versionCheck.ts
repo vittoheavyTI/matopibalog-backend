@@ -83,9 +83,19 @@ export function shouldReloadForVersion(
   return true;
 }
 
+let checkEmVoo = false;
+let ultimoCheck = 0;
+
 async function checkOnce(): Promise<void> {
   const current = buildSha();
   if (!current || current === 'dev') return;
+  // Dedupe: focus + visibilitychange disparam juntos ao voltar à aba e cada
+  // um buscava o version.json. Um em voo, ou check há menos de 60s, basta —
+  // deploy novo continua detectado no próximo retorno após o intervalo.
+  const agora = Date.now();
+  if (checkEmVoo || agora - ultimoCheck < 60_000) return;
+  checkEmVoo = true;
+  ultimoCheck = agora;
   try {
     const res = await fetch('/version.json', { cache: 'no-store' });
     if (!res.ok) return;
@@ -101,6 +111,8 @@ async function checkOnce(): Promise<void> {
     }
   } catch {
     // Sem rede / version.json ausente (dev): não faz nada.
+  } finally {
+    checkEmVoo = false;
   }
 }
 

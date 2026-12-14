@@ -356,3 +356,27 @@ test('R1B-B: rotacionarRefresh NÃO faz pré-leitura de auth_sessions/auth_refre
   assert.equal(rpcsChamadas.length, 1, 'RPC invocada diretamente');
   assert.equal(rpcsChamadas[0].name, 'rotacionar_refresh_token');
 });
+
+test('validarSessaoParaAcesso não aguarda update de atividade pendurado (latência)', async () => {
+  let updateDisparado = false;
+  const sess = { id: 'sess-1', usuario_id: 'u-1', empresa_id: 'e-1', client_type: 'web', revoked_at: null, idle_expires_at: new Date(Date.now() + 3600e3).toISOString(), absolute_expires_at: new Date(Date.now() + 3600e3).toISOString(), last_activity_at: new Date(Date.now() - 120e3).toISOString() };
+  const user = { id: 'u-1', tipo: 'admin', status: 'ativo', is_super_admin: false, empresa_id: 'e-1' };
+  const supabase = {
+    from(table) {
+      const b = {
+        select() { return b; }, eq() { return b; }, is() { return b; }, lt() { return b; },
+        update() { updateDisparado = true; return b; },
+        maybeSingle() { return Promise.resolve({ data: table === 'auth_sessions' ? sess : user, error: null }); },
+        then(res, rej) { return new Promise(() => {}).then(res, rej); },
+      };
+      return b;
+    },
+  };
+  const svc = criarSessionService({ supabase, cfg });
+  const rq = await Promise.race([
+    svc.validarSessaoParaAcesso({ sid: 'sess-1', uid: 'u-1' }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('bloqueou no update')), 1000)),
+  ]);
+  assert.equal(rq.uid, 'u-1');
+  assert.equal(updateDisparado, true, 'update best-effort foi disparado');
+});

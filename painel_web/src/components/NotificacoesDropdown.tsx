@@ -4,6 +4,7 @@ import { Bell, Check, CheckCheck, X } from 'lucide-react';
 import { Spinner } from './Spinner';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { agendarIdle } from '../utils/idle';
 
 // Evento global do browser disparado quando chega notificação nova (o contador
 // sobe no polling). Páginas com listas relevantes (Dashboard, Gerenciamento de
@@ -87,9 +88,11 @@ export const NotificacoesDropdown: React.FC = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       carregarContador();
     };
-    tick();
+    // Primeira contagem em idle: o badge não compete com os dados úteis da
+    // primeira pintura; o polling de 30s segue igual depois dela.
+    const cancelarIdle = agendarIdle(tick, 1500);
     const timer = window.setInterval(tick, 30_000);
-    return () => window.clearInterval(timer);
+    return () => { cancelarIdle(); window.clearInterval(timer); };
   }, [feedEmpresaSelecionada, empresaIdUrl]);
 
   // Auto-dismiss do toast (3,5s). Cada novo alerta reinicia o timer.

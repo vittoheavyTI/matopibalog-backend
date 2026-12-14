@@ -5,7 +5,7 @@ const { criarEmpresaCompleta } = require('../services/empresaService');
 const notificacaoService = require('../services/notificacaoService');
 const planoLimiteService = require('../services/planoLimiteService');
 const termsAuthorityService = require('../services/termsAuthorityService');
-const { iniciarTrialV2PorAceiteTermos } = require('../services/trialV2Service');
+const { iniciarTrialV2PorAceiteTermos, usuarioPodeIniciarTrial } = require('../services/trialV2Service');
 const { gerarSenhaTemporaria } = require('../utils/senhaTemporaria');
 const { getAuthRuntime } = require('../services/auth/authRuntime');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
@@ -700,11 +700,20 @@ exports.uploadFotoPerfil = async (req, res) => {
 exports.getMe = async (req, res) => {
   try {
     const dbClient = req.supabaseClient || supabase;
-    const { data, error } = await dbClient
+    const consultaUsuario = dbClient
       .from('usuarios')
       .select('*, motoristas(*), empresas!usuarios_empresa_id_fkey(nome, tipo)')
       .eq('id', req.user.uid)
       .single();
+    // Timeout fail-fast (3s, AUTH_DB_TIMEOUT_MS): Supabase pendurado não
+    // segura o login por minutos; o erro segue o caminho atual.
+    const { data, error } = await (
+      typeof consultaUsuario.abortSignal === 'function' && typeof AbortSignal !== 'undefined'
+        && typeof AbortSignal.timeout === 'function'
+        ? consultaUsuario.abortSignal(AbortSignal.timeout(
+          Math.min(10000, Math.max(1000, Number(process.env.AUTH_DB_TIMEOUT_MS) || 3000))))
+        : consultaUsuario
+    );
 
     if (error) throw error;
 
@@ -764,6 +773,17 @@ exports.getMe = async (req, res) => {
     // com as permissões que ainda estiverem carregando.
     const trialPromise = (async () => {
       if (!(termos_pendentes_count === 0 && data.empresa_id && data.is_super_admin !== true)) return null;
+      // Skip sem autoridade com dados já lidos (tipo + empresas.tipo do embed):
+      // gestor/operador/financeiro/motorista de transportadora pagavam 1 RTT
+      // por /auth/me só para o serviço descartar. trial_v2 vira null (sem
+      // consumidor no painel/app); quem pode iniciar segue o fluxo intacto.
+      const podeIniciar = typeof usuarioPodeIniciarTrial === 'function'
+        ? usuarioPodeIniciarTrial({
+          usuario: { uid: data.id, empresa_id: data.empresa_id, role: data.tipo, tipo: data.tipo, is_super_admin: data.is_super_admin === true },
+          empresa: { id: data.empresa_id, tipo: data.empresas?.tipo ?? null },
+        })
+        : true;
+      if (!podeIniciar) return null;
       try {
         const trialFn = req.iniciarTrialV2PorAceiteTermos || iniciarTrialV2PorAceiteTermos;
         return await trialFn({
