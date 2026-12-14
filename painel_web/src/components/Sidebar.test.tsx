@@ -240,15 +240,18 @@ describe('Sidebar submenus expansíveis', () => {
   });
 });
 
-describe('Lote 3 — Histórico/Acerto fora do menu do super-admin, cliente intacto', () => {
-  test('super-admin não vê Histórico de Fretes nem Acerto de Motoristas', () => {
+describe('Histórico volta ao menu do super-admin; Acerto segue fora (2026-12-14)', () => {
+  test('super-admin vê Histórico abaixo de Auditoria e não vê Acerto', () => {
     authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
     renderSidebar('/');
-    expect(screen.queryByRole('link', { name: /histórico de fretes/i })).toBeNull();
+    const historico = screen.getByRole('link', { name: /histórico de fretes/i });
+    expect(historico).toBeInTheDocument();
+    expect(historico.getAttribute('href')).toBe('/relatorios/resumo');
     expect(screen.queryByRole('link', { name: /acerto de motoristas/i })).toBeNull();
-    // Relatórios e Auditoria seguem no menu do super-admin
+    // Relatórios e Auditoria seguem no menu do super-admin, Histórico logo abaixo da Auditoria
     expect(screen.getByRole('link', { name: /^relatórios$/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /auditoria de operadores/i })).toBeInTheDocument();
+    const auditoria = screen.getByRole('link', { name: /auditoria de operadores/i });
+    expect(auditoria.compareDocumentPosition(historico) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('link', { name: /empresas e autônomos/i })).toBeInTheDocument();
   });
 
