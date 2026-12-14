@@ -275,12 +275,12 @@ export const EdicaoInterface: React.FC = () => {
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor }));
   };
 
-  const atualizarInterruptor = (campo: 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro', valor: boolean) => {
+  const atualizarInterruptor = (campo: 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro' | 'sidebarTituloNegrito', valor: boolean) => {
     setMensagem(null);
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: valor }));
   };
 
-  const restaurarCampo = (campo: CampoCorTema | CampoNumeroTema | 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte' | 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro') => {
+  const restaurarCampo = (campo: CampoCorTema | CampoNumeroTema | 'sidebarSubmenus' | 'sidebarSubmenuModo' | 'sidebarFonte' | 'sidebarAltoRelevo' | 'sidebarHoverSalto' | 'sidebarVidro' | 'sidebarTituloNegrito') => {
     setMensagem(null);
     setRascunho((t) => ({ ...t, nome: 'Tema personalizado', [campo]: TEMA_PADRAO[campo] }));
   };
@@ -300,6 +300,7 @@ export const EdicaoInterface: React.FC = () => {
         proximo.sidebarSubmenus = TEMA_PADRAO.sidebarSubmenus;
         proximo.sidebarSubmenuModo = TEMA_PADRAO.sidebarSubmenuModo;
         proximo.sidebarAltoRelevo = TEMA_PADRAO.sidebarAltoRelevo;
+        proximo.sidebarTituloNegrito = TEMA_PADRAO.sidebarTituloNegrito;
         proximo.sidebarHoverSalto = TEMA_PADRAO.sidebarHoverSalto;
         proximo.sidebarFonte = TEMA_PADRAO.sidebarFonte;
         proximo.sidebarVidro = TEMA_PADRAO.sidebarVidro;
@@ -556,6 +557,7 @@ export const EdicaoInterface: React.FC = () => {
                   </select>
                 </label>
                 {([
+                  ['sidebarTituloNegrito', 'Títulos de seção em negrito', 'Diferencia os títulos de grupo dos itens de menu da sidebar'],
                   ['sidebarAltoRelevo', 'Menus e títulos em alto-relevo', 'Sombra e brilho que levantam itens e títulos da sidebar'],
                   ['sidebarHoverSalto', 'Saltar para a frente ao passar o mouse', 'O item avança e cresce levemente sob o cursor'],
                   ['sidebarVidro', 'Efeito Glass (vidro fosco)', 'Blur, transparência, borda e brilho de vidro na sidebar'],
