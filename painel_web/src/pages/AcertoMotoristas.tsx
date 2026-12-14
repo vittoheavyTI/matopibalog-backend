@@ -5,6 +5,8 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
 import { CardParametros, CampoParametro, ComboboxParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { Link, useLocation } from 'react-router-dom';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 type Resumo = {
   total_creditos: number;
@@ -79,13 +81,16 @@ const Card: React.FC<{ label: string; valor: string; sub?: string; cor?: string 
 export const AcertoMotoristas: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
+  const location = useLocation();
+  // Lote 3: ?empresa= da subpágina trava o acerto naquela conta.
+  const empresaTravadaId = empresaDoDeepLink(location.search, isSuperAdmin);
   const hoje = new Date();
   const [inicio, setInicio] = useState(format(startOfMonth(hoje), 'yyyy-MM-dd'));
   const [fim, setFim] = useState(format(endOfMonth(hoje), 'yyyy-MM-dd'));
   const [motoristaId, setMotoristaId] = useState('');
   const [situacao, setSituacao] = useState('');
   const [empresas, setEmpresas] = useState<{ id: string; nome: string; tipo?: string }[]>([]);
-  const [empresaId, setEmpresaId] = useState('');
+  const [empresaId, setEmpresaId] = useState(() => empresaTravadaId || '');
   const [motoristasFiltro, setMotoristasFiltro] = useState<{ id: string; nome: string }[]>([]);
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [motoristas, setMotoristas] = useState<MotoristaAcerto[]>([]);
@@ -96,18 +101,18 @@ export const AcertoMotoristas: React.FC = () => {
   useEffect(() => {
     if (!isSuperAdmin) return;
     let vivo = true;
-    api.get('/painel-admin/empresas')
+    api.get('/painel-admin/empresas' + (empresaTravadaId ? '?includeArchived=true' : ''))
       .then((res) => {
         if (!vivo) return;
         const lista = ((res.data || []) as EmpresaApi[])
           .map((e) => ({ id: e.id, nome: e.nome || 'Conta sem nome', tipo: e.tipo || undefined }))
           .sort((a, b) => a.nome.localeCompare(b.nome));
         setEmpresas(lista);
-        if (!empresaId && lista.length > 0) setEmpresaId(lista[0].id);
+        if (!empresaTravadaId && !empresaId && lista.length > 0) setEmpresaId(lista[0].id);
       })
       .catch(() => setEmpresas([]));
     return () => { vivo = false; };
-  }, [isSuperAdmin, empresaId]);
+  }, [isSuperAdmin, empresaId, empresaTravadaId]);
 
   useEffect(() => {
     let vivo = true;
@@ -191,7 +196,7 @@ export const AcertoMotoristas: React.FC = () => {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
           {isSuperAdmin && (
             <CampoParametro label="Empresa">
-              <select value={empresaId} onChange={(e) => { setEmpresaId(e.target.value); setMotoristaId(''); }} className={classeCampoParametro}>
+              <select value={empresaId} disabled={!!empresaTravadaId} aria-label={empresaTravadaId ? 'Empresa fixada pela subpágina' : 'Empresa'} onChange={(e) => { setEmpresaId(e.target.value); setMotoristaId(''); }} className={classeCampoParametro}>
                 {empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
               </select>
             </CampoParametro>
@@ -222,6 +227,12 @@ export const AcertoMotoristas: React.FC = () => {
             </select>
           </CampoParametro>
         </div>
+        {empresaTravadaId && (
+          <p className="text-xs font-semibold text-green-800">
+            Empresa fixada pela subpágina.{' '}
+            <Link to={`/painel-administrativo/empresas/${empresaTravadaId}`} className="underline underline-offset-2">Voltar à empresa</Link>
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <BotaoSecundarioParametro larguraTotal={false} onClick={limpar}>
             <RotateCcw size={16} className="mr-2" aria-hidden="true" /> Limpar filtros

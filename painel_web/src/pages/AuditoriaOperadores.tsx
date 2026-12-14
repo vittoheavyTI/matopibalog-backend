@@ -8,6 +8,8 @@ import {
   BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro,
 } from '../components/CardParametros';
 import { gerarPdfAuditoriaOperadores, formatarQuandoAuditoria } from '../utils/auditoriaOperadoresPdf';
+import { Link, useLocation } from 'react-router-dom';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 // Relatórios → Auditoria de Operadores (Lote 2, 2026-12-14).
 // Quem fez o quê, quando, com motivo/resultado/IP — permissão audit.view
@@ -40,9 +42,11 @@ function hojeMenos(dias: number): string {
 export const AuditoriaOperadores: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
+  const location = useLocation();
+  const empresaTravadaId = empresaDoDeepLink(location.search, isSuperAdmin);
 
   const [empresas, setEmpresas] = useState<any[]>([]);
-  const [empresaId, setEmpresaId] = useState<string>('');
+  const [empresaId, setEmpresaId] = useState<string>(() => empresaTravadaId || '');
   const [de, setDe] = useState<string>(hojeMenos(30));
   const [ate, setAte] = useState<string>(hojeMenos(0));
   const [modulo, setModulo] = useState<string>('');
@@ -59,10 +63,10 @@ export const AuditoriaOperadores: React.FC = () => {
 
   useEffect(() => {
     if (!isSuperAdmin) return;
-    api.get('/painel-admin/empresas')
+    api.get('/painel-admin/empresas' + (empresaTravadaId ? '?includeArchived=true' : ''))
       .then((r) => setEmpresas((r.data || []).slice().sort((a: any, b: any) => (a.nome || '').localeCompare(b.nome || ''))))
       .catch(() => setErro('Não foi possível carregar a lista de empresas.'));
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, empresaTravadaId]);
 
   const erroPeriodo = de && ate && de > ate
     ? 'Período inválido: a data inicial é posterior à data final.'
@@ -184,6 +188,12 @@ export const AuditoriaOperadores: React.FC = () => {
         </div>
         <ShieldCheck size={40} className="text-green-600 opacity-20" />
       </div>
+      {empresaTravadaId && (
+        <p className="text-xs font-semibold text-green-800">
+          Empresa fixada pela subpágina.{' '}
+          <Link to={`/painel-administrativo/empresas/${empresaTravadaId}`} className="underline underline-offset-2">Voltar à empresa</Link>
+        </p>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <ResumoCard
@@ -211,7 +221,7 @@ export const AuditoriaOperadores: React.FC = () => {
           <CardParametros>
             {isSuperAdmin && (
               <CampoParametro label="Empresa">
-                <select value={empresaId} onChange={(e) => setEmpresaId(e.target.value)} className={classeCampoParametro} aria-label="Empresa">
+                <select value={empresaId} disabled={!!empresaTravadaId} onChange={(e) => setEmpresaId(e.target.value)} className={classeCampoParametro} aria-label={empresaTravadaId ? 'Empresa fixada pela subpágina' : 'Empresa'}>
                   <option value="">Selecione a empresa…</option>
                   {empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
                 </select>

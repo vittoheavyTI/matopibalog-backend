@@ -34,6 +34,7 @@ const OperationCampaigns = lazyComRecarga(() => import('./pages/OperationCampaig
 const RedeParceiros = lazyComRecarga(() => import('./pages/RedeParceiros').then(m => ({ default: m.RedeParceiros })));
 const PainelVisaoGeral = lazyComRecarga(() => import('./pages/PainelVisaoGeral').then(m => ({ default: m.PainelVisaoGeral })));
 const PainelEmpresas = lazyComRecarga(() => import('./pages/PainelEmpresas').then(m => ({ default: m.PainelEmpresas })));
+const PainelEmpresaDetalhe = lazyComRecarga(() => import('./pages/PainelEmpresaDetalhe').then(m => ({ default: m.PainelEmpresaDetalhe })));
 const PainelPlanos = lazyComRecarga(() => import('./pages/PainelPlanos').then(m => ({ default: m.PainelPlanos })));
 const PainelFuncionalidades = lazyComRecarga(() => import('./pages/PainelFuncionalidades').then(m => ({ default: m.PainelFuncionalidades })));
 const PainelContratos = lazyComRecarga(() => import('./pages/PainelContratos').then(m => ({ default: m.PainelContratos })));
@@ -140,6 +141,7 @@ const AppRoutes = () => {
           <Route index element={<Navigate to="visao-geral" replace />} />
           <Route path="visao-geral" element={<SuperAdminRoute><PainelVisaoGeral /></SuperAdminRoute>} />
           <Route path="empresas" element={<SuperAdminRoute><PainelEmpresas /></SuperAdminRoute>} />
+          <Route path="empresas/:id" element={<SuperAdminRoute><PainelEmpresaDetalhe /></SuperAdminRoute>} />
           <Route path="operacional" element={<SuperAdminRoute><Operacional /></SuperAdminRoute>} />
           <Route path="planos" element={<SuperAdminRoute><ErrorBoundary><PainelPlanos /></ErrorBoundary></SuperAdminRoute>} />
           <Route path="funcionalidades" element={<SuperAdminRoute><ErrorBoundary><PainelFuncionalidades /></ErrorBoundary></SuperAdminRoute>} />

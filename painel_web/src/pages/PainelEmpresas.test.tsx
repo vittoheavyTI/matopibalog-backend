@@ -59,3 +59,16 @@ describe('PainelEmpresas (página real, API mockada)', () => {
     expect(() => unmount()).not.toThrow();
   });
 });
+
+describe('Lote 4 — lista compacta clicável, sem botões-ícone', () => {
+  test('linha abre a subpágina e não há ações por ícone na lista', async () => {
+    setGet(() => Promise.resolve({ data: [empresa] }));
+    renderPage();
+    const link = await screen.findByRole('link', { name: /abrir subpágina de empresa teste/i });
+    expect(link.getAttribute('href')).toBe('/painel-administrativo/empresas/e1');
+    expect(screen.getByText('Abrir →')).toBeInTheDocument();
+    for (const acao of [/editar empresa/i, /suspender empresa/i, /excluir empresa/i, /resetar senha/i, /gerenciar trial/i]) {
+      expect(screen.queryByRole('button', { name: acao })).toBeNull();
+    }
+  });
+});

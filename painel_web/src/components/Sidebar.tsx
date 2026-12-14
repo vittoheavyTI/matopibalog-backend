@@ -312,9 +312,11 @@ export const Sidebar: React.FC = () => {
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
-      { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
+      // Histórico de Fretes e Acerto de Motoristas saíram do menu do
+      // super-admin (Lote 3): são conferência POR EMPRESA e agora abrem da
+      // subpágina da empresa, já filtrados e travados (?empresa=). As rotas
+      // seguem vivas e o menu do cliente não mudou.
       { to: '/relatorios', icon: FileText, label: 'Relatórios' },
-      { to: '/relatorios/acerto-motoristas', icon: Receipt, label: 'Acerto de Motoristas' },
       { to: '/relatorios/auditoria-operadores', icon: ShieldCheck, label: 'Auditoria de Operadores' },
     ] },
     { titulo: 'Comercial', itens: [
