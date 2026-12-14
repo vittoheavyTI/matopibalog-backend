@@ -695,9 +695,11 @@ export const Configuracoes: React.FC = () => {
       })()}
 
       {/* Abas como botões separados nos tokens do tema (sem fundo forte
-          atrás do conjunto), incluindo a Edição da Interface. Uma linha
-          só no desktop; no mobile, rolagem horizontal discreta. */}
-      <nav aria-label="Seções de configurações" className="config-abas-matopiba flex w-full flex-nowrap gap-2 overflow-x-auto pb-1.5">
+          atrás do conjunto), incluindo a Edição da Interface e Integrações.
+          Duas linhas (decisão de Jordão, 2026-12-14): em uma linha só já
+          faltava espaço e cortava palavras; quebrando em duas, cada aba
+          respira e o rótulo aparece inteiro, sem truncar. */}
+      <nav aria-label="Seções de configurações" className="config-abas-matopiba flex w-full flex-wrap gap-2 pb-1.5">
         {tabs
           .filter((tab) => tab.show)
           .map((tab) => {
@@ -709,9 +711,9 @@ export const Configuracoes: React.FC = () => {
                 onClick={() => selecionarAba(tab.id)}
                 aria-current={activeTab === tab.id ? 'page' : undefined}
                 title={tab.label}
-                className={`config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1 ${activeTab === tab.id ? 'config-aba-ativa-matopiba' : ''}`}
+                className={`config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)] ${activeTab === tab.id ? 'config-aba-ativa-matopiba' : ''}`}
               >
-                <Icon size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">{tab.label}</span>
+                <Icon size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>{tab.label}</span>
               </button>
             );
           })}
@@ -723,9 +725,21 @@ export const Configuracoes: React.FC = () => {
         <Link
           to="/perfis-permissoes"
           title="Perfis e permissões"
-          className="config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1"
+          className="config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)]"
         >
-          <ShieldCheck size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">Perfis e permissões</span>
+          <ShieldCheck size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Perfis e permissões</span>
+        </Link>
+        )}
+        {/* Integrações: saiu da sidebar (decisão de Jordão, 2026-12-14) e
+            vive aqui dentro de Configurações; exclusiva do super admin,
+            mesmo gate da rota /integracoes — cliente não vê a aba. */}
+        {user?.is_super_admin === true && (
+        <Link
+          to="/integracoes"
+          title="Integrações"
+          className="config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)]"
+        >
+          <Plug size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Integrações</span>
         </Link>
         )}
         {/* Edição da Interface: exclusiva do super admin — cliente não vê a aba. */}
@@ -733,9 +747,9 @@ export const Configuracoes: React.FC = () => {
         <Link
           to="/configuracoes/interface"
           title="Edição da Interface"
-          className="config-aba-matopiba flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap px-3.5 py-2.5 font-bold text-sm transition-colors lg:min-w-0 lg:flex-1"
+          className="config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)]"
         >
-          <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" /><span className="truncate">Edição da Interface</span>
+          <Palette size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Edição da Interface</span>
         </Link>
         )}
       </nav>

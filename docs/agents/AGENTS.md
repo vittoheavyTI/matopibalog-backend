@@ -801,3 +801,15 @@ Pedidos de Jordão em 2026-12-14 18:13 e 18:27 (PR #642 + complemento):
   não são recoloridos.
 - Validação visual logada de Jordão continua pendente; bundle de
   produção conferido por `version.json` + CSS/JS publicados.
+
+## 36. Integrações em Configurações e abas em duas linhas (2026-12-14)
+
+Decisão de Jordão em 2026-12-14 18:50 — somente isso, não reverter sem
+decisão dele:
+
+- **Integrações saiu da sidebar do super-admin** e vive como aba dentro
+  de **Configurações**, exclusiva do super-admin com o mesmo gate da rota
+  `/integracoes` (rota e permissões intactas; cliente não vê a aba).
+- **Abas de Configurações em duas linhas**: em uma linha só faltava
+  espaço e cortava palavras. As abas quebram em duas linhas no desktop
+  (cinco por linha) e o rótulo aparece inteiro, sem truncar.
