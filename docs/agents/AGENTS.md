@@ -537,3 +537,29 @@ Terminologia pt-BR consistente: "ticket" e "chamado" são o mesmo objeto
 "vinculados" é reservado a autônomos ligados a empresas, nunca sinônimo de
 motoristas da empresa; "capacidade contratada" nomeia exatamente o que
 conta; textos visíveis revisados em acentuação/ortografia (§6).
+
+## 27. Cache preso no navegador do usuário (incidente 2026-12-14)
+
+Fato verificado: produção propagou (`version.json` = main, CSS com as
+cores da direção B, `cache-control: max-age=600` do GitHub Pages, que não
+aceita headers próprios) e a página anônima abria a versão nova; o
+navegador normal de Jordão seguia na antiga atrás de Ctrl+Shift+R e
+`?__v=`. Causas na fonte, corrigidas sem pedir limpeza manual de dados:
+
+- **Tema salvo pré-direção-B (v<=4)** mascarava o padrão novo: migração
+  única para a v5 na carga, preservando preferências de comportamento
+  (largura/submenus/fonte) e guardando backup local reversível
+  (`matopibaLogTema` v5; splash ignora tema pré-v5). Personalização
+  feita depois da migração é respeitada.
+- **Trava permanente do `versionCheck`** em `sessionStorage` sobrevivia
+  ao Ctrl+Shift+R na mesma aba: agora são tentativas limitadas (3) e
+  espaçadas (30s), trava zerada quando o build atual é confirmado e
+  `version.json` buscado com cache-bust + `no-store`.
+- **Service worker/Cache Storage legados** da origem (o painel não
+  registra SW): removidos na inicialização com uma recarga guardada,
+  sem tocar `localStorage`/dados do usuário.
+- **Watchdog de boot**: boot com sucesso zera as tentativas, para o
+  próximo deploy voltar a ter recuperação automática.
+
+Regra: nenhuma trava anti-loop pode ser permanente na sessão; toda
+migração de dado local é única, com backup e sem apagar dado do usuário.
