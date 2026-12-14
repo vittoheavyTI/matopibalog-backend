@@ -1,6 +1,7 @@
 // Deep-link de empresa (Lotes 3+4, 2026-12-14).
-// A subpágina da empresa abre Histórico de Fretes, Acerto de Motoristas e
-// Torre já filtrados por `?empresa=<id>`, com o seletor TRAVADO: quem veio
+// A subpágina da empresa abre Histórico de Fretes, Acerto de Motoristas,
+// Relatórios, Auditoria de Operadores e Torre já filtrados por
+// `?empresa=<id>`, com o seletor TRAVADO: quem veio
 // da subpágina não troca de conta sem perceber (era o risco de conferir o
 // acerto da empresa errada). O parâmetro só vale para super-admin — para o
 // cliente a empresa é sempre a do token, e `?empresa=` de outra conta é

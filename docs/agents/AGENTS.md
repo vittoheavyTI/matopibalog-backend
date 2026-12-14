@@ -744,3 +744,37 @@ motoristas em viagem/empresas em frete) continuam alimentadas.
   novas precisam do seed do analista (a RPC de baseline da 106 não foi
   recriada); e-mail real depende do gate acima; visual logado
   (cliente/analista/super, outra aba, largura intermediária) pendente.
+
+## 34. Relatórios/Auditoria por empresa e Histórico de volta (2026-12-14)
+
+Decisão de Jordão em 2026-12-14 18:17–18:23, que **revoga em parte o
+§30 (Lote 3)** — não reverter sem decisão dele:
+
+- **Histórico de Fretes VOLTA à sidebar do super-admin**, abaixo de
+  Auditoria de Operadores (controle total buscando por empresa), e
+  **continua na subpágina da empresa**, travado (`?empresa=`).
+  **Acerto de Motoristas segue fora da sidebar do super-admin** (só na
+  subpágina, travado). Menu do cliente intacto nos dois casos.
+- **Centro de Relatórios (super-admin)**: seletor de **empresa com
+  "Todas as empresas"** antes do motorista; o motorista é filtrado pela
+  empresa escolhida e dados/PDF respeitam o mesmo escopo (o PDF declara
+  `EMPRESA: …`). Vindo da subpágina, nasce travado naquela empresa.
+  **Cliente não vê seletor** e só enxerga a própria empresa (token;
+  `?empresa=` ignorado) — nenhum vazamento de outra conta.
+- **Auditoria de Operadores, mesmo escopo**: super-admin escolhe
+  empresa ou **Todas as empresas** (`empresa_id=todas`, aceito só de
+  super-admin no backend; cliente com esse parâmetro continua preso à
+  empresa do token), com coluna Empresa na tela/PDF/CSV quando é todas.
+  Da subpágina, travada como antes.
+- **Backend da visão "todas"**: `GET /fretes` do super-admin sem
+  `empresa_id` e sem seleção de unidade é visão global da plataforma
+  (mesmo padrão dos lançamentos); antes caía na empresa da conta do
+  super-admin e Relatórios/Histórico em "todas" vinham recortados,
+  embora motoristas/lançamentos já viessem de todas. Com `empresa_id`,
+  recorte exato daquela empresa.
+- **Histórico com período por data**: filtro **início/fim** validado
+  (início ≤ fim; inválido mostra erro em pt-BR, limpa a lista e não gera
+  PDF com dado velho), valendo para super-admin (empresa/todas) e
+  cliente. Mês/ano continuam como atalho que preenche o intervalo do
+  mês inteiro — o comportamento validado não muda; o rótulo do período
+  na tela e nos PDFs é o intervalo real quando não é o mês inteiro.

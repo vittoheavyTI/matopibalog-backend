@@ -324,12 +324,16 @@ export const Sidebar: React.FC = () => {
       { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
-      // Histórico de Fretes e Acerto de Motoristas saíram do menu do
-      // super-admin (Lote 3): são conferência POR EMPRESA e agora abrem da
-      // subpágina da empresa, já filtrados e travados (?empresa=). As rotas
-      // seguem vivas e o menu do cliente não mudou.
+      // Decisão de Jordão (2026-12-14 18:17, revoga em parte o Lote 3):
+      // Histórico de Fretes VOLTA à sidebar do super-admin, abaixo de
+      // Auditoria de Operadores — controle total buscando por empresa
+      // (seletor com Todas as empresas) e continua também na subpágina da
+      // empresa, travado (?empresa=). Acerto de Motoristas SEGUE fora da
+      // sidebar do super-admin (só na subpágina da empresa, travado; rota
+      // viva, menu do cliente intacto). Não reverter sem decisão dele.
       { to: '/relatorios', icon: FileText, label: 'Relatórios' },
       { to: '/relatorios/auditoria-operadores', icon: ShieldCheck, label: 'Auditoria de Operadores' },
+      { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
     ] },
     { titulo: 'Comercial', itens: [
       { to: '/painel-administrativo/planos', icon: ClipboardList, label: 'Planos' },

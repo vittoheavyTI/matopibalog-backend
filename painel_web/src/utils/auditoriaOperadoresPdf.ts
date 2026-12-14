@@ -10,6 +10,8 @@ import { desenharBrandingRelatorio } from './relatorioBranding';
 
 export interface EventoAuditoriaPdf {
   created_at: string;
+  empresa_id?: string | null;
+  empresa_nome?: string | null;
   actor_name?: string | null;
   actor_user_id?: string | null;
   actor_role?: string | null;
@@ -61,10 +63,11 @@ export async function gerarPdfAuditoriaOperadores(input: {
 
   autoTable(doc, {
     startY: 56,
-    head: [['#', 'Quando', 'Quem', 'Papel', 'Ação', 'Módulo', 'Entidade', 'Rota', 'Status', 'Resultado', 'Motivo', 'IP']],
+    head: [['#', 'Quando', 'Empresa', 'Quem', 'Papel', 'Ação', 'Módulo', 'Entidade', 'Rota', 'Status', 'Resultado', 'Motivo', 'IP']],
     body: input.eventos.map((e, i) => [
       String(i + 1),
       formatarQuandoAuditoria(e.created_at),
+      e.empresa_nome || (e.empresa_id ? String(e.empresa_id).slice(0, 8) : 'Plataforma'),
       e.actor_name || e.actor_user_id || 'Sistema',
       e.actor_role || '-',
       e.action,

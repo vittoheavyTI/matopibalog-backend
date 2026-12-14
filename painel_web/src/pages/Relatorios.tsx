@@ -11,6 +11,8 @@ import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
 import { resolverPeriodoRelatorio } from '../utils/periodoRelatorio';
 import { useAuth } from '../contexts/AuthContext';
 import { CardParametros, CampoParametro, ComboboxParametro, OpcoesParametro, BotaoPrimarioParametro, BotaoSecundarioParametro, classeCampoParametro } from '../components/CardParametros';
+import { Link, useLocation } from 'react-router-dom';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 // Cor do cabeçalho das tabelas do PDF: verde da direção B (acento #17663a),
 // o mesmo da tela — antes era o azul genérico [59, 130, 246].
@@ -122,6 +124,22 @@ const renderResumoGrupo = (
 
 export const Relatorios: React.FC = () => {
   const { user } = useAuth();
+  const isSuperAdmin = user?.is_super_admin === true;
+  const location = useLocation();
+  // Escopo por empresa (2026-12-14): super-admin escolhe a empresa (ou
+  // Todas as empresas) e o motorista é filtrado por ela; vindo da
+  // subpágina (?empresa=) nasce travado. Cliente nunca vê seletor nem
+  // outra empresa: a empresa é sempre a do token e ?empresa= é ignorado.
+  const empresaTravadaId = empresaDoDeepLink(location.search, isSuperAdmin);
+  const [empresas, setEmpresas] = useState<any[]>([]);
+  const [selectedEmpresaId, setSelectedEmpresaId] = useState<string>(() => empresaTravadaId || 'todas');
+  const [erroEmpresas, setErroEmpresas] = useState<string>('');
+  const empresaSelecionada = empresas.find((e: any) => e.id === selectedEmpresaId);
+  const empresaEscopoLabel = !isSuperAdmin
+    ? (user?.empresa_nome || 'Sua empresa')
+    : selectedEmpresaId === 'todas'
+      ? 'Todas as empresas'
+      : (empresaSelecionada?.nome || 'Empresa selecionada');
   // Identidade de quem gera o PDF (empresa × super-admin + "Gerado por").
   const brandingOpts = {
     geradoPor: user?.nome || user?.email || null,
@@ -155,17 +173,36 @@ export const Relatorios: React.FC = () => {
   const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
+    if (!isSuperAdmin) { setEmpresas([]); return; }
+    api.get('/painel-admin/empresas' + (empresaTravadaId ? '?includeArchived=true' : ''))
+      .then((r) => {
+        setErroEmpresas('');
+        setEmpresas((r.data || []).slice().sort((a: any, b: any) => (a.nome || '').localeCompare(b.nome || '')));
+      })
+      .catch(() => setErroEmpresas('Não foi possível carregar a lista de empresas. Recarregue a página.'));
+  }, [isSuperAdmin, empresaTravadaId]);
+
+  useEffect(() => {
     const fetchMotoristas = async () => {
       try {
         setErroMotoristas('');
-        const response = await api.get('/admin/motoristas');
-        setMotoristas((response.data || []).map((m: any) => ({
-          uid: m.id,
-          nomeCompleto: m.usuarios.nome,
-          percentualComissao: m.paga_comissao === false ? 0 : m.percentual_comissao,
-          pagaComissao: m.paga_comissao,
-          empresaTipo: m.empresa_tipo
-        })));
+        // Motorista filtrado pela empresa escolhida (super-admin); cliente
+        // sem parâmetro — o backend força a empresa do token.
+        const params = isSuperAdmin && selectedEmpresaId !== 'todas'
+          ? { empresa_id: selectedEmpresaId }
+          : undefined;
+        const response = await api.get('/admin/motoristas', { params });
+        setMotoristas((response.data || []).map((m: any) => {
+          const empresa = Array.isArray(m.empresas) ? m.empresas[0] : m.empresas;
+          return {
+            uid: m.id,
+            nomeCompleto: m.usuarios.nome,
+            percentualComissao: m.paga_comissao === false ? 0 : m.percentual_comissao,
+            pagaComissao: m.paga_comissao,
+            empresaTipo: empresa?.tipo || m.empresa_tipo,
+            empresaNome: empresa?.nome || m.empresa_nome || null,
+          };
+        }));
       } catch (err: any) {
         // Nunca silencioso: sem motoristas o relatório sai vazio/errado.
         // (Financeiro sem drivers.view caía aqui com 403 e combobox vazio.)
@@ -178,7 +215,7 @@ export const Relatorios: React.FC = () => {
       }
     };
     fetchMotoristas();
-  }, []);
+  }, [isSuperAdmin, selectedEmpresaId]);
 
   // Período é fonte única (tela + PDF): resolverPeriodoRelatorio valida e
   // rotula; inválido mostra mensagem e não busca nem gera PDF.
@@ -203,6 +240,17 @@ export const Relatorios: React.FC = () => {
         dUrl += '&motorista_id=' + selectedMot;
         aUrl += '&motorista_id=' + selectedMot;
         vUrl += '&motorista_id=' + selectedMot;
+      }
+
+      // Dados no mesmo escopo do seletor: empresa específica vai como
+      // empresa_id (backend só aceita de super-admin); Todas = sem
+      // parâmetro (visão global do super-admin); cliente nunca envia.
+      if (isSuperAdmin && selectedEmpresaId !== 'todas') {
+        const empresaParam = '&empresa_id=' + encodeURIComponent(selectedEmpresaId);
+        fUrl += empresaParam;
+        dUrl += empresaParam;
+        aUrl += empresaParam;
+        vUrl += empresaParam;
       }
 
       const [resF, resD, resA, resV] = await Promise.all([
@@ -275,6 +323,7 @@ export const Relatorios: React.FC = () => {
 
   // Restaura os filtros ao padrão (mês corrente, todos os motoristas) e limpa a seleção.
   const limparFiltros = () => {
+    if (isSuperAdmin && !empresaTravadaId) setSelectedEmpresaId('todas');
     setSelectedMot('todos');
     setReportType('mensal');
     setSelectedDate(format(new Date(), 'yyyy-MM'));
@@ -285,7 +334,7 @@ export const Relatorios: React.FC = () => {
 
   useEffect(() => {
     loadReportData();
-  }, [reportType, selectedDate, startDate, endDate, selectedMot]);
+  }, [reportType, selectedDate, startDate, endDate, selectedMot, isSuperAdmin, selectedEmpresaId]);
 
   const generatePDF = async () => {
     if (isGenerating || loadingData || erro || erroPeriodo || erroMotoristas) return;
@@ -309,7 +358,7 @@ export const Relatorios: React.FC = () => {
     
     doc.setFontSize(10).setFont("helvetica", "normal");
     const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : motoristas.find(m => String(m.uid).trim() === String(selectedMot).trim())?.nomeCompleto;
-    doc.text(`ALVO: ${motLabel}`, 14, 75);
+    doc.text(`EMPRESA: ${empresaEscopoLabel} | ALVO: ${motLabel}`, 14, 75);
     doc.text(`PERÍODO: ${periodo.ok ? periodo.periodoTexto : ''}`, 14, 82);
 
     // Consolidated Table Data
@@ -580,7 +629,7 @@ export const Relatorios: React.FC = () => {
 
     doc.setFontSize(10).setFont("helvetica", "normal");
     const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : motoristas.find(m => String(m.uid).trim() === String(selectedMot).trim())?.nomeCompleto;
-    doc.text(`ALVO: ${motLabel}`, 14, 75);
+    doc.text(`EMPRESA: ${empresaEscopoLabel} | ALVO: ${motLabel}`, 14, 75);
     doc.text(`PERÍODO: ${periodo.ok ? periodo.periodoTexto : ''}`, 14, 82);
 
     doc.setFontSize(9).setFont("helvetica", "italic");
@@ -834,7 +883,7 @@ export const Relatorios: React.FC = () => {
   useEffect(() => {
     setPageVinc(1);
     setPageAuto(1);
-  }, [selectedMot, reportType, selectedDate, startDate, endDate, pageSize]);
+  }, [selectedMot, selectedEmpresaId, reportType, selectedDate, startDate, endDate, pageSize]);
 
   // PR4: IDs dos fretes carregados por tipo de motorista. Operam só sobre `fretes` atuais
   // (nunca IDs externos), garantindo que a seleção em massa bata com o que está exibido.
@@ -852,7 +901,7 @@ export const Relatorios: React.FC = () => {
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Centro de Relatórios</h2>
-          <p className="text-gray-500 text-sm">Gere auditorias financeiras completas da sua frota</p>
+          <p className="text-gray-500 text-sm">Gere auditorias financeiras completas{isSuperAdmin ? ' por empresa ou de todas as empresas' : ' da sua frota'}</p>
         </div>
         <FileText size={40} className="text-green-600 opacity-20" />
       </div>
@@ -861,11 +910,33 @@ export const Relatorios: React.FC = () => {
         {/* Filtros */}
         <div className="lg:col-span-1 space-y-5">
           <CardParametros>
+              {isSuperAdmin && (
+                <CampoParametro label="Empresa">
+                  <select
+                    value={selectedEmpresaId}
+                    disabled={!!empresaTravadaId}
+                    onChange={(e) => { setSelectedEmpresaId(e.target.value); setSelectedMot('todos'); setSelectedTripIds([]); }}
+                    className={classeCampoParametro}
+                    aria-label={empresaTravadaId ? 'Empresa fixada pela subpágina' : 'Empresa'}
+                  >
+                    <option value="todas">Todas as empresas</option>
+                    {empresas.map((e: any) => (
+                      <option key={e.id} value={e.id}>{e.nome}{e.tipo === 'autonomo' ? ' (Autônomo)' : ''}</option>
+                    ))}
+                  </select>
+                  {empresaTravadaId && (
+                    <span className="mt-1 block text-xs font-semibold text-green-800">
+                      Empresa fixada pela subpágina.{' '}
+                      <Link to={`/painel-administrativo/empresas/${empresaTravadaId}`} className="underline underline-offset-2">Voltar à empresa</Link>
+                    </span>
+                  )}
+                </CampoParametro>
+              )}
               <CampoParametro label="Motorista">
                 <ComboboxParametro
                   valor={selectedMot}
                   valorTodos="todos"
-                  opcoes={motoristas.map((m: any) => ({ valor: m.uid, label: m.nomeCompleto }))}
+                  opcoes={motoristas.map((m: any) => ({ valor: m.uid, label: isSuperAdmin && selectedEmpresaId === 'todas' && m.empresaNome ? `${m.nomeCompleto} — ${m.empresaNome}` : m.nomeCompleto }))}
                   chaveRecentes="matopibalog_relatorios_recent_mot"
                   onChange={setSelectedMot}
                   rotuloTodos="Todos os Motoristas"
@@ -913,6 +984,11 @@ export const Relatorios: React.FC = () => {
               {erroPeriodo && (
                 <p role="alert" className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {erroPeriodo}
+                </p>
+              )}
+              {erroEmpresas && (
+                <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {erroEmpresas}
                 </p>
               )}
               {erroMotoristas && (

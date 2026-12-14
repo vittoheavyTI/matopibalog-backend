@@ -53,6 +53,36 @@ export const ResumoMotorista: React.FC = () => {
   const [tipoConta, setTipoConta] = useState<string>('todos');
   const [selectedMot, setSelectedMot] = useState<string>('todos');
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM'));
+  // Período por data início/fim (2026-12-14): nasce no mês corrente (o
+  // comportamento validado) e mês/ano seguem como atalho que preenche o
+  // intervalo; editar as datas recorta qualquer período, inclusive
+  // atravessando meses. Início > fim é erro visível e não carrega nem
+  // gera PDF com dado velho.
+  const [dataInicio, setDataInicio] = useState<string>(format(startOfMonth(new Date()), 'yyyy-MM-dd'));
+  const [dataFim, setDataFim] = useState<string>(format(endOfMonth(new Date()), 'yyyy-MM-dd'));
+  const erroPeriodoHistorico = !dataInicio || !dataFim
+    ? 'Informe a data inicial e a data final do período.'
+    : dataInicio > dataFim
+      ? 'Período inválido: a data inicial é posterior à data final.'
+      : '';
+  const aplicarMesHistorico = (yyyyMm: string) => {
+    setSelectedDate(yyyyMm);
+    const ref = new Date(yyyyMm + '-01T12:00:00');
+    if (!Number.isNaN(ref.getTime())) {
+      setDataInicio(format(startOfMonth(ref), 'yyyy-MM-dd'));
+      setDataFim(format(endOfMonth(ref), 'yyyy-MM-dd'));
+    }
+  };
+  const rotuloPeriodoHistorico = () => {
+    const ini = new Date(dataInicio + 'T12:00:00');
+    const fim = new Date(dataFim + 'T12:00:00');
+    if (Number.isNaN(ini.getTime()) || Number.isNaN(fim.getTime())) return 'período selecionado';
+    const mesmoMesInteiro = format(ini, 'yyyy-MM-dd') === format(startOfMonth(ini), 'yyyy-MM-dd')
+      && format(fim, 'yyyy-MM-dd') === format(endOfMonth(ini), 'yyyy-MM-dd');
+    return mesmoMesInteiro
+      ? format(ini, "MMMM 'de' yyyy", { locale: ptBR })
+      : `${format(ini, 'dd/MM/yyyy')} a ${format(fim, 'dd/MM/yyyy')}`;
+  };
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<any[]>([]);
   const [totals, setTotals] = useState<any>(null);
@@ -140,6 +170,12 @@ export const ResumoMotorista: React.FC = () => {
 
   useEffect(() => {
     setSelectedTripId(null);
+    if (erroPeriodoHistorico) {
+      setStats([]);
+      setTotals(null);
+      setFretesDetalhados([]);
+      return;
+    }
     if (motoristas.length > 0 || selectedMot !== 'todos') {
       loadData();
     } else {
@@ -147,7 +183,7 @@ export const ResumoMotorista: React.FC = () => {
       setTotals(null);
       setFretesDetalhados([]);
     }
-  }, [selectedDate, selectedMot, motoristas, tipoConta, selectedEmpresaId]);
+  }, [selectedDate, dataInicio, dataFim, erroPeriodoHistorico, selectedMot, motoristas, tipoConta, selectedEmpresaId]);
 
   // Histórico: aprovado e finalizado entram; pendente fica fora; rejeitado entra na etapa de auditoria (C)
   useEffect(() => {
@@ -209,9 +245,11 @@ export const ResumoMotorista: React.FC = () => {
   }, [selectedTripId, isSuperAdmin, selectedEmpresaId]);
 
   const loadData = async () => {
-    const date = new Date(selectedDate + '-01T12:00:00');
-    const start = startOfMonth(date);
-    const end = endOfMonth(date);
+    if (erroPeriodoHistorico) return;
+    // Início 00:00 e fim 23:59:59.999 locais — mesmo recorte que o mês
+    // inteiro fazia (startOfMonth/endOfMonth), agora para qualquer intervalo.
+    const start = new Date(dataInicio + 'T00:00:00');
+    const end = new Date(dataFim + 'T23:59:59.999');
     const sIso = start.toISOString();
     const eIso = end.toISOString();
 
@@ -405,7 +443,7 @@ export const ResumoMotorista: React.FC = () => {
       // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
       await desenharBrandingRelatorio(doc, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: isSuperAdmin, empresaNome: user?.empresa_nome || null });
 
-      const monthLabel = format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR });
+      const monthLabel = rotuloPeriodoHistorico();
       const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : (motoristas.find(m => m.uid === selectedMot)?.nomeCompleto || 'SELECIONADO');
       doc.setFontSize(14).setFont("helvetica", "bold");
       doc.text('RESUMO POR MOTORISTA', 105, 45, { align: 'center' });
@@ -551,7 +589,7 @@ export const ResumoMotorista: React.FC = () => {
         }
       }
 
-      doc.save(`Resumo_Motorista_${selectedMot}_${monthLabel}.pdf`);
+      doc.save(`Resumo_Motorista_${selectedMot}_${monthLabel.replace(/[\\/:]/g, '-')}.pdf`);
     } catch (error) {
       console.error('Erro ao gerar PDF:', error);
       alert('Ocorreu um erro ao gerar o relatório.');
@@ -901,7 +939,7 @@ export const ResumoMotorista: React.FC = () => {
 
       // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
       await desenharBrandingRelatorio(doc, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: isSuperAdmin, empresaNome: user?.empresa_nome || null });
-      const monthLabel = format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR });
+      const monthLabel = rotuloPeriodoHistorico();
       doc.setFontSize(16).setFont("helvetica", "bold");
       doc.text('AUDITORIA MENSAL DE FRETES POR MOTORISTA', 105, 42, { align: 'center' });
       doc.setFontSize(8).setFont("helvetica", "italic");
@@ -1112,7 +1150,7 @@ export const ResumoMotorista: React.FC = () => {
         ],
         theme: 'plain', styles: { fontSize: 11 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 110 } } });
 
-      doc.save(`Auditoria_${(motInfo?.nomeCompleto || 'motorista').replace(/\s+/g, '_')}_${monthLabel}.pdf`);
+      doc.save(`Auditoria_${(motInfo?.nomeCompleto || 'motorista').replace(/\s+/g, '_')}_${monthLabel.replace(/[\\/:]/g, '-')}.pdf`);
     } catch (error) {
       console.error('Erro ao gerar PDF de auditoria:', error);
       alert('Ocorreu um erro ao gerar a auditoria.');
@@ -1425,7 +1463,8 @@ export const ResumoMotorista: React.FC = () => {
     );
   };
 
-  // Filtros do Histórico: mês/ano derivam de selectedDate (yyyy-MM), que segue sendo a fonte única.
+  // Filtros do Histórico: mês/ano derivam de selectedDate (yyyy-MM) e são
+  // atalho para o período início/fim, que é a fonte única da consulta.
   const anoAtual = new Date().getFullYear();
   const anoSel = selectedDate.split('-')[0];
   const mesSel = selectedDate.split('-')[1];
@@ -1659,7 +1698,7 @@ export const ResumoMotorista: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               onClick={generatePDF}
-              disabled={isGenerating}
+              disabled={isGenerating || !!erroPeriodoHistorico}
               className="flex items-center px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-all shadow-md active:scale-95 font-bold text-sm disabled:opacity-50"
             >
               <Download size={18} className="mr-2" />
@@ -1668,7 +1707,7 @@ export const ResumoMotorista: React.FC = () => {
             <button
               type="button"
               onClick={gerarPDFAuditoriaMensalMotorista}
-              disabled={isGenerating || selectedMot === 'todos'}
+              disabled={isGenerating || selectedMot === 'todos' || !!erroPeriodoHistorico}
               title={selectedMot === 'todos' ? 'Selecione um motorista para gerar auditoria' : undefined}
               className="flex items-center px-4 py-2 bg-white border border-blue-200 text-blue-600 rounded-lg font-bold text-sm hover:bg-blue-50 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -1684,7 +1723,8 @@ export const ResumoMotorista: React.FC = () => {
           <Calendar size={18} className="text-gray-400" />
           <select
             value={mesSel}
-            onChange={e => setSelectedDate(`${anoSel}-${e.target.value}`)}
+            aria-label="Mês de referência"
+            onChange={e => aplicarMesHistorico(`${anoSel}-${e.target.value}`)}
             className="border rounded-lg p-2 outline-none focus:border-blue-500 bg-white capitalize"
           >
             {meses.map(m => (
@@ -1693,13 +1733,38 @@ export const ResumoMotorista: React.FC = () => {
           </select>
           <select
             value={anoSel}
-            onChange={e => setSelectedDate(`${e.target.value}-${mesSel}`)}
+            aria-label="Ano de referência"
+            onChange={e => aplicarMesHistorico(`${e.target.value}-${mesSel}`)}
             className="border rounded-lg p-2 outline-none focus:border-blue-500 bg-white"
           >
             {anosDisponiveis.map(a => (
               <option key={a} value={a}>{a}</option>
             ))}
           </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
+            Início
+            <input
+              type="date"
+              value={dataInicio}
+              max={dataFim || undefined}
+              onChange={e => setDataInicio(e.target.value)}
+              aria-label="Data inicial do período"
+              className="border rounded-lg p-2 outline-none focus:border-blue-500 bg-white text-sm font-normal"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
+            Fim
+            <input
+              type="date"
+              value={dataFim}
+              min={dataInicio || undefined}
+              onChange={e => setDataFim(e.target.value)}
+              aria-label="Data final do período"
+              className="border rounded-lg p-2 outline-none focus:border-blue-500 bg-white text-sm font-normal"
+            />
+          </label>
         </div>
         {isSuperAdmin && (
           <>
@@ -1795,13 +1860,19 @@ export const ResumoMotorista: React.FC = () => {
         </div>
       </div>
 
+      {erroPeriodoHistorico && (
+        <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
+          {erroPeriodoHistorico}
+        </p>
+      )}
+
       {loading ? (
         <div className="py-20 text-center text-gray-500">Carregando dados...</div>
       ) : stats.length === 0 && fretesDetalhados.length === 0 ? (
         <div className="bg-white p-12 rounded-2xl shadow-sm border border-gray-100 text-center text-gray-400">
           <Truck size={48} className="mx-auto mb-3 text-gray-300" />
-          <p className="text-lg font-medium">Nenhum dado encontrado para {format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR })}.</p>
-          <p className="text-sm mt-2">Para consultar outro período, selecione mês e ano nos filtros acima.</p>
+          <p className="text-lg font-medium">Nenhum dado encontrado para {rotuloPeriodoHistorico()}.</p>
+          <p className="text-sm mt-2">Para consultar outro período, ajuste mês/ano ou as datas de início e fim nos filtros acima.</p>
         </div>
       ) : (
         <>
