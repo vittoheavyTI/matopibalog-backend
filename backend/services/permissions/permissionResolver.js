@@ -170,10 +170,12 @@ async function loadEffectivePermissions(supabase, user = {}) {
   if (isSuperAdmin) return computeEffectivePermissions(base);
 
   try {
-    // Perfil canônico + template atribuído.
-    let templateId = null;
+    // Perfil canônico + template atribuído. perfil_carregado: o chamador
+    // (/auth/me) já leu usuarios com permission_template_id — reler era um
+    // round-trip duplicado no caminho do login (latência 2026-12-14).
+    let templateId = user.perfil_carregado === true ? (user.permission_template_id || null) : null;
     let empresaTipo = user.empresa_tipo || null;
-    if (uid) {
+    if (uid && user.perfil_carregado !== true) {
       const { data: u } = await supabase
         .from('usuarios')
         .select('id, tipo, empresa_id, permission_template_id, empresas!usuarios_empresa_id_fkey(tipo)')
@@ -196,42 +198,56 @@ async function loadEffectivePermissions(supabase, user = {}) {
     // o tenant. Motorista sem template mantém o baseline 'motorista' (contexto
     // próprio, dual-read legado); interno sem template = default-deny
     // (overrides explícitos continuam valendo).
-    let template = null;
-    if (templateId) {
-      template = await carregarTemplate(supabase, { id: templateId, empresaId: resolvedEmpresaId });
-    } else if (base.user.tipo === 'motorista' && resolvedEmpresaId) {
-      template = await carregarTemplate(supabase, { empresaId: resolvedEmpresaId, stableKey: 'motorista' })
-        || baselineTemplateFromRegistry('motorista');
-    }
-    base.template = template;
-
-    // Overrides do usuário, conferindo a empresa: override gravado para outro
-    // tenant não concede nada aqui.
-    if (uid) {
+    // Template, overrides, legado do motorista e entitlements são
+    // independentes entre si (todos já têm empresa/tipo resolvidos): buscar
+    // em paralelo. Em série eram 6+ round-trips no caminho do login.
+    const carregarTemplateEfetivo = async () => {
+      if (templateId) {
+        return carregarTemplate(supabase, { id: templateId, empresaId: resolvedEmpresaId });
+      }
+      if (base.user.tipo === 'motorista' && resolvedEmpresaId) {
+        return (await carregarTemplate(supabase, { empresaId: resolvedEmpresaId, stableKey: 'motorista' }))
+          || baselineTemplateFromRegistry('motorista');
+      }
+      return null;
+    };
+    const carregarOverrides = async () => {
+      if (!uid) return [];
       let ovQuery = supabase
         .from('user_permission_overrides')
         .select('permission_key, effect, empresa_id')
         .eq('usuario_id', uid);
       if (resolvedEmpresaId) ovQuery = ovQuery.eq('empresa_id', resolvedEmpresaId);
       const { data: ovs } = await ovQuery;
-      for (const o of ovs || []) {
-        if (resolvedEmpresaId && o.empresa_id && o.empresa_id !== resolvedEmpresaId) continue;
-        base.overrides[o.permission_key] = o.effect;
-      }
-    }
-
-    // Legado do motorista (dual-read): flags + visibility.
-    if (base.user.tipo === 'motorista' && uid) {
+      return ovs || [];
+    };
+    const carregarLegadoMotorista = async () => {
+      if (base.user.tipo !== 'motorista' || !uid) return null;
+      // getMe já embute motoristas(*) na linha do usuário: reaproveitar.
+      if (user.motorista_carregado) return user.motorista_carregado;
       const { data: m } = await supabase
         .from('motoristas')
         .select('pode_finalizar_viagem, pode_criar_frete, financial_visibility_mode')
         .eq('id', uid)
         .maybeSingle();
-      if (m) base.legacyDriver = m;
+      return m || null;
+    };
+    const [template, ovs, legacyDriver, entitlements] = await Promise.all([
+      carregarTemplateEfetivo(),
+      carregarOverrides(),
+      carregarLegadoMotorista(),
+      carregarEntitlements(supabase, {
+        empresaId: resolvedEmpresaId,
+        user: { ...base.user, permissoes: user.permissoes || null, usuario_carregado: user.perfil_carregado === true },
+      }),
+    ]);
+    base.template = template;
+    for (const o of ovs) {
+      if (resolvedEmpresaId && o.empresa_id && o.empresa_id !== resolvedEmpresaId) continue;
+      base.overrides[o.permission_key] = o.effect;
     }
-
-    // Entitlements (portal governance): reaproveita o serviço existente quando útil.
-    base.entitlements = await carregarEntitlements(supabase, { empresaId: resolvedEmpresaId, user: base.user });
+    if (legacyDriver) base.legacyDriver = legacyDriver;
+    base.entitlements = entitlements;
   } catch (err) {
     // fail-safe: se algo do V9 ainda não existe, retorna o efetivo com o que carregou
     // em vez de falhar a request inteira. Atenção ao ler isto depois de RBV9-INV-110:

@@ -53,34 +53,35 @@ async function verificarTermosObrigatoriosPendentes({
     throw new Error('Cliente de autoridade indisponível para verificação de termos');
   }
 
-  // 1) Termos ativos cujo obrigatorio_para contém a role do usuário.
-  // Seleciona APENAS 'id' (não trafega conteúdo/resumo).
-  const { data: ativos, error: errAtivos } = await client
-    .from('termos')
-    .select('id')
-    .eq('ativo', true)
-    .contains('obrigatorio_para', [role]);
+  // Termos ativos e aceites do usuário são independentes: buscar em paralelo
+  // (latência de login 2026-12-14 — cada round-trip ao Supabase custa centenas
+  // de ms; em série, somavam). Seleciona APENAS ids (sem payload textual).
+  const [resAtivos, resAceites] = await Promise.all([
+    client
+      .from('termos')
+      .select('id')
+      .eq('ativo', true)
+      .contains('obrigatorio_para', [role]),
+    client
+      .from('termos_aceites')
+      .select('termo_id')
+      .eq('usuario_id', usuarioId),
+  ]);
 
-  if (errAtivos) {
-    throw new Error(errAtivos.message || 'Erro ao consultar termos ativos');
+  if (resAtivos.error) {
+    throw new Error(resAtivos.error.message || 'Erro ao consultar termos ativos');
+  }
+  if (resAceites.error) {
+    throw new Error(resAceites.error.message || 'Erro ao consultar aceites de termos');
   }
 
+  const ativos = resAtivos.data;
+  const aceites = resAceites.data;
   if (!ativos || ativos.length === 0) {
     return { temPendentes: false, count: 0 };
   }
 
   const idsAtivos = ativos.map((t) => t.id);
-
-  // 2) Aceites já registrados por este usuário para os termos ativos relevantes.
-  const { data: aceites, error: errAceites } = await client
-    .from('termos_aceites')
-    .select('termo_id')
-    .eq('usuario_id', usuarioId)
-    .in('termo_id', idsAtivos);
-
-  if (errAceites) {
-    throw new Error(errAceites.message || 'Erro ao consultar aceites de termos');
-  }
 
   const aceitosSet = new Set((aceites || []).map((a) => a.termo_id));
   const pendentesCount = idsAtivos.filter((id) => !aceitosSet.has(id)).length;

@@ -99,16 +99,22 @@ function criarMockSupabase({
       if (table === 'termos_aceites') {
         return {
           select: (campos) => ({
-            eq: (colUid, valUid) => ({
-              in: async (colTermoId, idsAtivos) => {
+            eq: (colUid, valUid) => {
+              const consultar = async (idsAtivos) => {
                 if (throwOnAceites) throw new Error('Erro de rede ao consultar aceites');
                 if (errorOnAceites) return { data: null, error: errorOnAceites };
                 const filtrados = aceites.filter((a) =>
-                  a.usuario_id === valUid && idsAtivos.includes(a.termo_id)
+                  a.usuario_id === valUid && (!idsAtivos || idsAtivos.includes(a.termo_id))
                 );
                 return { data: filtrados.map((a) => ({ termo_id: a.termo_id })), error: null };
-              },
-            }),
+              };
+              // Thenable como o builder do Supabase (aceites em paralelo aos
+              // termos ativos, sem depender dos ids — latência de login).
+              return {
+                then: (resolve, reject) => consultar(null).then(resolve, reject),
+                in: (colTermoId, idsAtivos) => consultar(idsAtivos),
+              };
+            },
           }),
         };
       }
@@ -447,7 +453,10 @@ test('12. após aceite de todos os termos obrigatórios pendentes → fluxo norm
       if (table === 'termos_aceites') {
         return {
           select: () => ({
+            // Builder thenable como o do Supabase: aceites do usuário são
+            // buscados em paralelo aos termos ativos (latência de login).
             eq: () => ({
+              then: (resolve) => resolve({ data: [...aceitesNoBanco], error: null }),
               in: async (col, ids) => ({
                 data: aceitesNoBanco.filter((a) => ids.includes(a.termo_id)),
                 error: null,
