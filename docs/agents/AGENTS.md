@@ -377,3 +377,4 @@ baixo; Jack deve encontrar antes). Regras que ficam, valem para toda tela:
   de sessão, termos e usuário do getMe — mesmo desfecho fail-closed, antes.
   Fora deste lote: timeout em `signInWithPassword`/RPCs de rotação
   (mascararia senha errada / ambiguidade de escrita) e embed do trial.
+
