@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge } from './DashboardEditavel';
+import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget } from './DashboardEditavel';
 
 const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn((url: string) => Promise.resolve({
@@ -31,6 +31,12 @@ const props = {
 
 describe('Dashboard editável', () => {
   beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); });
+
+  it('corrige FRTES salvo no layout da conta (produção 2026-12-14)', () => {
+    expect(corrigirTituloWidget('EMPRESAS COM FRTES ATIVOS')).toBe('EMPRESAS COM FRETES ATIVOS');
+    expect(corrigirTituloWidget('Empresas com frtes ativos')).toBe('Empresas com fretes ativos');
+    expect(corrigirTituloWidget('Fretes ativos')).toBe('Fretes ativos');
+  });
 
   it('modelos incluem relógios, gráficos, medidor e contadores', () => {
     const tipos = MODELOS.map((m) => m.tipo);
