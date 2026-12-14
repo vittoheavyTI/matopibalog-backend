@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle, Search } from 'lucide-react';
+import { Plus, X, MessageCircle, Trash2, AlertTriangle, Camera, MapPin, UserPlus, ArrowUpCircle } from 'lucide-react';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
 import { CampoCepEndereco } from '../components/CampoCepEndereco';
 import { ChaveLigaDesliga } from '../components/ChaveLigaDesliga';
 import api from '../api';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
+import { CampoBusca } from '../components/CampoBusca';
+import { PLACEHOLDER_TELEFONE, exibirTelefone, numeroWhatsapp } from '../utils/telefone';
 import { usePermissions } from '../hooks/usePermissions';
 import { erroComissao, parsePercentualPtBr, formatarPercentual, pagaComissaoDe, motoristaCorrespondeBusca } from '../utils/comissaoMotorista';
 
@@ -312,35 +314,17 @@ export const Motoristas: React.FC = () => {
       </div>
       
       {/* SEÇÃO: LISTA DE MOTORISTAS */}
-      <section className="space-y-6">
-        <div className="relative max-w-xl">
-          <label htmlFor="busca-motorista" className="sr-only">Pesquisar motorista</label>
-          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" aria-hidden="true" />
-          <input
-            id="busca-motorista"
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') setBusca(''); }}
-            placeholder="Pesquisar por nome, CPF, telefone, e-mail ou placa…"
-            className="w-full min-h-[44px] rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-11 outline-none focus:border-blue-500"
-          />
-          {busca && (
-            <button
-              type="button"
-              aria-label="Limpar busca"
-              onClick={() => setBusca('')}
-              className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-gray-700 rounded-lg"
-            >
-              <X size={18} />
-            </button>
-          )}
-        </div>
-        {busca && (
-          <p className="text-sm text-gray-500" role="status">
-            {motoristasFiltrados.length} motorista(s) encontrado(s) para “{busca}”.
-          </p>
-        )}
+      <section className="space-y-4">
+        <CampoBusca
+          id="busca-motorista"
+          className="max-w-xl"
+          valor={busca}
+          aoMudar={setBusca}
+          rotulo="Pesquisar motorista"
+          placeholder="Pesquisar por nome, CPF, telefone, e-mail ou placa…"
+          contagem={motoristasFiltrados.length}
+          rotuloContagem="motorista(s)"
+        />
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto">
@@ -355,21 +339,20 @@ export const Motoristas: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-gray-50/50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
-                    <th className="p-5 border-b">Nome</th>
-                    <th className="p-5 border-b">Placa</th>
-                    <th className="p-5 border-b">Telefone</th>
-                    <th className="p-5 border-b">Comissão</th>
-                    <th className="p-5 border-b">Status Cadastro</th>
-                    <th className="p-5 border-b text-center">Ações</th>
+                    <th className="px-4 py-2.5 border-b">Nome</th>
+                    <th className="px-4 py-2.5 border-b">Placa</th>
+                    <th className="px-4 py-2.5 border-b">Telefone</th>
+                    <th className="px-4 py-2.5 border-b">Comissão</th>
+                    <th className="px-4 py-2.5 border-b">Status Cadastro</th>
+                    <th className="px-4 py-2.5 border-b text-center">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {motoristasFiltrados.map(mot => {
-                    const digitos = (mot.telefone || '').replace(/\D/g, '');
-                    const numeroWhatsapp = digitos.length >= 12 && digitos.startsWith('55') ? digitos : digitos.length >= 10 ? `55${digitos}` : '';
+                    const whatsapp = numeroWhatsapp(mot.telefone);
                     return (
                       <tr key={mot.uid} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="p-5">
+                        <td className="px-4 py-1.5">
                           <div className="flex items-center">
                             <div className="bg-gray-100 text-gray-600 w-8 h-8 rounded-full flex items-center justify-center mr-3 font-bold text-xs overflow-hidden border border-gray-200">
                               {mot.fotoUrl ? <img src={mot.fotoUrl} alt="" className="w-full h-full object-cover" /> : (mot.nomeCompleto || '?')?.charAt(0).toUpperCase()}
@@ -377,16 +360,16 @@ export const Motoristas: React.FC = () => {
                             <span className="font-semibold text-gray-700">{mot.nomeCompleto}</span>
                           </div>
                         </td>
-                        <td className="p-5 text-gray-600">{mot.placaVeiculo}</td>
-                        <td className="p-5 text-gray-500 font-mono text-sm">{mot.telefone || 'Não informado'}</td>
-                        <td className="p-5 text-gray-600">
+                        <td className="px-4 py-1.5 text-gray-600">{mot.placaVeiculo}</td>
+                        <td className="px-4 py-1.5 text-gray-500 font-mono text-sm">{exibirTelefone(mot.telefone, 'Não informado')}</td>
+                        <td className="px-4 py-1.5 text-gray-600">
                           {mot.empresaTipo === 'autonomo'
                             ? 'Autônomo'
                             : mot.pagaComissao === false
                               ? 'Não paga'
                               : `${mot.percentualComissao}%`}
                         </td>
-                        <td className="p-5">
+                        <td className="px-4 py-1.5">
                           <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider ${
                             mot.statusCadastro === 'aprovado' ? 'bg-green-100 text-green-700' :
                             mot.statusCadastro === 'pendente' ? 'bg-yellow-100 text-yellow-700' :
@@ -395,13 +378,13 @@ export const Motoristas: React.FC = () => {
                             {(mot.statusCadastro || '').toUpperCase()}
                           </span>
                         </td>
-                        <td className="p-5 text-center flex items-center justify-center space-x-2">
-                          {numeroWhatsapp && (
+                        <td className="px-4 py-1.5"><div className="flex items-center justify-center gap-2">
+                          {whatsapp && (
                           <a
-                            href={`https://wa.me/${numeroWhatsapp}`}
+                            href={`https://wa.me/${whatsapp}`}
                             target="_blank" 
                             rel="noopener noreferrer"
-                            className="p-2 bg-green-50 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-all shadow-sm border border-green-100 flex items-center justify-center"
+                            className="min-h-[44px] min-w-[44px] bg-green-50 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-all shadow-sm border border-green-100 flex items-center justify-center"
                             title="Conversar no WhatsApp"
                           >
                             <MessageCircle size={20} />
@@ -410,7 +393,7 @@ export const Motoristas: React.FC = () => {
                           {podeGerenciar && (
                           <button
                             onClick={() => openEditModal(mot)}
-                            className="px-4 py-2 bg-white text-gray-600 border border-gray-200 rounded-lg font-bold text-sm hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-all"
+                            className="min-h-[44px] px-3 bg-white text-gray-600 border border-gray-200 rounded-lg font-bold text-sm hover:border-blue-300 hover:text-blue-600 hover:bg-blue-50 transition-all"
                           >
                             Editar
                           </button>
@@ -418,13 +401,13 @@ export const Motoristas: React.FC = () => {
                           {podeGerenciar && (
                           <button
                             onClick={() => setDeleteTarget(mot)}
-                            className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-600 hover:text-white transition-all border border-red-100"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-red-50 text-red-500 rounded-lg hover:bg-red-600 hover:text-white transition-all border border-red-100"
                             title="Excluir motorista"
                           >
                             <Trash2 size={18} />
                           </button>
                           )}
-                        </td>
+                        </div></td>
                       </tr>
                     );
                   })}
@@ -564,10 +547,10 @@ export const Motoristas: React.FC = () => {
           </Campo>
           <Campo id="mot-telefone" rotulo="Celular">
             <input
-              id="mot-telefone" type="text" className={CLASSE_INPUT}
+              id="mot-telefone" type="tel" inputMode="tel" autoComplete="tel" className={CLASSE_INPUT}
               value={newMot.telefone}
               onChange={e => setNewMot({ ...newMot, telefone: maskPhone(e.target.value) })}
-              placeholder="(00) 0 0000-0000"
+              placeholder={PLACEHOLDER_TELEFONE}
             />
           </Campo>
         </div>
@@ -700,7 +683,7 @@ export const Motoristas: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase mb-1.5 ml-1">Telefone (Celular)</label>
-                  <input type="text" className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white" value={editingMot.telefone} onChange={e => setEditingMot({...editingMot, telefone: maskPhone(e.target.value)})} />
+                  <input type="tel" inputMode="tel" autoComplete="tel" placeholder={PLACEHOLDER_TELEFONE} className="w-full border-gray-200 rounded-xl p-2.5 outline-none border focus:border-blue-500 bg-white" value={editingMot.telefone} onChange={e => setEditingMot({...editingMot, telefone: maskPhone(e.target.value)})} />
                 </div>
               </div>
 

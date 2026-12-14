@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const supabase = require('../config/supabase');
 const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { criarEmpresaCompleta } = require('../services/empresaService');
+const { validarAtualizacaoEmpresa } = require('../services/empresaAtualizacaoService');
+const { criarParaEmpresa } = require('../services/notificacaoService');
 const { plano_idValido, normalizarPlanoId } = require('../utils/plano');
 const { conflitoUnico } = require('../utils/pgError');
 const { documentoValido, apenasDigitos } = require('../utils/documento');
@@ -609,42 +611,46 @@ router.post('/empresas', async (req, res) => {
 });
 
 router.put('/empresas/:id', async (req, res) => {
-  const upd = {};
-  if (req.body.nome !== undefined) upd.nome = req.body.nome;
-  if (req.body.cnpj !== undefined) {
-    // Troca de documento também passa pelo dígito verificador (vazio limpa).
-    if (req.body.cnpj && apenasDigitos(req.body.cnpj) && !documentoValido(req.body.cnpj)) {
-      return res.status(400).json({ message: 'Documento (CPF/CNPJ) inválido. Confira os dígitos e tente novamente.' });
-    }
-    upd.cnpj = req.body.cnpj;
-  }
-  if (req.body.email !== undefined) upd.email_contato = req.body.email;
-  if (req.body.telefone !== undefined) upd.telefone_contato = req.body.telefone;
-  if (req.body.plano_id !== undefined) {
-    // Valida antes de gravar: '' → null (sem plano); não-UUID → 400;
-    // UUID inexistente → 400. Nunca deixa 22P02 virar 500.
+  // Validação pura primeiro (nome/e-mail/telefone/status), mensagens pt-BR.
+  const validacao = validarAtualizacaoEmpresa(req.body);
+  if (validacao.erro) return res.status(validacao.erro.status).json({ message: validacao.erro.message });
+  const upd = { ...validacao.patch };
+
+  // Registro atual SEMPRE lido do banco: o tipo que decide a elegibilidade
+  // do plano é o gravado — `tipo` no corpo é ignorado (truque plano×tipo:
+  // o PUT nunca gravou tipo, então confiar no corpo vestia a conta de
+  // autônomo só para passar na trava). Também é o "antes" da auditoria.
+  const { data: atual, error: atualErr } = await supabase
+    .from('empresas')
+    .select('id, nome, tipo, status, plano_id, email_contato, telefone_contato')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (atualErr) return res.status(500).json({ message: 'Erro ao atualizar empresa.' });
+  if (!atual) return res.status(404).json({ message: 'Empresa não encontrada.' });
+
+  if (validacao.plano.informado) {
+    // Valida antes de gravar: não-UUID → 400; UUID inexistente → 400.
+    // Nunca deixa 22P02 virar 500.
     const r = await resolverPlanoId(req.body.plano_id);
     if (r.status) return res.status(r.status).json({ message: r.message });
-    // Trava categoria×tipo. O tipo vem do body (se enviado) ou do registro atual;
-    // só consulta o banco quando há plano com categoria restritiva a checar.
-    if (r.categoria != null) {
-      let tipoEmpresa = req.body.tipo;
-      if (tipoEmpresa === undefined) {
-        const { data: atual, error: tipoErr } = await supabase
-          .from('empresas').select('tipo').eq('id', req.params.id).maybeSingle();
-        if (tipoErr) return res.status(500).json({ message: 'Erro ao validar plano.' });
-        if (!atual) return res.status(404).json({ message: 'Empresa não encontrada.' });
-        tipoEmpresa = atual.tipo;
-      }
-      const incompat = checarCategoriaPlano(tipoEmpresa, r.categoria);
-      if (incompat) return res.status(incompat.status).json({ message: incompat.message });
-    }
+    const incompat = checarCategoriaPlano(atual.tipo, r.categoria);
+    if (incompat) return res.status(incompat.status).json({ message: incompat.message });
     upd.plano_id = r.plano_id;
+  } else if (validacao.plano.remover) {
+    // Limpar o plano só com pedido explícito (remover_plano: true).
+    upd.plano_id = null;
   }
-  if (req.body.status !== undefined) upd.status = req.body.status;
+  // plano_id vazio/ausente sem remover_plano: plano atual preservado —
+  // salvar nome/telefone nunca zera o plano em silêncio.
+
   // Arquivar/desarquivar (autoria vem do token, nunca do body). Ortogonal a
   // status — arquivar NÃO altera suspensão. Mesmo padrão dos planos (frente #6).
   Object.assign(upd, montarPatchArquivamentoEmpresa(req.body, req.user.uid));
+
+  if (Object.keys(upd).length === 0) {
+    return res.json(atual);
+  }
+
   const { data, error } = await supabase.from('empresas').update(upd).eq('id', req.params.id).select().single();
   if (error) {
     // Trocar o documento para um já usado por outra conta → 409 amigável.
@@ -653,6 +659,35 @@ router.put('/empresas/:id', async (req, res) => {
     if (conflito) return res.status(conflito.status).json({ message: conflito.message });
     return res.status(500).json({ message: 'Erro ao atualizar empresa.' });
   }
+
+  // Auditoria global (§12) com antes/depois reais desta conta.
+  req.auditContext = {
+    entityType: 'empresa',
+    entityId: req.params.id,
+    empresaId: req.params.id,
+    action: 'update',
+    before: atual,
+    after: upd,
+  };
+
+  // Quem administra a conta precisa saber de mudança material (status ou
+  // plano), sem notificar o autor (§14). Best-effort: não bloqueia a resposta.
+  const statusMudou = upd.status !== undefined && upd.status !== atual.status;
+  const planoMudou = upd.plano_id !== undefined && upd.plano_id !== atual.plano_id;
+  if (statusMudou || planoMudou) {
+    const partes = [];
+    if (statusMudou) partes.push(`status alterado para ${upd.status}`);
+    if (planoMudou) partes.push(upd.plano_id ? 'plano atualizado' : 'plano removido');
+    criarParaEmpresa(req.params.id, {
+      tipo: 'empresa_atualizada',
+      titulo: 'Conta atualizada',
+      mensagem: `A conta ${atual.nome || ''} teve ${partes.join(' e ')} pela administração da plataforma.`,
+      entidade_tipo: 'empresa',
+      entidade_id: req.params.id,
+      dedupe_key: `empresa_atualizada:${req.params.id}:${Date.now()}`,
+    }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user.uid }).catch(() => {});
+  }
+
   res.json(data);
 });
 

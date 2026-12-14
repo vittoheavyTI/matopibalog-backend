@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, X, Search, Filter, Truck, MapPin, Calendar, DollarSign, Gauge, Trash2, Edit, Check, AlertTriangle, ChevronLeft, ChevronDown, ChevronRight, Fuel, FileText, TrendingUp, Save, Unlock, Lock, Camera, Upload, RefreshCw, Ban, Download, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Plus, X, Filter, Truck, MapPin, Calendar, DollarSign, Gauge, Trash2, Edit, Check, AlertTriangle, ChevronLeft, ChevronDown, ChevronRight, Fuel, FileText, TrendingUp, Save, Unlock, Lock, Camera, Upload, RefreshCw, Ban, Download, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { useLancamentosRealtime } from '../hooks/useLancamentosRealtime';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
@@ -31,6 +31,8 @@ import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 import { FreteLocalizacao } from '../components/FreteLocalizacao';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
 import { ComboboxParametro } from '../components/CardParametros';
+import { CampoBusca } from '../components/CampoBusca';
+import { correspondeBusca } from '../utils/busca';
 
 const gvFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -1390,9 +1392,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   const filtered = fretes.filter(f => {
     if (filterMot !== 'todos') return f.motoristaUid === filterMot || f.motorista_id === filterMot;
-    const matchSearch = f.origem?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      f.destino?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      f.motoristas?.usuarios?.nome?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchSearch = correspondeBusca(searchTerm, [f.origem, f.destino, f.motoristas?.usuarios?.nome]);
     if (filterStatus === 'todos') {
       return matchSearch && (isFreteDoMesAtual(f) || isFreteAtivoOuPendente(f));
     }
@@ -1432,10 +1432,15 @@ export const GerenciamentoViagens: React.FC = () => {
       </div>
 
       <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-4">
-        <div className="flex items-center">
-          <Search className="text-gray-400 mr-2" size={20} />
-          <input type="text" placeholder="Buscar por origem, destino ou motorista..." className="flex-1 outline-none text-gray-700" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-        </div>
+        <CampoBusca
+          id="busca-fretes"
+          valor={searchTerm}
+          aoMudar={setSearchTerm}
+          rotulo="Pesquisar frete"
+          placeholder="Buscar por origem, destino ou motorista..."
+          contagem={filterMot === 'todos' ? filtered.length : undefined}
+          rotuloContagem="frete(s)"
+        />
         <div className="flex flex-wrap gap-3">
           <div className="flex items-center space-x-2 text-xs">
             <Filter size={14} className="text-gray-400" />

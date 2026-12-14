@@ -13,6 +13,7 @@
 // os parâmetros filtrados (período/alvo) logo abaixo — nada de layout de tabela.
 
 import type { jsPDF } from 'jspdf';
+import { exibirTelefone } from './telefone';
 
 const LOGO_MAX_W = 35;
 const LOGO_MAX_H = 20;
@@ -68,7 +69,7 @@ export function resolverEmpresaCabecalho(savedCompanyJson: string | null): Empre
       temEmpresa: true,
       nome: String(c.nome).toUpperCase(),
       linhaEndereco: `${c.endereco || ''}, ${c.cidade || ''}-${c.estado || ''}`,
-      linhaContato: `CNPJ: ${c.cnpj || ''} | Tel: ${c.telefone || ''}`,
+      linhaContato: `CNPJ: ${c.cnpj || ''} | Tel: ${exibirTelefone(c.telefone, '')}`,
     };
   }
   return { temEmpresa: false };

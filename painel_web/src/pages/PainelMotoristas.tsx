@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Search, CheckCircle, XCircle, FileWarning, KeyRound } from 'lucide-react';
+import { Shield, CheckCircle, XCircle, FileWarning, KeyRound } from 'lucide-react';
 import api from '../api';
+import { CampoBusca } from '../components/CampoBusca';
+import { correspondeBusca } from '../utils/busca';
 
 export const PainelMotoristas: React.FC = () => {
   const [motoristas, setMotoristas] = useState<any[]>([]);
@@ -71,8 +73,7 @@ export const PainelMotoristas: React.FC = () => {
 
   const empresas = Array.from(new Set(motoristas.map(m => m.empresaNome).filter(nome => nome && nome !== '-'))).sort();
   const filtered = motoristas.filter(m => {
-    const porBusca = (m.usuarios?.nome || m.nome || '').toLowerCase().includes(searchTerm.toLowerCase())
-      || (m.usuarios?.email || m.email || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const porBusca = correspondeBusca(searchTerm, [m.usuarios?.nome || m.nome, m.usuarios?.email || m.email]);
     const porEmpresa = empresaFiltro === 'todas' || m.empresaNome === empresaFiltro;
     const porVinculo = vinculoFiltro === 'todos'
       || (vinculoFiltro === 'autonomos' ? m.empresaTipo === 'autonomo' : !!m.empresaTipo && m.empresaTipo !== 'autonomo');
@@ -105,10 +106,7 @@ export const PainelMotoristas: React.FC = () => {
       </div>
 
       <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div className="flex items-center border border-gray-200 rounded-lg px-3">
-          <Search size={18} className="text-gray-400 mr-2 flex-shrink-0" />
-          <input type="text" placeholder="Nome ou e-mail" className="w-full py-2 outline-none text-gray-700 text-sm" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-        </div>
+        <CampoBusca id="busca-motoristas-autonomos" valor={searchTerm} aoMudar={setSearchTerm} rotulo="Pesquisar motorista ou autônomo" placeholder="Nome ou e-mail" contagem={filtered.length} rotuloContagem="motorista(s)" />
         <select value={empresaFiltro} onChange={e => setEmpresaFiltro(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700">
           <option value="todas">Todas as empresas</option>
           {empresas.map(nome => <option key={nome} value={nome}>{nome}</option>)}
@@ -138,25 +136,25 @@ export const PainelMotoristas: React.FC = () => {
           <tbody className="divide-y divide-gray-50">
             {filtered.map(m => (
               <tr key={m.id} className="hover:bg-gray-50/50">
-                <td className="px-4 py-2.5"><p className="font-bold text-gray-800">{m.usuarios?.nome || m.nome}</p><p className="text-xs text-gray-400">{m.cpf}</p></td>
-                <td className="px-4 py-2.5 text-sm text-gray-600">{m.usuarios?.email || m.email}</td>
-                <td className="px-4 py-2.5 text-sm text-gray-600">
+                <td className="px-4 py-1.5"><p className="font-bold text-gray-800">{m.usuarios?.nome || m.nome}</p><p className="text-xs text-gray-400">{m.cpf}</p></td>
+                <td className="px-4 py-1.5 text-sm text-gray-600">{m.usuarios?.email || m.email}</td>
+                <td className="px-4 py-1.5 text-sm text-gray-600">
                   <p>{m.empresaNome}</p>
                   <span className="text-[10px] font-bold uppercase text-gray-400">{m.empresaTipo === 'autonomo' ? 'Motorista autônomo' : 'Motorista vinculado'} · {m.temFreteAtivo ? 'Com frete ativo' : 'Sem frete ativo'}</span>
                 </td>
-                <td className="px-4 py-2.5">
+                <td className="px-4 py-1.5">
                   {m.status === 'aprovado' ? <span className="flex items-center text-green-600 text-sm font-bold"><CheckCircle size={14} className="mr-1" />Aprovado</span> :
                    m.status === 'pendente' ? <span className="flex items-center text-amber-600 text-sm font-bold"><FileWarning size={14} className="mr-1" />Pendente</span> :
                    m.status === 'bloqueado' ? <span className="flex items-center text-gray-600 text-sm font-bold"><XCircle size={14} className="mr-1" />Bloqueado</span> :
                    <span className="flex items-center text-red-600 text-sm font-bold"><XCircle size={14} className="mr-1" />Reprovado</span>}
                 </td>
-                <td className="px-4 py-2.5 text-center">
+                <td className="px-4 py-1.5 text-center">
                   <div className="flex items-center justify-center gap-1 flex-wrap">
                     {m.status === 'pendente' && <>
-                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'aprovar')} className="px-3 py-1.5 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50 flex items-center"><CheckCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Aprovar'}</button>
-                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'reprovar')} className="px-3 py-1.5 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 flex items-center"><XCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Reprovar'}</button>
+                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'aprovar')} className="min-h-[44px] px-3 text-xs font-bold bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50 flex items-center"><CheckCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Aprovar'}</button>
+                      <button disabled={processando === m.id} onClick={() => decidir(m.id, m.usuarios?.nome || m.nome || 'motorista', 'reprovar')} className="min-h-[44px] px-3 text-xs font-bold bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 flex items-center"><XCircle size={14} className="mr-1" />{processando === m.id ? 'Processando…' : 'Reprovar'}</button>
                     </>}
-                    <button onClick={() => resetSenha(m.id, m.usuarios?.nome || m.nome)} title="Resetar senha" aria-label="Resetar senha do motorista" className="px-3 py-1.5 text-xs font-bold bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center"><KeyRound size={14} className="mr-1" />Resetar senha</button>
+                    <button onClick={() => resetSenha(m.id, m.usuarios?.nome || m.nome)} title="Resetar senha" aria-label="Resetar senha do motorista" className="min-h-[44px] px-3 text-xs font-bold bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center"><KeyRound size={14} className="mr-1" />Resetar senha</button>
                   </div>
                 </td>
               </tr>

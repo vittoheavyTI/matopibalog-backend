@@ -3,6 +3,7 @@ import { Truck, Eye, EyeOff } from 'lucide-react';
 import { Spinner } from './Spinner';
 import type { TemaInterface } from '../theme/interfaceTheme';
 import { TEMA_PADRAO } from '../theme/interfaceTheme';
+import { exibirTelefone } from '../utils/telefone';
 
 // Fonte ÚNICA do visual da página de login: a tela real (/login) e a
 // pré-visualização em Configurações → Aparência renderizam ESTE componente,
@@ -334,7 +335,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             fontWeight: config.footerBold ? 'bold' : 'normal',
             fontFamily: config.footerFontFamily, color: footerTextColor,
           }}>
-            {config.contactPhone && <span style={{ whiteSpace: 'nowrap' }}>{config.contactPhone}</span>}
+            {config.contactPhone && <span style={{ whiteSpace: 'nowrap' }}>{exibirTelefone(config.contactPhone, config.contactPhone)}</span>}
             {config.contactEmail && <span style={{ whiteSpace: 'nowrap' }}>{config.contactEmail}</span>}
             {config.footerText && <span style={{ whiteSpace: 'nowrap' }}>{config.footerText}</span>}
           </div>
