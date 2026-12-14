@@ -43,8 +43,8 @@ describe('Cards de pendências do Dashboard', () => {
     const cards = screen.getAllByTestId('pendencias-dashboard-card');
     expect(cards).toHaveLength(4);
     for (const card of cards) {
-      // Padrão único de métrica (design do Financeiro): âncora escura + cards brancos
-      expect(card.className).toContain('rounded-3xl');
+      // Padrão único de métrica na direção B: cartão com relevo (vidro-*)
+      expect(card.className).toMatch(/vidro(-forte)?-matopiba/);
     }
     expect(cards[0].className).toContain('vidro-forte-matopiba');
 
