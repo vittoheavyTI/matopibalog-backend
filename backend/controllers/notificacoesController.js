@@ -1,5 +1,8 @@
 const supabase = require('../config/supabase');
 const { filtrarNotificacoesVisiveis } = require('../services/observabilidadeService');
+const {
+  resolverEscopoFiltro, filtrarNotificacoes, agruparNotificacoes, contarGruposNaoLidos,
+} = require('../services/notificacaoEscopo');
 
 const COLUNAS = 'id, usuario_id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at, read_at';
 
@@ -61,21 +64,39 @@ exports.getAll = async (req, res) => {
       return res.status(200).json([]);
     }
 
-    // Super-admin na própria conta vê tudo; cliente/gestor (e a visão
-    // impersonada dos admins da empresa) nunca vê notificação de incidente.
-    const veTudo = req.user?.is_super_admin === true && escopo.tipo === 'usuario';
+    // Escopo da caixa (2026-12-14): super-admin na própria conta vê só
+    // plataforma/escalonado/SLA por padrão (?escopo=operacional|todos
+    // resgata o resto, nada é apagado); impersonando, vê o feed agrupado da
+    // empresa; cliente/motorista vê só o dele. Incidente de Saúde nunca
+    // aparece para cliente/gestor nem no feed impersonado.
+    const impersonando = escopo.tipo === 'empresa_admins';
+    const escopoFiltro = resolverEscopoFiltro({
+      isSuperAdmin: req.user?.is_super_admin === true,
+      impersonando,
+      escopoInformado: req.query.escopo,
+    });
+    if (escopoFiltro === null) {
+      return res.status(400).json({ message: 'Filtro escopo deve ser plataforma, operacional, empresa ou todos.' });
+    }
+    const veIncidente = req.user?.is_super_admin === true && !impersonando;
+    // Janela maior que o limite: filtro/agrupamento acontecem antes do corte,
+    // senão operacional legado ocuparia a página e esconderia a plataforma.
+    const janela = Math.min(500, Math.max(limite * 5, 100));
     let query = aplicarEscopoNotificacoes(supabase
       .from('notificacoes')
       .select(COLUNAS), escopo)
       .order('created_at', { ascending: false })
-      .limit(veTudo ? limite : 100);
+      .limit(janela);
 
     if (filtroLida !== null) query = query.eq('lida', filtroLida);
 
     const { data, error } = await query;
     if (error) throw error;
-    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: veTudo });
-    return res.status(200).json(visiveis.slice(0, limite));
+    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: veIncidente });
+    const filtradas = filtrarNotificacoes(visiveis, {
+      escopo: escopoFiltro, tipo: req.query.tipo || null, q: req.query.q || null,
+    });
+    return res.status(200).json(agruparNotificacoes(filtradas).slice(0, limite));
   } catch (error) {
     console.error('[notificacoesController.getAll] Falha', { erro: error?.message || String(error) });
     return res.status(500).json({ message: 'Erro ao buscar notificacoes.' });
@@ -89,24 +110,29 @@ exports.contarNaoLidas = async (req, res) => {
       return res.status(200).json({ count: 0 });
     }
 
-    const veTudo = req.user?.is_super_admin === true && escopo.tipo === 'usuario';
-    if (veTudo) {
-      const { count, error } = await aplicarEscopoNotificacoes(supabase
-        .from('notificacoes')
-        .select('id', { count: 'exact', head: true }), escopo)
-        .eq('lida', false);
-      if (error) throw error;
-      return res.status(200).json({ count: count || 0 });
+    // Mesmo escopo da listagem: o sino do super-admin não infla com
+    // operacional de cliente nem com o mesmo evento repetido por admin.
+    const impersonando = escopo.tipo === 'empresa_admins';
+    const escopoFiltro = resolverEscopoFiltro({
+      isSuperAdmin: req.user?.is_super_admin === true,
+      impersonando,
+      escopoInformado: req.query.escopo,
+    });
+    if (escopoFiltro === null) {
+      return res.status(400).json({ message: 'Filtro escopo deve ser plataforma, operacional, empresa ou todos.' });
     }
-    // Cliente/gestor: conta só as visíveis (incidente oculto não infla o sino).
+    const veIncidente = req.user?.is_super_admin === true && !impersonando;
     const { data, error } = await aplicarEscopoNotificacoes(supabase
       .from('notificacoes')
-      .select('id, metadata'), escopo)
+      .select('id, empresa_id, tipo, titulo, mensagem, referencia_tipo, referencia_id, lida, metadata, created_at'), escopo)
       .eq('lida', false)
       .limit(1000);
     if (error) throw error;
-    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: false });
-    return res.status(200).json({ count: visiveis.length });
+    const visiveis = filtrarNotificacoesVisiveis(data || [], { isSuperAdmin: veIncidente });
+    const filtradas = filtrarNotificacoes(visiveis, {
+      escopo: escopoFiltro, tipo: req.query.tipo || null, q: req.query.q || null,
+    });
+    return res.status(200).json({ count: contarGruposNaoLidos(filtradas) });
   } catch (error) {
     console.error('[notificacoesController.contarNaoLidas] Falha', { erro: error?.message || String(error) });
     return res.status(500).json({ message: 'Erro ao contar notificacoes.' });

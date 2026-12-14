@@ -85,13 +85,14 @@ test('getAll: admin comum continua filtrando por usuario_id', async () => {
   }, res);
 
   assert.equal(resposta.status, 200);
-  assert.deepEqual(resposta.body, [{ id: 'n-admin' }]);
+  assert.deepEqual(resposta.body.map((n) => n.id), ['n-admin']);
+  assert.equal(resposta.body[0].categoria, 'operacional');
   assert.ok(temChamada(chamadas, 'notificacoes', 'eq', 'usuario_id', 'admin-1'));
   assert.equal(chamadas.some(([t]) => t === 'usuarios'), false);
 });
 
 test('contarNaoLidas: motorista continua filtrando por usuario_id', async () => {
-  const { controller, chamadas } = criarController({ notificacoes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+  const { controller, chamadas } = criarController({ notificacoes: [{ id: 'a', referencia_id: 'f-a' }, { id: 'b', referencia_id: 'f-b' }, { id: 'c', referencia_id: 'f-c' }] });
   const { res, resposta } = criarRes();
 
   await controller.contarNaoLidas({
@@ -137,7 +138,7 @@ test('getAll: super-admin impersonado ve apenas notificacoes dos admins ativos d
   }, res);
 
   assert.equal(resposta.status, 200);
-  assert.deepEqual(resposta.body, [{ id: 'n-empresa' }]);
+  assert.deepEqual(resposta.body.map((n) => n.id), ['n-empresa']);
   assert.ok(temChamada(chamadas, 'usuarios', 'eq', 'empresa_id', 'empresa-1'));
   assert.ok(temChamada(chamadas, 'usuarios', 'eq', 'tipo', 'admin'));
   assert.ok(temChamada(chamadas, 'usuarios', 'eq', 'status', 'ativo'));
@@ -149,7 +150,7 @@ test('getAll: super-admin impersonado ve apenas notificacoes dos admins ativos d
 test('contarNaoLidas: super-admin impersonado conta apenas admins ativos da empresa', async () => {
   const { controller, chamadas } = criarController({
     admins: [{ id: 'admin-1' }],
-    notificacoes: Array.from({ length: 7 }, (_, i) => ({ id: `n-${i}` })),
+    notificacoes: Array.from({ length: 7 }, (_, i) => ({ id: `n-${i}`, tipo: 'frete_criado', referencia_id: `f-${i}`, lida: false })),
   });
   const { res, resposta } = criarRes();
 
@@ -227,5 +228,45 @@ test('incidente existente fica oculto na lista e na contagem do cliente/gestor',
   await controller.getAll(req, lista.res);
   await controller.contarNaoLidas(req, contagem.res);
   assert.deepEqual(lista.resposta.body.map((n) => n.id), ['ok']);
+  assert.deepEqual(contagem.resposta.body, { count: 1 });
+});
+
+test('super-admin na própria conta: operacional de cliente fora do padrão, resgatável por escopo', async () => {
+  const notificacoes = [
+    { id: 'op', tipo: 'frete_criado', titulo: 'Novo frete', mensagem: 'x', empresa_id: 'e1', referencia_id: 'f1', lida: false, created_at: '2026-12-14T11:00:00Z' },
+    { id: 'plat', tipo: 'sistema', titulo: 'Incidente', mensagem: 'y', metadata: { modulo: 'observabilidade' }, lida: false, created_at: '2026-12-14T10:00:00Z' },
+  ];
+  const req = { query: {}, user: { uid: 'super-1', is_super_admin: true }, empresa_id: null, impersonating: false };
+  const a = criarController({ notificacoes }); const ra = criarRes(); const ca = criarRes();
+  await a.controller.getAll(req, ra.res);
+  await a.controller.contarNaoLidas(req, ca.res);
+  assert.deepEqual(ra.resposta.body.map((n) => n.id), ['plat']);
+  assert.deepEqual(ca.resposta.body, { count: 1 });
+
+  const b = criarController({ notificacoes }); const rb = criarRes();
+  await b.controller.getAll({ ...req, query: { escopo: 'operacional' } }, rb.res);
+  assert.deepEqual(rb.resposta.body.map((n) => n.id), ['op']);
+
+  const c = criarController({ notificacoes }); const rc = criarRes();
+  await c.controller.getAll({ ...req, query: { escopo: 'global' } }, rc.res);
+  assert.equal(rc.resposta.status, 400);
+});
+
+test('feed impersonado agrupa o mesmo evento dos admins e não vaza incidente', async () => {
+  const base = { tipo: 'frete_criado', titulo: 'Novo frete', mensagem: 'x', empresa_id: 'empresa-1', referencia_tipo: 'frete', referencia_id: 'f1', lida: false };
+  const { controller } = criarController({
+    admins: [{ id: 'admin-1' }, { id: 'admin-2' }],
+    notificacoes: [
+      { ...base, id: 'n1', usuario_id: 'admin-1', created_at: '2026-12-14T10:00:00Z' },
+      { ...base, id: 'n2', usuario_id: 'admin-2', created_at: '2026-12-14T10:00:01Z' },
+      { id: 'obs', tipo: 'sistema', titulo: 'Incidente', mensagem: 'y', empresa_id: 'empresa-1', metadata: { modulo: 'observabilidade' }, lida: false, created_at: '2026-12-14T11:00:00Z' },
+    ],
+  });
+  const req = { query: { empresa_id: 'empresa-1' }, user: { uid: 'super-1', is_super_admin: true }, empresa_id: 'empresa-1', impersonating: true };
+  const lista = criarRes(); const contagem = criarRes();
+  await controller.getAll(req, lista.res);
+  await controller.contarNaoLidas(req, contagem.res);
+  assert.equal(lista.resposta.body.length, 1);
+  assert.equal(lista.resposta.body[0].agrupadas, 2);
   assert.deepEqual(contagem.resposta.body, { count: 1 });
 });
