@@ -91,3 +91,13 @@ só quando ele gera; todo PDF registra gerador, data/hora e filtros/período.
 Correção entregue no lote 2 (branding na fonte única, tela Auditoria de
 Operadores, `audit.view`, migration 106 após a 105). Estado detalhado em
 `docs/agents/AGENTS.md` §29.
+
+## Atualização 2026-12-14 — modo de trabalho registrado (lotes 3+4)
+
+Assumir o trabalho de uma empresa pela subpágina
+(`POST /painel-admin/empresas/:id/modo-trabalho`, só super-admin) grava
+`modo_trabalho_assumido` na auditoria global (empresa, autor, quando) e
+notifica quem tem `company.settings.manage` na conta, excluindo o autor,
+com dedupe de 1 minuto contra duplo clique. Não concede permissão nem
+troca identidade: a aba nova usa a mesma sessão do super-admin. Estado
+detalhado em `docs/agents/AGENTS.md` §30.

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { empresaDoDeepLink, modoTrabalhoAtivo } from '../utils/empresaDeepLink';
 import { Sidebar } from './Sidebar';
 import { CarregandoRota } from './CarregandoRota';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -49,6 +50,21 @@ export const Layout: React.FC = () => {
   const dataTrial = formatarDataTrial(trialEndsAt);
   const [acaoContratacao, setAcaoContratacao] = useState(false);
 
+  // Modo de trabalho (Lote 4): super-admin assumiu o trabalho de uma
+  // empresa em outra aba (?modo=trabalho&empresa=). Some só a sidebar; a
+  // sessão, as permissões e as guardas de rota são as mesmas. Para o
+  // cliente o parâmetro é ignorado por completo.
+  const modoTrabalho = modoTrabalhoAtivo(location.search, user?.is_super_admin === true);
+  const empresaTrabalhoId = modoTrabalho ? empresaDoDeepLink(location.search, true) : null;
+  const [empresaTrabalhoNome, setEmpresaTrabalhoNome] = useState<string | null>(null);
+  useEffect(() => {
+    if (!empresaTrabalhoId) { setEmpresaTrabalhoNome(null); return; }
+    let vivo = true;
+    api.get(`/painel-admin/empresas/${empresaTrabalhoId}`)
+      .then(({ data }) => { if (vivo) setEmpresaTrabalhoNome(data?.nome || null); })
+      .catch(() => { if (vivo) setEmpresaTrabalhoNome(null); });
+    return () => { vivo = false; };
+  }, [empresaTrabalhoId]);
   const [aviso429, setAviso429] = useState<string | null>(null);
   const [avisoContratacao, setAvisoContratacao] = useState<string | null>(null);
 
@@ -136,9 +152,21 @@ export const Layout: React.FC = () => {
       )}
       {/* Logout automático por inatividade — ativo apenas no painel autenticado. */}
       <SessionTimeoutWatcher />
-      <Sidebar />
+      {!modoTrabalho && <Sidebar />}
       
       <div className="flex-1 flex flex-col h-full overflow-hidden">
+        {modoTrabalho && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-green-900 px-3 py-2 text-sm text-green-50 md:px-6" role="status">
+            <strong>Modo de trabalho</strong>
+            <span>{empresaTrabalhoNome ? `Trabalhando na conta ${empresaTrabalhoNome}` : 'Trabalhando em uma conta da plataforma'} — mesma sessão e permissões do super-admin; assumir pela subpágina registra e notifica a conta.</span>
+            <span className="ml-auto flex items-center gap-3">
+              {empresaTrabalhoId && (
+                <Link to={`/painel-administrativo/empresas/${empresaTrabalhoId}`} className="font-semibold underline underline-offset-2">Voltar à subpágina da empresa</Link>
+              )}
+              <Link to={location.pathname} className="font-semibold underline underline-offset-2">Sair do modo de trabalho</Link>
+            </span>
+          </div>
+        )}
         {/* Cabeçalho Superior */}
         <header className="cabecalho-superior-matopiba h-16 flex items-center justify-between px-3 md:px-6 z-10" style={{ background: 'var(--tema-menu, #ffffff)' }}>
           <CabecalhoSaudacao />

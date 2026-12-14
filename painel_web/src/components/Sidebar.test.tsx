@@ -239,3 +239,23 @@ describe('Sidebar submenus expansíveis', () => {
     expect(screen.queryByRole('button', { name: /submenu Cadastros/ })).not.toBeInTheDocument();
   });
 });
+
+describe('Lote 3 — Histórico/Acerto fora do menu do super-admin, cliente intacto', () => {
+  test('super-admin não vê Histórico de Fretes nem Acerto de Motoristas', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/');
+    expect(screen.queryByRole('link', { name: /histórico de fretes/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /acerto de motoristas/i })).toBeNull();
+    // Relatórios e Auditoria seguem no menu do super-admin
+    expect(screen.getByRole('link', { name: /^relatórios$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /auditoria de operadores/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /empresas e autônomos/i })).toBeInTheDocument();
+  });
+
+  test('cliente com reports.financial.view continua vendo os dois', () => {
+    authState.user = adminComFinanceiro({ effective_permissions: { 'reports.financial.view': true } });
+    renderSidebar('/');
+    expect(screen.getByRole('link', { name: /histórico de fretes/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /acerto de motoristas/i })).toBeInTheDocument();
+  });
+});

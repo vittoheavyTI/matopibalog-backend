@@ -9,6 +9,8 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
 import { ComboboxParametro } from '../components/CardParametros';
+import { Link, useLocation } from 'react-router-dom';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 const safeFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -39,9 +41,13 @@ class CatchError extends React.Component<{ children: React.ReactNode }, { error:
 export const ResumoMotorista: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
+  const location = useLocation();
+  // Lote 3: vindo da subpágina da empresa (?empresa=), o filtro nasce
+  // travado naquela conta. Cliente ignora o parâmetro (empresa do token).
+  const empresaTravadaId = empresaDoDeepLink(location.search, isSuperAdmin);
   const [motoristas, setMotoristas] = useState<any[]>([]);
   const [empresas, setEmpresas] = useState<any[]>([]);
-  const [selectedEmpresaId, setSelectedEmpresaId] = useState<string>('todas');
+  const [selectedEmpresaId, setSelectedEmpresaId] = useState<string>(() => empresaTravadaId || 'todas');
   const [empresaBusca, setEmpresaBusca] = useState<string>('');
   const [empresaAberta, setEmpresaAberta] = useState<boolean>(false);
   const [tipoConta, setTipoConta] = useState<string>('todos');
@@ -93,7 +99,7 @@ export const ResumoMotorista: React.FC = () => {
       return;
     }
 
-    api.get('/painel-admin/empresas')
+    api.get('/painel-admin/empresas' + (empresaTravadaId ? '?includeArchived=true' : ''))
       .then(response => {
         setEmpresas((response.data || []).map((empresa: any) => ({
           id: empresa.id,
@@ -102,7 +108,7 @@ export const ResumoMotorista: React.FC = () => {
         })).sort((a: any, b: any) => (a.nome || '').localeCompare(b.nome || '')));
       })
       .catch(err => console.error('Erro ao buscar contas:', err));
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, empresaTravadaId]);
 
   useEffect(() => {
     const carregarMotoristas = async () => {
@@ -1702,13 +1708,15 @@ export const ResumoMotorista: React.FC = () => {
               <div className="relative w-64">
                 <input
                   type="text"
-                  value={empresaAberta ? empresaBusca : nomeEmpresaSelecionada}
+                  value={empresaTravadaId ? nomeEmpresaSelecionada : (empresaAberta ? empresaBusca : nomeEmpresaSelecionada)}
                   onChange={e => setEmpresaBusca(e.target.value)}
-                  onFocus={() => { setEmpresaAberta(true); setEmpresaBusca(''); }}
+                  onFocus={() => { if (!empresaTravadaId) { setEmpresaAberta(true); setEmpresaBusca(''); } }}
                   onBlur={() => setEmpresaAberta(false)}
                   placeholder="Todas as contas"
-                  aria-label="Filtrar por conta"
-                  className="border rounded-lg p-2 outline-none focus:border-blue-500 w-full bg-white"
+                  aria-label={empresaTravadaId ? 'Conta fixada pela subpágina da empresa' : 'Filtrar por conta'}
+                  readOnly={!!empresaTravadaId}
+                  disabled={!!empresaTravadaId}
+                  className="border rounded-lg p-2 outline-none focus:border-blue-500 w-full bg-white disabled:bg-gray-50 disabled:text-gray-700"
                 />
                 {empresaAberta && (
                   <ul className="absolute z-30 mt-1 w-full max-h-60 overflow-auto bg-white border border-gray-200 rounded-lg shadow-lg">
@@ -1745,6 +1753,7 @@ export const ResumoMotorista: React.FC = () => {
               </div>
             </div>
             <select
+              disabled={!!empresaTravadaId}
               value={tipoConta}
               onChange={e => {
                 const novoTipo = e.target.value;
@@ -1762,6 +1771,12 @@ export const ResumoMotorista: React.FC = () => {
               <option value="autonomo">Autônomos</option>
             </select>
           </>
+        )}
+        {empresaTravadaId && (
+          <span className="inline-flex items-center gap-2 rounded-full bg-green-50 border border-green-200 px-3 py-1.5 text-xs font-semibold text-green-800">
+            Conta fixada pela subpágina
+            <Link to={`/painel-administrativo/empresas/${empresaTravadaId}`} className="underline underline-offset-2">Voltar à empresa</Link>
+          </span>
         )}
         <div className="flex items-center space-x-2">
           <Users size={18} className="text-gray-400" />

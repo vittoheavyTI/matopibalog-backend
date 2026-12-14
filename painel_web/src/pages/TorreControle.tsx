@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, Info, RotateCcw, Search, ShieldAlert, TowerControl } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatCurrency } from '../utils';
@@ -371,16 +372,20 @@ const LinhaItem: React.FC<{ item: Item }> = ({ item }) => {
   );
 };
 
-export const TorreControle: React.FC = () => {
+// empresaIdFixa: Torre embutida na subpágina da empresa (Lote 4), já
+// filtrada e sem seletor. Sem a prop, ?empresa= da subpágina trava igual.
+export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolean }> = ({ empresaIdFixa, embutida = false }) => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
+  const location = useLocation();
+  const empresaTravadaId = empresaIdFixa || empresaDoDeepLink(location.search, isSuperAdmin);
   const hoje = new Date();
   const [inicio, setInicio] = useState(format(startOfMonth(hoje), 'yyyy-MM-dd'));
   const [fim, setFim] = useState(format(endOfMonth(hoje), 'yyyy-MM-dd'));
-  const [empresaId, setEmpresaId] = useState('');
+  const [empresaId, setEmpresaId] = useState(() => empresaTravadaId || '');
   const [motoristaId, setMotoristaId] = useState('');
   const [status, setStatus] = useState('');
-  const [nivel, setNivel] = useState('');
+  const [nivel, setNivel] = useState(() => { const n = new URLSearchParams(location.search).get('nivel'); return n && ['critico','atencao','ok','informativo'].includes(n) ? n : ''; });
   // Foco dos cards sem filtro no servidor: recorta a lista já carregada.
   const [foco, setFoco] = useState<'' | 'ocorrencias' | 'comprovacoes' | 'sem_comprovante'>('');
   const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
@@ -394,14 +399,14 @@ export const TorreControle: React.FC = () => {
   useEffect(() => {
     if (!isSuperAdmin) return;
     let vivo = true;
-    api.get('/painel-admin/empresas')
+    api.get('/painel-admin/empresas' + (empresaTravadaId ? '?includeArchived=true' : ''))
       .then((res) => {
         if (!vivo) return;
         const lista = ((res.data || []) as EmpresaApi[])
           .map((e) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
           .sort((a, b) => a.nome.localeCompare(b.nome));
         setEmpresas(lista);
-        setEmpresaId((atual) => (atual && lista.some((empresa) => empresa.id === atual) ? atual : (lista[0]?.id || '')));
+        if (!empresaTravadaId) setEmpresaId((atual) => (atual && lista.some((empresa) => empresa.id === atual) ? atual : (lista[0]?.id || '')));
       })
       .catch(() => setEmpresas([]));
     return () => { vivo = false; };
@@ -426,6 +431,7 @@ export const TorreControle: React.FC = () => {
   }, [empresaId, isSuperAdmin]);
 
   const trocarEmpresa = (id: string) => {
+    if (empresaTravadaId) return;
     if (!empresas.some((empresa) => empresa.id === id)) return;
     setEmpresaId(id);
     setMotoristaId('');
@@ -509,7 +515,7 @@ export const TorreControle: React.FC = () => {
   }, [resumo, nivel, foco]);
 
   return (
-    <div className="mx-auto max-w-6xl p-4">
+    <div className={embutida ? "" : "mx-auto max-w-6xl p-4"}>
       <div className="mb-1 flex items-center gap-2">
         <TowerControl className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">Torre de Controle</h1>
@@ -521,6 +527,12 @@ export const TorreControle: React.FC = () => {
           Perguntar ao assistente
         </button>
       </div>
+      {empresaTravadaId && !embutida && (
+        <p className="mb-2 text-xs font-semibold text-green-800">
+          Empresa fixada pela subpágina.{' '}
+          <Link to={`/painel-administrativo/empresas/${empresaTravadaId}`} className="underline underline-offset-2">Voltar à empresa</Link>
+        </p>
+      )}
       <p className="mb-3 inline-flex items-start gap-1 text-xs text-gray-500">
         <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
         <span>Acompanhe suas viagens e veja rapidamente quais precisam de atenção.</span>
@@ -528,7 +540,7 @@ export const TorreControle: React.FC = () => {
 
       <CardParametros titulo="Filtros" className="mb-3">
         <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6">
-          {isSuperAdmin && (
+          {isSuperAdmin && !empresaTravadaId && (
             <div className="col-span-2 md:col-span-2">
               <EmpresaCombobox empresas={empresas} value={empresaId} onChange={trocarEmpresa} />
             </div>

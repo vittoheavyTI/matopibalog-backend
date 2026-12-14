@@ -603,3 +603,34 @@ motoristas em viagem/empresas em frete) continuam alimentadas.
   `drivers.view` do Financeiro); ambas aditivas/idempotentes com
   backfill preservando edição da empresa. Aplicar 105 depois da 106
   exige reaplicar a 106.
+
+## 30. Lotes 3+4 — sidebar do super-admin e subpágina da empresa (2026-12-14)
+
+- **Lote 3**: Histórico de Fretes e Acerto de Motoristas saíram do menu
+  do super-admin (são conferência por empresa); menu do cliente intacto
+  e rotas vivas. Da subpágina, as duas telas — e Torre/Auditoria — abrem
+  com `?empresa=<id>` e o seletor de conta TRAVADO, com voltar à
+  subpágina. `?empresa=` só vale para super-admin: para o cliente a
+  empresa é a do token e o parâmetro é ignorado (`utils/empresaDeepLink.ts`).
+- **Lote 4 — lista**: Empresas e Autônomos virou lista compacta clicável,
+  sem botões-ícone; clicar abre `/painel-administrativo/empresas/:id`.
+  Nova Conta e o sucesso de criação seguem na lista.
+- **Subpágina**: métricas clicáveis (viagens/críticos/motoristas/
+  pendências), gráfico de prioridades da Torre clicável (abre a Torre
+  filtrada por nível), pendências derivadas clicáveis e abas
+  Operação/Pessoas/Financeiro/Relatórios/Auditoria/Conta por deep-link
+  `?aba=`. Torre embutida já filtrada pela empresa, sem seletor.
+  Todas as ações da antiga lista vivem aqui, agrupadas por risco com
+  rótulo de texto (rotina/sensíveis/zona de risco), formulários no
+  padrão direção B; reset de senha virou formulário (antes `prompt`).
+- **Modo de trabalho**: "Assumir trabalho em outra aba" é link real
+  (`?modo=trabalho&empresa=`, `target=_blank`); o clique registra na
+  auditoria global e notifica quem tem `company.settings.manage` na
+  conta, excluindo o autor, com dedupe de 1 minuto contra duplo clique
+  (`POST /painel-admin/empresas/:id/modo-trabalho`, só super-admin).
+  Na aba nova some só a sidebar (faixa com empresa, voltar e sair);
+  sessão, permissões e guardas de rota são as mesmas — nada é concedido.
+  Para o cliente, `?modo=trabalho` é ignorado.
+- **Backend**: `GET /painel-admin/empresas/:id` (inclui arquivada, para
+  a subpágina restaurar) e o POST de modo de trabalho acima; UUID
+  malformado = 400 pt-BR nos dois. Sem migration nova.

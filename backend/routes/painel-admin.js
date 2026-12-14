@@ -7,6 +7,7 @@ const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { criarEmpresaCompleta } = require('../services/empresaService');
 const { validarAtualizacaoEmpresa } = require('../services/empresaAtualizacaoService');
 const { criarParaEmpresa } = require('../services/notificacaoService');
+const { empresaIdValido, chaveDedupeModoTrabalho, montarNotificacaoModoTrabalho } = require('../services/modoTrabalhoService');
 const { plano_idValido, normalizarPlanoId } = require('../utils/plano');
 const { conflitoUnico } = require('../utils/pgError');
 const { documentoValido, apenasDigitos } = require('../utils/documento');
@@ -198,6 +199,53 @@ router.get('/empresas', async (req, res) => {
 router.get('/empresas/buscar', async (req, res) => {
   const r = await funcAdmin.buscarClientes(supabase, { termo: req.query.q, page: req.query.page, limite: req.query.limite });
   res.status(r.status).json(r.body);
+});
+
+// Detalhe de UMA conta para a subpágina da empresa (Lote 4). Inclui
+// arquivada: a subpágina precisa abrir também conta arquivada (restaurar
+// vive lá). Super-admin herdado do router.use.
+router.get('/empresas/:id', async (req, res) => {
+  if (!empresaIdValido(req.params.id)) return res.status(400).json({ message: 'Empresa informada é inválida.' });
+  const { data, error } = await supabase
+    .from('empresas')
+    .select('*, planos(id, nome, preco_mensal)')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (error) return res.status(500).json({ message: 'Erro ao carregar a empresa.' });
+  if (!data) return res.status(404).json({ message: 'Empresa não encontrada.' });
+  return res.json(data);
+});
+
+// Assumir o trabalho da empresa (modo de trabalho em outra aba, Lote 4):
+// registro na auditoria global + notificação a quem administra a conta
+// (company.settings.manage, excluindo o autor). NÃO concede permissão
+// nova nem troca a identidade: a aba nova usa a mesma sessão/permissões
+// do super-admin, só sem sidebar e com a empresa travada no deep-link.
+router.post('/empresas/:id/modo-trabalho', async (req, res) => {
+  if (!empresaIdValido(req.params.id)) return res.status(400).json({ message: 'Empresa informada é inválida.' });
+  const { data: empresa, error } = await supabase
+    .from('empresas')
+    .select('id, nome, status, arquivada_em')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (error) return res.status(500).json({ message: 'Erro ao assumir o trabalho da empresa.' });
+  if (!empresa) return res.status(404).json({ message: 'Empresa não encontrada.' });
+
+  req.auditContext = {
+    entityType: 'empresa',
+    entityId: empresa.id,
+    empresaId: empresa.id,
+    action: 'modo_trabalho_assumido',
+    module: 'painel-admin',
+    after: { empresa_nome: empresa.nome, status: empresa.status },
+  };
+
+  criarParaEmpresa(empresa.id, {
+    ...montarNotificacaoModoTrabalho({ empresa, atorNome: req.user.nome || null }),
+    dedupe_key: chaveDedupeModoTrabalho({ empresaId: empresa.id, atorId: req.user.uid }),
+  }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user.uid }).catch(() => {});
+
+  return res.json({ ok: true, empresa_id: empresa.id, empresa_nome: empresa.nome });
 });
 
 router.get('/empresas/:id/contratacao', async (req, res) => {
