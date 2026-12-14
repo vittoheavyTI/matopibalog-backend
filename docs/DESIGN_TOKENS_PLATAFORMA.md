@@ -305,7 +305,7 @@ sobrescrito — quem personalizou mantém, e "restaurar padrão" volta à B.
 | Linha / linha forte / base do relevo | `#d0c2a2` / `#ac9a72` / `#a8946d` |
 | Sidebar sálvia / hover / ativa | `#4e6253` / `#435647` / `#17453a` (texto branco) |
 | Texto sidebar / rótulo | `#eef3ec` / `#e2ecdf` / `#d8e6d5` |
-| Ação primária / acento / verde-vivo | `#175c3a` (hover `#124a2f`) / `#17663a` / `#35b558` |
+| Ação primária / acento / verde-vivo | `#17453a` — mesmo verde da seleção da sidebar (hover `#435647`) / `#17663a` / `#35b558` |
 | Filete mostarda (só item ativo e card âncora) | `#e0a92e` |
 | Âmbar / vermelho / azul de estado | `#8a5705` sobre `#f7ecd2` · `#b3261e` sobre `#f9e3e0` · `#1d5f8a` sobre `#e0ecf3` |
 | Foco | `#9a6206` (3px, offset 2px); na sidebar `#ffd97a` |

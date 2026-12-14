@@ -186,7 +186,9 @@ export const TEMA_PADRAO: TemaInterface = {
     texto: '#232a24',
     textoSuave: '#47524a',
     acento: '#17663a',
-    botao: '#175c3a',
+    // Botão de função = verde da seleção da sidebar (pedido de Jordão
+    // 2026-12-14): mesmo valor de sidebarAtivo, sem dois verdes padrão.
+    botao: '#17453a',
     borda: '#d0c2a2',
   }),
   sidebarFundo: '#4e6253',

@@ -778,3 +778,26 @@ Decisão de Jordão em 2026-12-14 18:17–18:23, que **revoga em parte o
   cliente. Mês/ano continuam como atalho que preenche o intervalo do
   mês inteiro — o comportamento validado não muda; o rótulo do período
   na tela e nos PDFs é o intervalo real quando não é o mês inteiro.
+
+## 35. Títulos da sidebar em negrito e botões no verde da seleção (2026-12-14)
+
+Pedidos de Jordão em 2026-12-14 18:13 e 18:27 (PR #642 + complemento):
+
+- **Títulos de seção da sidebar** (VISÃO, EMPRESAS & OPERAÇÃO…) não se
+  confundem mais com itens: seletor **"Títulos de seção em negrito"** na
+  Edição da Interface, no mesmo bloco dos demais ajustes da sidebar
+  ("Submenus, fonte e efeitos da sidebar"), **padrão ligado** (título
+  800 × item `font-medium`), persistido **por dispositivo** como os
+  demais interruptores (`sidebarTituloNegrito` no tema; tema salvo
+  antigo sem o campo nasce ligado).
+- **Botões de função padronizados no verde da seleção da sidebar**
+  (`#17453a`, hover `#435647`, texto branco — contraste 10,8:1 e
+  7,9:1) por **regra única** em `painel_web/src/index.css` sobre
+  `var(--tema-sidebar-ativo)`, cobrindo verde/emerald/azul e o
+  cinza-escuro 800/900 de função (abas, fechar, validar, pendências)
+  auditado na plataforma. O token `botao` do tema padrão é o **mesmo**
+  `#17453a` (sem dois verdes padrão). **Preservados** os estados
+  semânticos: vermelho (perigo), âmbar/laranja (aviso) e selos claros
+  não são recoloridos.
+- Validação visual logada de Jordão continua pendente; bundle de
+  produção conferido por `version.json` + CSS/JS publicados.
