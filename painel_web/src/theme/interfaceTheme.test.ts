@@ -42,7 +42,7 @@ describe('tema personalizável da interface', () => {
     const migrado = normalizarTema(v1);
     expect(migrado?.sidebarFundo).toBe('#222222');
     expect(migrado?.sidebarTexto).toBe('#eeeeee');
-    expect(migrado?.sidebarTransparencia).toBe(TEMA_PADRAO.sidebarTransparencia);
+    expect(migrado?.sidebarTransparencia).toBe(22); // derivado na migração v1, não o padrão B (0)
     expect(migrado?.botaoTexto).toBe('#ffffff');
   });
 
@@ -147,6 +147,39 @@ describe('tema personalizável da interface', () => {
     const antigo = normalizarTema({ ...TEMA_PADRAO, sidebarSubmenus: 'x', sidebarFonte: 'y' })!;
     expect(antigo.sidebarSubmenus).toBe('sempre');
     expect(antigo.sidebarFonte).toBe('sistema');
+  });
+
+  it('padrão é a direção B: sálvia/areia, relevo ligado, Glass desligado, AA', () => {
+    expect(TEMA_PADRAO.fundo).toBe('#e9e1cf');
+    expect(TEMA_PADRAO.card).toBe('#fffcf4');
+    expect(TEMA_PADRAO.sidebarFundo).toBe('#4e6253');
+    expect(TEMA_PADRAO.sidebarAtivo).toBe('#17453a');
+    expect(TEMA_PADRAO.sidebarHover).toBe('#435647');
+    expect(TEMA_PADRAO.campoFundo).toBe('#f2ead8');
+    expect(TEMA_PADRAO.sidebarAltoRelevo).toBe(true);
+    expect(TEMA_PADRAO.sidebarVidro).toBe(false);
+    expect(TEMA_PADRAO.cardRaio).toBe(8);
+    expect(TEMA_PADRAO.campoRaio).toBe(6);
+    expect(avisosContraste(TEMA_PADRAO).every((a) => a.ok)).toBe(true);
+    aplicarTema(TEMA_PADRAO);
+    const st = document.documentElement.style;
+    // Sem Glass: superfície sólida na cor do cartão, sem véu/blur.
+    expect(st.getPropertyValue('--vidro')).toBe('#fffcf4');
+    expect(st.getPropertyValue('--tema-sidebar-vidro-veu')).toBe('none');
+    expect(st.getPropertyValue('--color-white')).toBe('#fffcf4');
+    // Relevo tátil e filete/foco da prévia B.
+    expect(st.getPropertyValue('--sombra-painel')).toContain('inset 0 1px 0');
+    expect(st.getPropertyValue('--sombra-pressionado')).toContain('inset 0 2px 5px');
+    expect(st.getPropertyValue('--sombra-rebaixado')).toContain('inset 0 2px 4px');
+    expect(st.getPropertyValue('--tema-filete')).toBe('#e0a92e');
+    expect(st.getPropertyValue('--tema-foco-sidebar')).toBe('#ffd97a');
+    // Desligar o alto-relevo volta ao plano (configurabilidade preservada).
+    aplicarTema({ ...TEMA_PADRAO, sidebarAltoRelevo: false });
+    expect(st.getPropertyValue('--sombra-painel')).toBe('none');
+    // Tema personalizado salvo não é sobrescrito pelo novo padrão.
+    salvarTema({ ...TEMA_PADRAO, fundo: '#101010', sidebarFundo: '#202020' }, 'desktop');
+    expect(carregarTema('desktop').fundo).toBe('#101010');
+    expect(carregarTema('desktop').sidebarFundo).toBe('#202020');
   });
 
   it('fundo dos títulos de grupo: sem cor é o padrão e sobrevive salvar/carregar', () => {

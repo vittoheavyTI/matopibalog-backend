@@ -287,3 +287,46 @@ esmaecia até o rodapé. Correção e ampliação:
   Controle, Gerenciamento de Fretes e Resumo do Motorista (2026-12-13);
   `<select>` nativo
   só para listas curtas e fechadas (situação, resultado, período).
+
+## Direção B — sálvia e areia com relevo tátil (2026-12-14)
+
+Aprovada por Jordão na prévia isolada `previa-matopiba-sem-cara-de-ia`
+(opção B meio-termo, relevo ligado). É o **tema padrão** (`TEMA_PADRAO`
+"Sálvia e areia" em `painel_web/src/theme/interfaceTheme.ts` + `@theme` de
+`index.css`); tema salvo/personalizado na Edição da Interface **não** é
+sobrescrito — quem personalizou mantém, e "restaurar padrão" volta à B.
+
+| Papel | Valor |
+| --- | --- |
+| Fundo da tela (areia) | `#e9e1cf` |
+| Cartão/superfície (branco quente) | `#fffcf4` (`--color-white` acompanha o cartão do tema claro) |
+| Superfície 2 / campo | `#ddd2ba` / `#f2ead8` |
+| Texto grafite | `#232a24` / `#47524a` / `#5c665a` |
+| Linha / linha forte / base do relevo | `#d0c2a2` / `#ac9a72` / `#a8946d` |
+| Sidebar sálvia / hover / ativa | `#4e6253` / `#435647` / `#17453a` (texto branco) |
+| Texto sidebar / rótulo | `#eef3ec` / `#e2ecdf` / `#d8e6d5` |
+| Ação primária / acento / verde-vivo | `#175c3a` (hover `#124a2f`) / `#17663a` / `#35b558` |
+| Filete mostarda (só item ativo e card âncora) | `#e0a92e` |
+| Âmbar / vermelho / azul de estado | `#8a5705` sobre `#f7ecd2` · `#b3261e` sobre `#f9e3e0` · `#1d5f8a` sobre `#e0ecf3` |
+| Foco | `#9a6206` (3px, offset 2px); na sidebar `#ffd97a` |
+| Raio | 8px painéis, 6px controles, pill só status |
+
+- **Relevo tátil contido** (interruptor Alto-relevo, padrão ligado):
+  `--sombra-painel` (borda clara em cima, escura embaixo, sombra curta),
+  item ativo da sidebar **pressionado** com filete de 3px
+  (`--sombra-pressionado`), campos **rebaixados** (`--sombra-rebaixado`),
+  botão primário com `--sombra-botao`, sidebar com `--sombra-sidebar`.
+  Desligar o interruptor volta ao plano. Sem neumorfismo genérico.
+- **Glass desligado por padrão**, continua opcional: sem ele, `.vidro-*`
+  são cartões sólidos na cor do tema e não há blur/gradiente decorativo
+  (fundo areia sólido). Ligar o Glass na Edição da Interface restaura o
+  efeito translúcido.
+- **Hierarquia desigual** nos componentes compartilhados: `ResumoCard`
+  âncora maior com filete mostarda; demais menores, sem blob/gradiente/
+  salto no hover; progresso sólido; número tabular sem serifada.
+- Tipografia: mantida a pilha do sistema (CSP `font-src 'self'`, sem custo
+  de carregamento); Archivo/IBM Plex Mono da prévia **não** foram adotadas.
+  Números tabulares em toda a tela.
+- Contraste AA conferido nos pares principais (texto/fundo, sidebar,
+  ativo, botão, estados). Alvos ≥44px, sidebar recolhível, cabeçalho
+  validado e Central de Pendências preservados.

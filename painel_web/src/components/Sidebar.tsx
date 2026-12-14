@@ -332,12 +332,13 @@ export const Sidebar: React.FC = () => {
   // Cores da sidebar vêm dos tokens próprios (--tema-sidebar-*), editáveis
   // na seção separada da Edição da Interface.
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `sidebar-link-matopiba flex min-h-11 items-center gap-3 font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_6px_18px_rgba(24,84,40,0.12)]' : ''}`;
+    `sidebar-link-matopiba flex min-h-11 items-center gap-3 font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba' : ''}`;
 
   return (
     <>
       <div
         aria-label="Navegação principal"
+        className="sidebar-matopiba"
         style={{
           height: 'calc(100dvh - 24px)',
           display: 'flex',
@@ -345,11 +346,11 @@ export const Sidebar: React.FC = () => {
           overflow: 'hidden',
           margin: 10,
           position: 'relative',
-          borderRadius: 34,
+          borderRadius: 12,
           border: '1px solid var(--tema-sidebar-borda, var(--tema-borda, rgba(255,255,255,0.75)))',
           backgroundColor: 'var(--tema-sidebar-fundo, var(--tema-menu, #eef5ee))',
           backgroundImage: 'var(--tema-sidebar-vidro-veu, none)',
-          boxShadow: '0 14px 36px rgba(16,59,52,0.07), inset 0 1px 0 rgba(255,255,255,calc(0.35 + var(--tema-sidebar-vidro-brilho, 0.55) * 0.6)), inset 0 0 0 1px rgba(255,255,255,calc(var(--tema-sidebar-vidro-brilho, 0.55) * 0.35))',
+          boxShadow: 'var(--sombra-sidebar)',
           backdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',
           WebkitBackdropFilter: 'blur(var(--tema-sidebar-vidro-blur, 15px)) saturate(var(--tema-sidebar-vidro-saturacao, 1.27))',
           color: 'var(--tema-sidebar-texto, var(--tema-texto, #1c2b22))',
@@ -398,7 +399,7 @@ export const Sidebar: React.FC = () => {
               </div>
             ) : (
               <div className={`flex items-center ${compact ? 'justify-center' : 'gap-3'}`} style={{ minHeight: compact ? 52 : 56 }}>
-                <span aria-hidden="true" className="grid h-12 w-12 flex-none place-items-center rounded-full bg-green-700 text-base font-extrabold tracking-tight text-white ring-1 ring-green-700/30">ML</span>
+                <span aria-hidden="true" className="grid h-11 w-11 flex-none place-items-center rounded-lg bg-green-400 text-base font-extrabold tracking-tight text-green-900">ML</span>
                 {!compact && (
                   <span className="min-w-0">
                     <span className="block truncate text-base font-bold leading-tight">Matopiba Log</span>
@@ -465,14 +466,14 @@ export const Sidebar: React.FC = () => {
                     onClick={alternarGrupo}
                     aria-expanded={aberto}
                     aria-label={`${aberto ? 'Recolher' : 'Expandir'} submenu ${grupo.titulo}`}
-                    className="sidebar-titulo-matopiba flex min-h-11 w-full select-none items-center justify-between px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-green-600/60"
-                    style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 24px)' }}
+                    className="sidebar-titulo-matopiba flex min-h-11 w-full select-none items-center justify-between px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.09em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-green-600/60"
+                    style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
                   >
                     {grupo.titulo}
                     <ChevronDown size={16} aria-hidden="true" style={{ transform: aberto ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s ease' }} />
                   </button>
                 ) : (
-                  <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[10px] font-bold uppercase tracking-[0.14em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 24px)' }}>{grupo.titulo}</p>
+                  <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>{grupo.titulo}</p>
                 ))}
                 {aberto && grupo.itens.map((item) => (
                   <NavLink
@@ -480,7 +481,7 @@ export const Sidebar: React.FC = () => {
                     to={item.to}
                     end={item.to === '/' || item.to === '/relatorios'}
                     className={linkClass}
-                    style={{ borderRadius: 'var(--tema-sidebar-raio, 24px)' }}
+                    style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
                     title={compact ? (item.badge ? `${item.label} — ${item.badge}` : item.label) : undefined}
                   >
                     <span className="relative flex-shrink-0">

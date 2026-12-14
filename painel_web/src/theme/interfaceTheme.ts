@@ -167,17 +167,46 @@ export function completarTema(base: BaseTema): TemaInterface {
   };
 }
 
-export const TEMA_PADRAO: TemaInterface = completarTema({
-  nome: 'Clara Matopiba',
-  fundo: '#f6f4ef',
-  menu: '#eef5ee',
-  card: '#ffffff',
-  texto: '#1c2b22',
-  textoSuave: '#57503f',
-  acento: '#1f6630',
-  botao: '#185428',
-  borda: '#ddd6c6',
-});
+// Direção B aprovada por Jordão (2026-12-14, prévia isolada
+// previa-matopiba-sem-cara-de-ia): sidebar verde-sálvia médio, fundo areia
+// claro um tom abaixo dos cartões branco quente, relevo tátil ligado e
+// Glass desligado por padrão (continua opcional na Edição da Interface).
+// É só o PADRÃO: tema salvo/personalizado do operador não é sobrescrito.
+export const TEMA_PADRAO: TemaInterface = {
+  ...completarTema({
+    nome: 'Sálvia e areia',
+    fundo: '#e9e1cf',
+    menu: '#fffcf4',
+    card: '#fffcf4',
+    texto: '#232a24',
+    textoSuave: '#47524a',
+    acento: '#17663a',
+    botao: '#175c3a',
+    borda: '#d0c2a2',
+  }),
+  sidebarFundo: '#4e6253',
+  sidebarTransparencia: 0,
+  sidebarTexto: '#eef3ec',
+  sidebarTextoSuave: '#e2ecdf',
+  sidebarAtivo: '#17453a',
+  sidebarAtivoTexto: '#ffffff',
+  sidebarHover: '#435647',
+  sidebarHoverTexto: '#eef3ec',
+  sidebarBorda: '#71806f',
+  sidebarTituloTexto: '#d8e6d5',
+  sidebarTituloFundo: 'transparent',
+  sidebarAltoRelevo: true,
+  sidebarRaio: 6,
+  sidebarVidro: false,
+  cardBorda: '#d0c2a2',
+  cardRaio: 8,
+  campoFundo: '#f2ead8',
+  campoBorda: '#ac9a72',
+  campoTexto: '#232a24',
+  campoPlaceholder: '#5c665a',
+  campoFoco: '#9a6206',
+  campoRaio: 6,
+};
 
 export const TEMAS_PRONTOS: TemaInterface[] = [
   TEMA_PADRAO,
@@ -445,10 +474,46 @@ export function aplicarTema(tema: TemaInterface, raiz: HTMLElement = document.do
   s.setProperty('--color-green-600', tema.acento);
   s.setProperty('--color-green-700', tema.botao);
   s.setProperty('--color-green-800', mistura(tema.botao, '#000000', 82));
-  s.setProperty('--color-emerald-800', tema.menu);
-  s.setProperty('--vidro', mistura(tema.card, 'transparent', 62));
-  s.setProperty('--vidro-forte', mistura(tema.card, 'transparent', 88));
-  s.setProperty('--vidro-borda', mistura(tema.borda, 'transparent', 80));
+  // emerald-800 é texto/superfície escura (avisos, destaques): deriva do
+  // botão, nunca do cabeçalho — com cabeçalho claro o texto sumia.
+  s.setProperty('--color-emerald-800', mistura(tema.botao, '#000000', 72));
+  // Glass é opção do operador, não o padrão: sem ele, as superfícies
+  // .vidro-* são cartões sólidos na cor do tema (direção B).
+  const vidroLigado = tema.sidebarVidro && tema.sidebarVidroIntensidade > 0;
+  s.setProperty('--vidro', vidroLigado ? mistura(tema.card, 'transparent', 62) : tema.card);
+  s.setProperty('--vidro-forte', vidroLigado ? mistura(tema.card, 'transparent', 88) : tema.card);
+  s.setProperty('--vidro-borda', vidroLigado ? mistura(tema.borda, 'transparent', 80) : tema.cardBorda);
+  // bg-white das telas existentes vira o branco do tema (quente na direção
+  // B); em tema escuro mantém branco para texto sobre cor não sumir.
+  s.setProperty('--color-white', luminancia(tema.card) > 0.5 ? tema.card : '#ffffff');
+  // Tokens da direção B: filete mostarda só no item ativo/âncora, foco
+  // âmbar escuro no geral e amarelo claro sobre a sidebar sálvia.
+  s.setProperty('--tema-filete', '#e0a92e');
+  s.setProperty('--tema-foco', '#9a6206');
+  s.setProperty('--tema-foco-sidebar', '#ffd97a');
+  s.setProperty('--tema-superficie-2', mistura(tema.fundo, tema.borda, 50));
+  s.setProperty('--tema-hover-linha', mistura(tema.card, tema.fundo, 55));
+  // Relevo tátil contido (interruptor Alto-relevo da Edição da Interface):
+  // borda clara em cima, escura embaixo, sombra curta direcionada; item
+  // ativo pressionado e campos levemente rebaixados. Desligado = plano.
+  const relevo = tema.sidebarAltoRelevo;
+  s.setProperty('--relevo-borda-topo', relevo ? 'rgba(255,255,255,0.95)' : tema.cardBorda);
+  s.setProperty('--relevo-borda-base', relevo ? mistura(tema.borda, '#7a6435', 55) : tema.cardBorda);
+  s.setProperty('--sombra-painel', relevo
+    ? 'inset 0 1px 0 rgba(255,255,255,0.85), 0 2px 6px rgba(46,40,24,0.15), 0 1px 2px rgba(46,40,24,0.1)'
+    : 'none');
+  s.setProperty('--sombra-botao', relevo
+    ? 'inset 0 1px 0 rgba(255,255,255,0.28), 0 2px 5px rgba(20,60,45,0.35)'
+    : 'none');
+  s.setProperty('--sombra-rebaixado', relevo
+    ? 'inset 0 2px 4px rgba(46,40,24,0.16), inset 0 -1px 0 rgba(255,255,255,0.75)'
+    : 'none');
+  s.setProperty('--sombra-pressionado', relevo
+    ? 'inset 0 2px 5px rgba(0,0,0,0.3), inset 0 -1px 0 rgba(255,255,255,0.18)'
+    : 'none');
+  s.setProperty('--sombra-sidebar', relevo
+    ? 'inset -1px 0 0 rgba(0,0,0,0.18), 3px 0 10px rgba(46,40,24,0.16)'
+    : 'none');
   s.setProperty('--linha-verde', mistura(tema.acento, 'transparent', 16));
   raiz.dataset.temaInterface = tema.nome;
   // Sidebar (comportamento dos submenus) reage ao vivo, inclusive no rascunho.
