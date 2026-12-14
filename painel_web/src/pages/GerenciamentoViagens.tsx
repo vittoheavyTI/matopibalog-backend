@@ -237,7 +237,7 @@ export const GerenciamentoViagens: React.FC = () => {
         return;
       }
 
-      await gerarPdfEnvelopeDigital(resposta);
+      await gerarPdfEnvelopeDigital(resposta, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: user?.is_super_admin === true, empresaNome: user?.empresa_nome || null });
     } catch (err: any) {
       console.error('Erro ao gerar PDF do envelope digital:', err);
       setModalErroReporting({
@@ -253,7 +253,7 @@ export const GerenciamentoViagens: React.FC = () => {
     setRelatorioFechamentoCarregando(prev => new Set(prev).add(freteId));
     try {
       const { data } = await api.get(`/fretes/${freteId}/relatorio-fechamento`);
-      await gerarPdfFechamentoFrete(data);
+      await gerarPdfFechamentoFrete(data, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: user?.is_super_admin === true, empresaNome: user?.empresa_nome || null });
     } catch (err: any) {
       console.error('Erro ao gerar relatório de fechamento:', err);
       setModalErroReporting({

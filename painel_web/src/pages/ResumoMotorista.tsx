@@ -397,7 +397,7 @@ export const ResumoMotorista: React.FC = () => {
       setIsGenerating(true);
       const doc = new jsPDF();
       // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
-      await desenharBrandingRelatorio(doc);
+      await desenharBrandingRelatorio(doc, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: isSuperAdmin, empresaNome: user?.empresa_nome || null });
 
       const monthLabel = format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR });
       const motLabel = selectedMot === 'todos' ? 'TODOS OS MOTORISTAS' : (motoristas.find(m => m.uid === selectedMot)?.nomeCompleto || 'SELECIONADO');
@@ -559,7 +559,7 @@ export const ResumoMotorista: React.FC = () => {
       setIsGenerating(true);
       const doc = new jsPDF();
       // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
-      await desenharBrandingRelatorio(doc);
+      await desenharBrandingRelatorio(doc, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: isSuperAdmin, empresaNome: user?.empresa_nome || null });
 
       doc.setFontSize(18).setFont("helvetica", "bold");
       doc.text('RELATÓRIO DE FRETE', 105, 42, { align: 'center' });
@@ -894,7 +894,7 @@ export const ResumoMotorista: React.FC = () => {
         posto: v.posto, quemPagou: v.quem_pagou, data: v.data, frete_id: v.frete_id, obsResolucao: v.obs_resolucao });
 
       // Cabeçalho padrão (logo per-tenant + empresa/fallback + carimbo de geração).
-      await desenharBrandingRelatorio(doc);
+      await desenharBrandingRelatorio(doc, { geradoPor: user?.nome || user?.email || null, isSuperAdmin: isSuperAdmin, empresaNome: user?.empresa_nome || null });
       const monthLabel = format(new Date(selectedDate + '-01T12:00:00'), "MMMM 'de' yyyy", { locale: ptBR });
       doc.setFontSize(16).setFont("helvetica", "bold");
       doc.text('AUDITORIA MENSAL DE FRETES POR MOTORISTA', 105, 42, { align: 'center' });

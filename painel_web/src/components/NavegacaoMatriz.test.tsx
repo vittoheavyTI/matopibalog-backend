@@ -82,10 +82,10 @@ const PERSONAS: Record<string, Record<string, boolean>> = {
   },
   'Gerente de Frota': {
     'fleet.view': true, 'campaign.view': true, 'freight.view': true,
-    'reports.operational.view': true, 'drivers.view': true,
+    'reports.operational.view': true, 'drivers.view': true, 'audit.view': true,
   },
   Operador: { 'freight.view': true, 'drivers.view': true },
-  Financeiro: { 'finance.saas.view': true, 'reports.financial.view': true },
+  Financeiro: { 'finance.saas.view': true, 'reports.financial.view': true, 'drivers.view': true },
   Motorista: {},
 };
 
@@ -167,6 +167,7 @@ describe('coerência permissão × visibilidade', () => {
       '/perfis-permissoes', '/admins', '/frota', '/rede-parceiros',
       '/minhas-faturas', '/relatorios/rentabilidade', '/relatorios/acerto-motoristas',
       '/solicitacoes-embarcadores', '/campanhas-escoamento', '/relatorios/torre-controle',
+      '/relatorios/auditoria-operadores',
     ]) {
       expect(destinos, `motorista não deveria ver ${proibido}`).not.toContain(proibido);
     }
@@ -199,6 +200,7 @@ describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frent
     '/configuracoes': ['company.settings.view'],
     '/operacional': ['estrutura_operacional.gerenciar'],
     '/minhas-faturas': ['finance.saas.view', 'company.settings.manage'],
+    '/relatorios/auditoria-operadores': ['audit.view', 'permissions.manage'],
   };
 
   test('rotas privilegiadas declaram PermissionRoute com a chave do menu/API', () => {
@@ -238,6 +240,9 @@ describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frent
     authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
     renderSidebar();
     expect(destinosVisiveis()).toContain('/painel-administrativo/visao-geral');
+    // Lote 2: super-admin tem Relatórios e Auditoria de Operadores no menu.
+    expect(destinosVisiveis()).toContain('/relatorios');
+    expect(destinosVisiveis()).toContain('/relatorios/auditoria-operadores');
     expect(APP_TSX).not.toContain("import('./pages/PainelRelatorios')");
     expect(APP_TSX).toContain('path="relatorios" element={<Navigate to="/relatorios" replace />}');
   });

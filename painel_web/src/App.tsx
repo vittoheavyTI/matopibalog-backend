@@ -16,6 +16,7 @@ const Login = lazyComRecarga(() => import('./pages/Login').then(m => ({ default:
 const Dashboard = lazyComRecarga(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Motoristas = lazyComRecarga(() => import('./pages/Motoristas').then(m => ({ default: m.Motoristas })));
 const Relatorios = lazyComRecarga(() => import('./pages/Relatorios').then(m => ({ default: m.Relatorios })));
+const AuditoriaOperadores = lazyComRecarga(() => import('./pages/AuditoriaOperadores').then(m => ({ default: m.AuditoriaOperadores })));
 const Rentabilidade = lazyComRecarga(() => import('./pages/Rentabilidade'));
 const AcertoMotoristas = lazyComRecarga(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
 const TorreControle = lazyComRecarga(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
@@ -107,6 +108,9 @@ const AppRoutes = () => {
         <Route index element={<Dashboard />} />
         <Route path="motoristas" element={<PermissionRoute permission="drivers.view"><Motoristas /></PermissionRoute>} />
         <Route path="relatorios" element={<PermissionRoute permission="reports.financial.view"><Relatorios /></PermissionRoute>} />
+        {/* Auditoria de Operadores: audit.view (admin/gestor/gerentes);
+            permissions.manage como transição pré-migration 106. Menu igual. */}
+        <Route path="relatorios/auditoria-operadores" element={<PermissionRoute permissions={['audit.view', 'permissions.manage']}><AuditoriaOperadores /></PermissionRoute>} />
         <Route path="relatorios/viagens" element={<PermissionRoute permission="freight.view"><GerenciamentoViagens /></PermissionRoute>} />
         <Route path="relatorios/resumo" element={<PermissionRoute permission="reports.financial.view"><ResumoMotorista /></PermissionRoute>} />
         <Route path="relatorios/rentabilidade" element={<PermissionRoute permission="reports.financial.view"><Rentabilidade /></PermissionRoute>} />
