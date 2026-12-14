@@ -66,9 +66,12 @@ function renderSidebar(rota = '/') {
 }
 
 function destinosVisiveis(): string[] {
+  // O link ↗ de modo de trabalho (Lote 7) é o MESMO destino do item, só em
+  // outra aba sem sidebar — não é item de menu duplicado (REG-001).
   return Array.from(document.querySelectorAll('a'))
     .map((a) => a.getAttribute('href') || '')
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((href) => !href.includes('modo=trabalho'));
 }
 
 // Personas por PERMISSÃO EFETIVA (a autoridade V9), não por `role` legado.

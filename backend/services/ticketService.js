@@ -1,0 +1,164 @@
+'use strict';
+
+// Lote 7 (2026-12-14) — Tickets/SLA (prévia aprovada + modo trabalho).
+// Domínio puro: SLA, severidade, anexos, segredo, transições e relógio.
+// Analista tem liberdade operacional SEM poderes de dono: nada aqui concede
+// exclusão, cobrança, segredos ou regra de SLA (isso é do super-admin).
+
+const crypto = require('crypto');
+
+const SEVERIDADES = Object.freeze(['S1', 'S2', 'S3', 'S4']);
+const CATEGORIAS = Object.freeze(['frete', 'acesso', 'documento', 'pagamento', 'duvida', 'outro']);
+const TIPOS = Object.freeze(['problema', 'duvida', 'acesso', 'melhoria']);
+const STATUS = Object.freeze([
+  'novo', 'em_atendimento', 'aguardando_cliente', 'aguardando_gestor',
+  'escalado', 'resolvido', 'fechado', 'reaberto',
+]);
+
+// Definições SLA padrão (editáveis só pelo super-admin; ticket aberto mantém
+// a regra com que nasceu — prazos congelados na criação).
+const SLA_PADRAO = Object.freeze({
+  S1: { primeira_resposta_min: 15, resolucao_min: 240 },
+  S2: { primeira_resposta_min: 120, resolucao_min: 1440 },
+  S3: { primeira_resposta_min: 480, resolucao_min: 4320 },
+  S4: { primeira_resposta_min: 1440, resolucao_min: 10080 },
+  pausar_aguardando_cliente: true,
+  escalar_sem_responsavel_pct: 50,
+  horario_silencioso: { inicio: 22, fim: 6 },
+});
+
+function severidadeDe({ urgencia, tipo, categoria } = {}) {
+  if (urgencia === 'alta') return categoria === 'pagamento' ? 'S2' : 'S1';
+  if (urgencia === 'baixa' || tipo === 'melhoria') return 'S4';
+  if (tipo === 'acesso') return 'S2';
+  return 'S3';
+}
+
+function calcularPrazos({ severidade, definicoes = SLA_PADRAO, agora = new Date(), planoNome = null } = {}) {
+  const def = definicoes[severidade] || SLA_PADRAO[severidade] || SLA_PADRAO.S3;
+  // Scale: metade do prazo (prévia aprovada).
+  const fator = /scale/i.test(String(planoNome || '')) ? 0.5 : 1;
+  const primeira = Math.round(def.primeira_resposta_min * fator);
+  const resolucao = Math.round(def.resolucao_min * fator);
+  return {
+    primeira_resposta_ate: new Date(agora.getTime() + primeira * 60000).toISOString(),
+    resolucao_ate: new Date(agora.getTime() + resolucao * 60000).toISOString(),
+    primeira_resposta_min: primeira,
+    resolucao_min: resolucao,
+  };
+}
+
+// Relógio SLA: restante, % consumido, risco/estouro, pausa aguardando cliente.
+function relogioSla(ticket, agora = new Date()) {
+  if (!ticket || !ticket.resolucao_ate) return null;
+  if (['resolvido', 'fechado'].includes(ticket.status)) {
+    return { pausado: false, encerrado: true, restante_min: null, pct_consumido: 100, em_risco: false, estourado: false };
+  }
+  const pausado = ticket.status === 'aguardando_cliente' && Boolean(ticket.pausado_em);
+  const referencia = pausado ? new Date(ticket.pausado_em) : agora;
+  const inicio = new Date(ticket.criado_em || ticket.created_at || agora).getTime();
+  const fim = new Date(ticket.resolucao_ate).getTime();
+  const total = Math.max(1, fim - inicio);
+  const consumido = Math.min(total, Math.max(0, referencia.getTime() - inicio - (ticket.pausa_acumulada_min || 0) * 60000));
+  const restanteMin = Math.round((fim - referencia.getTime()) / 60000);
+  const pct = Math.round((consumido / total) * 100);
+  return {
+    pausado,
+    encerrado: false,
+    restante_min: restanteMin,
+    pct_consumido: pct,
+    em_risco: !pausado && pct >= 75 && restanteMin > 0,
+    estourado: !pausado && restanteMin <= 0,
+  };
+}
+
+// Anexos: imagem/PDF/Word/Excel/TXT, até 10 MB, máximo 5 (prévia aprovada).
+const ANEXO_MAX_BYTES = 10 * 1024 * 1024;
+const ANEXO_MAX_ARQUIVOS = 5;
+const ANEXO_MIMES = Object.freeze({
+  'image/png': ['png'], 'image/jpeg': ['jpg', 'jpeg'], 'image/webp': ['webp'],
+  'application/pdf': ['pdf'],
+  'application/msword': ['doc'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
+  'application/vnd.ms-excel': ['xls'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'text/plain': ['txt'],
+});
+
+function validarAnexo({ nome, mimetype, tamanho } = {}) {
+  const ext = String(nome || '').split('.').pop().toLowerCase();
+  const exts = ANEXO_MIMES[mimetype];
+  if (!exts || !exts.includes(ext)) {
+    return { ok: false, message: `Arquivo "${nome || 'sem nome'}" recusado: aceitos imagem (PNG/JPG/WebP), PDF, Word, Excel e TXT.` };
+  }
+  if (!Number.isFinite(tamanho) || tamanho <= 0 || tamanho > ANEXO_MAX_BYTES) {
+    return { ok: false, message: `Arquivo "${nome}" recusado: limite de 10 MB por arquivo.` };
+  }
+  return { ok: true };
+}
+
+// Chamado nunca pede nem guarda segredo: bloqueia padrões óbvios.
+const PADRAO_SEGREDO = /(senha|password|api[_-]?key|secret|token)\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----/i;
+function contemSegredo(texto) {
+  return PADRAO_SEGREDO.test(String(texto || ''));
+}
+
+function validarAbertura(body = {}) {
+  const erros = [];
+  if (!TIPOS.includes(body.tipo)) erros.push('Tipo de chamado inválido.');
+  if (body.urgencia && !['baixa', 'normal', 'alta'].includes(body.urgencia)) erros.push('Urgência inválida.');
+  if (!CATEGORIAS.includes(body.categoria)) erros.push('Categoria inválida.');
+  if (!String(body.assunto || '').trim()) erros.push('Informe o assunto.');
+  if (String(body.descricao || '').trim().length < 10) erros.push('Descreva o que aconteceu (mínimo 10 caracteres).');
+  if (contemSegredo(body.descricao) || contemSegredo(body.assunto)) {
+    erros.push('Não envie senha, chave ou código de acesso no chamado. O suporte nunca pede isso.');
+  }
+  if (body.tipo === 'acesso') {
+    if (!String(body.permissao_solicitada || '').trim()) erros.push('Informe a permissão solicitada.');
+    if (!body.gestor_id) erros.push('Informe o gestor que autoriza a elevação.');
+    if (String(body.justificativa || '').trim().length < 5) erros.push('Justifique a solicitação de acesso.');
+  }
+  return { ok: erros.length === 0, erros };
+}
+
+// Transições permitidas (analista não fecha sem resolução registrada).
+const TRANSICOES = Object.freeze({
+  novo: ['em_atendimento', 'escalado'],
+  em_atendimento: ['aguardando_cliente', 'aguardando_gestor', 'escalado', 'resolvido'],
+  aguardando_cliente: ['em_atendimento', 'escalado', 'resolvido'],
+  aguardando_gestor: ['em_atendimento', 'escalado'],
+  escalado: ['em_atendimento', 'aguardando_cliente', 'resolvido'],
+  resolvido: ['fechado', 'reaberto'],
+  fechado: ['reaberto'],
+  reaberto: ['em_atendimento', 'escalado'],
+});
+function transicaoValida(de, para) {
+  return (TRANSICOES[de] || []).includes(para);
+}
+
+// Token de autorização do gestor (link por e-mail): só o hash é guardado.
+function gerarTokenAutorizacao() {
+  const token = crypto.randomBytes(32).toString('hex');
+  return { token, hash: crypto.createHash('sha256').update(token).digest('hex') };
+}
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+// WhatsApp/Teams do solicitante (analista abre direto, sem adivinhar).
+function linksContato({ telefone, email, assunto } = {}) {
+  const digitos = String(telefone || '').replace(/\D/g, '');
+  const numero = digitos.length >= 10 ? (digitos.startsWith('55') ? digitos : `55${digitos}`) : null;
+  return {
+    whatsapp: numero ? `https://wa.me/${numero}?text=${encodeURIComponent(`Olá! Sou do suporte Matopiba Log sobre o chamado ${assunto || ''}.`)}` : null,
+    teams: email ? `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(email)}` : null,
+  };
+}
+
+module.exports = {
+  SEVERIDADES, CATEGORIAS, TIPOS, STATUS, SLA_PADRAO,
+  severidadeDe, calcularPrazos, relogioSla,
+  ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, ANEXO_MIMES, validarAnexo,
+  contemSegredo, validarAbertura, transicaoValida,
+  gerarTokenAutorizacao, hashToken, linksContato,
+};

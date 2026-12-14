@@ -1,0 +1,708 @@
+'use strict';
+
+// Lote 7 (2026-12-14) — Tickets/SLA: cliente abre/acompanha pela sidebar,
+// analista trabalha a fila com contexto, super-admin define SLA e pode
+// assumir qualquer ticket (motivo + registro + notificação às partes).
+// Elevação de permissão exige autorização do gestor por e-mail; analista
+// não aprova a própria elevação nem tem poderes de dono.
+// Sem a migration 109, responde 503 honesto.
+
+const crypto = require('crypto');
+const express = require('express');
+const router = express.Router();
+const multer = require('multer');
+const supabase = require('../config/supabase');
+const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
+const { verificarEmpresa } = require('../middlewares/tenant');
+const { ensureEffective } = require('../middlewares/requirePermission');
+const { criarParaUsuario, criarParaEmpresa } = require('../services/notificacaoService');
+const { enviarEmail } = require('../services/emailService');
+const {
+  SLA_PADRAO, severidadeDe, calcularPrazos, relogioSla, validarAnexo,
+  ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, validarAbertura, transicaoValida,
+  gerarTokenAutorizacao, hashToken, linksContato, contemSegredo,
+} = require('../services/ticketService');
+
+const uploadAnexos = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: ANEXO_MAX_BYTES, files: ANEXO_MAX_ARQUIVOS },
+});
+
+// Erro de upload vira resposta pt-BR do chamado (limite real: 10 MB, máx. 5),
+// não a mensagem genérica do handler global.
+function receberAnexos(req, res, next) {
+  uploadAnexos.array('anexos', ANEXO_MAX_ARQUIVOS)(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ message: 'Arquivo muito grande: limite de 10 MB por arquivo.' });
+    }
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+      return res.status(422).json({ message: 'Máximo de 5 arquivos por chamado.' });
+    }
+    return res.status(400).json({ message: 'Não foi possível receber os anexos.' });
+  });
+}
+
+function tabelaAusente(error) {
+  if (!error) return false;
+  if (error.code === 'PGRST205' || error.code === '42P01') return true;
+  return /support_ticket|support_sla/i.test(error.message || '') && /does not exist|schema cache|relation/i.test(error.message || '');
+}
+
+async function permissoes(req) {
+  if (req.user.is_super_admin === true) return { super: true, fila: true, assign: true, pause: true, gestorEmpresa: true };
+  try {
+    const eff = await ensureEffective(req);
+    const p = eff?.permissions || {};
+    return {
+      super: false,
+      fila: p['tickets.view_all'] === true,
+      assign: p['tickets.assign'] === true,
+      pause: p['tickets.pause_sla'] === true,
+      gestorEmpresa: p['company.settings.manage'] === true,
+    };
+  } catch { return { super: false, fila: false, assign: false, pause: false, gestorEmpresa: false }; }
+}
+
+async function definicoesSla() {
+  const { data, error } = await supabase.from('support_sla_definitions')
+    .select('definicoes').eq('id', 1).maybeSingle();
+  if (error || !data) return SLA_PADRAO;
+  return { ...SLA_PADRAO, ...(data.definicoes || {}) };
+}
+
+async function registrarEvento(ticket, tipo, autorId, detalhe = null) {
+  await supabase.from('support_ticket_events').insert({
+    ticket_id: ticket.id, empresa_id: ticket.empresa_id, tipo,
+    autor_id: autorId || null, detalhe,
+  }).then(() => {}, () => {});
+}
+
+// E-mail às duas partes (solicitante + responsável/fila), com registro.
+// Fail-closed via emailService; o log guarda enviado/motivo sem spam.
+async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = null) {
+  const ids = [ticket.solicitante_id, ticket.responsavel_id].filter(Boolean);
+  const { data: usuarios } = await supabase.from('usuarios')
+    .select('id, email').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
+  const destinos = (usuarios || []).filter((u) => u.email && u.id !== excluirUsuarioId);
+  for (const destino of destinos) {
+    const r = await enviarEmail({ para: destino.email, assunto, texto });
+    await supabase.from('support_ticket_email_log').insert({
+      ticket_id: ticket.id, para: destino.email, assunto, evento,
+      enviado: r.enviado === true, motivo: r.motivo || null,
+    }).then(() => {}, () => {});
+  }
+  return destinos.length;
+}
+
+async function notificarPartes(ticket, { titulo, mensagem, excluirUsuarioId = null }) {
+  const dados = {
+    tipo: 'ticket_atualizado', titulo, mensagem,
+    entidade_tipo: 'ticket', entidade_id: ticket.id,
+    severity: ticket.severidade, alert_key: `ticket:${ticket.id}`,
+    // Suporte é da plataforma (§23): sem escopo plataforma, a caixa padrão
+    // do super-admin esconderia o aviso; cliente segue vendo no escopo dele.
+    metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma', severidade: ticket.severidade },
+    dedupe_key: `ticket:${ticket.id}:${titulo}:${Date.now()}`,
+  };
+  const ids = [...new Set([ticket.solicitante_id, ticket.responsavel_id].filter(Boolean))]
+    .filter((id) => id !== excluirUsuarioId);
+  for (const id of ids) {
+    await criarParaUsuario(id, { ...dados, empresa_id: ticket.empresa_id }).catch(() => {});
+  }
+}
+
+function comRelogio(ticket) {
+  return { ...ticket, codigo: `ML-${ticket.numero}`, sla: relogioSla(ticket) };
+}
+
+async function carregarTicket(req, res, { somenteFila = false } = {}) {
+  const perm = await permissoes(req);
+  let query = supabase.from('support_tickets').select('*');
+  const id = req.params.id;
+  query = /^\d+$/.test(String(id)) ? query.eq('numero', Number(id)) : query.eq('id', id);
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    if (tabelaAusente(error)) { res.status(503).json({ message: 'Tickets ainda não provisionados (migration 109 pendente).' }); return null; }
+    throw error;
+  }
+  if (!data) { res.status(404).json({ message: 'Chamado não encontrado.' }); return null; }
+  // Cliente: os próprios chamados; gestor/admin da empresa, os da empresa
+  // (sempre empresa do token). Analista/super: fila completa.
+  const clientePode = !perm.fila && !perm.super && data.empresa_id === req.empresa_id
+    && (data.solicitante_id === req.user.uid || perm.gestorEmpresa);
+  if (!perm.super && !perm.fila && !clientePode) {
+    res.status(403).json({ message: 'Chamado fora do seu escopo.' });
+    return null;
+  }
+  if (somenteFila && !perm.super && !perm.fila) {
+    res.status(403).json({ message: 'Ação da fila de suporte.' });
+    return null;
+  }
+  return { ticket: data, perm };
+}
+
+// ── Abertura pelo cliente (sidebar, qualquer perfil) ───────────────────────
+router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const validacao = validarAbertura(body);
+    if (!validacao.ok) return res.status(422).json({ message: validacao.erros[0], erros: validacao.erros });
+    const arquivos = req.files || [];
+    for (const arquivo of arquivos) {
+      const v = validarAnexo({ nome: arquivo.originalname, mimetype: arquivo.mimetype, tamanho: arquivo.size });
+      if (!v.ok) return res.status(422).json({ message: v.message });
+    }
+    const empresaId = req.user.is_super_admin === true && body.empresa_id ? body.empresa_id : req.empresa_id;
+    if (!empresaId) return res.status(400).json({ message: 'Empresa não identificada.' });
+
+    let gestor = null;
+    if (body.tipo === 'acesso') {
+      const { data } = await supabase.from('usuarios')
+        .select('id, nome, email, empresa_id').eq('id', body.gestor_id).maybeSingle();
+      if (!data || data.empresa_id !== empresaId) {
+        return res.status(422).json({ message: 'Gestor autorizador precisa ser da mesma empresa.' });
+      }
+      if (data.id === req.user.uid) {
+        return res.status(422).json({ message: 'Você não pode autorizar a própria elevação; escolha outro gestor.' });
+      }
+      gestor = data;
+    }
+
+    const severidade = severidadeDe(body);
+    const definicoes = await definicoesSla();
+    const { data: empresa } = await supabase.from('empresas')
+      .select('id, nome, planos(nome)').eq('id', empresaId).maybeSingle();
+    const planoNome = Array.isArray(empresa?.planos) ? empresa.planos[0]?.nome : empresa?.planos?.nome;
+    const prazos = calcularPrazos({ severidade, definicoes, planoNome });
+
+    const token = body.tipo === 'acesso' ? gerarTokenAutorizacao() : null;
+    const { data: ticket, error } = await supabase.from('support_tickets').insert({
+      empresa_id: empresaId,
+      solicitante_id: req.user.uid,
+      tipo: body.tipo, categoria: body.categoria,
+      parte_sistema: body.parte_sistema || null,
+      assunto: String(body.assunto).trim(),
+      descricao: String(body.descricao).trim(),
+      urgencia: body.urgencia || 'normal',
+      severidade,
+      status: body.tipo === 'acesso' ? 'aguardando_gestor' : 'novo',
+      contexto: {
+        tela: body.tela || null, empresa_nome: empresa?.nome || null,
+        solicitante_nome: req.user.nome || null, versao_painel: body.versao_painel || null,
+      },
+      primeira_resposta_ate: prazos.primeira_resposta_ate,
+      resolucao_ate: prazos.resolucao_ate,
+      permissao_solicitada: body.permissao_solicitada || null,
+      gestor_id: gestor ? gestor.id : null,
+      justificativa: body.justificativa || null,
+      autorizacao_status: body.tipo === 'acesso' ? 'pendente' : null,
+      autorizacao_token_hash: token ? token.hash : null,
+      autorizacao_expira_em: token ? new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString() : null,
+    }).select('*').single();
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'Tickets ainda não provisionados (migration 109 pendente).' });
+      throw error;
+    }
+
+    let anexosFalharam = 0;
+    for (const arquivo of arquivos) {
+      const caminho = `${empresaId}/${ticket.id}/${Date.now()}-${arquivo.originalname.replace(/[^\w.\- ]/g, '_')}`;
+      const { error: upErr } = await supabase.storage.from('support-tickets')
+        .upload(caminho, arquivo.buffer, { contentType: arquivo.mimetype });
+      if (upErr) { anexosFalharam += 1; continue; }
+      const { error: regErr } = await supabase.from('support_ticket_attachments').insert({
+        ticket_id: ticket.id, empresa_id: empresaId, autor_id: req.user.uid,
+        nome: arquivo.originalname, mimetype: arquivo.mimetype,
+        tamanho: arquivo.size, storage_path: caminho,
+      });
+      if (regErr) anexosFalharam += 1;
+    }
+    if (anexosFalharam > 0) {
+      await registrarEvento(ticket, 'anexo_falhou', req.user.uid, { quantidade: anexosFalharam });
+    }
+
+    await registrarEvento(ticket, 'criado', req.user.uid, { severidade });
+    req.auditContext = { entityType: 'ticket', entityId: ticket.id, empresaId, action: 'create_or_action', after: { numero: ticket.numero, severidade, tipo: ticket.tipo } };
+    // Marco de abertura confirma ao solicitante (e-mail às duas partes).
+    await emailPartes(ticket, 'criado',
+      `[Matopiba Log] Chamado ML-${ticket.numero} aberto — ${ticket.assunto}`,
+      `Seu chamado ML-${ticket.numero} foi aberto (${severidade}). Primeira resposta em até ${prazos.primeira_resposta_min} min. Acompanhe em Meus chamados.`);
+    if (gestor && token) {
+      const base = process.env.FRONTEND_URL || 'https://matopibalog.com.br';
+      const r = await enviarEmail({
+        para: gestor.email,
+        assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
+        texto: `${req.user.nome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}". Justificativa: ${body.justificativa}\n\nAutorizar: ${base}/tickets/${ticket.id}?autorizar=1&token=${token.token}&decisao=autorizada\nRecusar: ${base}/tickets/${ticket.id}?autorizar=1&token=${token.token}&decisao=recusada\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias.`,
+      });
+      await supabase.from('support_ticket_email_log').insert({
+        ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
+        assunto: 'Autorização de acesso solicitada', enviado: r.enviado === true, motivo: r.motivo || null,
+      }).then(() => {}, () => {});
+      await criarParaUsuario(gestor.id, {
+        empresa_id: empresaId, tipo: 'ticket_autorizacao',
+        titulo: 'Autorização de acesso aguardando você',
+        mensagem: `Chamado ML-${ticket.numero}: permissão "${body.permissao_solicitada}" aguarda sua decisão.`,
+        entidade_tipo: 'ticket', entidade_id: ticket.id,
+        metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma' },
+        dedupe_key: `ticket-autorizacao:${ticket.id}`,
+      }).catch(() => {});
+    }
+    return res.status(201).json({ ...comRelogio(ticket), anexos_falharam: anexosFalharam });
+  } catch (err) {
+    console.error('[tickets/criar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao abrir chamado.' });
+  }
+});
+
+// ── Listas: meus chamados (cliente) × fila (analista/super) ────────────────
+router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const perm = await permissoes(req);
+    const fila = String(req.query.fila || '') === '1' && (perm.super || perm.fila);
+    let query = supabase.from('support_tickets').select('*')
+      .order('criado_em', { ascending: false }).limit(300);
+    if (!fila) {
+      // Cliente acompanha os do próprio escopo: os seus; gestor/admin da
+      // empresa vê os da empresa (company.settings.manage via fila=false).
+      query = query.eq('empresa_id', req.empresa_id);
+      const todosDaEmpresa = String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
+      if (!todosDaEmpresa) query = query.eq('solicitante_id', req.user.uid);
+    } else if (req.query.empresa_id) {
+      query = query.eq('empresa_id', req.query.empresa_id);
+    }
+    if (req.query.status) query = query.eq('status', req.query.status);
+    if (req.query.severidade) query = query.eq('severidade', req.query.severidade);
+    if (String(req.query.sem_responsavel || '') === '1') query = query.is('responsavel_id', null);
+    if (String(req.query.meus || '') === '1') query = query.eq('responsavel_id', req.user.uid);
+    const { data, error } = await query;
+    if (error) {
+      if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Tickets ainda não provisionados (migration 109 pendente).', tickets: [] });
+      throw error;
+    }
+    let tickets = (data || []).map(comRelogio);
+    if (String(req.query.vencendo || '') === '1') {
+      tickets = tickets.filter((t) => t.sla && (t.sla.em_risco || t.sla.estourado));
+    }
+    tickets.sort((a, b) => {
+      const peso = { S1: 0, S2: 1, S3: 2, S4: 3 };
+      return (peso[a.severidade] - peso[b.severidade])
+        || ((a.sla?.restante_min ?? 1e9) - (b.sla?.restante_min ?? 1e9));
+    });
+    const abertos = tickets.filter((t) => !['resolvido', 'fechado'].includes(t.status));
+    return res.json({
+      disponivel: true, fila, tickets,
+      indicadores: {
+        abertos: abertos.length,
+        sem_responsavel: abertos.filter((t) => !t.responsavel_id).length,
+        em_risco: abertos.filter((t) => t.sla?.em_risco).length,
+        estourados: abertos.filter((t) => t.sla?.estourado).length,
+        comigo: abertos.filter((t) => t.responsavel_id === req.user.uid).length,
+      },
+    });
+  } catch (err) {
+    console.error('[tickets/listar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao listar chamados.' });
+  }
+});
+
+// Gestores que podem autorizar elevação na empresa do token (qualquer perfil
+// abre chamado de acesso; não depende de tela administrativa de usuários).
+router.get('/gestores', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('usuarios')
+      .select('id, nome, email')
+      .eq('empresa_id', req.empresa_id).eq('tipo', 'admin').eq('status', 'ativo')
+      .neq('id', req.user.uid).order('nome');
+    if (error) throw error;
+    return res.json({ gestores: data || [] });
+  } catch (err) {
+    console.error('[tickets/gestores]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao listar gestores.' });
+  }
+});
+
+// Quem pode receber transferência: analista (template/override) + super-admin.
+router.get('/fila/responsaveis', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const perm = await permissoes(req);
+    if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Ação da fila de suporte.' });
+    const [{ data: templates }, { data: overrides }] = await Promise.all([
+      supabase.from('permission_templates').select('id').eq('stable_key', 'analista_suporte'),
+      supabase.from('user_permission_overrides').select('usuario_id')
+        .eq('permission_key', 'tickets.view_all').eq('effect', 'allow'),
+    ]);
+    const templateIds = (templates || []).map((t) => t.id);
+    const overrideIds = (overrides || []).map((o) => o.usuario_id);
+    let query = supabase.from('usuarios')
+      .select('id, nome, email, is_super_admin').eq('status', 'ativo').order('nome');
+    const filtros = ['is_super_admin.eq.true'];
+    if (templateIds.length) filtros.push(`permission_template_id.in.(${templateIds.join(',')})`);
+    if (overrideIds.length) filtros.push(`id.in.(${overrideIds.join(',')})`);
+    query = query.or(filtros.join(','));
+    const { data, error } = await query;
+    if (error) throw error;
+    return res.json({ responsaveis: data || [] });
+  } catch (err) {
+    console.error('[tickets/responsaveis]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao listar responsáveis da fila.' });
+  }
+});
+
+router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res);
+    if (!carregado) return undefined;
+    const { ticket, perm } = carregado;
+    const [mensagensR, anexosR, eventosR, emailsR, solicitanteR, empresaR, responsavelR] = await Promise.all([
+      supabase.from('support_ticket_messages').select('*').eq('ticket_id', ticket.id).order('criado_em'),
+      supabase.from('support_ticket_attachments').select('id, nome, mimetype, tamanho, criado_em, autor_id').eq('ticket_id', ticket.id),
+      supabase.from('support_ticket_events').select('*').eq('ticket_id', ticket.id).order('criado_em'),
+      supabase.from('support_ticket_email_log').select('*').eq('ticket_id', ticket.id).order('criado_em'),
+      supabase.from('usuarios').select('id, nome, email, telefone, tipo, empresa_id').eq('id', ticket.solicitante_id).maybeSingle(),
+      supabase.from('empresas').select('id, nome, tipo, planos(nome)').eq('id', ticket.empresa_id).maybeSingle(),
+      ticket.responsavel_id
+        ? supabase.from('usuarios').select('id, nome, email').eq('id', ticket.responsavel_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const mensagens = (mensagensR.data || []).filter(
+      (m) => perm.super || perm.fila || m.visibilidade !== 'interna',
+    );
+    const solicitante = solicitanteR.data || null;
+    return res.json({
+      ...comRelogio(ticket),
+      mensagens,
+      anexos: anexosR.data || [],
+      eventos: eventosR.data || [],
+      emails: emailsR.data || [],
+      solicitante: (perm.super || perm.fila) ? solicitante : { id: solicitante?.id, nome: solicitante?.nome },
+      empresa: empresaR.data || null,
+      responsavel: responsavelR.data || null,
+      contato: (perm.super || perm.fila) && solicitante
+        ? linksContato({ telefone: solicitante.telefone, email: solicitante.email, assunto: `ML-${ticket.numero}` })
+        : { whatsapp: null, teams: null },
+      permissoes: perm,
+    });
+  } catch (err) {
+    console.error('[tickets/detalhe]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar chamado.' });
+  }
+});
+
+// Mensagem cliente × nota interna (interna só fila/super; cliente nunca vê)
+router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res);
+    if (!carregado) return undefined;
+    const { ticket, perm } = carregado;
+    const corpo = String(req.body?.corpo || '').trim();
+    if (!corpo) return res.status(422).json({ message: 'Escreva a mensagem.' });
+    if (contemSegredo(corpo)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
+    const interna = req.body?.visibilidade === 'interna';
+    if (interna && !perm.super && !perm.fila) return res.status(403).json({ message: 'Nota interna é da equipe de suporte.' });
+    const { data, error } = await supabase.from('support_ticket_messages').insert({
+      ticket_id: ticket.id, autor_id: req.user.uid,
+      visibilidade: interna ? 'interna' : 'cliente', corpo,
+    }).select('*').single();
+    if (error) throw error;
+    const patch = { atualizado_em: new Date().toISOString() };
+    if ((perm.super || perm.fila) && !ticket.primeira_resposta_em && !interna) {
+      patch.primeira_resposta_em = patch.atualizado_em;
+    }
+    await supabase.from('support_tickets').update(patch).eq('id', ticket.id);
+    await registrarEvento(ticket, interna ? 'nota_interna' : 'mensagem', req.user.uid);
+    if (!interna) {
+      await notificarPartes(ticket, {
+        titulo: `Chamado ML-${ticket.numero} atualizado`,
+        mensagem: 'Nova mensagem no chamado. Abra para acompanhar.',
+        excluirUsuarioId: req.user.uid,
+      });
+      await emailPartes(ticket, 'mensagem',
+        `[Matopiba Log] Chamado ML-${ticket.numero} — nova mensagem`,
+        'Há uma nova mensagem no seu chamado. Abra o painel para acompanhar e responder.',
+        req.user.uid);
+    }
+    return res.status(201).json(data);
+  } catch (err) {
+    console.error('[tickets/mensagem]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao enviar mensagem.' });
+  }
+});
+
+// Ações da fila: assumir/transferir/escalar/pausar/resolver/reabrir
+router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const acao = String(req.body?.acao || '');
+    const carregado = await carregarTicket(req, res, { somenteFila: acao !== 'reabrir' });
+    if (!carregado) return undefined;
+    const { ticket, perm } = carregado;
+    const motivo = String(req.body?.motivo || '').trim();
+    const agora = new Date().toISOString();
+    const patch = { atualizado_em: agora };
+    let evento = acao;
+
+    if (acao === 'assumir') {
+      // Analista não assume por cima de outro; super-admin assume qualquer
+      // um (ação própria abaixo, com motivo obrigatório).
+      if (ticket.responsavel_id && ticket.responsavel_id !== req.user.uid && !perm.super) {
+        return res.status(409).json({ message: 'Chamado já está com outro analista. Escale em vez de assumir por cima.' });
+      }
+      if (['resolvido', 'fechado'].includes(ticket.status)) {
+        return res.status(409).json({ message: 'Chamado encerrado: reabra antes de assumir.' });
+      }
+      patch.responsavel_id = req.user.uid;
+      patch.status = 'em_atendimento';
+      if (!ticket.primeira_resposta_em) patch.primeira_resposta_em = agora;
+    } else if (acao === 'transferir') {
+      if (!perm.assign && !perm.super) return res.status(403).json({ message: 'Sem permissão para transferir tickets.' });
+      if (!req.body?.responsavel_id || !motivo) return res.status(422).json({ message: 'Informe o novo responsável e o motivo.' });
+      if (['resolvido', 'fechado'].includes(ticket.status)) {
+        return res.status(409).json({ message: 'Chamado encerrado não transfere: reabra antes.' });
+      }
+      const { data: novoResp } = await supabase.from('usuarios')
+        .select('id').eq('id', req.body.responsavel_id).eq('status', 'ativo').maybeSingle();
+      if (!novoResp) return res.status(422).json({ message: 'Novo responsável não encontrado ou inativo.' });
+      patch.responsavel_id = req.body.responsavel_id;
+      patch.status = 'em_atendimento';
+    } else if (acao === 'escalar') {
+      if (!motivo) return res.status(422).json({ message: 'Informe o motivo da escalação.' });
+      if (!transicaoValida(ticket.status, 'escalado')) return res.status(409).json({ message: 'Não dá para escalar neste status.' });
+      patch.status = 'escalado';
+    } else if (acao === 'pausar') {
+      if (!perm.pause && !perm.super) return res.status(403).json({ message: 'Sem permissão para pausar SLA.' });
+      if (!motivo) return res.status(422).json({ message: 'Pausar exige motivo (aguardando cliente).' });
+      if (!transicaoValida(ticket.status, 'aguardando_cliente')) return res.status(409).json({ message: 'Não dá para pausar neste status.' });
+      patch.status = 'aguardando_cliente';
+      patch.pausado_em = agora;
+    } else if (acao === 'retomar') {
+      if (ticket.status !== 'aguardando_cliente') return res.status(409).json({ message: 'Só retoma chamado pausado aguardando cliente.' });
+      const pausaMin = ticket.pausado_em ? Math.round((Date.now() - new Date(ticket.pausado_em).getTime()) / 60000) : 0;
+      patch.status = 'em_atendimento';
+      patch.pausado_em = null;
+      patch.pausa_acumulada_min = (ticket.pausa_acumulada_min || 0) + Math.max(0, pausaMin);
+      if (ticket.resolucao_ate) {
+        patch.resolucao_ate = new Date(new Date(ticket.resolucao_ate).getTime() + Math.max(0, pausaMin) * 60000).toISOString();
+      }
+    } else if (acao === 'resolver') {
+      const resolucao = String(req.body?.resolucao || '').trim();
+      if (resolucao.length < 5) return res.status(422).json({ message: 'Registre a resolução antes de resolver.' });
+      if (!transicaoValida(ticket.status, 'resolvido')) return res.status(409).json({ message: 'Assuma o chamado antes de resolver.' });
+      patch.status = 'resolvido';
+      patch.resolucao = resolucao;
+      patch.resolvido_em = agora;
+    } else if (acao === 'reabrir') {
+      if (!transicaoValida(ticket.status, 'reaberto')) return res.status(409).json({ message: 'Só chamado resolvido/fechado pode ser reaberto.' });
+      patch.status = 'reaberto';
+      patch.resolvido_em = null;
+    } else {
+      return res.status(422).json({ message: 'Ação inválida.' });
+    }
+
+    const { data, error } = await supabase.from('support_tickets')
+      .update(patch).eq('id', ticket.id).select('*').single();
+    if (error) throw error;
+    await registrarEvento(ticket, evento, req.user.uid, {
+      motivo: motivo || null,
+      responsavel_anterior: ticket.responsavel_id,
+      responsavel_novo: patch.responsavel_id ?? ticket.responsavel_id,
+      status_anterior: ticket.status, status_novo: patch.status || ticket.status,
+    });
+    req.auditContext = {
+      entityType: 'ticket', entityId: ticket.id, empresaId: ticket.empresa_id,
+      action: 'update', reason: motivo || null,
+      before: { status: ticket.status, responsavel_id: ticket.responsavel_id },
+      after: { status: data.status, responsavel_id: data.responsavel_id, acao },
+    };
+    await notificarPartes(data, {
+      titulo: `Chamado ML-${ticket.numero}: ${acao}`,
+      mensagem: `O chamado mudou para ${data.status}. Abra para acompanhar.`,
+      excluirUsuarioId: req.user.uid,
+    });
+    await emailPartes(data, acao,
+      `[Matopiba Log] Chamado ML-${ticket.numero} — ${acao}`,
+      `O chamado ML-${ticket.numero} agora está: ${data.status}. Abra o painel para acompanhar.`,
+      req.user.uid);
+    if (acao === 'transferir' && ticket.responsavel_id && ticket.responsavel_id !== req.user.uid) {
+      await notificarPartes({ ...data, solicitante_id: null, responsavel_id: ticket.responsavel_id }, {
+        titulo: `Chamado ML-${ticket.numero} transferido`,
+        mensagem: 'O chamado saiu da sua fila com motivo registrado na linha do tempo.',
+        excluirUsuarioId: req.user.uid,
+      });
+    }
+    return res.json(comRelogio(data));
+  } catch (err) {
+    console.error('[tickets/acoes]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao executar ação no chamado.' });
+  }
+});
+
+// Super-admin assume qualquer ticket (motivo obrigatório, SLA preservado)
+router.post('/:id/assumir-super', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    const motivo = String(req.body?.motivo || '').trim();
+    if (motivo.length < 5) return res.status(422).json({ message: 'Assumir como super-admin exige motivo.' });
+    const { data: ticket, error } = await supabase.from('support_tickets')
+      .select('*').eq('id', req.params.id).maybeSingle();
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'Tickets ainda não provisionados (migration 109 pendente).' });
+      throw error;
+    }
+    if (!ticket) return res.status(404).json({ message: 'Chamado não encontrado.' });
+    const anterior = ticket.responsavel_id;
+    const { data, error: updErr } = await supabase.from('support_tickets').update({
+      responsavel_id: req.user.uid, status: 'em_atendimento',
+      atualizado_em: new Date().toISOString(),
+    }).eq('id', ticket.id).select('*').single();
+    if (updErr) throw updErr;
+    await registrarEvento(ticket, 'assumido_super_admin', req.user.uid, {
+      motivo, responsavel_anterior: anterior,
+    });
+    req.auditContext = {
+      entityType: 'ticket', entityId: ticket.id, empresaId: ticket.empresa_id,
+      action: 'update', reason: motivo,
+      before: { responsavel_id: anterior, status: ticket.status },
+      after: { responsavel_id: req.user.uid, status: 'em_atendimento' },
+    };
+    // Notifica solicitante/empresa, analista anterior e fila (autor fora).
+    await notificarPartes({ ...data, responsavel_id: anterior }, {
+      titulo: `Chamado ML-${ticket.numero} assumido pela administração`,
+      mensagem: 'A administração da plataforma assumiu o chamado para resolver. SLA e histórico preservados.',
+      excluirUsuarioId: req.user.uid,
+    });
+    await criarParaEmpresa(ticket.empresa_id, {
+      tipo: 'ticket_atualizado', titulo: `Chamado ML-${ticket.numero} assumido`,
+      mensagem: 'A administração da plataforma assumiu um chamado da sua empresa.',
+      entidade_tipo: 'ticket', entidade_id: ticket.id,
+      metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma' },
+      dedupe_key: `ticket-super:${ticket.id}:${Date.now()}`,
+    }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user.uid }).catch(() => {});
+    await emailPartes(data, 'assumido_super_admin',
+      `[Matopiba Log] Chamado ML-${ticket.numero} assumido pela administração`,
+      'A administração da plataforma assumiu o chamado. SLA, histórico e anexos preservados.',
+      req.user.uid);
+    return res.json(comRelogio(data));
+  } catch (err) {
+    console.error('[tickets/assumir-super]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao assumir chamado.' });
+  }
+});
+
+// Autorização do gestor pelo link do e-mail (token hasheado, expira em 7d)
+router.post('/:id/autorizar', async (req, res) => {
+  try {
+    const { token, decisao } = req.body || {};
+    if (!['autorizada', 'recusada'].includes(decisao)) return res.status(422).json({ message: 'Decisão inválida.' });
+    const { data: ticket, error } = await supabase.from('support_tickets')
+      .select('*').eq('id', req.params.id).maybeSingle();
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'Tickets ainda não provisionados (migration 109 pendente).' });
+      throw error;
+    }
+    if (!ticket || ticket.autorizacao_status !== 'pendente') {
+      return res.status(409).json({ message: 'Autorização já decidida ou inexistente.' });
+    }
+    const hashRecebido = Buffer.from(hashToken(token || ''));
+    const hashGuardado = Buffer.from(String(ticket.autorizacao_token_hash || ''));
+    if (!token || hashRecebido.length !== hashGuardado.length
+      || !crypto.timingSafeEqual(hashRecebido, hashGuardado)) {
+      return res.status(403).json({ message: 'Link de autorização inválido.' });
+    }
+    if (ticket.autorizacao_expira_em && new Date(ticket.autorizacao_expira_em) < new Date()) {
+      return res.status(410).json({ message: 'Link de autorização expirado. Peça um novo pelo chamado.' });
+    }
+    const { data, error: updErr } = await supabase.from('support_tickets').update({
+      autorizacao_status: decisao,
+      autorizacao_decidida_em: new Date().toISOString(),
+      autorizacao_token_hash: null,
+      status: decisao === 'autorizada' ? 'novo' : 'em_atendimento',
+      atualizado_em: new Date().toISOString(),
+    }).eq('id', ticket.id).eq('autorizacao_status', 'pendente').select('*').maybeSingle();
+    if (updErr) throw updErr;
+    if (!data) return res.status(409).json({ message: 'Autorização já decidida.' });
+    await registrarEvento(ticket, `autorizacao_${decisao}`, ticket.gestor_id, {
+      permissao_solicitada: ticket.permissao_solicitada,
+    });
+    await supabase.from('support_ticket_messages').insert({
+      ticket_id: ticket.id, autor_id: ticket.gestor_id, visibilidade: 'sistema',
+      corpo: decisao === 'autorizada'
+        ? `Gestor autorizou a elevação "${ticket.permissao_solicitada}". A equipe de suporte aplica e confirma aqui.`
+        : `Gestor recusou a elevação "${ticket.permissao_solicitada}". Nenhuma permissão foi alterada.`,
+    });
+    await notificarPartes(data, {
+      titulo: `Chamado ML-${ticket.numero}: autorização ${decisao}`,
+      mensagem: decisao === 'autorizada'
+        ? 'O gestor autorizou a elevação. A equipe de suporte vai aplicar.'
+        : 'O gestor recusou a elevação. Nenhuma permissão foi alterada.',
+    });
+    await emailPartes(data, `autorizacao_${decisao}`,
+      `[Matopiba Log] Chamado ML-${ticket.numero} — autorização ${decisao}`,
+      decisao === 'autorizada'
+        ? 'O gestor autorizou a elevação de permissão solicitada.'
+        : 'O gestor recusou a elevação de permissão solicitada. Nada foi alterado.');
+    return res.json({ ok: true, autorizacao_status: decisao, numero: ticket.numero });
+  } catch (err) {
+    console.error('[tickets/autorizar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao registrar autorização.' });
+  }
+});
+
+// Download de anexo: bucket privado, URL assinada curta, escopo do chamado.
+router.get('/:id/anexos/:anexoId/url', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res);
+    if (!carregado) return undefined;
+    const { data: anexo } = await supabase.from('support_ticket_attachments')
+      .select('id, nome, storage_path').eq('id', req.params.anexoId)
+      .eq('ticket_id', carregado.ticket.id).maybeSingle();
+    if (!anexo) return res.status(404).json({ message: 'Anexo não encontrado.' });
+    const { data: assinada, error } = await supabase.storage
+      .from('support-tickets').createSignedUrl(anexo.storage_path, 300);
+    if (error || !assinada?.signedUrl) {
+      return res.status(503).json({ message: 'Anexo indisponível no momento.' });
+    }
+    return res.json({ url: assinada.signedUrl, nome: anexo.nome });
+  } catch (err) {
+    console.error('[tickets/anexo]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao abrir anexo.' });
+  }
+});
+
+// ── Definições SLA: só super-admin; valem para tickets novos ───────────────
+router.get('/sla/definicoes', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    return res.json({ definicoes: await definicoesSla() });
+  } catch (err) {
+    console.error('[tickets/sla]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar definições de SLA.' });
+  }
+});
+
+router.put('/sla/definicoes', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    const novas = req.body?.definicoes;
+    if (!novas || typeof novas !== 'object') return res.status(422).json({ message: 'Informe as definições de SLA.' });
+    for (const sev of ['S1', 'S2', 'S3', 'S4']) {
+      const d = novas[sev];
+      if (!d || !Number.isInteger(d.primeira_resposta_min) || !Number.isInteger(d.resolucao_min)
+        || d.primeira_resposta_min < 1 || d.resolucao_min < d.primeira_resposta_min) {
+        return res.status(422).json({ message: `Definição ${sev} inválida: prazos inteiros e resolução ≥ primeira resposta.` });
+      }
+    }
+    const antes = await definicoesSla();
+    const { error } = await supabase.from('support_sla_definitions').upsert({
+      id: 1, definicoes: { ...antes, ...novas },
+      atualizado_por: req.user.uid, atualizado_em: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'SLA ainda não provisionado (migration 109 pendente).' });
+      throw error;
+    }
+    req.auditContext = { entityType: 'sla_definicoes', entityId: '1', action: 'update', before: antes, after: novas };
+    return res.json({ ok: true, definicoes: { ...antes, ...novas }, aviso: 'Vale para tickets novos; abertos mantêm a regra com que nasceram.' });
+  } catch (err) {
+    console.error('[tickets/sla/put]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao salvar definições de SLA.' });
+  }
+});
+
+module.exports = router;

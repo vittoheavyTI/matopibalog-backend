@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity } from 'lucide-react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, Plug, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, LifeBuoy, ExternalLink, Plus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -13,6 +13,7 @@ const readLocalStorage = (key: string) => (typeof window !== 'undefined' ? local
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   // Comportamento dos submenus vem do tema (Edição da Interface), ao vivo.
   const [tema, setTema] = useState<TemaInterface>(() => carregarTema());
   const [gruposAbertos, setGruposAbertos] = useState<string[]>(() => {
@@ -203,7 +204,7 @@ export const Sidebar: React.FC = () => {
   // `/minhas-faturas` e `/minhas-faturas?aba=contratacao` acendiam JUNTOS e o usuário
   // via duas respostas para "onde estou". Sinalização é propriedade do item, não
   // item novo.
-  type ItemNav = { to: string; icon: typeof LayoutDashboard; label: string; badge?: string };
+  type ItemNav = { to: string; icon: typeof LayoutDashboard; label: string; badge?: string; trabalho?: boolean; acao?: 'abrir-chamado' };
   type GrupoNav = { titulo: string; itens: ItemNav[] };
 
   // P2.9 — gate de menu por permissão efetiva V9 (backend é a autoridade real; isto só
@@ -284,6 +285,16 @@ export const Sidebar: React.FC = () => {
         label: 'Tributação',
       }] : []),
     ] }] : []),
+    { titulo: 'Suporte', itens: [
+      // Tickets/SLA (Lote 7): todo perfil abre/acompanha no próprio escopo;
+      // analista (tickets.view_all) vê a fila. Link ↗ = outra aba sem sidebar.
+      ...(can('tickets.view_all')
+        ? [{ to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true }]
+        : [{ to: '/tickets', icon: LifeBuoy, label: 'Meus chamados', trabalho: true }]),
+      // Abrir chamado é AÇÃO (botão), não segundo item para a mesma rota
+      // (REG-001): leva à página com o formulário aberto / abre na hora.
+      { to: '/tickets?abrir=1', icon: Plus, label: 'Abrir chamado', acao: 'abrir-chamado' },
+    ] },
     { titulo: 'Configurações', itens: [
       // Configurações da empresa → company.settings.view.
       ...(can('company.settings.view') ? [{ to: '/configuracoes', icon: Settings, label: 'Configurações' }] : []),
@@ -310,6 +321,7 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/operacional', icon: Network, label: 'Estrutura Operacional' },
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
+      { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
       // Histórico de Fretes e Acerto de Motoristas saíram do menu do
@@ -495,13 +507,43 @@ export const Sidebar: React.FC = () => {
                   <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>{grupo.titulo}</p>
                 ))}
                 {aberto && grupo.itens.map((item) => (
+                  <span key={item.acao || item.to} className="relative flex items-center">
+                  {item.acao === 'abrir-chamado' ? (
+                    <button
+                      type="button"
+                      className={`${linkClass({ isActive: false })} flex-1 text-left`}
+                      style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
+                      title={compact ? item.label : undefined}
+                      onClick={() => {
+                        if (location.pathname === '/tickets') {
+                          window.dispatchEvent(new CustomEvent('matopiba:abrir-chamado'));
+                        } else {
+                          navigate('/tickets?abrir=1');
+                        }
+                      }}
+                    >
+                      <span className="relative flex-shrink-0">
+                        <item.icon size={20} strokeWidth={1.8} aria-hidden="true" />
+                      </span>
+                      {!compact && <span className="flex-1">{item.label}</span>}
+                    </button>
+                  ) : (
                   <NavLink
-                    key={item.to}
                     to={item.to}
                     end={item.to === '/' || item.to === '/relatorios'}
-                    className={linkClass}
+                    className={(estado) => `${linkClass(estado)} flex-1`}
                     style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
-                    title={compact ? (item.badge ? `${item.label} — ${item.badge}` : item.label) : undefined}
+                    title={item.trabalho
+                      ? 'Clique normal: abre aqui, com sidebar. Ctrl/Shift+clique ou clique do meio: abre em outra aba, sem sidebar (modo de trabalho).'
+                      : compact ? (item.badge ? `${item.label} — ${item.badge}` : item.label) : undefined}
+                    onMouseDown={item.trabalho ? (e) => {
+                      // Link real: clique modificado/meio resolve para a rota
+                      // de trabalho preservando o comportamento nativo.
+                      const alvo = e.currentTarget as HTMLAnchorElement;
+                      alvo.href = (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)
+                        ? `${item.to}${item.to.includes('?') ? '&' : '?'}modo=trabalho`
+                        : item.to;
+                    } : undefined}
                   >
                     <span className="relative flex-shrink-0">
                       <item.icon size={20} strokeWidth={1.8} aria-hidden="true" />
@@ -518,6 +560,16 @@ export const Sidebar: React.FC = () => {
                       </span>
                     )}
                   </NavLink>
+                  )}
+                  {item.trabalho && !compact && (
+                    <a href={`${item.to}${item.to.includes('?') ? '&' : '?'}modo=trabalho`} target="_blank" rel="noreferrer"
+                      title="Abrir em outra aba, sem sidebar (modo de trabalho)"
+                      aria-label={`${item.label} em outra aba, sem sidebar`}
+                      className="grid h-11 w-8 flex-none place-items-center rounded-lg opacity-70 outline-none hover:opacity-100 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
+                  )}
+                  </span>
                 ))}
               </div>
               );
