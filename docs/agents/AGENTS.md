@@ -434,4 +434,6 @@ continua filtrando pelos mesmos campos):
   de sessão, termos e usuário do getMe — mesmo desfecho fail-closed, antes.
   Fora deste lote: timeout em `signInWithPassword`/RPCs de rotação
   (mascararia senha errada / ambiguidade de escrita) e embed do trial.
-
+- Guarda de geração na restauração: rota pública pinta durante a
+  revalidação; resposta antiga (sucesso ou 401) só vale se o token não
+  tiver sido trocado por um login rápido — nunca apaga token novo.

@@ -108,9 +108,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loadingRef.current = true;
     try {
       const res = await api.get('/auth/me');
+      // Guarda de geração: rota pública pinta durante a restauração; se um
+      // login rápido trocou o token, esta resposta antiga não manda mais.
+      if (localStorage.getItem('auth_token') !== token) return;
       setUser(mapMeToUser(res.data));
       setSessionValidationUnavailable(false);
     } catch (err: any) {
+      // 401 da restauração antiga nunca apaga token recém-emitido por login.
+      if (localStorage.getItem('auth_token') !== token) return;
       const status = err?.response?.status;
       const recoverableRefresh = isRecoverableFailure(err);
       const authFalhouDefinitivo = !recoverableRefresh && (
@@ -130,8 +135,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSessionValidationUnavailable(true);
       }
     } finally {
-      loadingRef.current = false;
-      setLoading(false);
+      // Geração trocada (login rápido): quem manda no loading é o login.
+      if (localStorage.getItem('auth_token') === token) {
+        loadingRef.current = false;
+        setLoading(false);
+      }
       setInicializando(false);
     }
   };
