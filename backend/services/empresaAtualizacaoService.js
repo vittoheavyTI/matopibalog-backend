@@ -12,6 +12,8 @@
 // Sem isso, o plano atual é preservado (formulário que não carregou os
 // planos não pode zerar a conta ao salvar o nome).
 
+const { documentoValido, apenasDigitos } = require('../utils/documento');
+
 const STATUS_EMPRESA = ['ativo', 'trial', 'suspenso', 'bloqueado', 'expirado', 'cancelado'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -54,6 +56,11 @@ function validarAtualizacaoEmpresa(body) {
   if (b.cnpj !== undefined) {
     if (b.cnpj !== null && typeof b.cnpj !== 'string') {
       return erro('Documento inválido.');
+    }
+    // Troca de documento passa pelo dígito verificador (vazio limpa) —
+    // mesma regra que o PUT já tinha antes deste lote.
+    if (b.cnpj && apenasDigitos(b.cnpj) && !documentoValido(b.cnpj)) {
+      return erro('Documento (CPF/CNPJ) inválido. Confira os dígitos e tente novamente.');
     }
     patch.cnpj = typeof b.cnpj === 'string' ? b.cnpj.trim() : b.cnpj;
   }
