@@ -435,3 +435,27 @@ continua filtrando pelos mesmos campos):
   Fora deste lote: timeout em `signInWithPassword`/RPCs de rotação
   (mascararia senha errada / ambiguidade de escrita) e embed do trial.
 
+
+## 23. PDFs, Relatórios e Auditoria de Operadores (2026-12-14)
+
+- **Identidade do gerador em todo PDF**: usuário de empresa gera com
+  logo/dados da PRÓPRIA empresa; sem logo, fallback textual da empresa —
+  nunca a logo global do Matopiba. Identidade da plataforma só quando o
+  super-admin gera. Todo PDF carimba "Gerado em" e "Gerado por"
+  (`relatorioBranding.ts`, fonte única; Sidebar hidrata logo+dados da
+  empresa). Logo inválida/lenta tem timeout e não trava a geração.
+- **Relatórios**: período é fonte única tela/PDF
+  (`periodoRelatorio.ts`) com validação em pt-BR; Mensal/Anual imprimem
+  o período real. Botão de frete gera AQUELE frete; PDF travado durante
+  carregamento/erro/duplo clique. Erro ao listar motoristas é visível
+  (Financeiro ganhou `drivers.view` de leitura na migration 106).
+- **Auditoria de Operadores**: tela em Relatórios com permissão própria
+  `audit.view` (Administrador/Gestor/gerentes; gerente só módulos
+  operacionais), paginação com total real, filtro de resultado, `ate`
+  inclusivo, PDF padronizado numerado e CSV com BOM/aviso de
+  truncamento. Super-admin tem Relatórios e Auditoria no menu e escolhe
+  a empresa na tela.
+- **Migrations**: 105 (paridade gerentes) antes da 106 (`audit.view` +
+  `drivers.view` do Financeiro); ambas aditivas/idempotentes com
+  backfill preservando edição da empresa. Aplicar 105 depois da 106
+  exige reaplicar a 106.

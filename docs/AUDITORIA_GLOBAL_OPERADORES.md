@@ -38,10 +38,18 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 - **Fail-open**: se a migration ainda não foi aplicada ou o insert
   falhar, a operação do operador não é afetada (log único de aviso).
 - **Relatório**: `GET /relatorios/auditoria-operadores` com permissão
-  `reports.operational.view`, tenant-scoped, filtros
-  `modulo/acao/ator/entidade_id/de/ate/limite` e exportação
-  `?formato=csv` (quando, quem, papel, ação, módulo, entidade, motivo,
-  IP, antes, depois).
+  própria `audit.view` (Administrador/Gestor/gerentes no baseline —
+  migration 106; `permissions.manage` aceita como transição pré-106),
+  tenant-scoped, filtros
+  `modulo/acao/ator/entidade_id/de/ate/resultado/limite/offset` com
+  `total` real, `ate` só-data inclusivo e exportação `?formato=csv`
+  com BOM e aviso de truncamento no teto de 500. Gerente sem
+  `permissions.manage` só enxerga módulos operacionais (a trilha não
+  guarda unidade/região; recorte por módulo é o limite vigente).
+- **Tela**: Relatórios → Auditoria de Operadores
+  (`/relatorios/auditoria-operadores`), com cards de métrica, filtros,
+  paginação, PDF padronizado numerado e CSV. Super-admin escolhe a
+  empresa; menu/rota/API na mesma permissão.
 - **Antes/depois reais**: handler pode informar
   `req.auditContext = { entityType, entityId, action, reason, before, after }`.
   Sem isso, `before_snapshot` fica nulo e payload+resposta são a
@@ -54,11 +62,9 @@ de escrita nem relatório único de "quem fez o quê" na empresa.
 2. Enriquecer handlers críticos com `req.auditContext` antes/depois:
    usuários/permissões, configurações/SLA, frota (arquivar/cancelar),
    fretes (cancelar), financeiro/acerto, planos/contratação.
-3. Tela no painel (Relatórios → Auditoria) consumindo o endpoint, com
-   filtros e exportação CSV — hoje o relatório é via API.
-4. Motivo obrigatório na UI para cancelar/arquivar/excluir onde ainda
+3. Motivo obrigatório na UI para cancelar/arquivar/excluir onde ainda
    não é exigido, para o campo `reason` vir sempre preenchido.
-5. Retenção/arquivamento da trilha (política de prazo + exportação
+4. Retenção/arquivamento da trilha (política de prazo + exportação
    fria) quando o volume crescer; nunca purge sem registro.
 
 ## Critério de fechamento de funcionalidade nova

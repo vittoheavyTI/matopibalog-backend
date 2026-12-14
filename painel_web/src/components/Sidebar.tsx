@@ -108,6 +108,16 @@ export const Sidebar: React.FC = () => {
         const logo = data && typeof data.logomarca === 'string' && data.logomarca.trim() ? data.logomarca : null;
         if (logo) localStorage.setItem('matopibalog_empresa_logo', logo);
         else localStorage.removeItem('matopibalog_empresa_logo');
+        // Dados da empresa p/ o cabeçalho dos PDFs (identidade do gerador):
+        // sem isto, só quem passava por Configurações tinha nome/endereço/
+        // CNPJ no comprovante. Cache autoritativo por tenant: sem dados,
+        // limpa (não herda empresa anterior no mesmo navegador).
+        if (data && typeof data === 'object' && (data.nome || data.cnpj)) {
+          const { logomarca: _logo, ...dadosEmpresa } = data;
+          localStorage.setItem('matopibalog_company', JSON.stringify(dadosEmpresa));
+        } else {
+          localStorage.removeItem('matopibalog_company');
+        }
       })
       .catch(() => {}); // offline / erro → mantém o cache local
   }, []);
@@ -242,6 +252,11 @@ export const Sidebar: React.FC = () => {
         { to: '/relatorios/rentabilidade', icon: TrendingUp, label: 'Rentabilidade' },
         { to: '/relatorios/acerto-motoristas', icon: Receipt, label: 'Acerto de Motoristas' },
       ] : []),
+      // Auditoria de Operadores: audit.view (admin/gestor/gerentes);
+      // permissions.manage como transição pré-migration 106.
+      ...((can('audit.view') || can('permissions.manage')) ? [
+        { to: '/relatorios/auditoria-operadores', icon: ShieldCheck, label: 'Auditoria de Operadores' },
+      ] : []),
     ] },
     { titulo: 'Cadastros', itens: [
       // Motoristas (lista) exige drivers.view; gestão exige drivers.manage (backend).
@@ -298,7 +313,9 @@ export const Sidebar: React.FC = () => {
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
       { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
+      { to: '/relatorios', icon: FileText, label: 'Relatórios' },
       { to: '/relatorios/acerto-motoristas', icon: Receipt, label: 'Acerto de Motoristas' },
+      { to: '/relatorios/auditoria-operadores', icon: ShieldCheck, label: 'Auditoria de Operadores' },
     ] },
     { titulo: 'Comercial', itens: [
       { to: '/painel-administrativo/planos', icon: ClipboardList, label: 'Planos' },
