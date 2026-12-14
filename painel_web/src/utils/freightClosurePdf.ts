@@ -138,7 +138,7 @@ export function obterNomeArquivoFechamento(freteId: string, dataEmissao?: Date):
 
 export async function gerarPdfFechamentoFrete(
   data: RelatorioFechamentoPayload,
-  opcoes: { autoSave?: boolean } = { autoSave: true }
+  opcoes: { autoSave?: boolean; geradoPor?: string | null; isSuperAdmin?: boolean; empresaNome?: string | null } = { autoSave: true }
 ): Promise<GerarPdfFechamentoResult> {
   if (!data || !data.frete) {
     return { ok: false, error: 'Dados do frete ausentes para gerar o relatório.' };
@@ -180,7 +180,7 @@ export async function gerarPdfFechamentoFrete(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   // 1. Branding per-tenant
-  await desenharBrandingRelatorio(doc, { geradoEm: dataEmissao });
+  await desenharBrandingRelatorio(doc, { geradoEm: new Date(), geradoPor: opcoes.geradoPor, isSuperAdmin: opcoes.isSuperAdmin, empresaNome: opcoes.empresaNome });
 
   // 2. Cabeçalho do Relatório Operacional
   doc.setFontSize(14).setFont('helvetica', 'bold').setTextColor(15, 23, 42);
