@@ -497,3 +497,23 @@ deploy e validação visual são estados distintos.
 - Documento vivo desatualizado é defeito: ao fechar macrofrente, atualizar
   este arquivo, `docs/ESTRUTURA_SISTEMA_ATUALIZADA.md` e o documento do
   tema, removendo planejamento concluído sem apagar histórico útil.
+
+## 25. Skills e padrões que governam cada frente
+
+Nada fora do padrão: toda frente declara a skill/padrão que a governa e
+confere consistência terminológica pt-BR antes de fechar.
+
+| Frente | Skill/padrão governante |
+|---|---|
+| Interface, sidebar, dashboard, cards, Torre, tickets, subpágina | `matopiba_design` (direção B, anti-cara-de-IA) + `ui-ux-pro-max` (acessibilidade, toque, tokens) + `shadcn`/`magicui`/`lucide` adaptadas, subordinadas à primeira |
+| Prévia antes de implantar página/visual novo | `interface_preview_approval` (prévia isolada, aprovação explícita, estado honesto) |
+| Verificação de entrega, CI, produção, regressão | `software_completion_verification` (evidência substantiva, head exato, tela real, nada de falso positivo) |
+| Auditoria, permissões, notificações | §§12–14 e 17–18 e 22 deste documento (trilha completa, responsável notificado sem spam, menu = rota = API) |
+| Latência | `docs/LATENCIA_MACROFRENTE.md` + §19 (medir antes, paralelizar independente, sem consulta sequencial nova no login) |
+| Documentação | §11 e §24 (documento vivo atualizado ao fechar macrofrente, fato × relatado × pendente) |
+
+Terminologia pt-BR consistente: "ticket" e "chamado" são o mesmo objeto
+(usar "chamado" na tela do cliente e "ticket" só onde já consagrado);
+"vinculados" é reservado a autônomos ligados a empresas, nunca sinônimo de
+motoristas da empresa; "capacidade contratada" nomeia exatamente o que
+conta; textos visíveis revisados em acentuação/ortografia (§6).
