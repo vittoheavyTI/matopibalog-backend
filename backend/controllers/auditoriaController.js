@@ -64,8 +64,17 @@ function escopoOperacionalApenas(req) {
   return !(eff && eff['permissions.manage'] === true);
 }
 
+// Escopo de empresa (2026-12-14, mesmo do Centro de Relatórios):
+// super-admin pode pedir empresa_id=todas (todas as empresas) ou uma
+// empresa; cliente NUNCA — para ele o parâmetro é ignorado pelo tenant e
+// aqui a empresa é sempre a da conta dele (req.empresa_id do token).
+function todasAsEmpresas(req) {
+  return req.user && req.user.is_super_admin === true
+    && String(req.query.empresa_id || '') === 'todas';
+}
+
 function aplicarFiltros(query, req, { de, ate }) {
-  let q = query.eq('empresa_id', req.empresa_id);
+  let q = todasAsEmpresas(req) ? query : query.eq('empresa_id', req.empresa_id);
   if (escopoOperacionalApenas(req)) q = q.in('module', [...MODULOS_OPERACIONAIS_AUDITORIA]);
   if (req.query.modulo) q = q.eq('module', String(req.query.modulo));
   if (req.query.acao) q = q.eq('action', String(req.query.acao));
@@ -80,7 +89,7 @@ function aplicarFiltros(query, req, { de, ate }) {
 
 async function getAuditoriaOperadores(req, res) {
   try {
-    if (!req.empresa_id) {
+    if (!req.empresa_id && !todasAsEmpresas(req)) {
       return res.status(400).json({
         message: 'Selecione uma empresa para consultar a auditoria de operadores.',
         eventos: [], total: 0,
@@ -99,7 +108,7 @@ async function getAuditoriaOperadores(req, res) {
     }
     // IDs malformados viram 400 pt-BR, não erro 500 do banco (uuid).
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!UUID.test(String(req.empresa_id))) {
+    if (!todasAsEmpresas(req) && !UUID.test(String(req.empresa_id))) {
       return res.status(400).json({ message: 'Empresa inválida para consultar a auditoria.' });
     }
     if (req.query.ator && !UUID.test(String(req.query.ator))) {
@@ -132,11 +141,11 @@ async function getAuditoriaOperadores(req, res) {
     const truncado = offset + (data || []).length < total;
 
     if (formatoCsv) {
-      const header = ['quando', 'quem', 'papel', 'acao', 'modulo', 'entidade', 'entidade_id', 'metodo', 'rota', 'status', 'resultado', 'motivo', 'ip', 'antes', 'depois'];
+      const header = ['quando', 'empresa_id', 'quem', 'papel', 'acao', 'modulo', 'entidade', 'entidade_id', 'metodo', 'rota', 'status', 'resultado', 'motivo', 'ip', 'antes', 'depois'];
       const lines = [header.join(';')];
       for (const e of data || []) {
         lines.push([
-          e.created_at, e.actor_name || e.actor_user_id || 'Sistema', e.actor_role,
+          e.created_at, e.empresa_id, e.actor_name || e.actor_user_id || 'Sistema', e.actor_role,
           e.action, e.module, e.entity_type, e.entity_id, e.method, e.path,
           e.status_code, e.success ? 'sucesso' : 'falha', e.reason, e.ip,
           e.before_snapshot ? JSON.stringify(e.before_snapshot) : '',
@@ -168,6 +177,7 @@ async function getAuditoriaOperadores(req, res) {
 
 module.exports = {
   getAuditoriaOperadores,
+  todasAsEmpresas,
   csvEscape,
   normalizarAte,
   normalizarDe,

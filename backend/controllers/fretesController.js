@@ -307,13 +307,22 @@ exports.getAll = async (req, res) => {
     const empresaAlvo = isSuperAdmin
       ? (req.query.empresa_id || null)
       : req.empresa_id;
-    const operationalScope = isAdmin
+    // Visão global da plataforma (2026-12-14, mesmo padrão dos lançamentos
+    // em lancamentoEscopo): super-admin SEM empresa_id e sem seleção de
+    // unidade enxerga TODAS as empresas — Relatórios/Histórico com
+    // "Todas as empresas". Antes o escopo operacional caía na empresa da
+    // conta do super-admin e a visão "todas" vinha vazia/recortada, embora
+    // motoristas e lançamentos já viessem de todas. Com empresa_id, o
+    // recorte é exatamente aquela empresa; cliente nunca entra aqui.
+    const selecaoUnidade = req.headers?.['x-operational-unit-id'] || req.query?.unidade_operacional_id || null;
+    const visaoGlobalSuper = isSuperAdmin && !empresaAlvo && !selecaoUnidade;
+    const operationalScope = isAdmin && !visaoGlobalSuper
       ? await resolverEscopoOperacional(req, { empresaId: empresaAlvo })
       : null;
-    if (isAdmin && operationalScope.mode === 'NO_ACCESS') {
+    if (isAdmin && operationalScope && operationalScope.mode === 'NO_ACCESS') {
       return res.status(403).json({ message: 'Escopo operacional nao autorizado.' });
     }
-    if (isAdmin && escopoTemSelecaoInvalida(operationalScope)) {
+    if (isAdmin && operationalScope && escopoTemSelecaoInvalida(operationalScope)) {
       return res.status(403).json({ message: 'Unidade operacional selecionada fora do seu escopo.' });
     }
 
@@ -321,6 +330,8 @@ exports.getAll = async (req, res) => {
 
     if (!isAdmin) {
       idsPermitidos = [req.user.uid];
+    } else if (visaoGlobalSuper) {
+      idsPermitidos = null; // todas as empresas: sem recorte por motorista
     } else {
       const empresasPermitidas = operationalScope?.authorized_empresa_ids || [];
       const { data: uids, error: uidsError } = await supabase
@@ -337,7 +348,7 @@ exports.getAll = async (req, res) => {
       .from('fretes')
       .select('*, motoristas(usuarios(nome))');
 
-    if (isAdmin) {
+    if (isAdmin && operationalScope) {
       query = aplicarEscopoOperacionalQuery(query, operationalScope);
     }
 

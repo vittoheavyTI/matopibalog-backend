@@ -246,6 +246,10 @@ describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frent
     // Lote 2: super-admin tem Relatórios e Auditoria de Operadores no menu.
     expect(destinosVisiveis()).toContain('/relatorios');
     expect(destinosVisiveis()).toContain('/relatorios/auditoria-operadores');
+    // 2026-12-14: Histórico de Fretes volta ao menu do super-admin;
+    // Acerto de Motoristas segue fora (só subpágina da empresa).
+    expect(destinosVisiveis()).toContain('/relatorios/resumo');
+    expect(destinosVisiveis()).not.toContain('/relatorios/acerto-motoristas');
     expect(APP_TSX).not.toContain("import('./pages/PainelRelatorios')");
     expect(APP_TSX).toContain('path="relatorios" element={<Navigate to="/relatorios" replace />}');
   });

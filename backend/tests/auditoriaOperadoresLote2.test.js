@@ -116,3 +116,24 @@ test('validações: sem empresa, período invertido e resultado inválido = 400 
   await ctrl.getAuditoriaOperadores(reqAdmin({ resultado: 'talvez' }), res);
   assert.equal(res.statusCode, 400);
 });
+
+test('super-admin empresa_id=todas: sem recorte de empresa (todas as empresas)', async () => {
+  filtros = [];
+  cenario = { data: [{ id: 'e1', empresa_id: '22222222-2222-4222-8222-222222222222' }], count: 1, error: null };
+  const res = fakeRes();
+  await ctrl.getAuditoriaOperadores(
+    { empresa_id: 'todas', query: { empresa_id: 'todas' }, user: { uid: 's1', is_super_admin: true } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.ok(!filtros.some(([m, col]) => m === 'eq' && col === 'empresa_id'), 'não filtra empresa');
+});
+
+test('cliente com empresa_id=todas continua preso à empresa dele', async () => {
+  filtros = [];
+  cenario = { data: [], count: 0, error: null };
+  const res = fakeRes();
+  await ctrl.getAuditoriaOperadores(reqAdmin({ empresa_id: 'todas' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.ok(
+    filtros.some(([m, col, v]) => m === 'eq' && col === 'empresa_id' && v === '11111111-1111-1111-1111-111111111111'),
+    'filtra pela empresa do token, nunca todas');
+});

@@ -14,7 +14,9 @@ import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 // Relatórios → Auditoria de Operadores (Lote 2, 2026-12-14).
 // Quem fez o quê, quando, com motivo/resultado/IP — permissão audit.view
 // (Administrador/Gestor/gerentes; gerente só módulos operacionais, recorte
-// no backend). Super-admin escolhe a empresa. PDF padronizado + CSV (BOM).
+// no backend). Super-admin escolhe a empresa ou Todas as empresas
+// (2026-12-14, mesmo escopo do Centro de Relatórios); cliente só a dele,
+// sem seletor. PDF padronizado + CSV (BOM).
 
 const POR_PAGINA = 25;
 const TETO_EXPORTACAO = 500;
@@ -46,7 +48,7 @@ export const AuditoriaOperadores: React.FC = () => {
   const empresaTravadaId = empresaDoDeepLink(location.search, isSuperAdmin);
 
   const [empresas, setEmpresas] = useState<any[]>([]);
-  const [empresaId, setEmpresaId] = useState<string>(() => empresaTravadaId || '');
+  const [empresaId, setEmpresaId] = useState<string>(() => empresaTravadaId || 'todas');
   const [de, setDe] = useState<string>(hojeMenos(30));
   const [ate, setAte] = useState<string>(hojeMenos(0));
   const [modulo, setModulo] = useState<string>('');
@@ -71,19 +73,18 @@ export const AuditoriaOperadores: React.FC = () => {
   const erroPeriodo = de && ate && de > ate
     ? 'Período inválido: a data inicial é posterior à data final.'
     : (!de || !ate ? 'Informe a data inicial e a data final.' : '');
-  const aguardandoEmpresa = isSuperAdmin && !empresaId;
-
+  
   const paramsBase = useCallback(() => {
     const params: Record<string, string> = { de, ate };
     if (modulo) params.modulo = modulo;
     if (resultado !== 'todos') params.resultado = resultado;
     if (buscaAcao.trim()) params.acao = buscaAcao.trim();
-    if (isSuperAdmin && empresaId) params.empresa_id = empresaId;
+    if (isSuperAdmin && empresaId) params.empresa_id = empresaId; // 'todas' = todas as empresas (backend só aceita de super-admin)
     return params;
   }, [de, ate, modulo, resultado, buscaAcao, isSuperAdmin, empresaId]);
 
   const carregar = useCallback(async () => {
-    if (erroPeriodo || aguardandoEmpresa) { setEventos([]); setTotal(0); return; }
+    if (erroPeriodo) { setEventos([]); setTotal(0); return; }
     setCarregando(true);
     setErro('');
     try {
@@ -101,7 +102,7 @@ export const AuditoriaOperadores: React.FC = () => {
     } finally {
       setCarregando(false);
     }
-  }, [paramsBase, pagina, erroPeriodo, aguardandoEmpresa]);
+  }, [paramsBase, pagina, erroPeriodo ]);
 
   useEffect(() => { carregar(); }, [carregar]);
   useEffect(() => { setPagina(1); }, [de, ate, modulo, resultado, buscaAcao, empresaId]);
@@ -115,7 +116,9 @@ export const AuditoriaOperadores: React.FC = () => {
     if (modulo) partes.push(`Módulo: ${ROTULO_MODULO[modulo] || modulo}`);
     if (resultado !== 'todos') partes.push(`Resultado: ${resultado}`);
     if (buscaAcao.trim()) partes.push(`Ação: ${buscaAcao.trim()}`);
-    if (isSuperAdmin && empresaId) {
+    if (isSuperAdmin && empresaId === 'todas') {
+      partes.push('Empresa: Todas as empresas');
+    } else if (isSuperAdmin && empresaId) {
       const emp = empresas.find((e) => e.id === empresaId);
       if (emp) partes.push(`Empresa: ${emp.nome}`);
     }
@@ -123,7 +126,7 @@ export const AuditoriaOperadores: React.FC = () => {
   };
 
   const exportarCsv = async () => {
-    if (exportando || carregando || erroPeriodo || aguardandoEmpresa) return;
+    if (exportando || carregando || erroPeriodo) return;
     setExportando(true);
     try {
       const { data } = await api.get('/relatorios/auditoria-operadores', {
@@ -146,14 +149,17 @@ export const AuditoriaOperadores: React.FC = () => {
   };
 
   const exportarPdf = async () => {
-    if (exportando || carregando || erroPeriodo || aguardandoEmpresa) return;
+    if (exportando || carregando || erroPeriodo) return;
     setExportando(true);
     try {
       const { data } = await api.get('/relatorios/auditoria-operadores', {
         params: { ...paramsBase(), limite: TETO_EXPORTACAO, offset: 0 },
       });
       await gerarPdfAuditoriaOperadores({
-        eventos: data.eventos || [],
+        eventos: (data.eventos || []).map((e: any) => ({
+          ...e,
+          empresa_nome: empresas.find((emp: any) => emp.id === e.empresa_id)?.nome || null,
+        })),
         total: data.total ?? (data.eventos || []).length,
         filtrosTexto: filtrosTexto(),
         geradoPor: user?.nome || user?.email || null,
@@ -168,6 +174,7 @@ export const AuditoriaOperadores: React.FC = () => {
   };
 
   const limpar = () => {
+    if (isSuperAdmin && !empresaTravadaId) setEmpresaId('todas');
     setDe(hojeMenos(30));
     setAte(hojeMenos(0));
     setModulo('');
@@ -222,7 +229,7 @@ export const AuditoriaOperadores: React.FC = () => {
             {isSuperAdmin && (
               <CampoParametro label="Empresa">
                 <select value={empresaId} disabled={!!empresaTravadaId} onChange={(e) => setEmpresaId(e.target.value)} className={classeCampoParametro} aria-label={empresaTravadaId ? 'Empresa fixada pela subpágina' : 'Empresa'}>
-                  <option value="">Selecione a empresa…</option>
+                  <option value="todas">Todas as empresas</option>
                   {empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
                 </select>
               </CampoParametro>
@@ -262,16 +269,10 @@ export const AuditoriaOperadores: React.FC = () => {
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {erroPeriodo}
               </p>
             )}
-            {aguardandoEmpresa && (
-              <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800">
-                Selecione uma empresa para consultar a auditoria dela.
-              </p>
-            )}
-
-            <BotaoPrimarioParametro onClick={exportarPdf} disabled={exportando || carregando || !!erroPeriodo || aguardandoEmpresa || total === 0}>
+            <BotaoPrimarioParametro onClick={exportarPdf} disabled={exportando || carregando || !!erroPeriodo || total === 0}>
               <Download size={18} className="mr-2" /> {exportando ? 'Gerando…' : 'Gerar PDF da auditoria'}
             </BotaoPrimarioParametro>
-            <BotaoSecundarioParametro onClick={exportarCsv} disabled={exportando || carregando || !!erroPeriodo || aguardandoEmpresa || total === 0}>
+            <BotaoSecundarioParametro onClick={exportarCsv} disabled={exportando || carregando || !!erroPeriodo || total === 0}>
               <Download size={16} className="mr-2" /> Exportar CSV
             </BotaoSecundarioParametro>
             <BotaoSecundarioParametro onClick={limpar}>
@@ -306,9 +307,7 @@ export const AuditoriaOperadores: React.FC = () => {
               </div>
             ) : eventos.length === 0 ? (
               <div className="py-20 text-center text-gray-400 text-sm">
-                {aguardandoEmpresa
-                  ? 'Selecione uma empresa para ver a auditoria.'
-                  : 'Nenhum registro de auditoria neste período com estes filtros.'}
+                Nenhum registro de auditoria neste período com estes filtros.
               </div>
             ) : (
               <>
@@ -317,6 +316,7 @@ export const AuditoriaOperadores: React.FC = () => {
                     <thead className="bg-gray-50 text-[10px] font-bold uppercase text-gray-400 border-b">
                       <tr>
                         <th className="p-3">Quando</th>
+                        {isSuperAdmin && empresaId === 'todas' && <th className="p-3">Empresa</th>}
                         <th className="p-3">Quem</th>
                         <th className="p-3">Ação / Módulo</th>
                         <th className="p-3">Rota</th>
@@ -328,6 +328,9 @@ export const AuditoriaOperadores: React.FC = () => {
                       {eventos.map((e) => (
                         <tr key={e.id} className="align-top">
                           <td className="p-3 whitespace-nowrap text-gray-600">{formatarQuandoAuditoria(e.created_at)}</td>
+                          {isSuperAdmin && empresaId === 'todas' && (
+                            <td className="p-3 text-gray-600">{empresas.find((emp: any) => emp.id === e.empresa_id)?.nome || (e.empresa_id ? String(e.empresa_id).slice(0, 8) : 'Plataforma')}</td>
+                          )}
                           <td className="p-3">
                             <span className="font-semibold text-gray-800">{e.actor_name || e.actor_user_id || 'Sistema'}</span>
                             {e.actor_role && <span className="block text-xs text-gray-400">{e.actor_role}</span>}

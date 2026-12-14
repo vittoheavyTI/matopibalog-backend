@@ -770,13 +770,13 @@ export const PainelEmpresaDetalhe: React.FC = () => {
       {aba === 'relatorios' && (
         <section className={classeCartao} aria-label="Relatórios desta empresa">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Relatórios</h2>
-          <p className="mb-3 text-xs text-gray-500">Histórico, Acerto, Torre e Auditoria abrem travados nesta empresa. Relatórios e Rentabilidade são telas gerais do super-admin.</p>
+          <p className="mb-3 text-xs text-gray-500">Histórico, Acerto, Torre, Auditoria e Relatórios abrem travados nesta empresa. Rentabilidade é tela geral do super-admin.</p>
           <div className="flex flex-wrap gap-2">
             <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/resumo', id, emModoTrabalho)}><History size={16} aria-hidden="true" /> Histórico de Fretes</Link>
             <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/acerto-motoristas', id, emModoTrabalho)}><Receipt size={16} aria-hidden="true" /> Acerto de Motoristas</Link>
             <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/torre-controle', id, emModoTrabalho)}><TowerControl size={16} aria-hidden="true" /> Torre de Controle</Link>
             <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/auditoria-operadores', id, emModoTrabalho)}>Auditoria de Operadores</Link>
-            <Link className={classeBotaoRotina} to="/relatorios">Relatórios (geral)</Link>
+            <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios', id, emModoTrabalho)}>Relatórios</Link>
             <Link className={classeBotaoRotina} to="/relatorios/rentabilidade">Rentabilidade (geral)</Link>
           </div>
         </section>
