@@ -13,3 +13,4 @@ export function agendarIdle(callback: () => void, timeoutMs = 2000): () => void 
   const id = window.setTimeout(callback, Math.min(timeoutMs, 500));
   return () => window.clearTimeout(id);
 }
+
