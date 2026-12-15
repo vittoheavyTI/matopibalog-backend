@@ -1039,7 +1039,15 @@ conferido por API em produção com usuários de teste por perfil:
   primeiro retorno e resolução é o prazo para resolver, com os prazos
   atuais em dias.
 
-## §50. App: Suporte Técnico e barra inferior direção B (2026-12-15)
+## §50. Login com Enter (2026-12-15)
+
+- A página de login abre com foco no campo de e-mail, então apertar
+  Enter envia o formulário e loga, inclusive com credenciais salvas e
+  preenchidas pelo Chrome. O envio lê os valores do formulário
+  (FormData), pois o preenchimento automático pode não atualizar o
+  estado do React.
+
+## §51. App: Suporte Técnico e barra inferior direção B (2026-12-15)
 
 - O app do motorista replica o suporte do painel (§43/§44): destino
   **Suporte** na barra inferior flutuante (Início, Histórico, Novo central,
@@ -1049,7 +1057,7 @@ conferido por API em produção com usuários de teste por perfil:
   até 5 × 10 MB, conversa, reabrir e SLA em dias. Avisos segue no sino do
   Início e no menu Mais, sem destino duplicado na barra.
 - Badge da barra só para chamado `aguardando_cliente` (exige ação do
-  usuário). Tokens do app atualizados para a direção B (§24): sálvia
+  usuário). Tokens do app atualizados para a direção B: sálvia
   `#4e6253`, areia `#e9e1cf`, cartão `#fffcf4`, ação `#175c3a`, campo
   `#f2ead8`, foco mostarda `#9a6206`.
 - Validação por Flutter CI + emulador GitHub Actions; tela real no
