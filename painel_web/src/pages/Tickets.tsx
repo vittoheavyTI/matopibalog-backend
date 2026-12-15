@@ -1737,15 +1737,6 @@ export const Tickets: React.FC = () => {
         <LifeBuoy className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">{ehFila ? 'Fila de tickets' : 'Meus chamados'}</h1>
         <span className="ml-auto flex flex-wrap gap-2">
-          {ehFila && (
-            <button type="button" className={classeBotao}
-              onClick={() => {
-                setForm({ ...form, tipo: 'acesso', parte_sistema: 'Usuários e permissões', categoria: 'acesso' });
-                setAbrindo(true);
-              }}>
-              <KeyRound size={16} aria-hidden="true" /> Solicitar permissão
-            </button>
-          )}
           <button type="button" className={classeBotaoPrimario}
             onClick={() => { setForm({ ...form, tipo: 'problema' }); setAbrindo((v) => !v); }}>
             <Plus size={16} aria-hidden="true" /> {ehFila ? 'Novo ticket' : 'Solicitar Suporte'}
