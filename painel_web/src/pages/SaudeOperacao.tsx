@@ -103,6 +103,7 @@ export const SaudeOperacao: React.FC = () => {
       ]);
       if (user?.is_super_admin === true) {
         api.get('/ai/admin/controle').then(({ data }) => {
+          if (!data?.config) return;
           setIa(data);
           setIaForm((atual: any) => atual || {
             habilitada: data.config.habilitada, teto_mensal_usd: data.config.teto_mensal_usd,

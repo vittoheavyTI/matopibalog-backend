@@ -30,6 +30,19 @@ const getMock = vi.fn(async (url: string) => {
       }],
     } };
   }
+  if (url.includes('/ai/admin/controle')) {
+    return { data: {
+      disponivel: true, fonte: 'painel', aviso: null,
+      config: {
+        habilitada: false, teto_mensal_usd: 50, voz_habilitada: false, voz_ws_url: null,
+        empresas_piloto: [], quotas: { chat_mensagens_dia: 200, voz_minutos_mes: 120, voz_sessoes_dia: 30, voz_duracao_max_minutos: 10 },
+        precos: { entrada_usd_1m: 3, saida_usd_1m: 15, voz_usd_minuto: 0.05 }, max_tokens_saida: 1000,
+      },
+      mes: { consumido_usd: 1.5, reservado_usd: 0.2, restante_usd: 48.3, chamadas: 4, mensagens_hoje: 2, sessoes_voz_hoje: 0, minutos_voz_mes: 0, tokens_entrada: 1000, tokens_saida: 500 },
+      por_empresa: [{ empresa_id: 'e1', empresa_nome: 'Empresa Teste', consumido_usd: 1.5, reservado_usd: 0.2, chamadas: 4, minutos_voz: 0 }],
+      recentes: [],
+    } };
+  }
   if (url.includes('/incidentes/inc-1')) {
     return { data: {
       incidente: { id: 'inc-1', correlation_id: 'corr-1', alert_status: 'sem_configuracao', alert_detail: 'OBS_ALERT_EMAILS não configurado' },
@@ -54,12 +67,14 @@ const getMock = vi.fn(async (url: string) => {
 });
 const patchMock = vi.fn(async () => ({ data: { incidente: { id: 'inc-1', status: 'resolvido' } } }));
 const postMock = vi.fn(async () => ({ data: { registrado: true, alert_status: 'sem_configuracao', alert_detail: 'OBS_ALERT_EMAILS não configurado' } }));
+const putMock = vi.fn(async () => ({ data: { disponivel: true, fonte: 'painel', config: { habilitada: false, teto_mensal_usd: 50, voz_habilitada: false, voz_ws_url: null, empresas_piloto: [], quotas: { chat_mensagens_dia: 200, voz_minutos_mes: 120, voz_sessoes_dia: 30, voz_duracao_max_minutos: 10 }, precos: { entrada_usd_1m: 3, saida_usd_1m: 15, voz_usd_minuto: 0.05 }, max_tokens_saida: 1000 }, mes: null, por_empresa: [], recentes: [] } }));
 
 vi.mock('../api', () => ({
   default: {
     get: (...args: any[]) => getMock(...(args as [string])),
     patch: (...args: any[]) => patchMock(...(args as [])),
     post: (...args: any[]) => postMock(...(args as [])),
+    put: (...args: any[]) => putMock(...(args as [])),
   },
 }));
 vi.mock('../contexts/AuthContext', () => ({
@@ -89,6 +104,15 @@ describe('Saúde da Operação', () => {
     expect(screen.getByRole('button', { name: /Reenviar confirmação/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Liberar conta' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Marcar contatado' })).toBeTruthy();
+  });
+
+  it('mostra controle de IA com consumo e salva pelo painel', async () => {
+    render(<SaudeOperacao />);
+    expect(await screen.findByText(/Controle de IA/)).toBeTruthy();
+    expect(await screen.findByText('US$ 48.30')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Salvar controle de IA' }));
+    await waitFor(() => expect(putMock).toHaveBeenCalled());
+    expect(await screen.findByText(/Controle de IA atualizado/)).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {
