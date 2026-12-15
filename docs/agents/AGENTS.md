@@ -1421,7 +1421,51 @@ conferido por API em produção com usuários de teste por perfil:
   nos lançamentos/dashboard. Correção: cache vale quando o client é o
   padrão; mock injetado continua fora.
 
-## 69. Fila de tickets compacta: colunas lado a lado (2026-12-15)
+## 69. Dashboard/Meu painel: loop de render do editor e cards ligados (2026-12-15)
+
+- Relato do dono: Dashboard do super-admin "trava desde clicar Editar até
+  qualquer ação" e dúvida se os cards estão ligados às rotas.
+- **Causa do travamento**: `DashboardEditavel` buscava `/fleet/pendencias`
+  num `useEffect` dependente de `can` (identidade nova a cada render em
+  `usePermissions`) e gravava `setPend` com objeto novo a cada resposta —
+  efeito refeito a cada render. Com o cache de GET de 15s a promessa
+  resolve na hora: loop apertado de render da grade inteira saturando a
+  thread principal. Sem cache (erro — ex.: super-admin sem empresa recebe
+  403 em `/fleet/pendencias`) vira rajada contínua de HTTP. Correção:
+  `can`/`canAny` estáveis (`useCallback`), efeito dependente do booleano
+  `fleet.view`, igualdade antes de `setPend`/`setResumo`, erro de
+  pendências visível (antes zeros silenciosos). Regressão coberta com
+  `can` instável de propósito no teste.
+- **Matriz card → origem → clique**: pendências abertas/SLA vencido/
+  vencem em até 7 dias (sem contar já vencidas)/agendadas ou adiadas vêm
+  de `GET /fleet/pendencias` (empresa do usuário; super-admin sem empresa
+  não tem pendências de frota — zeros com aviso) e abrem a Central no
+  período (analista) ou a Torre de Controle (super-admin; a Central é
+  oculta a ele, §42 — antes o clique disparava evento sem ouvinte).
+  Motoristas em viagem/bloqueados e empresas em frete vêm de
+  `GET /admin/motoristas/em-viagem` (plataforma para super-admin, empresa
+  para os demais) e navegam para Motoristas/Empresas do painel
+  administrativo (super-admin) ou Viagens/Motoristas (analista, gates de
+  rota valem). Relógio não navega. Cards repetidos no print do dono são
+  do layout salvo dele, não do padrão.
+- **Payload**: o Dashboard não baixa mais `GET /admin/motoristas` (lista
+  completa; plataforma inteira para o super-admin) só para enriquecer
+  foto/empresa/tipo — `em-viagem` já devolve esses campos na projeção PII.
+  Notificação nova também atualiza os cards de pendências (`refreshKey`
+  era estado morto).
+- **Layout**: pessoal segue a conta também para super-admin/analista sem
+  empresa (migration 114: `empresa_id` NULL no escopo pessoal, índice
+  único próprio, RLS do dono); antes vivia só no localStorage do aparelho.
+  Modelo da empresa continua exigindo empresa e `tickets.view_all` (§41);
+  sem empresa o editor nem oferece o escopo. Precedência pessoal > modelo
+  > padrão inalterada; cache local por empresa+usuário segue como
+  migração/fallback offline.
+- Medição produção (Gestor de teste, VM do agente): `/fleet/pendencias`
+  frio 2968 ms, quente mediana 678 ms; `/admin/motoristas/em-viagem`
+  quente ~1041 ms; rajada do Dashboard ~0,93–1,08 s de parede. O ganho
+  principal não é a rota: é o fim do loop (1 busca por montagem/refresh).
+
+## 70. Fila de tickets compacta: colunas lado a lado (2026-12-15)
 
 - Pedido de Jordão com prints (referência Bitrix24 só ilustra colunas de
   status lado a lado; tickets NÃO viram balões): subir o conteúdo da
