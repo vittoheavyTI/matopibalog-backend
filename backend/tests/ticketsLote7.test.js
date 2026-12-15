@@ -116,8 +116,9 @@ test('reconciliação main: escopo plataforma, link do gestor e endpoints de apo
   const sidebar = fs.readFileSync(
     path.join(__dirname, '..', '..', 'painel_web', 'src', 'components', 'Sidebar.tsx'), 'utf8');
   assert.equal((sidebar.match(/label: 'Fila de tickets'/g) || []).length, 2); // Suporte (analista) + super
-  assert.match(sidebar, /label: 'Meus chamados'/);
-  assert.match(sidebar, /label: 'Abrir chamado'/);
+  assert.match(sidebar, /label: 'Suporte Técnico'/);
+  assert.doesNotMatch(sidebar, /label: 'Meus chamados'/);
+  assert.match(sidebar, /label: 'Abrir chamado'/); // analista
 });
 
 test('evolução aprovada: setores, etapas, pausa, agendamento e e-mail', () => {

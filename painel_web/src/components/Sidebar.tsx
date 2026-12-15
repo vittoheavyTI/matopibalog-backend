@@ -285,16 +285,17 @@ export const Sidebar: React.FC = () => {
         label: 'Tributação',
       }] : []),
     ] }] : []),
-    { titulo: 'Suporte', itens: [
-      // Tickets/SLA (Lote 7): todo perfil abre/acompanha no próprio escopo;
-      // analista (tickets.view_all) vê a fila. Link ↗ = outra aba sem sidebar.
-      ...(can('tickets.view_all')
-        ? [{ to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true }]
-        : [{ to: '/tickets', icon: LifeBuoy, label: 'Meus chamados', trabalho: true }]),
-      // Abrir chamado é AÇÃO (botão), não segundo item para a mesma rota
-      // (REG-001): leva à página com o formulário aberto / abre na hora.
-      { to: '/tickets?abrir=1', icon: Plus, label: 'Abrir chamado', acao: 'abrir-chamado' },
-    ] },
+    // Cliente (decisão de Jordão, 2026-12-15): sem setor "Suporte" e sem
+    // dois menus — um único item "Suporte Técnico". Analista
+    // (tickets.view_all) mantém a fila de trabalho como estava.
+    ...(can('tickets.view_all')
+      ? [{ titulo: 'Suporte', itens: [
+          { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
+          { to: '/tickets?abrir=1', icon: Plus, label: 'Abrir chamado', acao: 'abrir-chamado' as const },
+        ] }]
+      : [{ titulo: '', itens: [
+          { to: '/tickets', icon: LifeBuoy, label: 'Suporte Técnico' },
+        ] }]),
     { titulo: 'Configurações', itens: [
       // Configurações da empresa → company.settings.view.
       ...(can('company.settings.view') ? [{ to: '/configuracoes', icon: Settings, label: 'Configurações' }] : []),
@@ -496,7 +497,7 @@ export const Sidebar: React.FC = () => {
               };
               return (
               <div key={grupo.titulo} className="space-y-1">
-                {!compact && (expansivel ? (
+                {!compact && grupo.titulo && (expansivel ? (
                   <button
                     type="button"
                     onClick={alternarGrupo}

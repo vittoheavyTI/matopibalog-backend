@@ -976,3 +976,12 @@ conferido por API em produção com usuários de teste por perfil:
 - Envio é **automático no sistema** (gate existente); super-admin
   audita em "Configurações de e-mail" (`GET /tickets/email/configuracao`,
   só super-admin, sem segredos) e nos e-mails registrados de cada chamado.
+
+## §44. Suporte do cliente enxuto (2026-12-15)
+
+- Decisão de Jordão, somente isso: na conta do usuário/cliente não há
+  setor "Suporte" nem dois menus — um único item **"Suporte Técnico"**
+  na sidebar. Na página do cliente saem "Abrir em outra aba sem
+  sidebar" e o botão redundante "Solicitar permissão" (fica dentro da
+  abertura); "Novo ticket" vira **"Solicitar Suporte"**. Fila do
+  analista/super-admin inalterada.
