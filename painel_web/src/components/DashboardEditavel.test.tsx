@@ -17,7 +17,7 @@ const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
 vi.mock('../api', () => ({
   default: { get: getMock, put: putMock, delete: deleteMock },
 }));
-const permissoesMock = vi.hoisted(() => ({ can: (_k: string) => true, isSuper: true }));
+const permissoesMock = vi.hoisted(() => ({ can: (_k: string): boolean => true, isSuper: true as boolean }));
 vi.mock('../hooks/usePermissions', () => ({
   usePermissions: () => permissoesMock,
 }));
