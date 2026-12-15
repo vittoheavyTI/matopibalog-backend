@@ -153,7 +153,6 @@ export const Login: React.FC = () => {
         onEntrar={handleLogin}
         entrando={loadingLocal}
         onCriarConta={() => navigate('/cadastro')}
-        onCodigoMotorista={() => navigate('/motorista-codigo')}
         onEsqueceuSenha={() => { setShowForgotModal(true); setForgotEmail(email); setForgotMessage(''); setForgotError(''); }}
       >
             {/* Aviso de sessão expirada por inatividade */}

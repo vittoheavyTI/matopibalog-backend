@@ -19,15 +19,15 @@ const configBase: AparenciaLogin = {
 };
 
 describe('LoginVisual — prévia fiel ao login real', () => {
-  it('prévia usa mesmo componente: sem título/subtítulo visíveis, logo com X/Y/escala, card 342px e rodapé', () => {
+  it('prévia Clara aprovada: logomarca real, textos padronizados, card 412px e sem motorista', () => {
     render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
-    expect(screen.queryByText('Fretes sob controle')).toBeNull();
-    const logo = screen.getByAltText('Logo');
-    expect(logo.style.transform).toBe('translate(-24px, 10px) scale(1.2)');
-    expect(screen.getByText('Rodapé')).toBeTruthy();
+    expect(screen.getByText('Entrar na plataforma')).toBeTruthy();
+    expect(screen.getByText('Motoristas vinculados e autônomos.')).toBeTruthy();
+    expect(screen.queryByText(/Sou motorista/)).toBeNull();
+    const logo = screen.getByAltText('Matopiba Log');
+    expect(logo.style.maxHeight).toBe('120px');
     const cartao = screen.getByTestId('cartao-login');
-    expect(cartao.style.maxWidth).toBe('342px');
-    expect(cartao.style.transform).toBe('translate(12px, -8px)');
+    expect(cartao.style.maxWidth).toBe('412px');
     const palco = screen.getByTestId('previa-login');
     expect(palco.style.width).toBe('1280px');
     expect(palco.style.height).toBe('800px');

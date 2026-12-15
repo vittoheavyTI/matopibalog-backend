@@ -3,7 +3,6 @@ import { Truck, Eye, EyeOff } from 'lucide-react';
 import { Spinner } from './Spinner';
 import type { TemaInterface } from '../theme/interfaceTheme';
 import { TEMA_PADRAO } from '../theme/interfaceTheme';
-import { exibirTelefone } from '../utils/telefone';
 
 // Fonte ÚNICA do visual da página de login: a tela real (/login) e a
 // pré-visualização em Configurações → Aparência renderizam ESTE componente,
@@ -126,7 +125,6 @@ export interface TelaLoginVisualProps {
   entrando?: boolean;
   onCriarConta?: () => void;
   onEsqueceuSenha?: () => void;
-  onCodigoMotorista?: () => void;
   /** Avisos/erros entre o subtítulo e o formulário (só no login real). */
   children?: React.ReactNode;
 }
@@ -134,28 +132,23 @@ export interface TelaLoginVisualProps {
 export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
   config, tema = TEMA_PADRAO, modo = 'real', larguraPalco, alturaPalco,
   carregandoConfig = false, email = '', senha = '', onEmail, onSenha,
-  onEntrar, entrando = false, onCriarConta, onEsqueceuSenha, onCodigoMotorista, children,
+  onEntrar, entrando = false, onCriarConta, onEsqueceuSenha, children,
 }) => {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const previa = modo === 'previa';
-  const tmpl = templateLogin(config.loginTemplate);
   const cores = resolverCoresLogin(config, tema);
-  const footerTextColor = getContrastTextColor(config.footerColor);
-  const footerBgWithOpacity = config.footerColor + Math.round(config.footerOpacity * 2.55).toString(16).padStart(2, '0');
-  const paddingHorizontal = Math.round(8 + (config.footerWidth - 20) * 52 / 80);
-  const titulo = config.loginTitulo?.trim() || TITULO_LOGIN_PADRAO;
   const idEmail = previa ? 'previa-login-email' : 'login-email';
   const idSenha = previa ? 'previa-login-senha' : 'login-senha';
 
   const campoStyle: React.CSSProperties = {
-    width: '100%', height: '44px', padding: '10px 14px',
-    fontSize: `${tmpl.fontSize}px`, borderRadius: '10px',
-    border: `2px solid ${cores.campoBorda}`, backgroundColor: cores.campoFundo,
-    outline: 'none', boxSizing: 'border-box', color: cores.texto,
+    width: '100%', height: '50px', padding: '10px 14px',
+    fontSize: '16px', borderRadius: '8px',
+    border: '1px solid #cfc3a8', backgroundColor: '#f2ead8',
+    outline: 'none', boxSizing: 'border-box', color: '#232a24',
   };
   const rotuloStyle: React.CSSProperties = {
-    display: 'block', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
-    color: cores.texto, marginBottom: '6px',
+    display: 'block', fontSize: '13px', fontWeight: 700,
+    color: '#232a24', marginBottom: '6px',
   };
 
   return (
@@ -168,9 +161,9 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
         height: alturaPalco ? `${alturaPalco}px` : '100vh',
         minHeight: alturaPalco ? undefined : '100vh',
         display: 'flex', alignItems: 'center',
-        justifyContent: tmpl.cardPosition === 'left' ? 'flex-start' : 'center',
-        background: cores.fundo, overflow: 'hidden',
-        padding: '16px', boxSizing: 'border-box',
+        justifyContent: 'center',
+        background: 'linear-gradient(180deg, #f4edda 0, #e9e1cf 62%, #ded2b8 100%)', overflow: 'hidden',
+        padding: '22px', boxSizing: 'border-box',
         fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
       }}
     >
@@ -180,16 +173,6 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
         .login-card-visual input:focus-visible, .login-card-visual button:focus-visible { outline: 3px solid ${cores.foco}; outline-offset: 2px; }
         @media (prefers-reduced-motion: reduce) { .login-card-visual { animation: none; } }
       `}</style>
-
-      {/* Imagem de fundo com escala/posição — mesma camada no real e na prévia */}
-      {config.loginBg && (
-        <div aria-hidden="true" style={{
-          position: 'absolute', inset: 0,
-          background: `url(${config.loginBg}) center/cover no-repeat`,
-          transform: `scale(${config.loginBgScale / 100}) translateY(${config.loginBgY}px)`,
-          transformOrigin: 'center',
-        }} />
-      )}
 
       {carregandoConfig ? (
         <div
@@ -210,21 +193,19 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
           data-testid="cartao-login"
           style={{
             position: 'relative',
-            backgroundColor: `color-mix(in srgb, ${cores.card} ${config.cardOpacity}%, transparent)`,
-            width: '100%', maxWidth: `${tmpl.cardWidth}px`,
-            borderRadius: tmpl.cardBorderRadius, boxShadow: tmpl.cardShadow,
-            border: tmpl.cardBorder, padding: '1.8rem', boxSizing: 'border-box',
-            margin: tmpl.cardPosition === 'left' ? '0 auto 0 48px' : '0 auto',
-            transform: `translate(${config.cardOffsetX}px, ${config.cardOffsetY}px)`,
+            backgroundColor: 'transparent',
+            width: '100%', maxWidth: '412px',
+            borderRadius: '0', boxShadow: 'none',
+            border: 'none', padding: '0', boxSizing: 'border-box',
+            margin: '0 auto',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '18px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: '34px' }}>
             {config.loginLogo ? (
               <img
-                src={config.loginLogo} alt="Logo"
+                src={config.loginLogo} alt="Matopiba Log"
                 style={{
-                  transform: `translate(${config.loginLogoX ?? 0}px, ${config.loginLogoY}px) scale(${config.loginLogoScale / 100})`,
-                  transformOrigin: 'center', maxWidth: '100%', maxHeight: '72px', objectFit: 'contain',
+                  maxWidth: '100%', maxHeight: '120px', objectFit: 'contain',
                 }}
               />
             ) : (
@@ -234,7 +215,9 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             )}
           </div>
 
-          <h1 style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{titulo}</h1>
+          <p style={{ color: '#5c665a', fontWeight: 600, fontSize: '13px', lineHeight: 1.45, margin: '-22px 0 0', textAlign: 'center' }}>Tecnologia em Gerenciamento Inteligente de Fretes</p>
+          <h1 style={{ fontSize: '28px', lineHeight: 1.12, margin: '0 0 8px', textAlign: 'center', letterSpacing: '-0.02em', color: '#232a24' }}>Entrar na plataforma</h1>
+          <p style={{ color: '#5c665a', margin: '0 0 26px', textAlign: 'center', lineHeight: 1.5, fontSize: '15px' }}>Motoristas vinculados e autônomos.</p>
 
           {children}
 
@@ -245,8 +228,8 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             <div>
               <label htmlFor={idEmail} style={rotuloStyle}>E-mail</label>
               <input
-                id={idEmail} name="email" type="email" placeholder="seu@email.com" autoFocus={!previa}
-                value={previa ? 'seu@email.com' : email}
+                id={idEmail} name="email" type="email" placeholder="voce@empresa.com.br" autoFocus={!previa}
+                value={previa ? 'voce@empresa.com.br' : email}
                 onChange={previa ? undefined : (e) => onEmail?.(e.target.value)}
                 readOnly={previa} tabIndex={previa ? -1 : undefined}
                 autoComplete="email" required={!previa} style={campoStyle}
@@ -277,9 +260,9 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             <button
               type="submit" disabled={entrando || previa} tabIndex={previa ? -1 : undefined}
               style={{
-                width: '100%', height: '44px', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
-                background: entrando ? '#9ca3af' : cores.botao, color: cores.botaoTexto,
-                border: 'none', borderRadius: '10px',
+                width: '100%', height: '52px', fontSize: '16px', fontWeight: 800,
+                background: entrando ? '#9ca3af' : '#175c3a', color: '#ffffff',
+                border: 'none', borderRadius: '8px',
                 cursor: entrando ? 'not-allowed' : previa ? 'default' : 'pointer',
                 transition: 'background 0.2s', display: 'flex', alignItems: 'center',
                 justifyContent: 'center', gap: '8px', opacity: previa ? 1 : undefined,
@@ -289,58 +272,31 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
               {entrando ? 'Entrando...' : 'Entrar'}
             </button>
 
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginTop: '4px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
               <button
                 type="button" tabIndex={previa ? -1 : undefined}
                 onClick={previa ? undefined : onCriarConta}
-                style={{ background: 'none', border: 'none', color: cores.botao, fontSize: `${tmpl.fontSize}px`, cursor: previa ? 'default' : 'pointer', padding: 0, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                style={{ background: 'none', border: 'none', color: '#175c3a', fontSize: '14px', fontWeight: 700, cursor: previa ? 'default' : 'pointer', padding: '6px 2px', textDecoration: 'none' }}
               >
                 Criar conta
               </button>
               <button
                 type="button" tabIndex={previa ? -1 : undefined}
                 onClick={previa ? undefined : onEsqueceuSenha}
-                style={{ background: 'none', border: 'none', color: cores.botao, fontSize: `${tmpl.fontSize}px`, cursor: previa ? 'default' : 'pointer', padding: 0, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                style={{ background: 'none', border: 'none', color: '#175c3a', fontSize: '14px', fontWeight: 700, cursor: previa ? 'default' : 'pointer', padding: '6px 2px', textDecoration: 'none' }}
               >
                 Esqueceu a senha?
               </button>
             </div>
 
-            <button
-              type="button" tabIndex={previa ? -1 : undefined}
-              onClick={previa ? undefined : onCodigoMotorista}
-              style={{
-                width: '100%', height: '44px', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
-                background: 'transparent', color: cores.botao,
-                border: `1.5px solid ${cores.botao}`, borderRadius: '10px',
-                cursor: previa ? 'default' : 'pointer',
-              }}
-            >
-              Sou motorista — tenho código da empresa
-            </button>
           </form>
         </div>
       )}
 
-      {(config.contactPhone || config.contactEmail || config.footerText) && (
-        <div style={{
-          position: previa ? 'absolute' : 'fixed', bottom: '16px', left: '50%',
-          transform: 'translateX(-50%)', width: 'fit-content', maxWidth: '90%',
-          background: footerBgWithOpacity, borderRadius: '8px',
-          padding: `8px ${paddingHorizontal}px`, textAlign: 'center', zIndex: 50,
-        }}>
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px',
-            flexWrap: 'nowrap', fontSize: `${config.footerFontSize}px`,
-            fontWeight: config.footerBold ? 'bold' : 'normal',
-            fontFamily: config.footerFontFamily, color: footerTextColor,
-          }}>
-            {config.contactPhone && <span style={{ whiteSpace: 'nowrap' }}>{exibirTelefone(config.contactPhone, config.contactPhone)}</span>}
-            {config.contactEmail && <span style={{ whiteSpace: 'nowrap' }}>{config.contactEmail}</span>}
-            {config.footerText && <span style={{ whiteSpace: 'nowrap' }}>{config.footerText}</span>}
-          </div>
-        </div>
-      )}
+      <div style={{ position: previa ? 'absolute' : 'fixed', bottom: '16px', left: '50%', transform: 'translateX(-50%)', width: 'fit-content', maxWidth: '90%', textAlign: 'center', zIndex: 50, color: '#778073', fontSize: '12px', lineHeight: 1.6 }}>
+        {config.contactEmail && <div>{config.contactEmail}</div>}
+        <div>© 2026 Matopiba Log. Todos os direitos reservados.</div>
+      </div>
     </div>
   );
 };
