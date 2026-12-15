@@ -814,7 +814,22 @@ decisão dele:
   espaço e cortava palavras. As abas quebram em duas linhas no desktop
   (cinco por linha) e o rótulo aparece inteiro, sem truncar.
 
-## 37. Fila de tickets — evolução Kanban aprovada (2026-12-14)
+## 37. Login: soluço de /auth/me e guarda de geração (2026-12-14)
+
+Incidente relatado por Jordão às 20:15: login aceito, mas a tela mostrou
+"Validação de sessão indisponível". Diagnóstico: API no ar e login de teste
+OK; o `/auth/me` estava lento (1,9–3,0s medidos) e uma falha transitória
+isolada (503/rede) na hidratação pós-login barrava a entrada sem repetir.
+Correção em `AuthContext.tsx`, sem afrouxar o fail-closed R1A:
+
+- **Retry transitório pós-login**: até 2 repetições (600ms/1500ms) só em
+  falha transitória (sem resposta, 408, 429, 5xx ou refresh recuperável);
+  401/403 definitivo não repete e continua barrando.
+- **Guarda de geração na restauração** (fecha o PR #631): resposta antiga
+  da revalidação só vale se o token não tiver sido trocado por um login
+  rápido; não apaga token novo nem derruba usuário recém-logado.
+
+## 38. Fila de tickets — evolução Kanban aprovada (2026-12-14)
 
 Jordão aprovou a prévia da fila ("por mim já está aprovado", 20:13) com
 três ajustes finais — não reverter sem decisão dele:
