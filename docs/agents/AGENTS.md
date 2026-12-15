@@ -1038,3 +1038,11 @@ conferido por API em produção com usuários de teste por perfil:
   exemplos: S1 crítico, S2 alto, S3 médio, S4 baixo; 1ª resposta é o
   primeiro retorno e resolução é o prazo para resolver, com os prazos
   atuais em dias.
+
+## §50. Login com Enter (2026-12-15)
+
+- A página de login abre com foco no campo de e-mail, então apertar
+  Enter envia o formulário e loga, inclusive com credenciais salvas e
+  preenchidas pelo Chrome. O envio lê os valores do formulário
+  (FormData), pois o preenchimento automático pode não atualizar o
+  estado do React.

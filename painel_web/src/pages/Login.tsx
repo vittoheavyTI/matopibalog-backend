@@ -66,6 +66,14 @@ export const Login: React.FC = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Enter ou clique: lê os valores do formulário, pois o preenchimento
+    // automático do Chrome pode não atualizar o estado do React.
+    const form = e.currentTarget as HTMLFormElement | undefined;
+    const dados = form ? new FormData(form) : null;
+    const emailEnvio = String(dados?.get('email') ?? email);
+    const senhaEnvio = String(dados?.get('password') ?? password);
+    setEmail(emailEnvio);
+    setPassword(senhaEnvio);
     setLoadingLocal(true);
     setError('');
     setNaoConfirmado(false);
@@ -74,7 +82,7 @@ export const Login: React.FC = () => {
       // Pré-carrega o chunk do Dashboard em paralelo ao POST: ao navegar, a
       // página já está pronta, sem skeleton intermediário.
       void import('./Dashboard').catch(() => {});
-      const response = await api.post('/auth/login', { email, senha: password });
+      const response = await api.post('/auth/login', { email: emailEnvio, senha: senhaEnvio });
       const { token } = response.data;
       // Save token for future requests (Bearer)
       try { localStorage.setItem('auth_token', token); } catch (e) {}

@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import type React from 'react';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { TelaLoginVisual, resolverCoresLogin, type AparenciaLogin } from './LoginVisual';
@@ -88,5 +89,20 @@ describe('prévias por setor e barra de ações', () => {
     expect(pagina).toContain('Posição horizontal');
     expect(pagina).toContain('Configurações independentes por aparelho');
     expect(pagina).toContain('auto-rows-fr');
+  });
+});
+
+describe('login com Enter', () => {
+  it('campo de e-mail recebe foco ao abrir e o formulário envia no submit (Enter)', () => {
+    const onEntrar = vi.fn((e: React.FormEvent) => e.preventDefault());
+    render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} email="a@b.com" senha="x" onEntrar={onEntrar} />);
+    const email = screen.getByLabelText('E-mail');
+    expect(document.activeElement).toBe(email);
+    expect(email.getAttribute('name')).toBe('email');
+    expect(screen.getByLabelText('Senha').getAttribute('name')).toBe('password');
+    fireEvent.submit(email.closest('form')!);
+    expect(onEntrar).toHaveBeenCalledTimes(1);
+    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Login.tsx'), 'utf8');
+    expect(pagina).toContain('new FormData(form)');
   });
 });
