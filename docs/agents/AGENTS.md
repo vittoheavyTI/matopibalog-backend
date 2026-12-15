@@ -1402,3 +1402,6 @@ conferido por API em produção com usuários de teste por perfil:
   respiro e passar o mouse numa opção do submenu nunca o fecha. Vale
   para submenu abrindo à direita ou à esquerda. Sem texto de orientação
   no rodapé do menu: as opções são autoexplicativas.
+- Publicação: se o Deploy to GitHub Pages falhar buscando metadado do
+  artefato `github-pages`, reexecutar o deploy e só declarar propagado
+  quando `version.json` em produção mostrar o SHA do merge.
