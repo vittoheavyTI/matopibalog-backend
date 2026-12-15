@@ -1072,6 +1072,22 @@ conferido por API em produção com usuários de teste por perfil:
   aparelho de Jordão segue pendente até ele abrir o app atualizado
   (Codemagic/loja), sem declarar validação visual sem evidência.
 
+## §53. Auditoria do app pós-#668: preservação e menu Mais (2026-12-15)
+
+- Inventário antes/depois do PR #668: nenhuma tela ou função do app foi
+  removida. Lançamentos (Frete, Despesa, Abastecimento, Vale para
+  vinculado), Histórico, Ofertas, Faturas do autônomo, Notificações,
+  Perfil, Minha conta, tema e Sair já existiam e seguem; o #668 só
+  trocou Avisos por Suporte na barra (Avisos no sino e no Mais), mudou
+  o badge da barra para chamados aguardando o usuário e aplicou os
+  tokens da direção B. A prévia simplificada não era o app real.
+- Correção: menu "Mais" vira lista rolável agrupada (Lançamentos,
+  Operação, Conta e aparência) — a coluna fixa estourava em tela
+  pequena e escondia tema/Sair; Aparência explícita Claro/Escuro/
+  Sistema sem fechar o menu; Sair com confirmação; badge de avisos
+  não lidos de volta à barra, no "Mais"; tema escuro na família
+  sálvia. Validação visual no aparelho segue pendente.
+
 ## §54. Motorista fora da plataforma (2026-12-15)
 
 - Decisão de Jordão: a opção "Sou motorista — tenho código da empresa"
