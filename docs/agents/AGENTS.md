@@ -1367,3 +1367,4 @@ conferido por API em produção com usuários de teste por perfil:
   exercita as quatro listagens como super-admin com mock que valida cada
   coluna contra o schema conhecido e devolve erro tipo PostgREST (42703)
   para coluna inexistente.
+
