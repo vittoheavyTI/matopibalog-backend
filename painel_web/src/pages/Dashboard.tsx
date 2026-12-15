@@ -37,7 +37,7 @@ export const Dashboard: React.FC = () => {
     proximos.delete('pendencias');
     setSearchParams(proximos, { replace: true });
   }, [searchParams, setSearchParams]);
-  const [pendenciasRefresh, setPendenciasRefresh] = useState(0);
+  const [pendenciasRefresh] = useState(0);
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
   const [motoristasEmViagem, setMotoristasEmViagem] = useState<any[]>([]);
