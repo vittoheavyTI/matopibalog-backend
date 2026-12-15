@@ -38,7 +38,7 @@ router.use(verifyToken, verificarEmpresa, verificarPlano);
 // Contexto de autoridade do servidor (tenant/user/permissões/escopo do servidor,
 // NUNCA do cliente/modelo).
 async function buildCtx(req) {
-  const eff = await ensureEffective(req).catch(() => ({ permissions: {} }));
+  const eff = await ensureEffective(req).catch(() => ({ permissions: {}, entitlements: {} }));
   let operationalScope = null;
   try { operationalScope = await resolverEscopoOperacional(req, { empresaId: req.empresa_id }); } catch { operationalScope = null; }
   return {
@@ -47,6 +47,9 @@ async function buildCtx(req) {
     user: req.user,
     isSuperAdmin: req.user?.is_super_admin === true,
     effectivePermissions: eff?.permissions || {},
+    // Segunda barreira das tools (ex.: operation_campaign): entitlement do
+    // plano resolvido no servidor, independente da permissão do usuário.
+    hasEntitlement: (codigo) => eff?.entitlements?.[codigo] === true,
     operationalScope,
     correlationId: req.correlation?.correlation_id || null,
   };

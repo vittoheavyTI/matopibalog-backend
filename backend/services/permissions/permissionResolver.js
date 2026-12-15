@@ -132,6 +132,9 @@ function computeEffectivePermissions(ctx = {}) {
 
   return {
     permissions,
+    // Entitlements resolvidos expostos para a segunda barreira de quem
+    // consome o efetivo (ex.: tools da IA com requiredEntitlement).
+    entitlements: { ...entitlements },
     driverFinancialVisibility,
     isSuperAdmin,
     templateStableKey: template ? template.stable_key || null : null,
