@@ -1306,3 +1306,29 @@ conferido por API em produção com usuários de teste por perfil:
   no Supabase, configurar preços do provedor escolhido, teto e piloto
   no painel. Nada foi contratado nem gasto nesta frente; login da
   plataforma não foi tocado.
+
+## 63. Latência: rotas lentas e anti-ruído de lentidão (2026-12-15)
+
+- Relato: `GET /fleet/pendencias` 4210 ms, `GET /operacional/contexto`
+  3431 ms e `GET /admin/...` 3560 ms (limiar 3000 ms), 88 notificações
+  não lidas. Medição autenticada (conta de teste) mostrou até respostas
+  403 em 2–3 s: o custo era a cadeia de round-trips sequenciais ao
+  Supabase relendo as mesmas linhas (`usuarios` até 5×, governança 2×)
+  mais payload interno descartado — não N+1 nem índice faltando.
+- Correções sem mudar escopo/permissões/resposta: sessão+usuário em
+  paralelo na validação SEC-1 com perfil reusado por tenant/permissões/
+  escopo (`_empresa_autoritativa`); governança operacional resolvida uma
+  vez por requisição; Central de Pendências com fonte enxuta própria
+  (`fleet.getPendenciasSource`, sem pneus/fretes/odômetros nem `select *`)
+  e SLA/estados em paralelo; contexto com unidades+grupos em paralelo;
+  selects de `/admin/motoristas|em-viagem|usuarios` estreitados à
+  whitelist de PII e templates/overrides/Auth em paralelo.
+- Anti-ruído honesto (limiar continua 3000 ms): lentidão isolada fica
+  registrada/agrupada na Saúde da Operação, mas o sino só toca quando
+  repete 3× em 1h na mesma rota; cooldown rolante de 6h por super-admin
+  (sem duplicar na fronteira do bucket); fingerprint de lentidão ignora
+  status (200/403 lentos são o mesmo problema). Incidente real nunca é
+  escondido — só a notificação espera repetição.
+- Testes: `backend/tests/latenciaRotas20261215.test.js` (equivalência da
+  fonte enxuta, escopo restrito, reuso de governança, fingerprint/
+  agrupamento, sino só na repetição, cooldown rolante).

@@ -50,20 +50,23 @@ async function loadScopeData(supabase, { empresaId, userId, grupoId }) {
   if (!empresaId && !grupoId) {
     return { units: [], memberships: [], regionalUnitRows: [] };
   }
-  const groupCompanyRows = await loadGroupCompanies(supabase, grupoId);
-  const empresaIds = grupoId ? groupCompanyRows.map((row) => row.empresa_id).filter(Boolean) : [empresaId].filter(Boolean);
   const emptyUuid = '00000000-0000-0000-0000-000000000000';
-  const [unitsRes, membershipsRes, regionalRes] = await Promise.all([
-    supabase
-      .from('unidades_operacionais')
-      .select('id, empresa_id, grupo_id, nome, codigo, tipo, status, is_default')
-      .in('empresa_id', empresaIds.length ? empresaIds : [emptyUuid]),
+  // Memberships do usuário não dependem das empresas do grupo: buscar junto.
+  const [groupCompanyRows, membershipsRes] = await Promise.all([
+    loadGroupCompanies(supabase, grupoId),
     userId
       ? supabase
         .from('usuario_operacional_memberships')
         .select('id, usuario_id, empresa_id, grupo_id, unidade_operacional_id, regiao_operacional_id, scope_level, papel, status')
         .eq('usuario_id', userId)
       : Promise.resolve({ data: [], error: null }),
+  ]);
+  const empresaIds = grupoId ? groupCompanyRows.map((row) => row.empresa_id).filter(Boolean) : [empresaId].filter(Boolean);
+  const [unitsRes, regionalRes] = await Promise.all([
+    supabase
+      .from('unidades_operacionais')
+      .select('id, empresa_id, grupo_id, nome, codigo, tipo, status, is_default')
+      .in('empresa_id', empresaIds.length ? empresaIds : [emptyUuid]),
     supabase
       .from('regiao_operacional_unidades')
       .select('regiao_id, empresa_id, unidade_operacional_id, status')
@@ -84,11 +87,28 @@ async function loadScopeData(supabase, { empresaId, userId, grupoId }) {
 async function resolverEscopoOperacional(req, options = {}) {
   const supabase = options.supabase || clientPadrao();
   const isSuperAdmin = req.user?.is_super_admin === true;
-  const user = isSuperAdmin ? null : await loadUser(supabase, req.user?.uid);
   const requestedEmpresaId = options.empresaId || req.query?.empresa_id || req.body?.empresa_id || null;
-  const empresaId = isSuperAdmin
-    ? (requestedEmpresaId || req.empresa_id || user?.empresa_id || null)
-    : (req.empresa_id || options.empresaId || user?.empresa_id || null);
+  // verifyToken já leu o usuário no banco nesta requisição (sessão/legado):
+  // reusar em vez de reler `usuarios` só para o escopo.
+  const userCarregado = !isSuperAdmin && req.user?._empresa_autoritativa === true
+    ? {
+      id: req.user.uid || req.user.id,
+      empresa_id: req.user.empresa_id || null,
+      tipo: req.user.role || req.user.tipo,
+      status: req.user._status,
+      is_super_admin: false,
+    }
+    : null;
+  const empresaConhecida = isSuperAdmin
+    ? (requestedEmpresaId || req.empresa_id || null)
+    : (req.empresa_id || options.empresaId || userCarregado?.empresa_id || null);
+  // Usuário e empresa são independentes quando a empresa já é conhecida
+  // (tenant resolvido): em paralelo, não em série.
+  const [user, companyParalela] = await Promise.all([
+    isSuperAdmin || userCarregado ? Promise.resolve(userCarregado) : loadUser(supabase, req.user?.uid),
+    empresaConhecida ? loadCompany(supabase, empresaConhecida) : Promise.resolve(null),
+  ]);
+  const empresaId = empresaConhecida || user?.empresa_id || null;
   const requestedGroupHeader = req.headers?.['x-operational-group-id'];
   const requestedGroupId = req.query?.grupo_id
     || req.body?.grupo_id
@@ -100,7 +120,7 @@ async function resolverEscopoOperacional(req, options = {}) {
     || req.query?.unidade_operacional_id
     || (Array.isArray(requestedUnitHeader) ? requestedUnitHeader[0] : requestedUnitHeader)
     || null;
-  const company = await loadCompany(supabase, empresaId);
+  const company = companyParalela || await loadCompany(supabase, empresaId);
   if (!grupoId && !requestedUnitId && (company?.operational_scope_mode || 'legacy') === 'legacy') {
     return resolveOperationalScopeState({
       user: {

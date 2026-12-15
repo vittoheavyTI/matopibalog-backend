@@ -930,6 +930,64 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
   };
 }
 
+// Fonte enxuta da Central de Pendências: só as tabelas/colunas que a
+// derivação usa. Reusar getOverview buscava pneus+histórico, fretes e
+// odômetros inteiros (select *) para descartar antes da resposta — era o
+// maior custo de GET /fleet/pendencias. O recorte operacional é o mesmo:
+// assets/compositions pela unidade; assignments/manutenção/documentos
+// filtrados pelos ativos/composições acessíveis, como no overview.
+async function getPendenciasSource(supabase, { empresaId, operationalScope = null }) {
+  requireEmpresa(empresaId);
+  let assetsQuery = supabase.from('fleet_assets')
+    .select('id, plate, internal_identifier, status, created_at, unidade_operacional_id');
+  assetsQuery = applyOperationalScope(assetsQuery, operationalScope)
+    .eq('empresa_id', empresaId).order('created_at', { ascending: false });
+  let compositionsQuery = supabase.from('vehicle_compositions')
+    .select('id, code, status, created_at, unidade_operacional_id, vehicle_composition_members:vehicle_composition_members!veh_comp_members_comp_empresa_fk(asset_id, valid_until)')
+    .eq('empresa_id', empresaId);
+  compositionsQuery = applyOperationalScope(compositionsQuery, operationalScope)
+    .order('created_at', { ascending: false });
+
+  const [assetsRes, compositionsRes, assignmentsRes, maintenanceRes, documentsRes] = await Promise.all([
+    assetsQuery,
+    compositionsQuery,
+    supabase.from('driver_vehicle_assignments')
+      .select('asset_id, composition_id')
+      .eq('empresa_id', empresaId)
+      .eq('assignment_status', 'active')
+      .is('valid_until', null),
+    supabase.from('maintenance_events')
+      .select('id, asset_id, status, work_order, supplier, scheduled_at, created_at')
+      .eq('empresa_id', empresaId)
+      .in('status', ['open', 'scheduled'])
+      .order('created_at', { ascending: false }),
+    supabase.from('asset_documents')
+      .select('id, asset_id, document_type, nome_documento, expires_at')
+      .eq('empresa_id', empresaId)
+      .not('expires_at', 'is', null)
+      .order('created_at', { ascending: false }),
+  ]);
+  for (const res of [assetsRes, compositionsRes, assignmentsRes, maintenanceRes, documentsRes]) {
+    throwDatabaseError(res.error);
+  }
+  const assets = assetsRes.data || [];
+  const compositions = compositionsRes.data || [];
+  const assetIds = broadScope(operationalScope) ? null : assets.map((asset) => asset.id);
+  const compositionIds = broadScope(operationalScope) ? null : compositions.map((composition) => composition.id);
+  const accessibleAssets = assetIds === null ? null : new Set(assetIds);
+  return {
+    assets,
+    compositions,
+    driver_assignments: filterByAccessibleTargets(assignmentsRes.data || [], assetIds, compositionIds),
+    maintenance: accessibleAssets === null
+      ? (maintenanceRes.data || [])
+      : (maintenanceRes.data || []).filter((row) => accessibleAssets.has(row.asset_id)),
+    documents: accessibleAssets === null
+      ? (documentsRes.data || [])
+      : (documentsRes.data || []).filter((row) => accessibleAssets.has(row.asset_id)),
+  };
+}
+
 async function listTargetRows(supabase, table, empresaId, predicate) {
   const { data, error } = await supabase
     .from(table)
@@ -1105,6 +1163,7 @@ module.exports = {
   databaseError,
   targetPayload,
   getOverview,
+  getPendenciasSource,
   getAssetDetail,
   listAssets,
   createAsset,

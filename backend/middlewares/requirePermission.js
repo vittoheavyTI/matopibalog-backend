@@ -25,7 +25,11 @@ async function ensureEffective(req) {
     tipo: user.role || user.tipo,
     is_super_admin: user.is_super_admin === true,
     empresa_id: user.empresa_id,
-    empresa_tipo: user.empresa_tipo,
+    empresa_tipo: user._empresa_tipo || user.empresa_tipo,
+    perfil_carregado: user._empresa_autoritativa === true,
+    permission_template_id: user._permission_template_id || null,
+    permissoes: user._permissoes || null,
+    portal_governanca: req.portalGovernanca || null,
   });
   req._effectivePermissions = eff;
   return eff;

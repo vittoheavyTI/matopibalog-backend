@@ -9,6 +9,13 @@ const verificarEmpresa = async (req, res, next) => {
     return next();
   }
 
+  // verifyToken (SEC-1 sessão ou legado) já leu usuarios no banco nesta
+  // requisição: reler só para empresa_id somava um round-trip por rota.
+  if (req.user._empresa_autoritativa === true) {
+    req.empresa_id = req.user.empresa_id || null;
+    return next();
+  }
+
   try {
     const { data, error } = await supabase
       .from('usuarios')

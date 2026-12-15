@@ -103,7 +103,7 @@ test('agrupa lentidões repetidas em uma linha com ocorrências', () => {
   const grupos = agruparIncidentes([
     { ...base, id: '1', created_at: '2026-12-13T03:00:00Z', duration_ms: 3000 },
     { ...base, id: '2', created_at: '2026-12-13T04:00:00Z', duration_ms: 9000 },
-    { ...base, id: '3', fingerprint: 'fp2', created_at: '2026-12-13T05:00:00Z', duration_ms: 100 },
+    { ...base, id: '3', fingerprint: 'fp2', path: '/outra-rota', created_at: '2026-12-13T05:00:00Z', duration_ms: 100 },
   ]);
   assert.equal(grupos.length, 2);
   const g = grupos.find((x) => x.fingerprint === 'fp1');
@@ -127,9 +127,12 @@ test('notificação interna avisa somente super-admins, com dedupe', async () =>
   const chamadas = [];
   let consultasUsuarios = 0;
   const supabase = {
-    from: () => {
-      consultasUsuarios += 1;
-      const q = { select: () => q, eq: () => q, limit: async () => ({ data: [{ id: 'u1' }, { id: 'u2' }] }) };
+    from: (tabela) => {
+      if (tabela === 'usuarios') consultasUsuarios += 1;
+      const q = {
+        select: () => q, eq: () => q, in: () => q, gte: () => q,
+        limit: async () => ({ data: tabela === 'usuarios' ? [{ id: 'u1' }, { id: 'u2' }] : [], error: null }),
+      };
       return q;
     },
   };

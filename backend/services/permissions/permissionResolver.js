@@ -242,6 +242,7 @@ async function loadEffectivePermissions(supabase, user = {}) {
       carregarEntitlements(supabase, {
         empresaId: resolvedEmpresaId,
         user: { ...base.user, permissoes: user.permissoes || null, usuario_carregado: user.perfil_carregado === true },
+        portalGovernanca: user.portal_governanca || null,
       }),
     ]);
     base.template = template;
@@ -291,11 +292,13 @@ async function carregarTemplate(supabase, { id, empresaId, stableKey } = {}) {
   };
 }
 
-async function carregarEntitlements(supabase, { empresaId, user } = {}) {
+async function carregarEntitlements(supabase, { empresaId, user, portalGovernanca } = {}) {
   // Mapeia os códigos governance para permitido/negado usando o portal já existente.
   try {
-    const { carregarPortalGovernanca } = require('../portalGovernanceService');
-    const portal = await carregarPortalGovernanca(supabase, { empresaId, usuarioId: user?.id, user });
+    // A rota operacional já resolveu a governança nesta requisição para o
+    // gate detalhado; recarregar tudo aqui duplicava 3 camadas de consultas.
+    const portal = portalGovernanca || await require('../portalGovernanceService')
+      .carregarPortalGovernanca(supabase, { empresaId, usuarioId: user?.id, user });
     const ent = portal?.entitlements || {};
     return {
       estrutura_operacional: ent.estrutura_operacional?.permitido === true,

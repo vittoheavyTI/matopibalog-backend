@@ -7,6 +7,11 @@ const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao'
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
 
+// Selects estreitos = exatamente a whitelist de piiProjecao: buscar `*`
+// transferia CPF/comissão/colunas futuras do banco só para descartar em
+// memória (latência 2026-12-15). Resposta idêntica.
+const MOTORISTA_COLUNAS = 'id, empresa_id, placa_veiculo, status_cadastro, pode_finalizar_viagem, pode_criar_frete, unidade_operacional_id, created_at, updated_at, cpf, telefone, financial_visibility_mode, percentual_comissao, paga_comissao';
+
 // Grava linha de motoristas tolerando a coluna paga_comissao ainda ausente
 // (pré-migration 104): sem a coluna, "Não" é codificado como percentual 0
 // para nunca gerar comissão indevida; após a migration o percentual é
@@ -91,7 +96,7 @@ exports.getPendentes = async (req, res) => {
 
     let query = supabase
       .from('motoristas')
-      .select('*, usuarios!inner(nome, email, empresa_id)')
+      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, empresa_id)`)
       .eq('status_cadastro', 'pendente');
 
     if (empresaAlvo) {
@@ -187,7 +192,7 @@ exports.getAllMotoristas = async (req, res) => {
   try {
     let query = supabase
       .from('motoristas')
-      .select('*, usuarios!inner(nome, email, status, empresa_id, telefone, cep, endereco, bairro, cidade, foto_url), empresas!left(nome, tipo)');
+      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, status, empresa_id, telefone, cep, endereco, bairro, cidade, foto_url), empresas!left(nome, tipo)`);
 
     if (!req.user.is_super_admin) {
       // Admin comum: filtra SEMPRE pela empresa dele, ignora qualquer ?empresa_id= passado
@@ -550,7 +555,7 @@ exports.getUsuarios = async (req, res) => {
       .from('usuarios')
       // FK explícita: !left não desambigua a relação (PGRST201 após migration 024);
       // embed to-one já é left join por padrão, semântica preservada.
-      .select('*, empresas!usuarios_empresa_id_fkey(tipo)')
+      .select('id, nome, tipo, status, empresa_id, foto_url, is_super_admin, permission_template_id, created_at, updated_at, email, telefone, cep, endereco, bairro, cidade, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
       .order('nome', { ascending: true });
 
     if (empresaAlvo) {
@@ -566,30 +571,33 @@ exports.getUsuarios = async (req, res) => {
     // sem obrigar quem lê a decorar UUID de template (§59/§107). Uma consulta só,
     // não uma por linha.
     const templateIds = [...new Set((usuariosDb || []).map((u) => u.permission_template_id).filter(Boolean))];
+    const idsUsuarios = (usuariosDb || []).map((u) => u.id).filter(Boolean);
+    // Templates, overrides e órfãos do Auth são independentes: em paralelo
+    // (antes eram 3 camadas sequenciais depois da lista).
+    const [tplsRes, overridesRes, authRes] = await Promise.all([
+      templateIds.length
+        ? supabase.from('permission_templates').select('id, stable_key, display_name').in('id', templateIds)
+        : Promise.resolve({ data: [] }),
+      idsUsuarios.length
+        ? supabase.from('user_permission_overrides').select('usuario_id, empresa_id').in('usuario_id', idsUsuarios)
+        : Promise.resolve({ data: [] }),
+      isSuperAdmin
+        ? supabase.auth.admin.listUsers({ perPage: 1000 })
+        : Promise.resolve({ data: null }),
+    ]);
     const perfilPorId = new Map();
-    if (templateIds.length) {
-      const { data: tpls } = await supabase
-        .from('permission_templates')
-        .select('id, stable_key, display_name')
-        .in('id', templateIds);
-      for (const t of tpls || []) perfilPorId.set(t.id, t.display_name || t.stable_key);
-    }
+    for (const t of tplsRes.data || []) perfilPorId.set(t.id, t.display_name || t.stable_key);
 
     // TEAM-UX-001: a lista informa QUANTOS ajustes individuais a pessoa tem, nunca
     // QUAIS. Saber que existe exceção é gestão de equipe; saber qual chave foi
     // concedida é a tela de permissões, que tem outra autoridade. Uma consulta
     // agregada para todos, não uma por linha.
-    const idsUsuarios = (usuariosDb || []).map((u) => u.id).filter(Boolean);
     const ajustesPorUsuario = new Map();
-    if (idsUsuarios.length) {
-      const { data: overrides } = await supabase
-        .from('user_permission_overrides')
-        .select('usuario_id, empresa_id')
-        .in('usuario_id', idsUsuarios);
+    {
       // Casa pelo par (usuário, empresa): o super-admin lista várias empresas, e um
       // override só conta para o tenant a que pertence.
       const empresaDoUsuario = new Map((usuariosDb || []).map((u) => [u.id, u.empresa_id]));
-      for (const o of overrides || []) {
+      for (const o of overridesRes.data || []) {
         if (empresaDoUsuario.get(o.usuario_id) !== o.empresa_id) continue;
         ajustesPorUsuario.set(o.usuario_id, (ajustesPorUsuario.get(o.usuario_id) || 0) + 1);
       }
@@ -614,7 +622,7 @@ exports.getUsuarios = async (req, res) => {
         projetarUsuario(u, { completo: camadas.completoUsuarios })));
     }
 
-    const { data: authList } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+    const authList = authRes.data;
     const authUsers = authList?.users || [];
     const dbIds = new Set((usuariosComEmpresa || []).map(u => u.id));
 
@@ -1097,7 +1105,7 @@ exports.getEmViagem = async (req, res) => {
 
     let query = supabase
       .from('fretes')
-      .select('motorista_id, motoristas(*, usuarios(nome, email, status))')
+      .select(`motorista_id, motoristas(${MOTORISTA_COLUNAS}, usuarios(nome, email, status))`)
       .in('status', ['ativo', 'pendente']);
 
     if (idsPermitidos !== null) {
