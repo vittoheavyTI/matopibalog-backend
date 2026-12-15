@@ -12,6 +12,31 @@ const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../se
 const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
+const { resolverTipoRemuneracao } = require('../utils/comissao');
+const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
+
+// Tipo de remuneração do motorista p/ o app decidir o que mostrar
+// (autonomo | vinculado_comissao | vinculado_salario); null p/ não-motorista.
+async function tipoRemuneracaoDoMotorista(userData, motoristaRow) {
+  if (!userData || userData.tipo !== 'motorista') return null;
+  let mot = motoristaRow || null;
+  if (!mot) {
+    try {
+      let { data, error } = await supabase.from('motoristas')
+        .select('percentual_comissao, paga_comissao').eq('id', userData.id).maybeSingle();
+      if (error && /paga_comissao/.test(error.message || '')) {
+        ({ data } = await supabase.from('motoristas')
+          .select('percentual_comissao').eq('id', userData.id).maybeSingle());
+      }
+      mot = data || null;
+    } catch (_) { mot = null; }
+  }
+  return resolverTipoRemuneracao({
+    empresaTipo: userData.empresas?.tipo ?? null,
+    pagaComissao: mot?.paga_comissao,
+    percentualComissao: mot?.percentual_comissao,
+  });
+}
 
 const REFRESH_COOKIE = 'refresh_token';
 const CLIENT_TYPES = new Set(['web', 'android', 'ios', 'api']);
@@ -206,6 +231,16 @@ async function rollbackEmpresaAutonoma(empresaId) {
 const STATUS_EMPRESA_SEM_CONVITE = new Set(['expirado', 'bloqueado', 'suspenso', 'cancelado', 'cancelada']);
 
 exports.register = async (req, res) => {
+  // Cadastro de motorista é só pelo app (autônomo puro, autônomo com
+  // administrador e vinculado por código da empresa) — nunca pela
+  // plataforma web, cujo cadastro público é só de empresa
+  // (/auth/register-empresa). Cliente web explícito é recusado aqui.
+  if (cadastroMotoristaBloqueadoNaWeb(req)) {
+    return res.status(403).json({
+      code: 'cadastro_motorista_somente_app',
+      message: 'O cadastro de motorista (autônomo ou vinculado) é feito somente pelo aplicativo Matopiba Log.',
+    });
+  }
   const { nome, email, senha, codigo_convite, plano_id, cpf, placa_veiculo, administrador } = req.body;
 
   if (!nome || !email || !senha) {
@@ -559,6 +594,8 @@ exports.login = async (req, res) => {
 
     const userResponse = {
       uid: userData.id,
+      tipo_remuneracao: await tipoRemuneracaoDoMotorista(userData),
+      tipo_conta: await tipoContaDoMotorista(supabase, userData),
       nome: userData.nome,
       email: userData.email,
       role: userData.tipo,
@@ -835,8 +872,13 @@ exports.getMe = async (req, res) => {
     const driver_financial_visibility = eff ? eff.driverFinancialVisibility : null;
     const permission_template = eff ? eff.templateStableKey : null;
 
+    const motoristaRowMe = Array.isArray(data.motoristas)
+      ? (data.motoristas[0] || null)
+      : (data.motoristas || null);
     res.status(200).json({
       ...data,
+      tipo_remuneracao: await tipoRemuneracaoDoMotorista(data, motoristaRowMe),
+      tipo_conta: await tipoContaDoMotorista(dbClient, data),
       termos_pendentes,
       termos_pendentes_count,
       trial_v2,

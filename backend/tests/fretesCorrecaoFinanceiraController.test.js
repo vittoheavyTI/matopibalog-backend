@@ -106,6 +106,8 @@ test('POST correcao-financeira chama RPC auditada com patch derivado', async () 
     modalidade_calculo: 'tonelada_km',
     toneladas: 5,
     valor_tonelada_km: 245,
+    valor_km: null,
+    valor_tonelada: null,
     valor_frete: 0,
     km_inicial: 1,
     km_final: null,

@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../config.dart';
 import '../providers/auth_provider.dart';
+import '../utils/regime_motorista.dart';
 
 class _DocumentoPendente {
   final String tipo;
@@ -35,6 +36,18 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
   final _destinoCtrl = TextEditingController();
   final _kmCtrl = TextEditingController();
   final _valorCtrl = TextEditingController();
+  final _kmEstimadoCtrl = TextEditingController();
+  final _toneladasCtrl = TextEditingController();
+  ModalidadeFrete _modalidade = ModalidadeFrete.fixo;
+
+  double? get _valorCalculado => calcularValorFrete(
+        modalidade: _modalidade,
+        valorUnitario:
+            double.tryParse(_valorCtrl.text.trim().replaceAll(',', '.')),
+        km: double.tryParse(_kmEstimadoCtrl.text.trim().replaceAll(',', '.')),
+        toneladas:
+            double.tryParse(_toneladasCtrl.text.trim().replaceAll(',', '.')),
+      );
   String _quemRecebeu = 'motorista';
   bool _loading = false;
   File? _fotoOdometroInicial;
@@ -71,9 +84,9 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
       return;
     }
 
-    // Aceita vírgula decimal (padrão brasileiro) convertendo para ponto
-    final valorStr = _valorCtrl.text.trim().replaceAll(',', '.');
-    final valorFrete = double.tryParse(valorStr);
+    // Valor final pela modalidade (fixo / por km / por tonelada),
+    // calculado na tela; estimativa quando usa km/toneladas informados.
+    final valorFrete = _valorCalculado;
     if (valorFrete == null || valorFrete <= 0) {
       AppLogger.action('frete_validation_error',
           params: {'motivo': 'valor_invalido'});
@@ -118,6 +131,15 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
       'origem': _origemCtrl.text.trim(),
       'destino': _destinoCtrl.text.trim(),
       'valor_frete': valorFrete,
+      'modalidade_valor': _modalidade.codigo,
+      'valor_unitario':
+          double.tryParse(_valorCtrl.text.trim().replaceAll(',', '.')),
+      if (_modalidade == ModalidadeFrete.porKm)
+        'km_estimados':
+            double.tryParse(_kmEstimadoCtrl.text.trim().replaceAll(',', '.')),
+      if (_modalidade == ModalidadeFrete.porTonelada)
+        'toneladas':
+            double.tryParse(_toneladasCtrl.text.trim().replaceAll(',', '.')),
       'quem_recebeu': _quemRecebeu,
       'odometro_obrigatorio': true,
     };
@@ -567,12 +589,61 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
               ),
             ],
             const SizedBox(height: 16),
+            SegmentedButton<ModalidadeFrete>(
+              segments: ModalidadeFrete.values
+                  .map((m) => ButtonSegment(value: m, label: Text(m.rotulo)))
+                  .toList(),
+              selected: {_modalidade},
+              onSelectionChanged: (sel) =>
+                  setState(() => _modalidade = sel.first),
+            ),
+            const SizedBox(height: 16),
             TextField(
                 controller: _valorCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Valor do Frete', prefixText: 'R\$ '),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                    labelText: switch (_modalidade) {
+                      ModalidadeFrete.fixo => 'Valor do Frete',
+                      ModalidadeFrete.porKm => 'Valor por km',
+                      ModalidadeFrete.porTonelada => 'Valor por tonelada',
+                    },
+                    prefixText: 'R\$ '),
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true)),
+            if (_modalidade == ModalidadeFrete.porKm) ...[
+              const SizedBox(height: 16),
+              TextField(
+                  controller: _kmEstimadoCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                      labelText: 'Km estimados da viagem'),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true)),
+            ],
+            if (_modalidade == ModalidadeFrete.porTonelada) ...[
+              const SizedBox(height: 16),
+              TextField(
+                  controller: _toneladasCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      const InputDecoration(labelText: 'Toneladas'),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true)),
+            ],
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _valorCalculado == null
+                    ? 'Informe o valor para ver o total.'
+                    : _modalidade == ModalidadeFrete.fixo
+                        ? 'Total: R\$ ${_valorCalculado!.toStringAsFixed(2)}'
+                        : 'Estimativa: R\$ ${_valorCalculado!.toStringAsFixed(2)} '
+                            '(confirme km/toneladas ao final)',
+                style: const TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _quemRecebeu,

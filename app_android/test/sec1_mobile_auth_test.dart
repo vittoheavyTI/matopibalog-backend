@@ -121,7 +121,7 @@ void main() {
     expect(body['client_type'], 'android');
   });
 
-  test('login memoryOnly nao persiste access nem refresh', () async {
+  test('login sempre persiste (sessao preservada), mesmo manterConectado false', () async {
     ApiService.setHttpClientForTesting(_authClient());
 
     final provider = AuthProvider();
@@ -134,8 +134,8 @@ void main() {
     expect(ok, isTrue);
     expect(await ApiService.currentSessionToken(), 'access-login');
     expect(await ApiService.currentRefreshToken(), 'refresh-login');
-    expect(await _storage.read(key: 'token'), isNull);
-    expect(await _storage.read(key: 'refresh_token'), isNull);
+    expect(await _storage.read(key: 'token'), 'access-login');
+    expect(await _storage.read(key: 'refresh_token'), 'refresh-login');
   });
 
   test('refresh persistente salva os novos tokens', () async {
@@ -198,7 +198,7 @@ void main() {
     expect(await _storage.read(key: 'refresh_token'), isNull);
   });
 
-  test('restart apos memoryOnly nao faz auto-login', () async {
+  test('restart apos fechar o app restaura a sessao (nao desloga)', () async {
     ApiService.setHttpClientForTesting(_authClient());
     final provider = AuthProvider();
     expect(
@@ -207,10 +207,11 @@ void main() {
     );
 
     ApiService.resetForTesting();
+    ApiService.setHttpClientForTesting(_authClient());
     final reaberto = AuthProvider();
     await reaberto.tryAutoLogin();
 
-    expect(reaberto.status, AuthStatus.unauthenticated);
+    expect(reaberto.status, AuthStatus.authenticated);
   });
 
   test('restart apos persistente restaura sessao', () async {

@@ -113,9 +113,15 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<AuthProvider>(
-      builder: (context, auth, _) {
-        switch (auth.status) {
+    // Transição suave splash -> login/Início (sem espera inventada;
+    // respeita redução de movimento do sistema).
+    final semMovimento = MediaQuery.of(context).disableAnimations;
+    return AnimatedSwitcher(
+      duration:
+          semMovimento ? Duration.zero : const Duration(milliseconds: 280),
+      child: Consumer<AuthProvider>(
+        builder: (context, auth, _) {
+          switch (auth.status) {
           case AuthStatus.authenticated:
             // Ordem do gate: senha temporária SEMPRE tem prioridade sobre termos.
             if (auth.senhaTemporaria) return const TrocarSenhaScreen();
@@ -126,28 +132,62 @@ class _SplashScreenState extends State<SplashScreen> {
           case AuthStatus.loading:
           case AuthStatus.initial:
             return const _SplashBody();
-          case AuthStatus.error:
-            return const LoginScreen();
-        }
-      },
+            case AuthStatus.error:
+              return const LoginScreen();
+          }
+        },
+      ),
     );
   }
 }
 
+/// Abertura aprovada na prévia: logomarca no fundo areia só enquanto a
+/// sessão é conferida; já logado vai direto ao Início.
 class _SplashBody extends StatelessWidget {
   const _SplashBody();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
+      backgroundColor: AppTokens.fundo,
+      body: SafeArea(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            const Spacer(),
             Image.asset('assets/LOGOMARCA.png',
                 height: 120, fit: BoxFit.contain),
-            const SizedBox(height: 32),
-            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text(
+              'MATOPIBA LOG',
+              style: TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2.5,
+                color: AppTokens.texto,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Motoristas vinculados e autônomos',
+              style: TextStyle(color: AppTokens.textoSecundario),
+            ),
+            const SizedBox(height: 34),
+            const SizedBox(
+              width: 150,
+              child: LinearProgressIndicator(
+                color: AppTokens.primario,
+                backgroundColor: AppTokens.borda,
+              ),
+            ),
+            const Spacer(),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 26),
+              child: Text(
+                'Tecnologia em Gerenciamento Inteligente de Fretes',
+                style: TextStyle(
+                    fontSize: 12.5, color: AppTokens.textoSecundario),
+              ),
+            ),
           ],
         ),
       ),

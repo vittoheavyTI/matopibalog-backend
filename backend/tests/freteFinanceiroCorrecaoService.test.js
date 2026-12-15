@@ -28,6 +28,8 @@ test('snapshot financeiro inclui somente campos financeiros/operacionais permiti
     'status',
     'toneladas',
     'valor_frete',
+    'valor_km',
+    'valor_tonelada',
     'valor_tonelada_km',
   ].sort());
   assert.equal(snap.token, undefined);

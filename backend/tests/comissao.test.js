@@ -108,22 +108,24 @@ const executarCreate = async (tipoEmpresa) => {
   return resposta;
 };
 
-test('create: autônomo → comissao_calculada 0 mesmo com percentual 12', async () => {
+// Frente app (2026-12-15): autônomo lança e não recebe comissão fabricada na
+// resposta; vinculado NÃO lança viagem (403) — quem lança é a empresa.
+test('create: autônomo lança, sem comissao_calculada na resposta', async () => {
   const resp = await executarCreate('autonomo');
   assert.equal(resp.status, 201);
-  assert.equal(resp.body.comissao_calculada, 0);
+  assert.equal(resp.body.comissao_calculada, undefined);
+  assert.equal(resp.body.comissao_valor, null);
+  assert.equal(resp.body.tipo_remuneracao, 'autonomo');
 });
 
-test('create: vinculado (transportadora) → comissao_calculada = 120', async () => {
+test('create: vinculado (transportadora) não lança viagem → 403', async () => {
   const resp = await executarCreate('transportadora');
-  assert.equal(resp.status, 201);
-  assert.equal(resp.body.comissao_calculada, 120);
+  assert.equal(resp.status, 403);
 });
 
-test('create: tipo de empresa desconhecido → comissao_calculada 0', async () => {
+test('create: tipo de empresa desconhecido → 403 fail-closed', async () => {
   const resp = await executarCreate(null);
-  assert.equal(resp.status, 201);
-  assert.equal(resp.body.comissao_calculada, 0);
+  assert.equal(resp.status, 403);
 });
 
 // NOTA: "frete cancelado fora do cálculo" e "gastos pendentes/rejeitados fora do

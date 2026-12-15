@@ -98,8 +98,32 @@ const colunaComissaoAusente = (error) =>
   !!error && (error.code === 'PGRST204' || error.code === '42703'
     || /paga_comissao/.test(error.message || ''));
 
+// ─── Tipo de remuneração do motorista (decisão Jordão, frente app 2026-12-15) ──
+//  - 'autonomo': empresa.tipo='autonomo' — dono do negócio, vê tudo, lança viagem.
+//  - 'vinculado_comissao': salário + comissão (paga_comissao !== false e
+//    percentual > 0; legado sem flag com percentual > 0 também comissiona) —
+//    vê SÓ a comissão, não lança viagem.
+//  - 'vinculado_salario': salário fechado (paga_comissao === false, ou sem
+//    percentual válido) — NÃO vê comissão nem qualquer valor, sem acerto,
+//    não lança viagem. Fail-closed: tipo de empresa desconhecido/ausente
+//    nunca vira autônomo nem comissão.
+const TIPOS_REMUNERACAO = Object.freeze({
+  AUTONOMO: 'autonomo',
+  VINCULADO_COMISSAO: 'vinculado_comissao',
+  VINCULADO_SALARIO: 'vinculado_salario',
+});
+
+const resolverTipoRemuneracao = ({ empresaTipo, pagaComissao, percentualComissao } = {}) => {
+  if (empresaTipo === EMPRESA_TIPO_AUTONOMO) return TIPOS_REMUNERACAO.AUTONOMO;
+  const percentual = Number(percentualComissao);
+  if (pagaComissao !== false && Number.isFinite(percentual) && percentual > 0) {
+    return TIPOS_REMUNERACAO.VINCULADO_COMISSAO;
+  }
+  return TIPOS_REMUNERACAO.VINCULADO_SALARIO;
+};
+
 module.exports = {
   calcularComissao, deveComissionar, percentualEfetivo, parsePercentual,
   validarComissao, carregarFlagsComissao, colunaComissaoAusente,
-  EMPRESA_TIPO_AUTONOMO,
+  EMPRESA_TIPO_AUTONOMO, TIPOS_REMUNERACAO, resolverTipoRemuneracao,
 };
