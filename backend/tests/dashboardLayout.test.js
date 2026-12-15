@@ -141,3 +141,47 @@ test('rotas de layout exigem tickets.view_all (só super-admin e Analistas)', ()
   }
   assert.doesNotMatch(fonte, /layout[^\n]*company\.settings\.manage/);
 });
+
+test('pessoal sem empresa (super-admin): salva, lê, atualiza e remove seguindo a conta', async () => {
+  const supabase = fakeSupabase();
+  const base = { empresaId: null, usuarioId: 'super1', actorId: 'super1' };
+  assert.equal((await obterLayout(supabase, base)).fonte, null);
+
+  await salvarLayout(supabase, { ...base, escopo: 'pessoal', widgets: [widget({ titulo: 'Painel do super' })] });
+  let leitura = await obterLayout(supabase, base);
+  assert.equal(leitura.available, true);
+  assert.equal(leitura.fonte, 'pessoal');
+  assert.equal(leitura.empresa, null);
+  assert.equal(leitura.efetivo[0].titulo, 'Painel do super');
+  assert.equal(supabase.tabelas.dashboard_layouts[0].empresa_id, null);
+
+  // Outro usuário sem empresa não enxerga o layout alheio.
+  assert.equal((await obterLayout(supabase, { empresaId: null, usuarioId: 'super2' })).fonte, null);
+
+  await salvarLayout(supabase, { ...base, escopo: 'pessoal', widgets: [widget({ titulo: 'Painel 2' })] });
+  assert.equal(supabase.tabelas.dashboard_layouts.length, 1);
+  assert.deepEqual(await removerLayout(supabase, { ...base, escopo: 'pessoal' }), { removed: true });
+  assert.equal((await obterLayout(supabase, base)).fonte, null);
+});
+
+test('modelo da empresa sem empresa vinculada é 422 claro (salvar e remover)', async () => {
+  const supabase = fakeSupabase();
+  const base = { empresaId: null, usuarioId: 'super1', actorId: 'super1' };
+  await assert.rejects(
+    salvarLayout(supabase, { ...base, escopo: 'empresa', widgets: [widget()] }),
+    (e) => e instanceof DashboardLayoutError && e.status === 422 && e.code === 'sem_empresa',
+  );
+  await assert.rejects(
+    removerLayout(supabase, { ...base, escopo: 'empresa' }),
+    (e) => e instanceof DashboardLayoutError && e.status === 422 && e.code === 'sem_empresa',
+  );
+});
+
+test('migration 114 é aditiva/idempotente e libera pessoal sem empresa com RLS', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '114_dashboard_layout_sem_empresa.sql'), 'utf8');
+  assert.match(sql, /ALTER COLUMN empresa_id DROP NOT NULL/);
+  assert.match(sql, /dashboard_layouts_pessoal_sem_empresa_unico/);
+  assert.match(sql, /empresa_id IS NULL AND usuario_id = auth\.uid\(\)/);
+  assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
+});

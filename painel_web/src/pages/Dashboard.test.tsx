@@ -31,20 +31,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockUseAuth.mockReturnValue({ user: superAdminUser, loading: false, login: vi.fn(), logout: vi.fn() });
   mockApi.get.mockImplementation((url: string) => {
-    if (url === '/admin/motoristas') {
+    if (url === '/admin/motoristas/em-viagem') {
       return Promise.resolve({
         data: [{
           id: 'm1',
-          usuarios: { nome: 'Ana Motorista', empresa_id: 'e1' },
+          usuarios: { nome: 'Ana Motorista', empresa_id: 'e1', foto_url: '' },
           empresas: { nome: 'Transportadora Alfa', tipo: 'transportadora' },
+          empresa_tipo: 'transportadora',
           placa_veiculo: 'ABC-1234',
           percentual_comissao: 10,
+          paga_comissao: true,
           status_cadastro: 'ativo',
         }],
       });
-    }
-    if (url === '/admin/motoristas/em-viagem') {
-      return Promise.resolve({ data: [{ id: 'm1' }] });
     }
     return Promise.resolve({ data: [] });
   });
@@ -54,7 +53,9 @@ describe('Dashboard operacional (F-04)', () => {
   test('nao renderiza KPIs SaaS nem busca a fonte SaaS removida', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
 
-    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith('/admin/motoristas'));
+    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith('/admin/motoristas/em-viagem'));
+    // Não baixa a lista completa de motoristas só para montar os cards.
+    expect(mockApi.get).not.toHaveBeenCalledWith('/admin/motoristas');
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
 
     expect(screen.queryByText(/MRR por Empresa/i)).not.toBeInTheDocument();

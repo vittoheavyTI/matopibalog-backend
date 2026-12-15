@@ -29,13 +29,17 @@ export const PendenciasDashboardCards: React.FC<{ onAbrir: (periodo: PeriodoPend
       if (!ativo) return;
       const items: Pendencia[] = data?.items || [];
       const limiteSemana = Date.now() + 7 * 24 * 60 * 60 * 1000;
-      setResumo({
+      const novo = {
         abertas: items.filter((i) => i.status === 'aberta').length,
         slaVencido: items.filter((i) => i.sla_vencido).length,
-        vencemSemana: items.filter((i) => i.status === 'aberta' && i.sla_due_at
+        // Sem contar quem já venceu (card próprio; igual à Central).
+        vencemSemana: items.filter((i) => i.status === 'aberta' && !i.sla_vencido && i.sla_due_at
           && new Date(i.sla_due_at).getTime() <= limiteSemana).length,
-        agendadasAdiadas: items.filter((i) => i.status !== 'aberta').length,
-      });
+        agendadasAdiadas: items.filter((i) => i.status === 'agendada' || i.status === 'adiada').length,
+      };
+      setResumo((atual) => (atual.abertas === novo.abertas && atual.slaVencido === novo.slaVencido
+        && atual.vencemSemana === novo.vencemSemana && atual.agendadasAdiadas === novo.agendadasAdiadas
+        ? atual : novo));
       setCarregou(true);
     }).catch(() => { if (ativo) setCarregou(true); });
     return () => { ativo = false; };

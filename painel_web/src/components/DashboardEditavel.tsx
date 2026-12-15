@@ -574,10 +574,14 @@ interface Props {
   empresasEmFrete: number;
   refreshKey?: number;
   onAbrirPendencias: (periodo: PeriodoPendencias) => void;
+  // Cards sem período (motoristas/empresas): destino de navegação definido
+  // pela página conforme o perfil (super-admin × analista). Sem isto o
+  // clique não fazia nada (auditoria 2026-12-15).
+  onNavegarMetrica?: (metrica: MetricaId) => void;
 }
 
 export const DashboardEditavel: React.FC<Props> = ({
-  motoristasEmViagem, motoristasBloqueados, empresasEmFrete, refreshKey = 0, onAbrirPendencias,
+  motoristasEmViagem, motoristasBloqueados, empresasEmFrete, refreshKey = 0, onAbrirPendencias, onNavegarMetrica,
 }) => {
   const { can, isSuper } = usePermissions();
   const { user } = useAuth();
@@ -608,6 +612,7 @@ export const DashboardEditavel: React.FC<Props> = ({
   const [biblioteca, setBiblioteca] = useState(false);
   const [editandoWidget, setEditandoWidget] = useState<string | null>(null);
   const [pend, setPend] = useState({ abertas: 0, slaVencido: 0, vencemSemana: 0, agendadasAdiadas: 0 });
+  const [erroPend, setErroPend] = useState(false);
   const [largura, setLargura] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
   useEffect(() => {
     let quadro = 0;
@@ -622,22 +627,39 @@ export const DashboardEditavel: React.FC<Props> = ({
   const escalaX = colunasTela / COLUNAS;
   const gradeRef = useRef<HTMLDivElement>(null);
 
+  // NUNCA depender de `can` aqui: identidade instável + setPend com objeto
+  // novo a cada resposta = efeito refeito a cada render. Com o cache de GET
+  // (15s) a promessa resolve na hora e vira loop apertado de render que
+  // trava a tela inteira, inclusive o editor (causa do relato de Jordão em
+  // 2026-12-15: "trava desde clicar Editar até qualquer ação"); sem cache
+  // (erro, ex.: super-admin sem empresa) vira rajada contínua de HTTP.
+  // Pendências de frota são da empresa: super-admin sem empresa vinculada
+  // não busca (a API responde 403) e vê o aviso de escopo, não zeros mudos.
+  const pendenciasSemEmpresa = isSuper && !user?.empresa_id;
+  const podeVerPendencias = can('fleet.view') && !pendenciasSemEmpresa;
   useEffect(() => {
-    if (!can('fleet.view')) return;
+    if (!podeVerPendencias) return;
     let ativo = true;
     api.get('/fleet/pendencias').then(({ data }) => {
       if (!ativo) return;
       const items: any[] = data?.items || [];
       const limite = Date.now() + 7 * 24 * 60 * 60 * 1000;
-      setPend({
+      const novo = {
         abertas: items.filter((i) => i.status === 'aberta').length,
         slaVencido: items.filter((i) => i.sla_vencido).length,
-        vencemSemana: items.filter((i) => i.status === 'aberta' && i.sla_due_at && new Date(i.sla_due_at).getTime() <= limite).length,
-        agendadasAdiadas: items.filter((i) => i.status !== 'aberta').length,
-      });
-    }).catch(() => { /* mantém zeros */ });
+        // "Vencem em até 7 dias" não conta quem já venceu (card próprio de
+        // SLA vencido; mesma definição do resumo da Central de Pendências).
+        vencemSemana: items.filter((i) => i.status === 'aberta' && !i.sla_vencido && i.sla_due_at && new Date(i.sla_due_at).getTime() <= limite).length,
+        agendadasAdiadas: items.filter((i) => i.status === 'agendada' || i.status === 'adiada').length,
+      };
+      // Igualdade: resposta igual não re-renderiza a grade.
+      setPend((atual) => (atual.abertas === novo.abertas && atual.slaVencido === novo.slaVencido
+        && atual.vencemSemana === novo.vencemSemana && atual.agendadasAdiadas === novo.agendadasAdiadas
+        ? atual : novo));
+      setErroPend(false);
+    }).catch(() => { if (ativo) setErroPend(true); });
     return () => { ativo = false; };
-  }, [can, refreshKey]);
+  }, [podeVerPendencias, refreshKey]);
 
   const valores = useMemo<ValoresDash>(() => ({
     'pendencias-abertas': pend.abertas,
@@ -665,7 +687,16 @@ export const DashboardEditavel: React.FC<Props> = ({
           setFonte(alvo);
           setLayoutsSalvos((atual) => ({ ...atual, [alvo]: lista }));
         })
-        .catch(() => setAvisoSalvar('Não foi possível salvar na conta agora; o layout ficou neste navegador e será tentado de novo na próxima edição.'));
+        .catch((err: any) => {
+          // Backend ainda sem a migration do layout sem empresa: para de
+          // tentar (layout segue neste navegador) sem aviso a cada edição.
+          if (err?.response?.data?.code === 'dashboard_layout_migration_pending') {
+            backendDisponivel.current = false;
+            setAvisoSalvar(null);
+            return;
+          }
+          setAvisoSalvar('Não foi possível salvar na conta agora; o layout ficou neste navegador e será tentado de novo na próxima edição.');
+        });
     }, 600);
   }, [chave]);
   useEffect(() => () => window.clearTimeout(timerBackend.current), []);
@@ -842,6 +873,7 @@ export const DashboardEditavel: React.FC<Props> = ({
                   className="flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-bold text-white" style={{ background: 'var(--tema-botao)' }}>
                   <Plus size={16} /> Adicionar card
                 </button>
+                {user?.empresa_id && (
                 <div role="group" aria-label="Escopo do layout" className="flex overflow-hidden rounded-lg border" style={{ borderColor: 'var(--tema-borda)' }}>
                   <button type="button" onClick={() => trocarEscopo('pessoal')} aria-pressed={escopo === 'pessoal'}
                     className="min-h-11 px-3 text-sm font-bold"
@@ -854,6 +886,7 @@ export const DashboardEditavel: React.FC<Props> = ({
                     Modelo da empresa
                   </button>
                 </div>
+                )}
                 <button type="button" onClick={restaurarPadrao}
                   className="flex min-h-11 items-center gap-1 rounded-lg border px-3 text-sm font-semibold" style={{ borderColor: 'var(--tema-borda)' }}>
                   <RotateCcw size={15} /> {escopo === 'empresa' ? 'Remover modelo' : 'Usar modelo/padrão'}
@@ -867,6 +900,13 @@ export const DashboardEditavel: React.FC<Props> = ({
           </div>
         )}
       </div>
+      {(erroPend || pendenciasSemEmpresa) && (
+        <p className="text-xs font-semibold text-amber-700" role="status">
+          {pendenciasSemEmpresa
+            ? 'Cards de pendências/SLA são da frota de uma empresa; sem empresa vinculada eles ficam zerados. Motoristas e empresas mostram a plataforma.'
+            : 'Pendências indisponíveis agora — os cards de pendências/SLA podem estar desatualizados.'}
+        </p>
+      )}
       {editando && (
         <p className="text-xs" style={{ color: 'var(--tema-texto-suave)' }}>
           Arraste pelo título para posicionar, puxe o canto inferior direito para redimensionar.
@@ -892,12 +932,22 @@ export const DashboardEditavel: React.FC<Props> = ({
             if (passo[e.key]) { e.preventDefault(); mover(widget.id, passo[e.key]); }
           };
           const metrica = METRICAS.find((m) => m.id === widget.metrica);
+          const clicavel = !editando && Boolean(metrica?.periodo || (onNavegarMetrica && widget.metrica !== 'relogio'));
+          const ativarCard = () => {
+            if (editando) return;
+            if (metrica?.periodo) onAbrirPendencias(metrica.periodo);
+            else if (onNavegarMetrica && widget.metrica !== 'relogio') onNavegarMetrica(widget.metrica);
+          };
           return (
-            <article key={widget.id} data-testid="dashboard-widget" tabIndex={editando ? 0 : undefined}
-              aria-label={`${widget.titulo}. ${editando ? 'Setas movem, Shift e setas redimensionam.' : ''}`}
-              onKeyDown={teclado}
-              onClick={() => { if (!editando && metrica?.periodo) onAbrirPendencias(metrica.periodo); }}
-              className={`relative overflow-hidden rounded-2xl ${!editando && metrica?.periodo ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
+            <article key={widget.id} data-testid="dashboard-widget" tabIndex={editando || clicavel ? 0 : undefined}
+              role={clicavel ? 'button' : undefined}
+              aria-label={`${widget.titulo}. ${editando ? 'Setas movem, Shift e setas redimensionam.' : clicavel ? 'Enter abre o destino do card.' : ''}`}
+              onKeyDown={(e) => {
+                teclado(e);
+                if (clicavel && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ativarCard(); }
+              }}
+              onClick={ativarCard}
+              className={`relative overflow-hidden rounded-2xl ${clicavel ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
               style={{
                 gridColumn: `${Math.min(colunasTela - 1, Math.floor(widget.x * escalaX)) + 1} / span ${Math.max(2, Math.min(colunasTela, Math.round(widget.w * escalaX)))}`,
                 gridRow: `${(colunasTela < COLUNAS ? (posicoesEmpilhadas.get(widget.id) ?? widget.y) : widget.y) + 1} / span ${widget.h}`,

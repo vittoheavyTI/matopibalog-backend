@@ -6,6 +6,12 @@
 // Antes da migration a leitura devolve available=false e o painel segue no
 // localStorage; a escrita fica bloqueada com erro claro (503), sem derrubar
 // o Dashboard.
+//
+// Super-admin/analista SEM empresa vinculada (migration 114): o layout
+// pessoal existe com empresa_id NULL (segue a conta, não o navegador).
+// Antes disso a API devolvia available=false/422 para quem não tinha
+// empresa e o "Meu painel" do super-admin vivia só no localStorage do
+// aparelho. Modelo da empresa continua exigindo empresa.
 
 class DashboardLayoutError extends Error {
   constructor(status, message, code = 'dashboard_layout_error') {
@@ -93,8 +99,9 @@ const migrationPendente = () => new DashboardLayoutError(
 );
 
 async function lerLinha(supabase, { empresaId, usuarioId, escopo }) {
-  let query = supabase.from('dashboard_layouts').select('*')
-    .eq('empresa_id', empresaId).eq('escopo', escopo);
+  let query = supabase.from('dashboard_layouts').select('*').eq('escopo', escopo);
+  // eq('empresa_id', null) não casa NULL no PostgREST: sem empresa é `is`.
+  query = empresaId ? query.eq('empresa_id', empresaId) : query.is('empresa_id', null);
   query = escopo === 'pessoal' ? query.eq('usuario_id', usuarioId) : query.is('usuario_id', null);
   const { data, error } = await query.maybeSingle();
   if (error) {
@@ -117,7 +124,9 @@ async function obterLayout(supabase, { empresaId, usuarioId }) {
   if (!pessoal.available) {
     return { available: false, pessoal: null, empresa: null, efetivo: null, fonte: null };
   }
-  const empresa = await lerLinha(supabase, { empresaId, usuarioId, escopo: 'empresa' });
+  const empresa = empresaId
+    ? await lerLinha(supabase, { empresaId, usuarioId, escopo: 'empresa' })
+    : { linha: null, available: true };
   const fonte = pessoal.linha ? 'pessoal' : empresa.linha ? 'empresa' : null;
   return {
     available: true,
@@ -142,7 +151,11 @@ async function registrarEvento(supabase, { empresaId, usuarioId, escopo, action,
   if (error && !isMissingTable(error)) throw error;
 }
 
+const semEmpresa = () => new DashboardLayoutError(
+  422, 'Modelo da empresa exige usuário vinculado a uma empresa.', 'sem_empresa');
+
 async function salvarLayout(supabase, { empresaId, usuarioId, escopo, widgets: entrada, actorId }) {
+  if (escopo === 'empresa' && !empresaId) throw semEmpresa();
   const widgets = normalizarWidgets(entrada);
   const atual = await lerLinha(supabase, { empresaId, usuarioId, escopo });
   if (!atual.available) throw migrationPendente();
@@ -168,6 +181,9 @@ async function salvarLayout(supabase, { empresaId, usuarioId, escopo, widgets: e
   }
   if (resultado.error) {
     if (isMissingTable(resultado.error)) throw migrationPendente();
+    // 23502 = empresa_id ainda NOT NULL (migration 114 pendente) ao gravar
+    // o pessoal sem empresa: 503 claro, painel segue no navegador.
+    if (resultado.error.code === '23502') throw migrationPendente();
     throw resultado.error;
   }
   await registrarEvento(supabase, {
@@ -178,6 +194,7 @@ async function salvarLayout(supabase, { empresaId, usuarioId, escopo, widgets: e
 }
 
 async function removerLayout(supabase, { empresaId, usuarioId, escopo, actorId }) {
+  if (escopo === 'empresa' && !empresaId) throw semEmpresa();
   const atual = await lerLinha(supabase, { empresaId, usuarioId, escopo });
   if (!atual.available) throw migrationPendente();
   if (!atual.linha) return { removed: false };

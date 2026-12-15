@@ -19,10 +19,15 @@ vi.mock('../api', () => ({
 }));
 const permissoesMock = vi.hoisted(() => ({ can: (_k: string): boolean => true, isSuper: true as boolean }));
 vi.mock('../hooks/usePermissions', () => ({
-  usePermissions: () => permissoesMock,
+  // Identidade NOVA de `can` a cada render, de propósito: é a regressão do
+  // loop fetch+render de 2026-12-15. O componente não pode depender disso.
+  usePermissions: () => ({ can: (k: string) => permissoesMock.can(k), isSuper: permissoesMock.isSuper }),
+}));
+const authMock = vi.hoisted(() => ({
+  user: { uid: 'u1', email: 'a@b.c', empresa_id: 'e1' as string | null, is_super_admin: true },
 }));
 vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { uid: 'u1', email: 'a@b.c', empresa_id: 'e1', is_super_admin: true } }),
+  useAuth: () => ({ user: authMock.user }),
 }));
 
 const props = {
@@ -31,7 +36,11 @@ const props = {
 };
 
 describe('Dashboard editável', () => {
-  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); permissoesMock.can = () => true; permissoesMock.isSuper = true; });
+  beforeEach(() => {
+    localStorage.clear(); getMock.mockClear(); putMock.mockClear(); deleteMock.mockClear();
+    permissoesMock.can = () => true; permissoesMock.isSuper = true;
+    authMock.user = { uid: 'u1', email: 'a@b.c', empresa_id: 'e1', is_super_admin: true };
+  });
 
   it('cliente não vê Meu painel nem Editar painel; analista vê os dois', async () => {
     permissoesMock.isSuper = false;
@@ -114,7 +123,11 @@ describe('Dashboard editável', () => {
 });
 
 describe('Dashboard editável — layout no backend', () => {
-  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); });
+  beforeEach(() => {
+    localStorage.clear(); getMock.mockClear(); putMock.mockClear(); deleteMock.mockClear();
+    permissoesMock.can = () => true; permissoesMock.isSuper = true;
+    authMock.user = { uid: 'u1', email: 'a@b.c', empresa_id: 'e1', is_super_admin: true };
+  });
 
   it('migra o layout deste navegador para o pessoal na primeira leitura', async () => {
     const local = [{ ...layoutPadrao()[0], titulo: 'Layout antigo do navegador' }];
@@ -134,5 +147,45 @@ describe('Dashboard editável — layout no backend', () => {
     fireEvent.click(screen.getByRole('button', { name: /Remover Pendências abertas/ }));
     await vi.waitFor(() => expect(putMock).toHaveBeenCalledWith(
       '/dashboard/layout/empresa', expect.objectContaining({ widgets: expect.any(Array) })), { timeout: 3000 });
+  });
+});
+
+describe('Dashboard editável — regressões 2026-12-15', () => {
+  beforeEach(() => {
+    localStorage.clear(); getMock.mockClear(); putMock.mockClear(); deleteMock.mockClear();
+    permissoesMock.can = () => true; permissoesMock.isSuper = true;
+    authMock.user = { uid: 'u1', email: 'a@b.c', empresa_id: 'e1', is_super_admin: true };
+  });
+
+  it('não entra em loop de fetch/render: pendências buscadas uma vez, mesmo editando', async () => {
+    render(<DashboardEditavel {...props} />);
+    expect(await screen.findByText('Meu painel')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Concluir edição/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
+    const chamadasPendencias = getMock.mock.calls.filter(([url]) => url === '/fleet/pendencias');
+    expect(chamadasPendencias).toHaveLength(1);
+  });
+
+  it('card de motoristas/empresas navega; card de pendências abre o destino', async () => {
+    const onNavegarMetrica = vi.fn();
+    const onAbrirPendencias = vi.fn();
+    localStorage.setItem('matopiba-dashboard-layout-v1:e1:u1', JSON.stringify([
+      { id: 'w1', tipo: 'contador', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: '#185428', x: 0, y: 0, w: 3, h: 2 },
+      { id: 'w2', tipo: 'contador', metrica: 'pendencias-abertas', titulo: 'Pendências abertas', cor: '#185428', x: 3, y: 0, w: 3, h: 2 },
+    ]));
+    render(<DashboardEditavel {...props} onNavegarMetrica={onNavegarMetrica} onAbrirPendencias={onAbrirPendencias} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Motoristas em viagem/ }));
+    expect(onNavegarMetrica).toHaveBeenCalledWith('motoristas-em-viagem');
+    fireEvent.click(screen.getByRole('button', { name: /Pendências abertas/ }));
+    expect(onAbrirPendencias).toHaveBeenCalledWith('todas');
+  });
+
+  it('sem empresa vinculada não oferece Modelo da empresa (só layout pessoal)', async () => {
+    authMock.user = { uid: 'u1', email: 'a@b.c', empresa_id: null, is_super_admin: true };
+    render(<DashboardEditavel {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Editar painel/ }));
+    expect(screen.queryByRole('button', { name: /Modelo da empresa/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Adicionar card/ })).toBeInTheDocument();
   });
 });

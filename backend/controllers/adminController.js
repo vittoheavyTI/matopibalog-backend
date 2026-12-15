@@ -1105,9 +1105,13 @@ exports.getEmViagem = async (req, res) => {
       idsPermitidos = uids.map(u => u.id);
     }
 
+    // Inclui foto/empresa/tipo: o Dashboard monta os cards/lista só com
+    // esta rota (antes baixava também /admin/motoristas inteiro para
+    // enriquecer). A projeção PII (projetarMotorista) continua decidindo
+    // o que sai por perfil — foto/empresa nome+tipo já estão na whitelist.
     let query = supabase
       .from('fretes')
-      .select(`motorista_id, motoristas(${MOTORISTA_COLUNAS}, usuarios(nome, email, status))`)
+      .select(`motorista_id, motoristas(${MOTORISTA_COLUNAS}, usuarios(nome, email, status, empresa_id, foto_url), empresas!left(nome, tipo))`)
       .in('status', ['ativo', 'pendente']);
 
     if (idsPermitidos !== null) {
@@ -1129,7 +1133,12 @@ exports.getEmViagem = async (req, res) => {
     });
 
     const camadas = await camadasPii(req);
-    res.status(200).json(uniqueMotoristas.map((m) => projetarMotorista(m, {
+    res.status(200).json(uniqueMotoristas.map((m) => projetarMotorista({
+      ...m,
+      empresa_tipo: Array.isArray(m.empresas)
+        ? m.empresas[0]?.tipo || null
+        : m.empresas?.tipo || null,
+    }, {
       completo: camadas.completoMotoristas, financeiro: camadas.financeiro,
     })));
   } catch (error) {
