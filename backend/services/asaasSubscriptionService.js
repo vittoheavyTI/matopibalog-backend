@@ -81,7 +81,7 @@ async function persistBilling(supabase, empresaId, patch) {
 async function carregarEmpresa(supabase, empresaId) {
   const { data, error } = await supabase
     .from('empresas')
-    .select('id, nome, cnpj, email_contato, telefone_contato, tipo, status, trial_ends_at, plano_id, asaas_customer_id, asaas_subscription_id, billing_status, next_due_date, planos(nome, preco_mensal, billing_cycle)')
+    .select('id, nome, cnpj, email_contato, telefone_contato, tipo, status, trial_ends_at, plano_id, asaas_customer_id, asaas_subscription_id, billing_status, next_due_date, planos!empresas_plano_id_fkey(nome, preco_mensal, billing_cycle)')
     .eq('id', empresaId)
     .single();
   if (error || !data) throw falha(404, 'Conta não encontrada.');

@@ -74,7 +74,7 @@ function planoDe(empresa) {
 // (deploy-safe: antes da migration 036 a coluna some do retorno, sem erro). É
 // superset das colunas que o domínio usa — nada quebra.
 const SELECT_EMPRESA_RECORRENTE =
-  `*, planos(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra)`;
+  `*, planos!empresas_plano_id_fkey(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra)`;
 
 // Seleciona empresas ATIVAS, SEM assinatura Asaas, com o plano carregado.
 // `allowlist` (array de UUIDs) é OBRIGATÓRIA para o job: quando passada, restringe

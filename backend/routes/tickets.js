@@ -251,7 +251,7 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
     const severidade = severidadeDe(body);
     const definicoes = await definicoesSla();
     const { data: empresa } = await supabase.from('empresas')
-      .select('id, nome, planos(nome)').eq('id', empresaId).maybeSingle();
+      .select('id, nome, planos!empresas_plano_id_fkey(nome)').eq('id', empresaId).maybeSingle();
     const planoNome = Array.isArray(empresa?.planos) ? empresa.planos[0]?.nome : empresa?.planos?.nome;
     const prazos = calcularPrazos({ severidade, definicoes, planoNome });
 
@@ -485,7 +485,7 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
       supabase.from('support_ticket_events').select('*').eq('ticket_id', ticket.id).order('criado_em'),
       supabase.from('support_ticket_email_log').select('*').eq('ticket_id', ticket.id).order('criado_em'),
       supabase.from('usuarios').select('id, nome, email, telefone, tipo, empresa_id').eq('id', ticket.solicitante_id).maybeSingle(),
-      supabase.from('empresas').select('id, nome, tipo, planos(nome)').eq('id', ticket.empresa_id).maybeSingle(),
+      supabase.from('empresas').select('id, nome, tipo, planos!empresas_plano_id_fkey(nome)').eq('id', ticket.empresa_id).maybeSingle(),
       ticket.responsavel_id
         ? supabase.from('usuarios').select('id, nome, email').eq('id', ticket.responsavel_id).maybeSingle()
         : Promise.resolve({ data: null }),

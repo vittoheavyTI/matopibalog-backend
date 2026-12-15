@@ -1203,3 +1203,23 @@ conferido por API em produção com usuários de teste por perfil:
   sem assinatura continua aceito para não quebrar aparelho instalado.
 - Login da plataforma não foi tocado nesta frente (revertido no PR #674;
   aprovação de prévia não é implantação e o escopo é literal).
+
+## §59. Embed de planos com hint de FK — PGRST201 (2026-12-15)
+
+- A migration 107 criou a segunda FK `empresas -> planos`
+  (`tipo_pendente_plano_id`, constraint
+  `empresas_tipo_pendente_plano_fkey`); com duas relações, todo embed
+  PostgREST de `planos` a partir de `empresas` sem hint passou a falhar
+  com **PGRST201** ("more than one relationship was found"), derrubando
+  listagens como `GET /painel-admin/empresas`.
+- Regra permanente: embed do plano vigente sempre com hint da FK original
+  — `planos!empresas_plano_id_fkey(...)` — nos 17 pontos corrigidos
+  (painel-admin, pagamentos, tickets, planoLimiteService,
+  asaasSubscriptionService, faturaRecorrenteService,
+  regularizacaoService, upgradeRequestService). A resposta mantém a
+  chave `planos`, sem mudança para painel/app.
+- Trava: `backend/tests/planosEmbedHint.test.js` varre o backend JS e
+  falha se qualquer embed de `planos` voltar sem hint (SQL/DDL fora do
+  escopo). Erro de listagem/detalhe de empresas no painel-admin agora é
+  logado com `code`/`message` (antes era 500 silencioso).
+- Login da plataforma não foi tocado nesta frente.

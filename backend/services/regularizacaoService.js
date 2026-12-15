@@ -39,7 +39,7 @@ function erroServico(motivo, recuperavel = false) {
 // a migration 044 existir; antes vem undefined → fallback preco_mensal). O join
 // de planos ganha capacidade_inclusa/preco_motorista_extra (038 já aplicada).
 const SELECT_EMPRESA_REGULARIZACAO =
-  '*, planos(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra)';
+  '*, planos!empresas_plano_id_fkey(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas, capacidade_inclusa, preco_motorista_extra)';
 
 function planoDe(empresa) {
   const p = empresa && empresa.planos;
