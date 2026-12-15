@@ -1152,3 +1152,30 @@ conferido por API em produção com usuários de teste por perfil:
   correção financeira pode recusar por snapshot divergente (fail-closed,
   sem corrupção). Criação em modalidade antiga tolera a ausência das
   colunas novas (retry sem elas).
+
+## §57. Monitoramento de autenticação na Saúde da Operação (2026-12-15)
+
+- Pedido de Jordão: saber na hora quando alguém cadastra e não consegue
+  validar a conta por e-mail, para contatar e liberar — e monitorar toda a
+  parte de login/validações. Fica na **Saúde da Operação** (exclusiva do
+  super-admin; cliente/gestor nunca vê evento de outra conta), seção
+  "Acesso e validações", sem página nova e sem duplicar a Torre (que é da
+  operação das empresas).
+- Eventos (`auth_monitor_events`, migration 112 aditiva/idempotente):
+  cadastro pendente de confirmação (autônomo e empresa), login barrado por
+  e-mail não confirmado, falha de login, conta inativa, perfil incompleto,
+  motorista no painel web, reenvio de confirmação, esqueceu-senha e código
+  da empresa recusado. Agrupados por pessoa/tipo com ocorrências.
+- Privacidade: sem senha/token/código; e-mail só mascarado + hash na tabela,
+  IP só em hash; nome/e-mail/telefone de contato vêm de `usuarios` na
+  leitura super-admin. Respostas ao cliente seguem genéricas
+  (anti-enumeração) e registrar evento é fail-open (nunca atrasa login).
+- Anti-spam: sino só para pendência acionável (dedupe diário por
+  pessoa/tipo, ciência obrigatória) e falha de login ao cruzar 5 em 15 min
+  (depois a cada 20). Tentativa isolada só registra.
+- Ações na fila: reenviar link de confirmação (destino decidido no
+  servidor), liberar conta manualmente com motivo obrigatório (confirma o
+  e-mail no Auth, resolve o grupo, auditado), marcar contatado/resolvido.
+  Liberação nunca é automática.
+- Sem a migration 112 aplicada, a seção avisa indisponível e login/cadastro
+  seguem normais (fail-open), sem declarar monitoramento ativo.

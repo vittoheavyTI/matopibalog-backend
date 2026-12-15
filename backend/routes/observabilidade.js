@@ -13,6 +13,7 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const supabase = require('../config/supabase');
 const { registrarIncidente, destinatariosAlerta, agruparIncidentes, sugestaoDe, somenteSuperAdmin } = require('../services/observabilidadeService');
 const { habilitado: emailHabilitado } = require('../services/emailService');
+const { agruparEventosAuth, registrarEventoAuth, reenviarConfirmacaoPara, liberarConfirmacao } = require('../services/authMonitorService');
 
 router.use(verifyToken, verificarEmpresa, somenteSuperAdmin);
 
@@ -267,6 +268,171 @@ router.post('/teste', async (req, res) => {
     alert_detail: resultado.incidente.alert_detail || null,
     ...(resultado.registrado ? {} : { message: 'Incidente não registrado — migration 102 aplicada?' }),
   });
+});
+
+// Monitoramento de autenticação: cadastro pendente de confirmação, login
+// barrado/falho e reenvios — fila do super-admin para contatar e liberar.
+// Contato (nome/e-mail/telefone) vem de usuarios e só sai nesta rota
+// somenteSuperAdmin; cliente/gestor nunca vê evento de outra conta.
+router.get('/auth-monitoramento', async (req, res) => {
+  try {
+    if (req.user?.is_super_admin !== true) {
+      return res.status(403).json({ message: 'Monitoramento de autenticação é exclusivo do super-admin.' });
+    }
+    const status = ['aberto', 'contatado', 'resolvido', 'todos'].includes(req.query.status) ? req.query.status : 'aberto';
+    let query = supabase.from('auth_monitor_events').select('*')
+      .order('created_at', { ascending: false }).limit(500);
+    if (status !== 'todos') query = query.eq('status', status);
+    const { data, error } = await query;
+    if (error) {
+      return res.json({ disponivel: false, aviso: 'Monitoramento de autenticação indisponível — migration 112 aplicada?', eventos: [], resumo: null });
+    }
+    const eventos = agruparEventosAuth(data || []);
+    const usuarioIds = [...new Set(eventos.map((e) => e.usuario_id).filter(Boolean))];
+    const contatos = new Map();
+    if (usuarioIds.length) {
+      const { data: usuarios } = await supabase.from('usuarios')
+        .select('id, nome, email, telefone, tipo, empresa_id').in('id', usuarioIds);
+      (usuarios || []).forEach((u) => contatos.set(u.id, u));
+    }
+    const empresaIds = [...new Set(eventos.map((e) => e.empresa_id).filter(Boolean))];
+    const empresas = new Map();
+    if (empresaIds.length) {
+      const { data: rows } = await supabase.from('empresas').select('id, nome, tipo').in('id', empresaIds);
+      (rows || []).forEach((e) => empresas.set(e.id, e));
+    }
+    const lista = eventos.map((e) => ({
+      ...e,
+      contato: e.usuario_id ? (contatos.get(e.usuario_id) || null) : null,
+      empresa: e.empresa_id ? (empresas.get(e.empresa_id) || null) : null,
+    }));
+    const desde24h = Date.now() - 24 * 60 * 60 * 1000;
+    const recentes = (data || []).filter((e) => new Date(e.created_at).getTime() >= desde24h);
+    return res.json({
+      disponivel: true,
+      eventos: lista,
+      total_bruto: (data || []).length,
+      resumo: {
+        pendentesConfirmacao: lista.filter((e) => e.status === 'aberto'
+          && ['cadastro_pendente_confirmacao', 'login_email_nao_confirmado'].includes(e.tipo)).length,
+        falhasLogin24h: recentes.filter((e) => e.tipo === 'login_falha').length,
+        eventos24h: recentes.length,
+      },
+    });
+  } catch (err) {
+    console.error('[observabilidade:auth-monitoramento]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar o monitoramento de autenticação.' });
+  }
+});
+
+async function buscarEventoAuth(req, res) {
+  if (req.user?.is_super_admin !== true) {
+    res.status(403).json({ message: 'Monitoramento de autenticação é exclusivo do super-admin.' });
+    return null;
+  }
+  const { data, error } = await supabase.from('auth_monitor_events')
+    .select('*').eq('id', req.params.id).maybeSingle();
+  if (error || !data) {
+    res.status(404).json({ message: 'Evento não encontrado.' });
+    return null;
+  }
+  return data;
+}
+
+// Marca o grupo inteiro (mesma pessoa/tipo) como contatado/resolvido/aberto.
+router.patch('/auth-monitoramento/:id', async (req, res) => {
+  try {
+    const atual = await buscarEventoAuth(req, res);
+    if (!atual) return;
+    const novo = req.body?.status;
+    if (!['aberto', 'contatado', 'resolvido'].includes(novo)) {
+      return res.status(400).json({ message: 'Status inválido. Use aberto, contatado ou resolvido.' });
+    }
+    const patch = novo === 'resolvido'
+      ? { status: novo, resolved_at: new Date().toISOString(), resolved_by: req.user?.uid || null }
+      : { status: novo, resolved_at: null, resolved_by: null };
+    let query = supabase.from('auth_monitor_events').update(patch).eq('tipo', atual.tipo);
+    query = atual.email_hash ? query.eq('email_hash', atual.email_hash) : query.eq('id', atual.id);
+    const { data, error } = await query.select('id');
+    if (error) throw error;
+    req.auditContext = {
+      entityType: 'auth_monitor_event', entityId: atual.id,
+      action: `auth_event_${novo}`, after: { status: novo, afetados: (data || []).length },
+      empresaId: atual.empresa_id || null,
+    };
+    return res.json({ afetados: (data || []).length, status: novo });
+  } catch (err) {
+    console.error('[observabilidade:auth-patch]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao atualizar o evento.' });
+  }
+});
+
+// Reenvia o link de confirmação para o e-mail do cadastro (servidor decide
+// o destino a partir do evento/conta; nada vem do cliente).
+router.post('/auth-monitoramento/:id/reenviar-confirmacao', async (req, res) => {
+  try {
+    const atual = await buscarEventoAuth(req, res);
+    if (!atual) return;
+    if (!atual.usuario_id) {
+      return res.status(422).json({ message: 'Evento sem conta vinculada: não há e-mail de cadastro para reenviar.' });
+    }
+    const { data: usuario } = await supabase.from('usuarios')
+      .select('id, email, empresa_id').eq('id', atual.usuario_id).maybeSingle();
+    if (!usuario?.email) return res.status(422).json({ message: 'Conta sem e-mail cadastrado.' });
+    const r = await reenviarConfirmacaoPara(usuario.email);
+    req.auditContext = {
+      entityType: 'auth_monitor_event', entityId: atual.id,
+      action: 'auth_confirmacao_reenviada', after: { enviado: r.enviado },
+      empresaId: atual.empresa_id || usuario.empresa_id || null,
+    };
+    if (!r.enviado) return res.status(502).json({ message: `Não foi possível reenviar: ${r.motivo || 'erro de envio'}` });
+    return res.json({ enviado: true, message: 'Link de confirmação reenviado para o e-mail do cadastro.' });
+  } catch (err) {
+    console.error('[observabilidade:auth-reenviar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao reenviar a confirmação.' });
+  }
+});
+
+// Liberação manual: confirma o e-mail no Auth após contato/conferência.
+// Exige motivo, resolve o grupo e fica auditada — nunca automática.
+router.post('/auth-monitoramento/:id/liberar', async (req, res) => {
+  try {
+    const atual = await buscarEventoAuth(req, res);
+    if (!atual) return;
+    const motivo = String(req.body?.motivo || '').trim();
+    if (motivo.length < 5) {
+      return res.status(400).json({ message: 'Informe o motivo da liberação (contato e conferência realizados).' });
+    }
+    if (!atual.usuario_id) {
+      return res.status(422).json({ message: 'Evento sem conta vinculada: não há conta para liberar.' });
+    }
+    const r = await liberarConfirmacao(atual.usuario_id, { supabase });
+    if (!r.liberado) return res.status(502).json({ message: `Não foi possível liberar: ${r.motivo || 'erro no Auth'}` });
+    let query = supabase.from('auth_monitor_events')
+      .update({ status: 'resolvido', resolved_at: new Date().toISOString(), resolved_by: req.user?.uid || null })
+      .eq('tipo', atual.tipo);
+    query = atual.email_hash ? query.eq('email_hash', atual.email_hash) : query.eq('id', atual.id);
+    await query;
+    registrarEventoAuth({
+      supabase,
+      tipo: 'confirmacao_liberada_manual',
+      usuarioId: atual.usuario_id,
+      empresaId: atual.empresa_id,
+      clientType: 'web',
+      detalhe: `Liberação manual pelo super-admin: ${motivo.slice(0, 200)}`,
+      req,
+    }).catch(() => {});
+    req.auditContext = {
+      entityType: 'auth_monitor_event', entityId: atual.id,
+      action: 'auth_confirmacao_liberada_manual',
+      after: { usuario_id: atual.usuario_id, motivo: motivo.slice(0, 200) },
+      empresaId: atual.empresa_id || null,
+    };
+    return res.json({ liberado: true, message: 'Conta liberada: e-mail confirmado manualmente.' });
+  } catch (err) {
+    console.error('[observabilidade:auth-liberar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao liberar a conta.' });
+  }
 });
 
 module.exports = router;

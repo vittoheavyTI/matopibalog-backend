@@ -16,6 +16,20 @@ const getMock = vi.fn(async (url: string) => {
       },
     };
   }
+  if (url.includes('/auth-monitoramento')) {
+    return { data: {
+      disponivel: true,
+      resumo: { pendentesConfirmacao: 1, falhasLogin24h: 2, eventos24h: 3 },
+      eventos: [{
+        id: 'ev1', tipo: 'cadastro_pendente_confirmacao', severidade: 'alta',
+        email_mascarado: 'jo***@gmail.com', client_type: 'android', status: 'aberto',
+        created_at: '2026-12-15T03:00:00Z', ultima_em: '2026-12-15T03:00:00Z', ocorrencias: 1,
+        detalhe: 'Cadastro de autônomo aguardando confirmação de e-mail.',
+        contato: { nome: 'João Motora', email: 'joao@gmail.com', telefone: null, tipo: 'motorista' },
+        empresa: { nome: 'João (Autonomo)', tipo: 'autonomo' },
+      }],
+    } };
+  }
   if (url.includes('/incidentes/inc-1')) {
     return { data: {
       incidente: { id: 'inc-1', correlation_id: 'corr-1', alert_status: 'sem_configuracao', alert_detail: 'OBS_ALERT_EMAILS não configurado' },
@@ -65,6 +79,16 @@ describe('Saúde da Operação', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resolver grupo (3)' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalled());
     expect(await screen.findByText(/Grupo de 3 ocorrências/)).toBeTruthy();
+  });
+
+  it('mostra acesso e validações com contato e ações de liberação', async () => {
+    render(<SaudeOperacao />);
+    expect(await screen.findByText('Acesso e validações')).toBeTruthy();
+    expect(await screen.findByText(/Cadastro aguardando confirmação/)).toBeTruthy();
+    expect(await screen.findByText(/João Motora/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reenviar confirmação/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Liberar conta' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Marcar contatado' })).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {

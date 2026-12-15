@@ -13,6 +13,13 @@ const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
+const { registrarEventoAuth } = require('../services/authMonitorService');
+
+// Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
+// atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
+function monitorarAuth(entrada) {
+  try { registrarEventoAuth({ ...entrada, supabase }).catch(() => {}); } catch (_) { /* fail-open */ }
+}
 
 // Tipo de remuneração do motorista p/ o app decidir o que mostrar
 // (autonomo | vinculado_comissao | vinculado_salario); null p/ não-motorista.
@@ -496,6 +503,7 @@ exports.register = async (req, res) => {
     if (!comConvite) {
       await enviarConfirmacaoEmail(email);
       resposta.email_confirmacao_pendente = true;
+      monitorarAuth({ tipo: 'cadastro_pendente_confirmacao', email, usuarioId: authData.user.id, empresaId: empresa_id, clientType: clientTypeAuth(req), detalhe: 'Cadastro de autônomo aguardando confirmação de e-mail.', req });
 
       // Cadastro self-service nao gera contrato comercial automaticamente;
       // a contratacao nasce somente por decisao explicita de aquisicao.
@@ -537,11 +545,13 @@ exports.login = async (req, res) => {
       const codigo = authError.code || '';
       const msg = (authError.message || '').toLowerCase();
       if (codigo === 'email_not_confirmed' || msg.includes('not confirmed')) {
+        monitorarAuth({ tipo: 'login_email_nao_confirmado', email, clientType: clientTypeAuth(req), detalhe: 'Tentou entrar antes de confirmar o e-mail.', req });
         return res.status(403).json({
           naoConfirmado: true,
           message: 'Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada ou reenvie a confirmação.',
         });
       }
+      monitorarAuth({ tipo: 'login_falha', email, clientType: clientTypeAuth(req), detalhe: 'Credenciais recusadas no login.', req });
       return res.status(401).json({ message: 'Credenciais inválidas.' });
     }
 
@@ -565,6 +575,7 @@ exports.login = async (req, res) => {
     }
 
     if (!userData) {
+      monitorarAuth({ tipo: 'login_perfil_incompleto', email, usuarioId: uid, clientType: clientTypeAuth(req), detalhe: 'Autenticou, mas não há perfil em usuarios.', req });
       console.error(`[login] Perfil ausente na tabela usuarios para uid ${uid}`);
       return res.status(409).json({
         message: 'Perfil incompleto. Entre em contato com o suporte.'
@@ -572,10 +583,12 @@ exports.login = async (req, res) => {
     }
 
     if (userData.status !== 'ativo') {
+      monitorarAuth({ tipo: 'login_conta_inativa', email, usuarioId: uid, empresaId: userData.empresa_id, clientType: clientTypeAuth(req), detalhe: `Conta com status ${userData.status || 'desconhecido'} tentou entrar.`, req });
       return res.status(403).json({ message: 'Sua conta não está habilitada para login. Entre em contato com o suporte.' });
     }
 
     if (userData.tipo === 'motorista' && ehLoginDoPainelWeb(req)) {
+      monitorarAuth({ tipo: 'login_motorista_painel', email, usuarioId: uid, empresaId: userData.empresa_id, clientType: 'web', detalhe: 'Motorista tentou entrar pelo painel web (orientado a usar o app).', req });
       return res.status(403).json({
         message: 'Motoristas devem utilizar o aplicativo Matopiba Log. O painel web é só para a equipe da empresa.',
       });
@@ -941,6 +954,7 @@ const MENSAGEM_ESQUECEU_SENHA = 'Se houver uma conta para este e-mail, enviamos 
 
 exports.esqueceuSenha = async (req, res) => {
   const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  monitorarAuth({ tipo: 'esqueceu_senha', email, clientType: clientTypeAuth(req), detalhe: 'Pediu recuperação de senha.', req });
   try {
     const redirectTo = `${process.env.FRONTEND_URL || 'https://matopibalog.com.br'}/reset-password`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
@@ -958,6 +972,7 @@ exports.esqueceuSenha = async (req, res) => {
 // enumeração de contas). O envio em si é não-fatal.
 exports.reenviarConfirmacao = async (req, res) => {
   const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  monitorarAuth({ tipo: 'reenvio_confirmacao', email, clientType: clientTypeAuth(req), detalhe: 'Pediu reenvio do e-mail de confirmação.', req });
   await enviarConfirmacaoEmail(email);
   return res.status(200).json({
     message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo link de confirmação.',
@@ -1090,6 +1105,7 @@ exports.registerEmpresa = async (req, res) => {
     // Cadastro publico nao cria contrato comercial; contrato nasce apenas na aquisicao explicita.
 
     await enviarConfirmacaoEmail(email);
+    monitorarAuth({ tipo: 'cadastro_pendente_confirmacao', email, usuarioId: authData.user.id, empresaId: empresaData.id, clientType: clientTypeAuth(req), detalhe: 'Cadastro de empresa aguardando confirmação de e-mail.', req });
 
     res.status(201).json({
       message: 'Cadastro realizado com sucesso!',
@@ -1111,7 +1127,10 @@ exports.validarCodigoMotorista = async (req, res) => {
   noStoreAuth(res);
   try {
     const r = await motoristaCodigoService.validarCodigoEmpresa(supabase, req.body.codigo_convite);
-    if (!r.ok) return res.status(r.status).json({ message: r.message });
+    if (!r.ok) {
+      monitorarAuth({ tipo: 'codigo_empresa_falha', clientType: clientTypeAuth(req), detalhe: 'Código da empresa recusado na validação.', req });
+      return res.status(r.status).json({ message: r.message });
+    }
     return res.status(200).json({ empresa_nome: r.empresa_nome });
   } catch (error) {
     console.error('[validarCodigoMotorista] Erro:', error.message || error);
@@ -1125,7 +1144,10 @@ exports.reivindicarMotorista = async (req, res) => {
   noStoreAuth(res);
   try {
     const r = await motoristaCodigoService.reivindicarMotorista(supabase, req.body, notificacaoService);
-    if (!r.ok) return res.status(r.status).json({ message: r.message });
+    if (!r.ok) {
+      monitorarAuth({ tipo: 'codigo_empresa_falha', email: req.body && req.body.email, clientType: clientTypeAuth(req), detalhe: 'Vínculo por código da empresa recusado.', req });
+      return res.status(r.status).json({ message: r.message });
+    }
     return res.status(200).json({
       message: 'Vínculo concluído. Faça login com seu e-mail e a senha que você definiu.',
       empresa_nome: r.empresa_nome,
