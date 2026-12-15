@@ -48,4 +48,14 @@
 - Causa: round-trips sequenciais relendo `usuarios`/governança e payload
   descartado (overview inteiro da Frota para a Central; `select *` em
   motoristas/usuários projetado depois). Correção e anti-ruído em
-  `docs/agents/AGENTS.md` §63. Medição depois do deploy a registrar aqui.
+  `docs/agents/AGENTS.md` §63 (PR #684, merge `9d24c57`, propagado).
+- Depois (mesma conta de teste, medianas de 5, duas rodadas): pendências
+  3023 → ~2170 ms, contexto 2944 → 1597 ms, `/admin/motoristas`
+  2139 → ~1260 ms, em-viagem 2211 → ~1140–1300 ms, `/admin/usuarios`
+  2219 → ~1210 ms; `/auth/me` ~1400 ms (sem ganho claro). A base
+  autenticada continua alta (~1,2 s até num 403): restam camadas de
+  autoridade fail-closed (sessão, termos, permissão/entitlement) × RTT
+  Railway↔Supabase de centenas de ms. Próximo corte exigiria cache de
+  autoridade com TTL (decisão de segurança) ou aproximar regiões —
+  não mascarar com limiar maior. Validação logada do super-admin nas
+  telas reais segue pendente com o dono.
