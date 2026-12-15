@@ -65,6 +65,13 @@ describe('Fila de tickets (evolução aprovada)', () => {
     expect(screen.getByRole('button', { name: /Todos os setores/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Novos/ })).toBeInTheDocument();
     expect(screen.getByText('Boleto duplicado')).toBeInTheDocument();
+    // Sem botão redundante de outra aba dentro da página (Ctrl+clique e
+    // botãozinho da sidebar fazem isso); os quatro botões ficam numa linha.
+    expect(screen.queryByRole('link', { name: /Abrir em outra aba/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Solicitar permissão/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Novo ticket/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Definições SLA/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Configurações de e-mail/ })).toBeInTheDocument();
     // Sem botão genérico de e-mail na fila.
     expect(screen.queryByRole('button', { name: /Enviar e-mail/ })).not.toBeInTheDocument();
 

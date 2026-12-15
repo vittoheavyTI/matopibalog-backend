@@ -985,3 +985,12 @@ conferido por API em produção com usuários de teste por perfil:
   sidebar" e o botão redundante "Solicitar permissão" (fica dentro da
   abertura); "Novo ticket" vira **"Solicitar Suporte"**. Fila do
   analista/super-admin inalterada.
+
+## §45. Fila de tickets sem botão redundante de outra aba (2026-12-15)
+
+- Decisão de Jordão, somente isso: na Fila de tickets do super-admin
+  sai o botão dentro da página "Abrir em outra aba sem sidebar",
+  redundante com Ctrl/Shift+clique e com o botãozinho ao lado de
+  "Fila de Tickets" na sidebar (ambos mantidos). Os quatro botões
+  restantes (Solicitar permissão, Novo ticket, Definições SLA,
+  Configurações de e-mail) ficam em uma linha só no notebook dele.

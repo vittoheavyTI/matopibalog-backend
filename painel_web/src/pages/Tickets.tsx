@@ -1737,13 +1737,6 @@ export const Tickets: React.FC = () => {
         <LifeBuoy className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">{ehFila ? 'Fila de tickets' : 'Meus chamados'}</h1>
         <span className="ml-auto flex flex-wrap gap-2">
-          {ehFila && !emTrabalho && (
-            <a href="/tickets?modo=trabalho" target="_blank" rel="noreferrer"
-              title="Abre só esta página em outra aba, sem sidebar. Ctrl/Shift+clique e clique do meio no item da sidebar fazem o mesmo."
-              className={classeBotao}>
-              Abrir em outra aba <ExternalLink size={14} aria-hidden="true" /> sem sidebar
-            </a>
-          )}
           {ehFila && (
             <button type="button" className={classeBotao}
               onClick={() => {
