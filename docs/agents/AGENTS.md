@@ -1336,3 +1336,15 @@ conferido por API em produção com usuários de teste por perfil:
   agrupamento, sino só na repetição, cooldown rolante). PR #684, CI
   verde no head exato `a97fb6f`, merge `9d24c57` propagado; medianas
   autenticadas depois em `docs/LATENCIA_MACROFRENTE.md`.
+
+## 64. CI da main 5abd064: flake de teste, não regressão do #686 (2026-12-15)
+
+- Árvore do merge `5abd064` idêntica à do head `423df93` do PR #686
+  (`326d7707`), cujos 3 checks passaram minutos antes. Na main,
+  Frontend CI falhou em `freightCreationRequest.test.ts`: a asserção
+  `serialized.not.toContain('999')` colidiu com o timestamp legítimo
+  `1797345799519`. Correção estrutural: validar chaves exatas do ledger
+  e hashes hex de 64, sem procurar substring numérica no JSON inteiro.
+- SEC-1 da mesma main falhou sem anotação de causa (log exige admin);
+  com árvore idêntica e head verde, tratar como flake só após run verde
+  posterior na main — nunca declarar saudável sem essa evidência.

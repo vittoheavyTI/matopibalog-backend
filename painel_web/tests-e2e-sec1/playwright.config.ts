@@ -7,7 +7,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
-  reporter: [['list']],
+  // Reporter github no CI: falha vira anotacao legivel via API (log bruto exige admin).
+  reporter: process.env.CI ? [['github'], ['list']] : [['list']],
   use: {
     ...devices['Desktop Chrome'],
     ignoreHTTPSErrors: true,
