@@ -47,6 +47,32 @@ test('entitlement negado', async () => {
   assert.equal(r.error, 'entitlement_denied');
 });
 
+test('entitlement sem verificador no ctx é negado (fail-closed)', async () => {
+  registry.clear();
+  let rodou = false;
+  registry.registerTool({ name: 't.ent', requiredPermission: 'freight.view', requiredEntitlement: 'operation_campaign', handler: async () => { rodou = true; return { ok: true, data: {} }; } });
+  const r = await registry.executeTool('t.ent', {}, ctx()); // ctx sem hasEntitlement
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'entitlement_denied');
+  assert.equal(rodou, false);
+  assert.equal(registry.hasEntitlement(ctx(), 'operation_campaign'), false);
+});
+
+test('entitlement com verificador quebrando é negado (fail-closed)', async () => {
+  registry.clear();
+  registry.registerTool({ name: 't.ent', requiredPermission: 'freight.view', requiredEntitlement: 'operation_campaign', handler: async () => ({ ok: true, data: {} }) });
+  const r = await registry.executeTool('t.ent', {}, ctx({ hasEntitlement: () => { throw new Error('boom'); } }));
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'entitlement_denied');
+});
+
+test('entitlement aprovado explicitamente libera', async () => {
+  registry.clear();
+  registry.registerTool({ name: 't.ent', requiredPermission: 'freight.view', requiredEntitlement: 'operation_campaign', handler: async () => ({ ok: true, data: { x: 1 } }) });
+  const r = await registry.executeTool('t.ent', {}, ctx({ hasEntitlement: (c) => c === 'operation_campaign' }));
+  assert.equal(r.ok, true);
+});
+
 test('timeout de tool é tratado', async () => {
   registry.clear();
   registry.registerTool({ name: 't.slow', requiredPermission: 'freight.view', timeoutMs: 30, handler: () => new Promise((r) => setTimeout(() => r({ ok: true, data: {} }), 200)) });

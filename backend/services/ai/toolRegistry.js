@@ -45,7 +45,11 @@ function hasPermission(ctx, key) {
 function hasEntitlement(ctx, key) {
   if (!key) return true;
   if (ctx.isSuperAdmin) return true;
-  return typeof ctx.hasEntitlement === 'function' ? Boolean(ctx.hasEntitlement(key)) : true;
+  // FAIL-CLOSED: tool que exige entitlement só roda com verificador presente
+  // e aprovando explicitamente. Verificador ausente/quebrando = negado
+  // (antes, ausência era tratada como aprovação e furava a barreira do plano).
+  if (typeof ctx.hasEntitlement !== 'function') return false;
+  try { return ctx.hasEntitlement(key) === true; } catch { return false; }
 }
 
 // Sanitização defensiva (§63): remove chaves sensíveis e URLs assinadas em

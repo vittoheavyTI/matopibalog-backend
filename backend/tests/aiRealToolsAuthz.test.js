@@ -54,6 +54,20 @@ test('sem permissão → negado (handler nem roda, DB intocado)', async () => {
   }
 });
 
+test('campanha: com campaign.view mas sem entitlement operation_campaign → negado', async () => {
+  for (const name of ['operation.campaign.progress', 'operation.dispatch.status']) {
+    const semVerificador = await registry.executeTool(name, {}, ctx({ effectivePermissions: { 'campaign.view': true } }));
+    assert.equal(semVerificador.ok, false, `${name} sem verificador deveria negar`);
+    assert.equal(semVerificador.error, 'entitlement_denied');
+    const negado = await registry.executeTool(name, {}, ctx({
+      effectivePermissions: { 'campaign.view': true },
+      hasEntitlement: () => false,
+    }));
+    assert.equal(negado.ok, false, `${name} com entitlement negado deveria negar`);
+    assert.equal(negado.error, 'entitlement_denied');
+  }
+});
+
 test('commercial.current_plan.summary: com permissão usa tenant do servidor', async () => {
   let empresaConsultada = null;
   const supabase = {

@@ -1251,3 +1251,19 @@ conferido por API em produção com usuários de teste por perfil:
   outra empresa nem valor redigido por regime; leitura livre, escrita
   só confirmada e auditada; financeiro/fiscal/exclusão fora da voz v1;
   login da plataforma não foi tocado nesta frente.
+
+## 61. IA: entitlement das tools é fail-closed (2026-12-15)
+
+- Lacuna corrigida antes da ativação: o contexto da IA (`buildCtx` em
+  `backend/routes/ai.js`) não fornecia o verificador de entitlement e o
+  registry tratava a ausência como aprovação — as tools de campanha
+  (`operation.campaign.progress`, `operation.dispatch.status`, que exigem
+  `operation_campaign`) rodavam só com `campaign.view`, sem a segunda
+  barreira do plano contratado.
+- Correção em três camadas: `computeEffectivePermissions` expõe os
+  `entitlements` resolvidos; `buildCtx` fornece
+  `hasEntitlement(codigo)` a partir deles; e o registry é fail-closed —
+  verificador ausente ou quebrando nega com `entitlement_denied`, handler
+  nem roda. Super admin continua passando (autoridade de plataforma).
+- Testes: `aiToolRegistry.test.js` (ausente/quebrando/aprovado) e
+  `aiRealToolsAuthz.test.js` (campanha com permissão sem entitlement).
