@@ -348,7 +348,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               )
             : null,
         drawer: Drawer(
-          child: Column(
+          // Lista rolável: com todos os destinos preservados, uma coluna
+          // fixa estourava em tela pequena e escondia tema/Sair no fim.
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               UserAccountsDrawerHeader(
                 decoration:
@@ -376,6 +379,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   _onDestino(DestinoApp.inicio);
                 },
               ),
+              const _TituloSecaoDrawer('Lançamentos'),
               ListTile(
                 leading: const Icon(Icons.local_shipping_outlined),
                 title: const Text('Novo Frete'),
@@ -436,6 +440,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                               (freteId) => AddValeScreen(freteId: freteId));
                         },
                 ),
+              const _TituloSecaoDrawer('Operação'),
               ListTile(
                 leading: const Icon(Icons.history),
                 title: const Text('Histórico de Fretes'),
@@ -498,6 +503,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   _onDestino(DestinoApp.suporte);
                 },
               ),
+              const _TituloSecaoDrawer('Conta e aparência'),
               ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: const Text('Perfil'),
@@ -518,24 +524,78 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 },
               ),
               const Divider(),
-              ListTile(
-                leading: Icon(isDark
-                    ? Icons.wb_sunny_outlined
-                    : Icons.dark_mode_outlined),
-                title: Text(isDark ? 'Modo Claro' : 'Modo Escuro'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  context.read<ThemeProvider>().toggleTheme();
-                },
+              // Aparência explícita: Claro / Escuro / Sistema, sem fechar
+              // o menu, para o motorista ver a troca na hora.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      isDark
+                          ? Icons.dark_mode_outlined
+                          : Icons.wb_sunny_outlined,
+                    ),
+                    const SizedBox(width: 12),
+                    const Text('Aparência'),
+                  ],
+                ),
               ),
-              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: SegmentedButton<ThemeMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: ThemeMode.light,
+                      icon: Icon(Icons.wb_sunny_outlined),
+                      label: Text('Claro'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.dark,
+                      icon: Icon(Icons.dark_mode_outlined),
+                      label: Text('Escuro'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.system,
+                      icon: Icon(Icons.phone_android_outlined),
+                      label: Text('Sistema'),
+                    ),
+                  ],
+                  selected: {context.watch<ThemeProvider>().themeMode},
+                  onSelectionChanged: (selecao) {
+                    context
+                        .read<ThemeProvider>()
+                        .setThemeMode(selecao.first);
+                  },
+                ),
+              ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.logout, color: Colors.red),
                 title: const Text('Sair', style: TextStyle(color: Colors.red)),
-                onTap: () {
-                  AppLogger.action('logout_menu');
-                  auth.logout();
+                onTap: () async {
+                  final confirmar = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Sair do app?'),
+                      content: const Text(
+                        'Você precisará entrar novamente com seu e-mail e senha.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Continuar no app'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Sair'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmar == true) {
+                    AppLogger.action('logout_menu');
+                    auth.logout();
+                  }
                 },
               ),
               const SizedBox(height: 16),
@@ -568,9 +628,33 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             _ => DestinoApp.inicio,
           },
           pendencias: _suporteAguardando,
+          avisosNaoLidos: _naoLidas,
           onDestino: _onDestino,
           onAcaoCentral: _abrirNovo,
         ),
+      ),
+    );
+  }
+}
+
+
+/// Título de seção do menu "Mais": agrupa sem esconder nenhum destino.
+class _TituloSecaoDrawer extends StatelessWidget {
+  const _TituloSecaoDrawer(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(
+        texto.toUpperCase(),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.8,
+            ),
       ),
     );
   }

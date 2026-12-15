@@ -16,6 +16,7 @@ class MenuInferiorFlutuante extends StatelessWidget {
     required this.onDestino,
     required this.onAcaoCentral,
     this.pendencias = 0,
+    this.avisosNaoLidos = 0,
   });
 
   /// Destino selecionado; `null` quando nenhum está ativo (ex.: "Mais"
@@ -28,6 +29,10 @@ class MenuInferiorFlutuante extends StatelessWidget {
 
   /// Chamados aguardando o usuário. Zero = sem badge.
   final int pendencias;
+
+  /// Avisos não lidos: badge no "Mais" (Avisos vive no sino e no Mais,
+  /// sem perder o sinal de pendência na barra).
+  final int avisosNaoLidos;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +76,8 @@ class MenuInferiorFlutuante extends StatelessWidget {
                   icone: Icons.menu,
                   iconeAtivo: Icons.menu,
                   rotulo: 'Mais',
+                  badge: avisosNaoLidos,
+                  badgeRotulo: 'avisos não lidos',
                   ativo: destinoAtual == DestinoApp.mais,
                   onTap: () => onDestino(DestinoApp.mais),
                 ),
@@ -91,6 +98,7 @@ class _ItemMenu extends StatelessWidget {
     required this.ativo,
     required this.onTap,
     this.badge = 0,
+    this.badgeRotulo = 'aguardando você',
   });
 
   final IconData icone;
@@ -99,6 +107,7 @@ class _ItemMenu extends StatelessWidget {
   final bool ativo;
   final VoidCallback onTap;
   final int badge;
+  final String badgeRotulo;
 
   @override
   Widget build(BuildContext context) {
@@ -107,7 +116,7 @@ class _ItemMenu extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: ativo,
-        label: badge > 0 ? '$rotulo, $badge aguardando você' : rotulo,
+        label: badge > 0 ? '$rotulo, $badge $badgeRotulo' : rotulo,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppTokens.raioMenu),
