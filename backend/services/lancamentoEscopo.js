@@ -60,17 +60,21 @@ async function mapaUnidadesLancamentos(supabase, rows) {
   const motoristaIds = [...new Set(lista.filter((r) => !r.frete_id).map((r) => r.motorista_id).filter(Boolean))];
   const unidadePorFrete = new Map();
   const unidadePorMotorista = new Map();
-  if (freteIds.length) {
-    const { data, error } = await supabase
-      .from('fretes').select('id, unidade_operacional_id').in('id', freteIds);
-    if (error) throw error;
-    for (const f of data || []) unidadePorFrete.set(f.id, f.unidade_operacional_id || null);
+  const [fretesResult, motoristasResult] = await Promise.all([
+    freteIds.length
+      ? supabase.from('fretes').select('id, unidade_operacional_id').in('id', freteIds)
+      : Promise.resolve(null),
+    motoristaIds.length
+      ? supabase.from('motoristas').select('id, unidade_operacional_id').in('id', motoristaIds)
+      : Promise.resolve(null),
+  ]);
+  if (fretesResult) {
+    if (fretesResult.error) throw fretesResult.error;
+    for (const f of fretesResult.data || []) unidadePorFrete.set(f.id, f.unidade_operacional_id || null);
   }
-  if (motoristaIds.length) {
-    const { data, error } = await supabase
-      .from('motoristas').select('id, unidade_operacional_id').in('id', motoristaIds);
-    if (error) throw error;
-    for (const m of data || []) unidadePorMotorista.set(m.id, m.unidade_operacional_id || null);
+  if (motoristasResult) {
+    if (motoristasResult.error) throw motoristasResult.error;
+    for (const m of motoristasResult.data || []) unidadePorMotorista.set(m.id, m.unidade_operacional_id || null);
   }
   const mapa = new Map();
   for (const row of lista) {

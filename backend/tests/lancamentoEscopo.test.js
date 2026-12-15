@@ -135,3 +135,16 @@ test('GET /fretes: interno sem finance.operational.view tem financeiro redigido 
   // super-admin continua sem redação; motorista mantém visibility policy
   assert.match(src, /redactFretesForDriver/);
 });
+
+test('latência <2s: escopo e ids em paralelo nos 3 lançamentos; mapa de unidades em paralelo', () => {
+  const ler = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  for (const c of ['despesasController', 'abastecimentosController', 'valesController']) {
+    const src = ler(`controllers/${c}.js`);
+    assert.match(src, /Promise\.all\(\[\s*resolverEscopoLancamentos/, c);
+    assert.match(src, /idsPromise/, c);
+    // precedência: 403 de escopo antes de lançar erro da consulta de ids
+    assert.ok(src.indexOf('escopoLanc.erro') < src.indexOf('idsResult.error'), c);
+  }
+  const escopo = ler('services/lancamentoEscopo.js');
+  assert.match(escopo, /Promise\.all\(\[\s*freteIds\.length/);
+});

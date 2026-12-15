@@ -71,3 +71,15 @@
   invariantes em `docs/agents/AGENTS.md` §66. Medição depois registrada
   no relatório da frente; região Railway segue não confirmada por esta
   via e nenhuma região foi movida.
+
+## Meta <2s (2026-12-15, após cache §66)
+
+- Medição produção, conta Gestor de teste, da VM do agente (RTT inflado vs
+  navegador do dono): login 1824 ms; frio das rotas principais 395–1837 ms;
+  quente (mediana) 460–1434 ms; rajada paralela do shell+dashboard
+  924–1169 ms de parede. Exceções: abastecimentos/despesas/vales medianas
+  ~1,2–1,8 s com picos 2041–2568 ms; `/fleet/overview` frio 2399 ms
+  (quente ~775–961 ms); `/relatorios/torre-controle` pico 3489 ms numa
+  rodada e ≤1476 ms na seguinte.
+- Correção: escopo+ids em paralelo nos três lançamentos e mapa de
+  unidades em paralelo (§68). Depois registrado no relatório da frente.
