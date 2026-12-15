@@ -90,7 +90,8 @@ function montarEvento(entrada = {}) {
 
 async function notificarSuperAdmins(evento, deps = {}) {
   try {
-    const client = deps.supabase || require('../config/supabase');
+    const client = deps.supabase || null;
+    if (!client) return { notificadas: 0 };
     const agora = deps.agora || Date.now();
     const dia = new Date(agora).toISOString().slice(0, 10);
     const dedupe = `auth-monitor:${evento.tipo}:${evento.email_hash || evento.usuario_id || 'sem-id'}:${dia}`;
@@ -130,7 +131,11 @@ async function registrarEventoAuth(entrada, deps = {}) {
   const evento = montarEvento(entrada);
   if (!evento) return { registrado: false, motivo: 'tipo_invalido' };
   try {
-    const client = deps.supabase || require('../config/supabase');
+    // Cliente sempre injetado por quem chama (controller/rota já têm o
+    // supabase): nunca require config/supabase aqui — sem env ele encerra
+    // o processo e derrubaria login/teste. Sem cliente, fail-open.
+    const client = deps.supabase || entrada.supabase || null;
+    if (!client) return { registrado: false, motivo: 'sem_cliente', evento };
 
     // Vincula à conta existente (contato na leitura) sem revelar nada ao
     // cliente: a resposta pública continua genérica.
@@ -227,7 +232,8 @@ async function reenviarConfirmacaoPara(email, deps = {}) {
 async function liberarConfirmacao(usuarioId, deps = {}) {
   if (!usuarioId) return { liberado: false, motivo: 'sem_usuario' };
   try {
-    const client = deps.supabase || require('../config/supabase');
+    const client = deps.supabase || null;
+    if (!client) return { liberado: false, motivo: 'sem_cliente' };
     const { error } = await client.auth.admin.updateUserById(usuarioId, { email_confirm: true });
     if (error) return { liberado: false, motivo: error.message };
     return { liberado: true };

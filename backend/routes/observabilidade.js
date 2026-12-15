@@ -406,7 +406,7 @@ router.post('/auth-monitoramento/:id/liberar', async (req, res) => {
     if (!atual.usuario_id) {
       return res.status(422).json({ message: 'Evento sem conta vinculada: não há conta para liberar.' });
     }
-    const r = await liberarConfirmacao(atual.usuario_id);
+    const r = await liberarConfirmacao(atual.usuario_id, { supabase });
     if (!r.liberado) return res.status(502).json({ message: `Não foi possível liberar: ${r.motivo || 'erro no Auth'}` });
     let query = supabase.from('auth_monitor_events')
       .update({ status: 'resolvido', resolved_at: new Date().toISOString(), resolved_by: req.user?.uid || null })
@@ -414,6 +414,7 @@ router.post('/auth-monitoramento/:id/liberar', async (req, res) => {
     query = atual.email_hash ? query.eq('email_hash', atual.email_hash) : query.eq('id', atual.id);
     await query;
     registrarEventoAuth({
+      supabase,
       tipo: 'confirmacao_liberada_manual',
       usuarioId: atual.usuario_id,
       empresaId: atual.empresa_id,

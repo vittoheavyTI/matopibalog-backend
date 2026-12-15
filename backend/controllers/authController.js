@@ -18,7 +18,7 @@ const { registrarEventoAuth } = require('../services/authMonitorService');
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
 // atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
 function monitorarAuth(entrada) {
-  try { registrarEventoAuth(entrada).catch(() => {}); } catch (_) { /* fail-open */ }
+  try { registrarEventoAuth({ ...entrada, supabase }).catch(() => {}); } catch (_) { /* fail-open */ }
 }
 
 // Tipo de remuneração do motorista p/ o app decidir o que mostrar
