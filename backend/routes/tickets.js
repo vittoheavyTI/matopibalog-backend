@@ -21,6 +21,7 @@ const {
   SLA_PADRAO, severidadeDe, calcularPrazos, relogioSla, validarAnexo,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, validarAbertura, transicaoValida,
   gerarTokenAutorizacao, hashToken, linksContato, contemSegredo,
+  SETORES, etapaDe, setorDe, validarPausa, validarAgendamento, validarEmailTicket,
 } = require('../services/ticketService');
 
 const uploadAnexos = multer({
@@ -113,7 +114,37 @@ async function notificarPartes(ticket, { titulo, mensagem, excluirUsuarioId = nu
 }
 
 function comRelogio(ticket) {
-  return { ...ticket, codigo: `ML-${ticket.numero}`, sla: relogioSla(ticket) };
+  return {
+    ...ticket, codigo: `ML-${ticket.numero}`, sla: relogioSla(ticket),
+    setor: setorDe(ticket), etapa: etapaDe(ticket.status),
+  };
+}
+
+async function salvarAnexos(ticket, empresaId, autorId, arquivos) {
+  let falhas = 0;
+  const salvos = [];
+  for (const arquivo of arquivos || []) {
+    const caminho = `${empresaId}/${ticket.id}/${Date.now()}-${arquivo.originalname.replace(/[^\w.\- ]/g, '_')}`;
+    const { error: upErr } = await supabase.storage.from('support-tickets')
+      .upload(caminho, arquivo.buffer, { contentType: arquivo.mimetype });
+    if (upErr) { falhas += 1; continue; }
+    const { data: reg, error: regErr } = await supabase.from('support_ticket_attachments').insert({
+      ticket_id: ticket.id, empresa_id: empresaId, autor_id: autorId,
+      nome: arquivo.originalname, mimetype: arquivo.mimetype,
+      tamanho: arquivo.size, storage_path: caminho,
+    }).select('id, nome, mimetype, tamanho, criado_em, autor_id').single();
+    if (regErr) { falhas += 1; continue; }
+    salvos.push(reg);
+  }
+  return { salvos, falhas };
+}
+
+function validarArquivos(arquivos) {
+  for (const arquivo of arquivos || []) {
+    const v = validarAnexo({ nome: arquivo.originalname, mimetype: arquivo.mimetype, tamanho: arquivo.size });
+    if (!v.ok) return v.message;
+  }
+  return null;
 }
 
 async function carregarTicket(req, res, { somenteFila = false } = {}) {
@@ -187,9 +218,15 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       urgencia: body.urgencia || 'normal',
       severidade,
       status: body.tipo === 'acesso' ? 'aguardando_gestor' : 'novo',
+      // Aguardando o gestor: SLA pausado desde o nascimento (prévia aprovada).
+      pausado_em: body.tipo === 'acesso' ? new Date().toISOString() : null,
       contexto: {
         tela: body.tela || null, empresa_nome: empresa?.nome || null,
         solicitante_nome: req.user.nome || null, versao_painel: body.versao_painel || null,
+        setor: setorDe({ categoria: body.categoria, parte_sistema: body.parte_sistema }),
+        pausa: body.tipo === 'acesso'
+          ? { motivo: 'Aguardando aprovação', aprovador: gestor ? gestor.nome : null, detalhe: body.justificativa || null }
+          : null,
       },
       primeira_resposta_ate: prazos.primeira_resposta_ate,
       resolucao_ate: prazos.resolucao_ate,
@@ -205,19 +242,7 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       throw error;
     }
 
-    let anexosFalharam = 0;
-    for (const arquivo of arquivos) {
-      const caminho = `${empresaId}/${ticket.id}/${Date.now()}-${arquivo.originalname.replace(/[^\w.\- ]/g, '_')}`;
-      const { error: upErr } = await supabase.storage.from('support-tickets')
-        .upload(caminho, arquivo.buffer, { contentType: arquivo.mimetype });
-      if (upErr) { anexosFalharam += 1; continue; }
-      const { error: regErr } = await supabase.from('support_ticket_attachments').insert({
-        ticket_id: ticket.id, empresa_id: empresaId, autor_id: req.user.uid,
-        nome: arquivo.originalname, mimetype: arquivo.mimetype,
-        tamanho: arquivo.size, storage_path: caminho,
-      });
-      if (regErr) anexosFalharam += 1;
-    }
+    const { falhas: anexosFalharam } = await salvarAnexos(ticket, empresaId, req.user.uid, arquivos);
     if (anexosFalharam > 0) {
       await registrarEvento(ticket, 'anexo_falhou', req.user.uid, { quantidade: anexosFalharam });
     }
@@ -230,10 +255,15 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       `Seu chamado ML-${ticket.numero} foi aberto (${severidade}). Primeira resposta em até ${prazos.primeira_resposta_min} min. Acompanhe em Meus chamados.`);
     if (gestor && token) {
       const base = process.env.FRONTEND_URL || 'https://matopibalog.com.br';
+      const linkDecisao = (decisao) => {
+        const qs = new URLSearchParams({ autorizar: '1', decisao });
+        qs.set('token', token.token);
+        return `${base}/tickets/${ticket.id}?${qs.toString()}`;
+      };
       const r = await enviarEmail({
         para: gestor.email,
         assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
-        texto: `${req.user.nome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}". Justificativa: ${body.justificativa}\n\nAutorizar: ${base}/tickets/${ticket.id}?autorizar=1&token=${token.token}&decisao=autorizada\nRecusar: ${base}/tickets/${ticket.id}?autorizar=1&token=${token.token}&decisao=recusada\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias.`,
+        texto: `${req.user.nome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}". Justificativa: ${body.justificativa}\n\nAutorizar: ${linkDecisao('autorizada')}\nRecusar: ${linkDecisao('recusada')}\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias.`,
       });
       await supabase.from('support_ticket_email_log').insert({
         ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
@@ -281,6 +311,28 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
       throw error;
     }
     let tickets = (data || []).map(comRelogio);
+    // Nomes/contagens para os balões e a lista (uma ida por tabela).
+    if (tickets.length) {
+      const usuarioIds = [...new Set(tickets.flatMap((t) => [t.solicitante_id, t.responsavel_id]).filter(Boolean))];
+      const ticketIds = tickets.map((t) => t.id);
+      const [usuariosR, anexosR, mensagensR] = await Promise.all([
+        supabase.from('usuarios').select('id, nome, email').in('id', usuarioIds),
+        supabase.from('support_ticket_attachments').select('ticket_id').in('ticket_id', ticketIds),
+        supabase.from('support_ticket_messages').select('ticket_id').in('ticket_id', ticketIds),
+      ]);
+      const nomes = new Map((usuariosR.data || []).map((u) => [u.id, u]));
+      const contar = (rows) => (rows || []).reduce((m, r) => m.set(r.ticket_id, (m.get(r.ticket_id) || 0) + 1), new Map());
+      const anexosQtd = contar(anexosR.data);
+      const mensagensQtd = contar(mensagensR.data);
+      tickets = tickets.map((t) => ({
+        ...t,
+        empresa_nome: t.contexto?.empresa_nome || null,
+        solicitante_nome: nomes.get(t.solicitante_id)?.nome || t.contexto?.solicitante_nome || null,
+        responsavel_nome: t.responsavel_id ? (nomes.get(t.responsavel_id)?.nome || null) : null,
+        anexos_qtd: anexosQtd.get(t.id) || 0,
+        mensagens_qtd: mensagensQtd.get(t.id) || 0,
+      }));
+    }
     if (String(req.query.vencendo || '') === '1') {
       tickets = tickets.filter((t) => t.sla && (t.sla.em_risco || t.sla.estourado));
     }
@@ -293,6 +345,11 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
     return res.json({
       disponivel: true, fila, tickets,
       indicadores: {
+        novos: tickets.filter((t) => t.etapa === 'novos').length,
+        vencendo: abertos.filter((t) => t.sla && !t.sla.pausado && !t.sla.estourado
+          && t.sla.restante_min !== null && t.sla.restante_min <= 120).length,
+        vencidos: abertos.filter((t) => t.sla?.estourado).length,
+        resolvidos: tickets.filter((t) => t.etapa === 'resolvidos').length,
         abertos: abertos.length,
         sem_responsavel: abertos.filter((t) => !t.responsavel_id).length,
         em_risco: abertos.filter((t) => t.sla?.em_risco).length,
@@ -455,9 +512,13 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       if (!ticket.primeira_resposta_em) patch.primeira_resposta_em = agora;
     } else if (acao === 'transferir') {
       if (!perm.assign && !perm.super) return res.status(403).json({ message: 'Sem permissão para transferir tickets.' });
-      if (!req.body?.responsavel_id || !motivo) return res.status(422).json({ message: 'Informe o novo responsável e o motivo.' });
+      if (!req.body?.responsavel_id) return res.status(422).json({ message: 'Informe o novo responsável.' });
       if (['resolvido', 'fechado'].includes(ticket.status)) {
         return res.status(409).json({ message: 'Chamado encerrado não transfere: reabra antes.' });
+      }
+      if (!perm.super && ticket.responsavel_id && ticket.responsavel_id !== req.user.uid
+        && req.body.responsavel_id === req.user.uid) {
+        return res.status(409).json({ message: 'Ticket de outro analista não pode ser assumido por si; transfira para outro analista.' });
       }
       const { data: novoResp } = await supabase.from('usuarios')
         .select('id').eq('id', req.body.responsavel_id).eq('status', 'ativo').maybeSingle();
@@ -465,20 +526,37 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       patch.responsavel_id = req.body.responsavel_id;
       patch.status = 'em_atendimento';
     } else if (acao === 'escalar') {
-      if (!motivo) return res.status(422).json({ message: 'Informe o motivo da escalação.' });
       if (!transicaoValida(ticket.status, 'escalado')) return res.status(409).json({ message: 'Não dá para escalar neste status.' });
       patch.status = 'escalado';
+      patch.urgencia = 'alta';
+      patch.contexto = { ...(ticket.contexto || {}), escalado: true };
     } else if (acao === 'pausar') {
       if (!perm.pause && !perm.super) return res.status(403).json({ message: 'Sem permissão para pausar SLA.' });
-      if (!motivo) return res.status(422).json({ message: 'Pausar exige motivo (aguardando cliente).' });
-      if (!transicaoValida(ticket.status, 'aguardando_cliente')) return res.status(409).json({ message: 'Não dá para pausar neste status.' });
-      patch.status = 'aguardando_cliente';
-      patch.pausado_em = agora;
-    } else if (acao === 'retomar') {
-      if (ticket.status !== 'aguardando_cliente') return res.status(409).json({ message: 'Só retoma chamado pausado aguardando cliente.' });
+      const pausa = req.body?.pausa || { motivo: 'Aguardando cliente', detalhe: motivo || null };
+      const v = validarPausa(pausa);
+      if (!v.ok) return res.status(422).json({ message: v.erros[0], erros: v.erros });
+      const destino = pausa.motivo === 'Aguardando aprovação' ? 'aguardando_gestor' : 'aguardando_cliente';
+      if (!transicaoValida(ticket.status, destino) && ticket.status !== destino
+        && !['aguardando_cliente', 'aguardando_gestor'].includes(ticket.status)) {
+        return res.status(409).json({ message: 'Não dá para pausar neste status.' });
+      }
+      patch.status = destino;
+      patch.pausado_em = ticket.pausado_em || agora;
+      patch.contexto = { ...(ticket.contexto || {}), pausa };
+    } else if (acao === 'retomar' || acao === 'aprovacao_pausa') {
+      if (!['aguardando_cliente', 'aguardando_gestor'].includes(ticket.status)) {
+        return res.status(409).json({ message: 'Só retoma chamado pausado.' });
+      }
+      if (ticket.autorizacao_status === 'pendente') {
+        return res.status(409).json({ message: 'Aguardando a decisão do gestor pelo e-mail; a fila não registra por ele.' });
+      }
+      if (acao === 'aprovacao_pausa' && !['aprovado', 'reprovado'].includes(req.body?.decisao)) {
+        return res.status(422).json({ message: 'Informe a decisão: aprovado ou reprovado.' });
+      }
       const pausaMin = ticket.pausado_em ? Math.round((Date.now() - new Date(ticket.pausado_em).getTime()) / 60000) : 0;
       patch.status = 'em_atendimento';
       patch.pausado_em = null;
+      patch.contexto = { ...(ticket.contexto || {}), pausa: null };
       patch.pausa_acumulada_min = (ticket.pausa_acumulada_min || 0) + Math.max(0, pausaMin);
       if (ticket.resolucao_ate) {
         patch.resolucao_ate = new Date(new Date(ticket.resolucao_ate).getTime() + Math.max(0, pausaMin) * 60000).toISOString();
@@ -494,6 +572,51 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       if (!transicaoValida(ticket.status, 'reaberto')) return res.status(409).json({ message: 'Só chamado resolvido/fechado pode ser reaberto.' });
       patch.status = 'reaberto';
       patch.resolvido_em = null;
+    } else if (acao === 'prioridade') {
+      if (!['baixa', 'normal', 'alta'].includes(req.body?.urgencia)) {
+        return res.status(422).json({ message: 'Prioridade inválida.' });
+      }
+      patch.urgencia = req.body.urgencia;
+    } else if (acao === 'setor') {
+      if (!SETORES.includes(req.body?.setor)) return res.status(422).json({ message: 'Setor inválido.' });
+      patch.contexto = { ...(ticket.contexto || {}), setor: req.body.setor };
+    } else if (acao === 'agendar') {
+      const agendamento = req.body?.agendamento || {};
+      const v = validarAgendamento(agendamento);
+      if (!v.ok) return res.status(422).json({ message: v.erros[0], erros: v.erros });
+      patch.contexto = { ...(ticket.contexto || {}), agendamento };
+    } else if (acao === 'cancelar_agendamento') {
+      patch.contexto = { ...(ticket.contexto || {}), agendamento: null };
+    } else if (acao === 'mover') {
+      // Arrastar para outra seção: observação obrigatória explicando o porquê.
+      const etapa = String(req.body?.etapa || '');
+      const observacao = String(req.body?.observacao || '').trim();
+      if (!observacao) return res.status(422).json({ message: 'Explique na observação por que está movendo o chamado.' });
+      if (contemSegredo(observacao)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
+      if (etapa === 'novos') {
+        if (['resolvido', 'fechado'].includes(ticket.status)) patch.resolvido_em = null;
+        patch.status = ['resolvido', 'fechado'].includes(ticket.status) ? 'reaberto' : 'novo';
+        patch.responsavel_id = null;
+      } else if (etapa === 'atendimento') {
+        if (ticket.responsavel_id && ticket.responsavel_id !== req.user.uid && !perm.super) {
+          return res.status(409).json({ message: 'Ticket de outro analista não pode ser assumido por si; transfira para outro analista.' });
+        }
+        if (!ticket.responsavel_id) patch.responsavel_id = req.user.uid;
+        patch.status = 'em_atendimento';
+        if (!ticket.primeira_resposta_em) patch.primeira_resposta_em = agora;
+      } else if (etapa === 'aguardando') {
+        return res.status(422).json({ message: 'Para aguardando, use Pausar chamado e escolha o motivo.' });
+      } else if (etapa === 'resolvidos') {
+        if (!transicaoValida(ticket.status, 'resolvido')) {
+          return res.status(409).json({ message: 'Assuma o chamado antes de resolver.' });
+        }
+        patch.status = 'resolvido';
+        patch.resolucao = observacao;
+        patch.resolvido_em = agora;
+      } else {
+        return res.status(422).json({ message: 'Etapa inválida.' });
+      }
+      patch.contexto = { ...(ticket.contexto || {}), ultima_observacao: observacao };
     } else {
       return res.status(422).json({ message: 'Ação inválida.' });
     }
@@ -502,7 +625,12 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       .update(patch).eq('id', ticket.id).select('*').single();
     if (error) throw error;
     await registrarEvento(ticket, evento, req.user.uid, {
-      motivo: motivo || null,
+      motivo: motivo || req.body?.observacao || req.body?.pausa?.detalhe || null,
+      pausa: req.body?.pausa || null,
+      agendamento: req.body?.agendamento || null,
+      decisao: req.body?.decisao || null,
+      setor: req.body?.setor || null,
+      urgencia: req.body?.urgencia || null,
       responsavel_anterior: ticket.responsavel_id,
       responsavel_novo: patch.responsavel_id ?? ticket.responsavel_id,
       status_anterior: ticket.status, status_novo: patch.status || ticket.status,
@@ -533,6 +661,94 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
   } catch (err) {
     console.error('[tickets/acoes]', err.message || err);
     return res.status(500).json({ message: 'Erro ao executar ação no chamado.' });
+  }
+});
+
+// E-mail DENTRO do chamado (fila): De = analista logado, Para = solicitante,
+// já configurados; analista edita texto/modelo, anexa e envia. O envio real
+// segue o gate existente (fail-closed) e o resultado fica registrado.
+router.post('/:id/email', verifyToken, verificarEmpresa, receberAnexos, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res, { somenteFila: true });
+    if (!carregado) return undefined;
+    const { ticket } = carregado;
+    const assunto = String(req.body?.assunto || '').trim();
+    const corpo = String(req.body?.corpo || '').trim();
+    const v = validarEmailTicket({ assunto, corpo });
+    if (!v.ok) return res.status(422).json({ message: v.erros[0], erros: v.erros });
+    const arquivos = req.files || [];
+    const erroArquivo = validarArquivos(arquivos);
+    if (erroArquivo) return res.status(422).json({ message: erroArquivo });
+    const { data: solicitante } = await supabase.from('usuarios')
+      .select('id, nome, email').eq('id', ticket.solicitante_id).maybeSingle();
+    if (!solicitante?.email) return res.status(422).json({ message: 'Solicitante sem e-mail cadastrado.' });
+    const { data: analista } = await supabase.from('usuarios')
+      .select('id, nome, email').eq('id', req.user.uid).maybeSingle();
+    const { salvos, falhas } = await salvarAnexos(ticket, ticket.empresa_id, req.user.uid, arquivos);
+    const r = await enviarEmail({
+      para: solicitante.email,
+      assunto,
+      texto: corpo,
+      responderPara: analista?.email || null,
+      anexos: arquivos.map((a) => ({ filename: a.originalname, content: a.buffer.toString('base64') })),
+    });
+    await supabase.from('support_ticket_email_log').insert({
+      ticket_id: ticket.id, para: solicitante.email, assunto,
+      evento: 'email_analista', enviado: r.enviado === true, motivo: r.motivo || null,
+    }).then(() => {}, () => {});
+    const nomesAnexos = salvos.map((a) => a.nome).join(', ');
+    await supabase.from('support_ticket_messages').insert({
+      ticket_id: ticket.id, autor_id: req.user.uid, visibilidade: 'cliente',
+      corpo: `E-mail ${r.enviado ? 'enviado' : 'registrado (envio desligado no gate)'} para ${solicitante.email} — Assunto: ${assunto}`
+        + (nomesAnexos ? `\nAnexos: ${nomesAnexos}` : '') + `\n\n${corpo}`,
+    });
+    const patch = { atualizado_em: new Date().toISOString() };
+    if (!ticket.primeira_resposta_em) patch.primeira_resposta_em = patch.atualizado_em;
+    await supabase.from('support_tickets').update(patch).eq('id', ticket.id);
+    await registrarEvento(ticket, 'email_analista', req.user.uid, {
+      assunto, enviado: r.enviado === true, motivo: r.motivo || null,
+      anexos: salvos.map((a) => a.nome),
+    });
+    req.auditContext = {
+      entityType: 'ticket', entityId: ticket.id, empresaId: ticket.empresa_id,
+      action: 'update', after: { email_assunto: assunto, enviado: r.enviado === true },
+    };
+    await notificarPartes(ticket, {
+      titulo: `Chamado ML-${ticket.numero} atualizado`,
+      mensagem: 'A equipe de suporte respondeu no chamado. Abra para acompanhar.',
+      excluirUsuarioId: req.user.uid,
+    });
+    return res.json({
+      ok: true, enviado: r.enviado === true, motivo: r.motivo || null,
+      anexos: salvos, anexos_falharam: falhas,
+      de: { nome: analista?.nome || req.user.nome || null, email: analista?.email || null },
+      para: { nome: solicitante.nome, email: solicitante.email },
+    });
+  } catch (err) {
+    console.error('[tickets/email]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao enviar e-mail do chamado.' });
+  }
+});
+
+// Adicionar imagens/documentos dentro do chamado aberto (cliente ou fila).
+router.post('/:id/anexos', verifyToken, verificarEmpresa, receberAnexos, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res);
+    if (!carregado) return undefined;
+    const { ticket } = carregado;
+    const arquivos = req.files || [];
+    if (!arquivos.length) return res.status(422).json({ message: 'Selecione ao menos um arquivo.' });
+    const erroArquivo = validarArquivos(arquivos);
+    if (erroArquivo) return res.status(422).json({ message: erroArquivo });
+    const { salvos, falhas } = await salvarAnexos(ticket, ticket.empresa_id, req.user.uid, arquivos);
+    if (!salvos.length) return res.status(503).json({ message: 'Não foi possível guardar os anexos agora.' });
+    await registrarEvento(ticket, 'anexo_adicionado', req.user.uid, { anexos: salvos.map((a) => a.nome) });
+    await supabase.from('support_tickets')
+      .update({ atualizado_em: new Date().toISOString() }).eq('id', ticket.id);
+    return res.status(201).json({ anexos: salvos, anexos_falharam: falhas });
+  } catch (err) {
+    console.error('[tickets/anexos]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao adicionar anexos.' });
   }
 });
 
@@ -610,11 +826,19 @@ router.post('/:id/autorizar', async (req, res) => {
     if (ticket.autorizacao_expira_em && new Date(ticket.autorizacao_expira_em) < new Date()) {
       return res.status(410).json({ message: 'Link de autorização expirado. Peça um novo pelo chamado.' });
     }
+    const pausaMin = ticket.pausado_em
+      ? Math.max(0, Math.round((Date.now() - new Date(ticket.pausado_em).getTime()) / 60000)) : 0;
     const { data, error: updErr } = await supabase.from('support_tickets').update({
       autorizacao_status: decisao,
       autorizacao_decidida_em: new Date().toISOString(),
       autorizacao_token_hash: null,
       status: decisao === 'autorizada' ? 'novo' : 'em_atendimento',
+      pausado_em: null,
+      pausa_acumulada_min: (ticket.pausa_acumulada_min || 0) + pausaMin,
+      resolucao_ate: ticket.resolucao_ate
+        ? new Date(new Date(ticket.resolucao_ate).getTime() + pausaMin * 60000).toISOString()
+        : ticket.resolucao_ate,
+      contexto: { ...(ticket.contexto || {}), pausa: null },
       atualizado_em: new Date().toISOString(),
     }).eq('id', ticket.id).eq('autorizacao_status', 'pendente').select('*').maybeSingle();
     if (updErr) throw updErr;

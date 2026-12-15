@@ -828,3 +828,48 @@ Correção em `AuthContext.tsx`, sem afrouxar o fail-closed R1A:
 - **Guarda de geração na restauração** (fecha o PR #631): resposta antiga
   da revalidação só vale se o token não tiver sido trocado por um login
   rápido; não apaga token novo nem derruba usuário recém-logado.
+
+## 38. Fila de tickets — evolução Kanban aprovada (2026-12-14)
+
+Jordão aprovou a prévia da fila ("por mim já está aprovado", 20:13) com
+três ajustes finais — não reverter sem decisão dele:
+
+- **Balões por etapa** (Novos, Em atendimento, Aguardando
+  cliente/gestor, Resolvidos) alternando com **lista compacta**; colunas
+  sem espaço vazio esticado (`items-start`/`self-start`) e **título da
+  seção na cor da seleção da sidebar** (`--tema-sidebar-ativo`).
+- **Setores com cor/rótulo e filtro** (Financeiro, Operação/Fretes,
+  Acesso/Permissões, Fiscal, App do Motorista); **balões numa fila só**
+  (Novos, **SLA vencendo** até 2 h, **SLA vencido**, Sem responsável,
+  Resolvidos) clicáveis filtrando, número abaixo do rótulo e **"Ver
+  todos os tickets"** fora dos balões voltando à visão completa.
+- **Chamado centralizado** abrindo no corpo (compacto p/ notebook 13"),
+  capa limpa só com informação e três pontinhos; **e-mail só dentro do
+  chamado**, página sobreposta com De (analista) e Para (cliente) já
+  configurados, modelo/texto editável, anexar imagens/documentos e
+  Enviar dentro dela (`POST /tickets/:id/email`, gate de e-mail
+  fail-closed, resultado registrado; responder-para = e-mail do
+  analista). Anexos também dentro do chamado (`POST /tickets/:id/anexos`).
+- **Menu dos três pontinhos/botão direito** contido na tela, rolando com
+  a bolinha do mouse, **submenus ao passar o mouse**: abrir em outra aba,
+  abrir centralizado, agendamento, atribuir a mim/outro, transferir,
+  escalar, prioridade, etapa, setor, pausar/retomar, registrar
+  aprovação/reprovação e resolver. **Arrastar para outra seção** abre a
+  solicitação de **observação do porquê** (obrigatória, registrada);
+  aguardando abre a pausa e resolvidos abre a resolução.
+- **Pausar aguardando** cliente/aprovação (com aprovador)/documentos/
+  outro setor/terceiro/janela/outro, com detalhe e previsão — SLA
+  pausado (inclusive aguardando gestor); **agendamento** sobreposto com
+  tipo/responsável/data/hora/duração/lembrete. Setor, pausa e
+  agendamento vivem em `contexto` (jsonb da 109), sem migration nova.
+- **Permissões**: analista não assume ticket de outro nem transfere para
+  si (backend 409), mas transfere para outro analista; super-admin
+  assume qualquer um com motivo. **Solicitar permissão**: ticket ao
+  suporte + e-mail automático ao gestor com Aprovar/Reprovar (link com
+  token real hasheado no banco), aguardando gestor com SLA pausado;
+  aprovado volta à fila para conceder, reprovado o suporte comunica.
+- **Pendência honesta**: migration **109 continua não aplicada**
+  (ordem 105→106→107→108→109 no login Supabase do Jordão) — código em
+  produção não é fila em operação; sem ela, `/tickets` segue no aviso
+  503 honesto. Validação visual logada (fila/chamado/menu/arrastar,
+  notebook 13" e celular) pendente após a migration.
