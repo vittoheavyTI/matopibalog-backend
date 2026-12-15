@@ -806,6 +806,7 @@ exports.getMe = async (req, res) => {
       role: data.tipo,
       isSuperAdmin: data.is_super_admin === true,
       supabaseClient: dbClient,
+      cache: !req.supabaseClient && !req.termsAuthorityService,
     });
     const permissoesPromise = (async () => {
       try {
@@ -823,6 +824,7 @@ exports.getMe = async (req, res) => {
           motorista_carregado: Array.isArray(data.motoristas)
             ? (data.motoristas[0] || null)
             : (data.motoristas || null),
+          cache: !req.supabaseClient,
         });
       } catch (permErr) {
         console.error('[getMe] Falha ao calcular permissões efetivas:', permErr.message || permErr);

@@ -9,6 +9,7 @@ const {
   canDelegateScope,
   deriveUnitForWrite,
 } = require('./operationalScopeDomainService');
+const { comCacheAutoridade } = require('./permissions/authorityCache');
 
 async function loadUser(supabase, userId) {
   if (!userId) return null;
@@ -104,9 +105,13 @@ async function resolverEscopoOperacional(req, options = {}) {
     : (req.empresa_id || options.empresaId || userCarregado?.empresa_id || null);
   // Usuário e empresa são independentes quando a empresa já é conhecida
   // (tenant resolvido): em paralelo, não em série.
+  const usarCache = !options.supabase && options.cache !== false;
+  const carregarEmpresa = (id) => (usarCache && id
+    ? comCacheAutoridade(`escopo-empresa:${id}`, () => loadCompany(supabase, id))
+    : loadCompany(supabase, id));
   const [user, companyParalela] = await Promise.all([
     isSuperAdmin || userCarregado ? Promise.resolve(userCarregado) : loadUser(supabase, req.user?.uid),
-    empresaConhecida ? loadCompany(supabase, empresaConhecida) : Promise.resolve(null),
+    empresaConhecida ? carregarEmpresa(empresaConhecida) : Promise.resolve(null),
   ]);
   const empresaId = empresaConhecida || user?.empresa_id || null;
   const requestedGroupHeader = req.headers?.['x-operational-group-id'];
@@ -120,7 +125,7 @@ async function resolverEscopoOperacional(req, options = {}) {
     || req.query?.unidade_operacional_id
     || (Array.isArray(requestedUnitHeader) ? requestedUnitHeader[0] : requestedUnitHeader)
     || null;
-  const company = companyParalela || await loadCompany(supabase, empresaId);
+  const company = companyParalela || await carregarEmpresa(empresaId);
   if (!grupoId && !requestedUnitId && (company?.operational_scope_mode || 'legacy') === 'legacy') {
     return resolveOperationalScopeState({
       user: {
@@ -138,7 +143,16 @@ async function resolverEscopoOperacional(req, options = {}) {
       groupCompanyRows: [],
     });
   }
-  const data = await loadScopeData(supabase, { empresaId, userId: user?.id || req.user?.uid, grupoId });
+  // Dados de escopo (unidades/memberships/regiões) cacheados por TTL curto;
+  // a resolução do estado (seleção pedida, modo, super-admin) roda a cada
+  // requisição sobre os dados, sem expandir acesso.
+  const dadosEscopo = { empresaId, userId: user?.id || req.user?.uid, grupoId };
+  const data = usarCache
+    ? await comCacheAutoridade(
+      `escopo-dados:${empresaId || ''}:${dadosEscopo.userId || ''}:${grupoId || ''}`,
+      () => loadScopeData(supabase, dadosEscopo)
+    )
+    : await loadScopeData(supabase, dadosEscopo);
   return resolveOperationalScopeState({
     user: {
       ...user,

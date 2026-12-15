@@ -9,6 +9,8 @@
 // - Carrega apenas 'id' de termos e 'termo_id' de termos_aceites (sem payload textual desnecessário).
 // - Fail-closed: qualquer exceção, erro de query do Supabase ou cliente indisponível lança erro.
 
+const { comCacheAutoridade } = require('./permissions/authorityCache');
+
 // Timeout fail-fast (mesmo racional do sessionService): termos são
 // fail-closed; abortar em 3s antecipa o 503 em vez de pendurar o login.
 function comTimeoutAuth(query) {
@@ -44,7 +46,7 @@ function getSupabase(injected) {
  * @param {Object} [params.supabaseClient]
  * @returns {Promise<{ temPendentes: boolean, count: number }>}
  */
-async function verificarTermosObrigatoriosPendentes({
+async function verificarTermosObrigatoriosPendentesSemCache({
   usuarioId,
   role,
   isSuperAdmin = false,
@@ -103,6 +105,22 @@ async function verificarTermosObrigatoriosPendentes({
     temPendentes: pendentesCount > 0,
     count: pendentesCount,
   };
+}
+
+/**
+ * Cache de autoridade (TTL curto) só quando o chamador de produção pede
+ * (`cache: true`); testes e clientes injetados seguem sem cache. Erro
+ * nunca é cacheado — fail-closed preservado.
+ */
+async function verificarTermosObrigatoriosPendentes(params = {}) {
+  const { cache, ...resto } = params;
+  if (cache !== true || resto.isSuperAdmin === true) {
+    return verificarTermosObrigatoriosPendentesSemCache(resto);
+  }
+  return comCacheAutoridade(
+    `termos:${resto.usuarioId}:${resto.role}`,
+    () => verificarTermosObrigatoriosPendentesSemCache(resto)
+  );
 }
 
 module.exports = {
