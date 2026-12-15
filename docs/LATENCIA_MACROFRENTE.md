@@ -83,3 +83,18 @@
   rodada e ≤1476 ms na seguinte.
 - Correção: escopo+ids em paralelo nos três lançamentos e mapa de
   unidades em paralelo (§68). Depois registrado no relatório da frente.
+
+## Dashboard/Meu painel travando no editor (2026-12-15)
+
+- Antes (produção, Gestor de teste): `/fleet/pendencias` frio 2968 ms /
+  quente mediana 678 ms; `/admin/motoristas` quente 539 ms;
+  `/admin/motoristas/em-viagem` quente ~1041 ms; `/dashboard/layout` 403
+  para Gestor (painel é super-admin/Analista) em ~179 ms; rajada paralela
+  das 4 rotas 927–1079 ms de parede. O travamento relatado não era a
+  latência da rota: era loop fetch+render no `DashboardEditavel` (efeito
+  dependente de `can` instável + estado novo a cada resposta; com cache
+  de GET de 15s, render contínuo da grade; com erro, HTTP contínuo).
+- Correção: `can` estável, efeito por booleano, igualdade de estado,
+  Dashboard sem baixar a lista completa de motoristas (só `em-viagem`
+  enriquecida) e cards ligados às rotas por perfil. Detalhe e matriz em
+  `docs/agents/AGENTS.md` §69. Depois registrado no relatório da frente.

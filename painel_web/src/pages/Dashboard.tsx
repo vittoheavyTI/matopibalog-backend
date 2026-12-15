@@ -29,17 +29,26 @@ export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const [searchParams, setSearchParams] = useSearchParams();
-  // Atalho do cabeçalho (?pendencias=1): abre a Central e limpa o parâmetro.
+  const { user } = useAuth();
+  const isSuperAdmin = user?.is_super_admin === true;
+  // Destino dos cards de pendências: a Central é da empresa (oculta ao
+  // super-admin, §42) — para ele o clique ia para um evento sem ouvinte e
+  // nada acontecia. Super-admin vai para a Torre de Controle (plataforma);
+  // analista abre a Central da empresa dele no período do card.
+  const abrirPendencias = (periodo: string) => {
+    if (isSuperAdmin) { navigate('/relatorios/torre-controle'); return; }
+    window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo } }));
+  };
+  // Atalho do cabeçalho (?pendencias=1): abre o destino e limpa o parâmetro.
   useEffect(() => {
     if (searchParams.get('pendencias') !== '1') return;
-    window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo: 'todas' } }));
+    abrirPendencias('todas');
     const proximos = new URLSearchParams(searchParams);
     proximos.delete('pendencias');
     setSearchParams(proximos, { replace: true });
-  }, [searchParams, setSearchParams]);
-  const [pendenciasRefresh] = useState(0);
-  const { user } = useAuth();
-  const isSuperAdmin = user?.is_super_admin === true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams, isSuperAdmin]);
+  const [pendenciasRefresh, setPendenciasRefresh] = useState(0);
   const [motoristasEmViagem, setMotoristasEmViagem] = useState<any[]>([]);
   const [fretes, setFretes] = useState<any[]>([]);
   const [despesas, setDespesas] = useState<any[]>([]);
@@ -68,52 +77,40 @@ export const Dashboard: React.FC = () => {
 
   const loadDashboardData = async () => {
     setLoadingEmViagem(true);
-
-    // Motoristas + Em Viagem: a lista "em viagem" é enriquecida com a foto/empresa
-    // vinda de /admin/motoristas (fonte de verdade), então essas duas chamadas rápidas
-    // andam juntas — mas SEM esperar o /dashboard/summary (lento).
     setErroEmViagem(false);
-    const motoristasEmViagemPromise = Promise.all([
-      api.get('/admin/motoristas'),
-      api.get('/admin/motoristas/em-viagem')
-    ]).then(([resMot, resEmViagem]) => {
-      const motoristasData = resMot.data || [];
+    // Só /admin/motoristas/em-viagem: ela já traz nome/foto/empresa/tipo/
+    // comissão de quem está em frete (projeção PII do backend). Antes o
+    // Dashboard também baixava /admin/motoristas (lista COMPLETA — para o
+    // super-admin, a plataforma inteira) só para enriquecer esses campos:
+    // uma rota pesada a mais a cada montagem e a cada notificação nova.
+    try {
+      const resEmViagem = await api.get('/admin/motoristas/em-viagem');
       const emViagemData = resEmViagem.data || [];
-
-      // Mapeamento usando dados completos de resMot como fonte de verdade para empresa_tipo
-      const motoristaLookup = new Map<string, any>(motoristasData.map((m: any) => [m.id, m]));
-
-      const mapMotorista = (m: any) => {
-        const fullM = motoristaLookup.get(m.id) || m;
-        const empresa = Array.isArray(fullM.empresas) ? fullM.empresas[0] : fullM.empresas;
+      setMotoristasEmViagem(emViagemData.map((m: any) => {
+        const empresa = Array.isArray(m.empresas) ? m.empresas[0] : m.empresas;
         return {
-          uid: fullM.id,
-          nomeCompleto: fullM.usuarios?.nome || 'Motorista',
-          fotoUrl: fullM.usuarios?.foto_url || '',
-          placaVeiculo: fullM.placa_veiculo,
-          percentualComissao: fullM.paga_comissao === false ? 0 : fullM.percentual_comissao,
-          pagaComissao: fullM.paga_comissao,
-          statusCadastro: fullM.status_cadastro,
-          empresaId: fullM.usuarios?.empresa_id || fullM.empresa_id,
+          uid: m.id,
+          nomeCompleto: m.usuarios?.nome || 'Motorista',
+          fotoUrl: m.usuarios?.foto_url || '',
+          placaVeiculo: m.placa_veiculo,
+          percentualComissao: m.paga_comissao === false ? 0 : m.percentual_comissao,
+          pagaComissao: m.paga_comissao,
+          statusCadastro: m.status_cadastro,
+          empresaId: m.usuarios?.empresa_id || m.empresa_id,
           empresaNome: empresa?.nome || 'Sem empresa',
-          empresaTipo: fullM.empresa_tipo || empresa?.tipo
+          empresaTipo: m.empresa_tipo || empresa?.tipo
         };
-      };
-
-      setMotoristasEmViagem(emViagemData.map(mapMotorista));
-    }).catch((err) => {
+      }));
+    } catch (err) {
       console.error('Erro ao carregar motoristas/em-viagem', err);
       setErroEmViagem(true);
-    }).finally(() => {
+    } finally {
       setLoadingEmViagem(false);
-    });
-
+    }
     // P2 (Review 10) — o dashboard operacional NÃO busca /dashboard/summary (resumo
     // FINANCEIRO). O financeiro empresarial vive na área financeira (Acerto de
     // Motoristas / Rentabilidade), protegida por finance.operational.view. Assim, o
     // dashboard operacional não faz chamada financeira desnecessária para ninguém.
-
-    await Promise.allSettled([motoristasEmViagemPromise]);
   };
 
   const loadMotoristaData = async (motId: string) => {
@@ -200,6 +197,7 @@ export const Dashboard: React.FC = () => {
   useEffect(() => {
     const handler = () => {
       loadDashboardData();
+      setPendenciasRefresh((n) => n + 1);
       if (selectedMot) loadMotoristaData(selectedMot.uid);
     };
     window.addEventListener(EVENTO_NOTIFICACOES_NOVAS, handler);
@@ -485,7 +483,16 @@ export const Dashboard: React.FC = () => {
           motoristasEmViagem={motoristasEmViagemFiltrados.length}
           motoristasBloqueados={motoristasEmViagem.filter((m) => m.statusCadastro === 'bloqueado').length}
           empresasEmFrete={empresasEmFrete.length}
-          onAbrirPendencias={(periodo) => window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo } }))}
+          onAbrirPendencias={abrirPendencias}
+          onNavegarMetrica={(metrica) => {
+            if (metrica === 'empresas-em-frete') {
+              navigate(isSuperAdmin ? '/painel-administrativo/empresas' : '/relatorios/viagens');
+            } else if (metrica === 'motoristas-bloqueados') {
+              navigate(isSuperAdmin ? '/painel-administrativo/motoristas' : '/motoristas');
+            } else {
+              navigate(isSuperAdmin ? '/painel-administrativo/motoristas' : '/relatorios/viagens');
+            }
+          }}
         />
       )}
 

@@ -1,10 +1,12 @@
 'use strict';
 
-// Layout do Dashboard (pessoal + modelo da empresa, migration 095).
-// Pessoal: o próprio usuário grava o seu. Modelo da empresa: só quem tem
-// company.settings.manage (Administrador/Gestor/super-admin) — a rota impõe
-// a permissão; aqui fica a auditoria (§12, via eventos + middleware global)
-// e a notificação aos administradores (§14) quando o modelo muda.
+// Layout do Dashboard (pessoal + modelo da empresa, migrations 095/114).
+// Quem chega aqui já passou por tickets.view_all na rota (super-admin e
+// Analistas, §41) — inclusive para o modelo da empresa. Pessoal sem
+// empresa vinculada (super-admin) grava com empresa_id NULL e segue a
+// conta; modelo da empresa sem empresa é 422 no serviço. Aqui fica a
+// auditoria (§12, via eventos + middleware global) e a notificação aos
+// administradores (§14) quando o modelo muda.
 
 const supabase = require('../config/supabase');
 const layout = require('../services/dashboard/dashboardLayoutService');
@@ -40,7 +42,6 @@ function notificarModeloEmpresa(req, action) {
 
 const obterLayout = async (req, res) => {
   try {
-    if (!req.empresa_id) return res.json({ available: false, pessoal: null, empresa: null, efetivo: null, fonte: null });
     return res.json(await layout.obterLayout(supabase, contexto(req)));
   } catch (error) {
     return responderErro(res, error);
@@ -49,9 +50,6 @@ const obterLayout = async (req, res) => {
 
 const salvar = (escopo) => async (req, res) => {
   try {
-    if (!req.empresa_id) {
-      return res.status(422).json({ message: 'Usuário sem empresa vinculada.', code: 'sem_empresa' });
-    }
     const salvo = await layout.salvarLayout(supabase, {
       ...contexto(req), escopo, widgets: req.body?.widgets ?? req.body,
     });
@@ -64,9 +62,6 @@ const salvar = (escopo) => async (req, res) => {
 
 const remover = (escopo) => async (req, res) => {
   try {
-    if (!req.empresa_id) {
-      return res.status(422).json({ message: 'Usuário sem empresa vinculada.', code: 'sem_empresa' });
-    }
     const resultado = await layout.removerLayout(supabase, { ...contexto(req), escopo });
     if (escopo === 'empresa' && resultado.removed) notificarModeloEmpresa(req, 'removed');
     return res.json({ escopo, ...resultado });
