@@ -142,16 +142,35 @@ exports.contarNaoLidas = async (req, res) => {
 exports.marcarLida = async (req, res) => {
   try {
     const agora = new Date().toISOString();
-    const { data, error } = await supabase
+    // Lê primeiro (só do próprio usuário) para saber se é um grupo de
+    // observabilidade: marcar o representante marca o grupo inteiro do
+    // mesmo fingerprint, senão as janelas antigas nunca zeram no sino.
+    const { data: alvo, error: erroBusca } = await supabase
       .from('notificacoes')
-      .update({ lida: true, read_at: agora })
+      .select('id, metadata')
       .eq('id', req.params.id)
       .eq('usuario_id', req.user.uid)
+      .maybeSingle();
+    if (erroBusca) throw erroBusca;
+    if (!alvo) return res.status(404).json({ message: 'Notificação não encontrada.' });
+
+    const meta = alvo.metadata && typeof alvo.metadata === 'object' ? alvo.metadata : {};
+    let query = supabase
+      .from('notificacoes')
+      .update({ lida: true, read_at: agora })
+      .eq('usuario_id', req.user.uid);
+    if (meta.modulo === 'observabilidade' && meta.fingerprint) {
+      query = query.eq('metadata->>modulo', 'observabilidade')
+        .eq('metadata->>fingerprint', meta.fingerprint)
+        .eq('lida', false);
+    } else {
+      query = query.eq('id', req.params.id);
+    }
+    const { data, error } = await query
       .select('id, lida, read_at')
       .maybeSingle();
     if (error) throw error;
-    if (!data) return res.status(404).json({ message: 'Notificação não encontrada.' });
-    return res.status(200).json(data);
+    return res.status(200).json(data || { id: alvo.id, lida: true, read_at: agora });
   } catch (error) {
     console.error('[notificacoesController.marcarLida] Falha', { erro: error?.message || String(error) });
     return res.status(500).json({ message: 'Erro ao marcar notificação.' });

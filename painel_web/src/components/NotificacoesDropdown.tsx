@@ -19,6 +19,8 @@ type Notificacao = {
   lida: boolean;
   created_at: string;
   read_at?: string | null;
+  agrupadas?: number;
+  nao_lidas_agrupadas?: number;
 };
 
 export const NotificacoesDropdown: React.FC = () => {
@@ -246,6 +248,12 @@ export const NotificacoesDropdown: React.FC = () => {
                 <div className="flex-1 min-w-0">
                   <p className={`text-sm text-gray-900 ${item.lida ? 'font-medium' : 'font-bold'}`}>{item.titulo}</p>
                   <p className="text-sm text-gray-600 mt-0.5">{item.mensagem}</p>
+                  {(item.agrupadas ?? 1) > 1 && (
+                    <p className="text-xs font-semibold text-green-700 mt-1">
+                      {item.agrupadas} ocorrências agrupadas
+                      {(item.nao_lidas_agrupadas ?? 0) > 1 ? ` · ${item.nao_lidas_agrupadas} não lidas` : ''}
+                    </p>
+                  )}
                   <p className="text-xs text-gray-400 mt-1">{dataAmigavel(item.created_at)}</p>
                 </div>
                 {!item.lida && !feedEmpresaSelecionada && (

@@ -211,7 +211,7 @@ test('PATCHs continuam marcando somente notificacoes do usuario logado', async (
   assert.ok(temChamada(chamadas, 'notificacoes', 'eq', 'id', 'n-1'));
   const filtrosUsuario = chamadas.filter(([t, m, coluna, valor]) =>
     t === 'notificacoes' && m === 'eq' && coluna === 'usuario_id' && valor === 'super-1');
-  assert.equal(filtrosUsuario.length, 2);
+  assert.equal(filtrosUsuario.length, 3); // busca + update do marcarLida + marcarTodas
   assert.equal(chamadas.some(([t, m, coluna]) =>
     t === 'notificacoes' && (m === 'eq' || m === 'in') && coluna === 'empresa_id'), false);
 });
@@ -269,4 +269,23 @@ test('feed impersonado agrupa o mesmo evento dos admins e não vaza incidente', 
   assert.equal(lista.resposta.body.length, 1);
   assert.equal(lista.resposta.body[0].agrupadas, 2);
   assert.deepEqual(contagem.resposta.body, { count: 1 });
+});
+
+
+test('marcarLida de observabilidade marca o grupo do fingerprint do próprio usuário', async () => {
+  const { controller, chamadas } = criarController({
+    patchData: { id: 'obs-2', lida: true, read_at: '2026-12-15T14:00:00.000Z', metadata: { modulo: 'observabilidade', fingerprint: 'fp-1' } },
+  });
+  const { res, resposta } = criarRes();
+  await controller.marcarLida({
+    params: { id: 'obs-2' },
+    user: { uid: 'super-1', is_super_admin: true },
+    empresa_id: null,
+    impersonating: false,
+  }, res);
+  assert.equal(resposta.status, 200);
+  assert.ok(temChamada(chamadas, 'notificacoes', 'eq', 'metadata->>modulo', 'observabilidade'));
+  assert.ok(temChamada(chamadas, 'notificacoes', 'eq', 'metadata->>fingerprint', 'fp-1'));
+  assert.ok(temChamada(chamadas, 'notificacoes', 'eq', 'lida', false));
+  assert.ok(chamadas.filter(([t,m,c,v]) => t==='notificacoes' && m==='eq' && c==='usuario_id' && v==='super-1').length >= 2);
 });
