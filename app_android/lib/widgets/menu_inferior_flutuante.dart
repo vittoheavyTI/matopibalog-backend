@@ -7,7 +7,7 @@ import '../theme/app_tokens.dart';
 /// consagrado, 3 a 5 destinos com ícone + rótulo de texto, ação principal
 /// destacada no centro e badge só para pendência que exige ação.
 /// Destinos além dos cinco ficam em "Mais" (drawer), nunca espremidos.
-enum DestinoApp { inicio, historico, avisos, mais }
+enum DestinoApp { inicio, historico, avisos, suporte, mais }
 
 class MenuInferiorFlutuante extends StatelessWidget {
   const MenuInferiorFlutuante({
@@ -26,7 +26,7 @@ class MenuInferiorFlutuante extends StatelessWidget {
   /// Ação principal central ("Novo"): abre as opções de lançamento.
   final VoidCallback onAcaoCentral;
 
-  /// Pendências que exigem ação (avisos não lidos). Zero = sem badge.
+  /// Chamados aguardando o usuário. Zero = sem badge.
   final int pendencias;
 
   @override
@@ -60,12 +60,12 @@ class MenuInferiorFlutuante extends StatelessWidget {
                 ),
                 _AcaoCentral(onTap: onAcaoCentral),
                 _ItemMenu(
-                  icone: Icons.notifications_outlined,
-                  iconeAtivo: Icons.notifications,
-                  rotulo: 'Avisos',
-                  ativo: destinoAtual == DestinoApp.avisos,
+                  icone: Icons.support_agent_outlined,
+                  iconeAtivo: Icons.support_agent,
+                  rotulo: 'Suporte',
+                  ativo: destinoAtual == DestinoApp.suporte,
                   badge: pendencias,
-                  onTap: () => onDestino(DestinoApp.avisos),
+                  onTap: () => onDestino(DestinoApp.suporte),
                 ),
                 _ItemMenu(
                   icone: Icons.menu,
@@ -107,7 +107,7 @@ class _ItemMenu extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: ativo,
-        label: badge > 0 ? '$rotulo, $badge pendências' : rotulo,
+        label: badge > 0 ? '$rotulo, $badge aguardando você' : rotulo,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppTokens.raioMenu),
@@ -185,7 +185,7 @@ class _AcaoCentral extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: const BoxDecoration(
-                    color: AppTokens.primario,
+                    color: AppTokens.foco,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(Icons.add, size: 26, color: Colors.white),

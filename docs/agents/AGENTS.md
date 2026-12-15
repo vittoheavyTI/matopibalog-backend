@@ -1038,3 +1038,20 @@ conferido por API em produção com usuários de teste por perfil:
   exemplos: S1 crítico, S2 alto, S3 médio, S4 baixo; 1ª resposta é o
   primeiro retorno e resolução é o prazo para resolver, com os prazos
   atuais em dias.
+
+## §50. App: Suporte Técnico e barra inferior direção B (2026-12-15)
+
+- O app do motorista replica o suporte do painel (§43/§44): destino
+  **Suporte** na barra inferior flutuante (Início, Histórico, Novo central,
+  Suporte, Mais), página Suporte Técnico com Meus chamados e botão
+  **Solicitar Suporte**; chamado técnico sem gestor e solicitação de
+  permissão com gestor/autorização por e-mail dentro da abertura, anexos
+  até 5 × 10 MB, conversa, reabrir e SLA em dias. Avisos segue no sino do
+  Início e no menu Mais, sem destino duplicado na barra.
+- Badge da barra só para chamado `aguardando_cliente` (exige ação do
+  usuário). Tokens do app atualizados para a direção B (§24): sálvia
+  `#4e6253`, areia `#e9e1cf`, cartão `#fffcf4`, ação `#175c3a`, campo
+  `#f2ead8`, foco mostarda `#9a6206`.
+- Validação por Flutter CI + emulador GitHub Actions; tela real no
+  aparelho de Jordão segue pendente até ele abrir o app atualizado
+  (Codemagic/loja), sem declarar validação visual sem evidência.

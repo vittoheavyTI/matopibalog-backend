@@ -6,12 +6,14 @@ import 'package:chofer_log/widgets/menu_inferior_flutuante.dart';
 void main() {
   group('tokens herdados da plataforma', () {
     test('cores batem com docs/DESIGN_TOKENS_PLATAFORMA.md', () {
-      expect(AppTokens.fundo, const Color(0xFFF6F4EF));
-      expect(AppTokens.borda, const Color(0xFFDDD6C6));
-      expect(AppTokens.texto, const Color(0xFF1C1A14));
-      expect(AppTokens.primario, const Color(0xFF185428));
-      expect(AppTokens.superficieEscura, const Color(0xFF103B34));
-      expect(AppTokens.link, const Color(0xFF2A554E));
+      expect(AppTokens.fundo, const Color(0xFFE9E1CF));
+      expect(AppTokens.borda, const Color(0xFFD8CDB4));
+      expect(AppTokens.texto, const Color(0xFF232A24));
+      expect(AppTokens.primario, const Color(0xFF175C3A));
+      expect(AppTokens.superficieEscura, const Color(0xFF4E6253));
+      expect(AppTokens.link, const Color(0xFF175C3A));
+      expect(AppTokens.superficie, const Color(0xFFFFFCF4));
+      expect(AppTokens.campo, const Color(0xFFF2EAD8));
     });
 
     test('geometria: raio da plataforma e alvo mínimo de 48dp', () {
@@ -59,7 +61,7 @@ void main() {
     testWidgets('mostra 4 destinos com rótulo e a ação central Novo',
         (tester) async {
       await pumpMenu(tester);
-      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Avisos', 'Mais']) {
+      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Suporte', 'Mais']) {
         expect(find.text(rotulo), findsOneWidget, reason: rotulo);
       }
     });
@@ -88,8 +90,8 @@ void main() {
       await tester.tap(find.text('Histórico'));
       expect(destino, DestinoApp.historico);
 
-      await tester.tap(find.text('Avisos'));
-      expect(destino, DestinoApp.avisos);
+      await tester.tap(find.text('Suporte'));
+      expect(destino, DestinoApp.suporte);
 
       await tester.tap(find.text('Mais'));
       expect(destino, DestinoApp.mais);
@@ -101,7 +103,7 @@ void main() {
     testWidgets('alvos de toque têm pelo menos 48dp de altura',
         (tester) async {
       await pumpMenu(tester);
-      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Avisos', 'Mais']) {
+      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Suporte', 'Mais']) {
         final tamanho = tester.getSize(
           find.ancestor(
             of: find.text(rotulo),
