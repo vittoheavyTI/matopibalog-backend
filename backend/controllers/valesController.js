@@ -21,21 +21,23 @@ exports.getAll = async (req, res) => {
       ? (req.query.empresa_id || null)
       : req.empresa_id;
 
-    // Escopo de unidade (Frente B): interno limitado só lista a própria unidade.
-    const escopoLanc = await resolverEscopoLancamentos(req, { empresaId: empresaAlvo, supabase });
+    // Escopo de unidade (Frente B) e ids dos motoristas da empresa são
+    // independentes: em paralelo, sem mudar semântica nem precedência de erro
+    // (403 de escopo continua antes de erro da consulta de ids).
+    const idsPromise = (!isAdmin)
+      ? Promise.resolve({ data: [{ id: req.user.uid }], error: null })
+      : (empresaAlvo
+        ? supabase.from('usuarios').select('id').eq('empresa_id', empresaAlvo).eq('tipo', 'motorista')
+        : Promise.resolve(null));
+    const [escopoLanc, idsResult] = await Promise.all([
+      resolverEscopoLancamentos(req, { empresaId: empresaAlvo, supabase }),
+      idsPromise,
+    ]);
     if (escopoLanc.erro) return res.status(escopoLanc.erro.status).json({ message: escopoLanc.erro.message });
-
     let idsPermitidos = null;
-    if (!isAdmin) {
-      idsPermitidos = [req.user.uid];
-    } else if (empresaAlvo) {
-      const { data: uids, error: uidsError } = await supabase
-        .from('usuarios')
-        .select('id')
-        .eq('empresa_id', empresaAlvo)
-        .eq('tipo', 'motorista');
-      if (uidsError) throw uidsError;
-      idsPermitidos = uids.map(u => u.id);
+    if (idsResult) {
+      if (idsResult.error) throw idsResult.error;
+      idsPermitidos = idsResult.data.map(u => u.id);
     }
 
     let query = supabase.from('vales').select('*, motoristas(usuarios(nome))');

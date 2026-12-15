@@ -1402,3 +1402,17 @@ conferido por API em produção com usuários de teste por perfil:
   respiro e passar o mouse numa opção do submenu nunca o fecha. Vale
   para submenu abrindo à direita ou à esquerda. Sem texto de orientação
   no rodapé do menu: as opções são autoexplicativas.
+
+## 68. Meta <2s: lançamentos em paralelo (2026-12-15)
+
+- Meta do dono: respostas/telas principais abaixo de 2 s. Medição em
+  produção (conta Gestor de teste, a partir da VM do agente — RTT maior que
+  o do navegador do dono): frio/quente quase tudo <2 s após o cache §66;
+  exceções/picos em abastecimentos/despesas/vales (medianas ~1,2–1,8 s,
+  picos >2 s mesmo vazios) e frio de `/fleet/overview` (~2,4 s).
+- Causa nos lançamentos: escopo operacional e consulta de ids dos
+  motoristas da empresa em série antes da listagem. Correção: os dois em
+  `Promise.all` nos três controllers (precedência de erro preservada: 403
+  de escopo antes de erro de ids) e mapa de unidades (fretes/motoristas)
+  em paralelo em `lancamentoEscopo.js` (§68). Sem mudar semântica, escopo ou
+  resposta. Teste em `backend/tests/lancamentoEscopo.test.js`.
