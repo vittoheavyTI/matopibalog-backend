@@ -11,7 +11,12 @@ const {
   UI_ENABLED_TEMPLATE_KEYS,
   DRIVER_FINANCIAL_VISIBILITY_MODES,
   isValidPermissionKey,
+  PLATFORM_ONLY_KEYS,
 } = require('../services/permissions/permissionRegistry');
+
+// Chaves da plataforma (fila de suporte): só super-admin concede/edita/atribui.
+const ehSuper = (req) => req.user?.is_super_admin === true;
+const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
 const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
 
 // P2.9 — REPAIR PATH administrativo/idempotente (recovery/manutenção explícita).
@@ -36,7 +41,7 @@ exports.ensureTemplates = async (req, res) => {
 // permanece no registry (compat/baseline) e será reexibida quando o módulo existir.
 exports.getRegistry = async (req, res) => {
   res.status(200).json({
-    permissions: PERMISSIONS.filter((p) => p.futureModule !== true),
+    permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
     templates_meta: TEMPLATE_META,
     ui_enabled_templates: UI_ENABLED_TEMPLATE_KEYS,
     financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
@@ -107,6 +112,13 @@ exports.updateTemplate = async (req, res) => {
     if (tplErr) throw tplErr;
     if (!tpl) return res.status(404).json({ message: 'Perfil não encontrado.' });
     if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
+    if (!ehSuper(req) && tpl.stable_key === 'analista_suporte') {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
+    if (!ehSuper(req) && permissions && typeof permissions === 'object'
+      && PLATFORM_ONLY_KEYS.some((k) => permissions[k] === true)) {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
 
     // permissions: objeto { key: boolean }. Valida contra o registry e aplica via
     // RPC GUARDADA (concurrency-safe + preserva governança da empresa).
@@ -189,6 +201,17 @@ exports.assignTemplate = async (req, res) => {
     const usuarioId = req.params.id;
     const { template_id } = req.body || {};
     if (!template_id) return res.status(400).json({ message: 'template_id obrigatório.' });
+    if (!ehSuper(req)) {
+      const { data: tplAlvo } = await supabase.from('permission_templates')
+        .select('id, stable_key').eq('id', template_id).eq('empresa_id', empresaId).maybeSingle();
+      if (tplAlvo?.stable_key === 'analista_suporte') {
+        return res.status(403).json({ message: MSG_PLATAFORMA });
+      }
+      const { data: chaves } = await supabase.from('permission_template_permissions')
+        .select('permission_key').eq('template_id', template_id)
+        .in('permission_key', PLATFORM_ONLY_KEYS).eq('allowed', true);
+      if ((chaves || []).length) return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
 
     const { data, error } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
       p_usuario_id: usuarioId, p_empresa_id: empresaId, p_template_id: template_id, p_actor_user_id: req.user?.uid || null,
@@ -209,6 +232,9 @@ exports.setOverride = async (req, res) => {
     const { permission_key, effect } = req.body || {};
     if (!permission_key || !isValidPermissionKey(permission_key)) return res.status(400).json({ message: 'permission_key inválida.' });
     if (!['allow', 'deny', 'inherit'].includes(effect)) return res.status(400).json({ message: 'effect inválido (allow|deny|inherit).' });
+    if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(permission_key)) {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
 
     const { error } = await supabase.rpc('set_user_override_guardando_governanca', {
       p_usuario_id: usuarioId, p_empresa_id: empresaId, p_permission_key: permission_key, p_effect: effect, p_actor_user_id: req.user?.uid || null,

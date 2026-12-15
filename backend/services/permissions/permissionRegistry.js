@@ -134,16 +134,19 @@ const PERMISSIONS = Object.freeze([
 
   // ── SUPORTE / TICKETS (Lote 7) — analista operacional, sem poderes de dono:
   // sem exclusão, cobrança, segredos, regra de SLA ou permissions.manage.
-  { key: 'tickets.view_all', category: CATEGORIES.support, label: 'Ver fila de tickets de todas as empresas', scoped: false },
-  { key: 'tickets.assign', category: CATEGORIES.support, label: 'Assumir/transferir/escalar tickets', scoped: false },
-  { key: 'tickets.pause_sla', category: CATEGORIES.support, label: 'Pausar SLA aguardando cliente (com motivo)', scoped: false },
-  { key: 'support.impersonate_audited', category: CATEGORIES.support, label: 'Entrar na empresa em modo suporte auditado', scoped: false },
+  { key: 'tickets.view_all', category: CATEGORIES.support, platformOnly: true, label: 'Ver fila de tickets de todas as empresas', scoped: false },
+  { key: 'tickets.assign', category: CATEGORIES.support, platformOnly: true, label: 'Assumir/transferir/escalar tickets', scoped: false },
+  { key: 'tickets.pause_sla', category: CATEGORIES.support, platformOnly: true, label: 'Pausar SLA aguardando cliente (com motivo)', scoped: false },
+  { key: 'support.impersonate_audited', category: CATEGORIES.support, platformOnly: true, label: 'Entrar na empresa em modo suporte auditado', scoped: false },
 ]);
 
 const PERMISSION_KEYS = Object.freeze(PERMISSIONS.map((p) => p.key));
 const PERMISSION_BY_KEY = Object.freeze(Object.fromEntries(PERMISSIONS.map((p) => [p.key, p])));
 const GOVERNANCE_KEYS = Object.freeze(PERMISSIONS.filter((p) => p.governance).map((p) => p.key));
 const SCOPED_KEYS = Object.freeze(PERMISSIONS.filter((p) => p.scoped).map((p) => p.key));
+// Chaves da PLATAFORMA (fila de suporte): só o super-admin concede. Gestor da
+// empresa com permissions.manage NÃO fabrica analista (simulação 2026-12-15).
+const PLATFORM_ONLY_KEYS = Object.freeze(PERMISSIONS.filter((p) => p.platformOnly).map((p) => p.key));
 
 // Visibilidade financeira do motorista (VISIBILITY POLICY — não é permission).
 const DRIVER_FINANCIAL_VISIBILITY = Object.freeze({
@@ -380,6 +383,7 @@ module.exports = {
   PERMISSION_BY_KEY,
   GOVERNANCE_KEYS,
   SCOPED_KEYS,
+  PLATFORM_ONLY_KEYS,
   DRIVER_FINANCIAL_VISIBILITY,
   DRIVER_FINANCIAL_VISIBILITY_MODES,
   TEMPLATE_KEYS,
