@@ -22,9 +22,12 @@ import 'situacao_comercial_screen.dart';
 import 'notificacoes_screen.dart';
 import 'minhas_faturas_screen.dart';
 import 'dispatch_ofertas_screen.dart';
+import 'suporte_screen.dart';
+import '../services/suporte_service.dart';
 
 /// Casca do app do motorista: menu inferior flutuante com 4 destinos
-/// (Início, Histórico, Avisos, Mais) e ação central "Novo", herdando os
+/// (Início, Histórico, Suporte, Mais; Avisos no sino e no Mais) e ação
+/// central "Novo", herdando os
 /// tokens da plataforma. "Mais" abre o drawer com os demais destinos —
 /// nada foi removido, só reorganizado no padrão familiar.
 class AppShell extends StatefulWidget {
@@ -37,6 +40,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _naoLidas = 0;
+  int _suporteAguardando = 0;
   bool _verificouOnboardingLocalizacao = false;
 
   /// Aba ativa do menu inferior: 0 Início, 1 Histórico, 2 Avisos.
@@ -93,7 +97,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// Só atualiza o estado se ainda montado; falhas retornam 0 (sem badge falso).
   Future<void> _carregarContador() async {
     final count = await ApiService.contarNotificacoesNaoLidas();
-    if (mounted) setState(() => _naoLidas = count);
+    final suporte = await SuporteService.aguardandoVoce();
+    if (mounted) {
+      setState(() {
+        _naoLidas = count;
+        _suporteAguardando = suporte;
+      });
+    }
   }
 
   void _selecionarAba(int aba) {
@@ -116,6 +126,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _selecionarAba(1);
       case DestinoApp.avisos:
         _selecionarAba(2);
+      case DestinoApp.suporte:
+        _selecionarAba(3);
       case DestinoApp.mais:
         _scaffoldKey.currentState?.openDrawer();
     }
@@ -470,6 +482,23 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.support_agent_outlined),
+                title: const Text('Suporte Técnico'),
+                trailing: _suporteAguardando > 0
+                    ? Badge(
+                        label: Text(
+                          _suporteAguardando > 99
+                              ? '99+'
+                              : '$_suporteAguardando',
+                        ),
+                      )
+                    : null,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _onDestino(DestinoApp.suporte);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: const Text('Perfil'),
                 onTap: () {
@@ -525,15 +554,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               const NotificacoesScreen()
             else
               const SizedBox.shrink(),
+            if (_abasVisitadas.contains(3))
+              const SuporteScreen()
+            else
+              const SizedBox.shrink(),
           ],
         ),
         bottomNavigationBar: MenuInferiorFlutuante(
           destinoAtual: switch (_aba) {
             1 => DestinoApp.historico,
-            2 => DestinoApp.avisos,
+            3 => DestinoApp.suporte,
+            2 => null,
             _ => DestinoApp.inicio,
           },
-          pendencias: _naoLidas,
+          pendencias: _suporteAguardando,
           onDestino: _onDestino,
           onAcaoCentral: _abrirNovo,
         ),
