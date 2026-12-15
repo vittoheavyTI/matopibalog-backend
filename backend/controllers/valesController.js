@@ -8,6 +8,7 @@ const { executarTransicao } = require('./lancamentoAcoesController');
 const { motoristaNoTenant, validarPatchLancamento } = require('../services/lancamentoGuard');
 const { resolverEscopoLancamentos, filtrarLancamentosNoEscopo, negarLancamentoForaDoEscopo } = require('../services/lancamentoEscopo');
 const { assinarLinhas } = require('../services/comprovanteAssinado');
+const { resolverTipoConta, podePegarVale, temAdministradorAtivo } = require('../utils/tipoConta');
 
 const papelDe = (req) => (req.user && req.user.is_super_admin === true ? 'super_admin' : (req.user && req.user.role) || 'usuario');
 
@@ -103,6 +104,20 @@ exports.create = async (req, res) => {
     if (!userData || userData.status === 'bloqueado') return res.status(403).json({ message: 'Motorista bloqueado. Entre em contato com o administrador.' });
     if (!motoristaNoTenant({ isSuperAdmin: req.user.is_super_admin === true, empresaAtor: req.empresa_id, empresaMotorista: userData.empresa_id })) {
       return res.status(403).json({ message: 'Motorista não pertence a esta empresa.' });
+    }
+
+    // Vale só para vinculado e autônomo COM administrador. Autônomo puro
+    // não pega vale (a opção nem aparece no app; aqui é a trava do backend,
+    // vale também para lançamento vindo do painel/super admin).
+    if (userData.empresas?.tipo === 'autonomo') {
+      const temAdmin = await temAdministradorAtivo(supabase, userData.empresa_id);
+      const tipoConta = resolverTipoConta({ empresaTipo: 'autonomo', temAdministrador: temAdmin === true });
+      if (!podePegarVale(tipoConta)) {
+        return res.status(403).json({
+          code: 'vale_autonomo_sem_administrador',
+          message: 'Autônomo sem administrador não utiliza vale. O vale é possível para motorista vinculado e para autônomo com administrador.',
+        });
+      }
     }
 
     const { data, error } = await supabase

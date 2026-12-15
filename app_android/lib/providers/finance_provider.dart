@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
+import '../utils/regime_motorista.dart';
 
 class FinanceProvider extends ChangeNotifier {
   double _totalFretes = 0.0; // receita REALIZADA (só fretes finalizados) — regra A
@@ -19,6 +20,7 @@ class FinanceProvider extends ChangeNotifier {
   // que nunca assume 12). Autônomo já usa comissão 0 e resultado (faturamento−gastos).
   double _percentualComissao = 0.0;
   bool _isAutonomo = false;
+  bool? _pagaComissao;
   bool _loading = false;
   // Vira true após o primeiro loadData (com ou sem dados). Usado pela Home para
   // mostrar o spinner central só na carga inicial; nos refreshes seguintes o
@@ -43,6 +45,9 @@ class FinanceProvider extends ChangeNotifier {
   double get saldoMes => _saldoMes;
   double get percentualComissao => _percentualComissao;
   bool get isAutonomo => _isAutonomo;
+  bool? get pagaComissao => _pagaComissao;
+  RegimeMotorista get regime =>
+      regimeDoMotorista(isAutonomo: _isAutonomo, pagaComissao: _pagaComissao);
   bool get loading => _loading;
   bool get hasLoadedOnce => _hasLoadedOnce;
   String get error => _error;
@@ -159,6 +164,8 @@ class FinanceProvider extends ChangeNotifier {
               ) ??
               0.0;
         _isAutonomo = (profile['empresas'] as Map?)?['tipo'] == 'autonomo';
+        final paga = profile['motoristas']?['paga_comissao'];
+        _pagaComissao = paga is bool ? paga : null;
       }
       _fretes = fretes;
       _despesas = despesas;

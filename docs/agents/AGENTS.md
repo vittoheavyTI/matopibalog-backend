@@ -1179,3 +1179,27 @@ conferido por API em produção com usuários de teste por perfil:
   Liberação nunca é automática.
 - Sem a migration 112 aplicada, a seção avisa indisponível e login/cadastro
   seguem normais (fail-open), sem declarar monitoramento ativo.
+
+## §58. Tipos de conta, vale e cadastro só pelo app (2026-12-15)
+
+- Três tipos de conta do motorista, derivados sem coluna nova
+  (`backend/utils/tipoConta.js`, exposto como `tipo_conta` no login e no
+  `/auth/me`): `vinculado` (empresa; entra no app por código da empresa),
+  `autonomo` (autônomo puro) e `autonomo_admin` (autônomo com
+  administrador: todas as opções do puro, com um funcionário/administrador
+  atuando no painel web — ex.: a esposa cuida das finanças). O tipo muda
+  sozinho ao adicionar/remover o administrador ativo da empresa autônoma.
+- Vale: oculto para o autônomo puro no app (folha "Novo" e Início) e
+  bloqueado no backend (`POST /vales` → 403
+  `vale_autonomo_sem_administrador`, inclusive vindo do painel/super
+  admin). Vale é possível para o vinculado e para o autônomo com
+  administrador. Despesa/abastecimento seguem para todos.
+- Cadastro de motorista só pelo app: as três opções (Motorista vinculado
+  com código, Autônomo, Autônomo com administrador com bloco
+  Administrador do painel) vivem no app; a plataforma web só cadastra
+  empresa (`/auth/register-empresa`). O app assina o cadastro com
+  `X-Client-Platform: app` e o backend recusa cliente web explícito em
+  `POST /auth/register` (403 `cadastro_motorista_somente_app`); APK antigo
+  sem assinatura continua aceito para não quebrar aparelho instalado.
+- Login da plataforma não foi tocado nesta frente (revertido no PR #674;
+  aprovação de prévia não é implantação e o escopo é literal).

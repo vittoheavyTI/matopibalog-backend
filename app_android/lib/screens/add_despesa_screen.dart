@@ -226,14 +226,14 @@ class _AddDespesaScreenState extends State<AddDespesaScreen> {
       }
 
       // Sem conexão — enfileirar com foto se disponível
-      if (_image != null) {
+      {
         AppLogger.action('despesa_offline_queued', params: {'tipo': _tipo});
         final queueId = const Uuid().v4();
         await OfflineSync.addPendingTask(
           id: queueId,
           taskType: 'CREATE_DESPESA',
           fields: fieldsStr,
-          localPath: _image!.path,
+          localPath: _image?.path ?? '',
         );
         Workmanager().registerOneOffTask(
           queueId,

@@ -61,7 +61,7 @@ void main() {
     testWidgets('mostra 4 destinos com rótulo e a ação central Novo',
         (tester) async {
       await pumpMenu(tester);
-      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Suporte', 'Mais']) {
+      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Minha viagem', 'Mais']) {
         expect(find.text(rotulo), findsOneWidget, reason: rotulo);
       }
     });
@@ -90,8 +90,8 @@ void main() {
       await tester.tap(find.text('Histórico'));
       expect(destino, DestinoApp.historico);
 
-      await tester.tap(find.text('Suporte'));
-      expect(destino, DestinoApp.suporte);
+      await tester.tap(find.text('Minha viagem'));
+      expect(destino, DestinoApp.minhaViagem);
 
       await tester.tap(find.text('Mais'));
       expect(destino, DestinoApp.mais);
@@ -103,7 +103,7 @@ void main() {
     testWidgets('alvos de toque têm pelo menos 48dp de altura',
         (tester) async {
       await pumpMenu(tester);
-      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Suporte', 'Mais']) {
+      for (final rotulo in ['Início', 'Histórico', 'Novo', 'Minha viagem', 'Mais']) {
         final tamanho = tester.getSize(
           find.ancestor(
             of: find.text(rotulo),

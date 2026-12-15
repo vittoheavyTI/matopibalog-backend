@@ -12,29 +12,21 @@ class ThemeProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefKey);
 
-    if (raw == 'dark') {
-      _themeMode = ThemeMode.dark;
-    } else if (raw == 'system') {
-      _themeMode = ThemeMode.system;
-    } else {
-      _themeMode = ThemeMode.light;
-    }
+    // Aparência só Claro/Escuro: valor antigo 'system' cai para Claro.
+    _themeMode = raw == 'dark' ? ThemeMode.dark : ThemeMode.light;
 
     notifyListeners();
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
-    _themeMode = mode;
+    // Só Claro/Escuro: qualquer outro modo é tratado como Claro.
+    _themeMode = mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _prefKey,
-      mode == ThemeMode.dark
-          ? 'dark'
-          : mode == ThemeMode.system
-              ? 'system'
-              : 'light',
+      _themeMode == ThemeMode.dark ? 'dark' : 'light',
     );
   }
 
