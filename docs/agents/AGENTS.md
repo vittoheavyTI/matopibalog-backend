@@ -1474,4 +1474,4 @@ conferido por API em produção com usuários de teste por perfil:
   Kanban de etapa compactas lado a lado a partir de 1150px, aproveitando
   a largura sem sidebar ou com sidebar recolhida; com sidebar aberta,
   sem quebrar. Funções, filtros, arrastar, menus, SLA e permissões
-  preservados.
+  preservados integralmente.
