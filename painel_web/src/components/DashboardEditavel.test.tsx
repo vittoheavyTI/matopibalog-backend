@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget } from './DashboardEditavel';
+import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget, dicaMetrica } from './DashboardEditavel';
 
 const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn((url: string) => Promise.resolve({
@@ -80,6 +80,16 @@ describe('Dashboard editável', () => {
     expect(escalaGauge(120)).toBe(200);
     // Toda opção pertence a uma categoria do seletor de tipo.
     expect(MODELOS.every((m) => m.categoria)).toBe(true);
+  });
+
+  it('layout padrão segue a opção A: barras, medidor de empresas e anel de motoristas', () => {
+    const padrao = layoutPadrao();
+    expect(padrao).toHaveLength(7);
+    expect(padrao.find((w) => w.metrica === 'empresas-em-frete')?.tipo).toBe('medidor');
+    expect(padrao.find((w) => w.metrica === 'motoristas-em-viagem')?.tipo).toBe('contador-anel');
+    expect(padrao.find((w) => w.titulo === 'Pendências e SLA')?.tipo).toBe('barras');
+    expect(dicaMetrica('pendencias-abertas', 0)).toBe('Nenhuma ação aguardando');
+    expect(dicaMetrica('motoristas-em-viagem', 3)).toBe('Acompanhar na Torre');
   });
 
   it('posição livre não colide com o layout padrão', () => {

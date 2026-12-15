@@ -1464,3 +1464,17 @@ conferido por API em produção com usuários de teste por perfil:
   frio 2968 ms, quente mediana 678 ms; `/admin/motoristas/em-viagem`
   quente ~1041 ms; rajada do Dashboard ~0,93–1,08 s de parede. O ganho
   principal não é a rota: é o fim do loop (1 busca por montagem/refresh).
+
+## 70. Dashboard moderno opção A, só no painel de gráficos (2026-12-15)
+
+Jordão aprovou a prévia isolada com condição literal: mudanças somente no
+painel de gráficos/Dashboard. Aplicada a opção A Direção B refinada apenas em
+`DashboardEditavel`: layout padrão organizado com 4 contadores, barras de
+Pendências e SLA, medidor de empresas com fretes ativos e anel de motoristas
+em viagem; contadores ganham leitura curta derivada do valor real, hero em
+degradê contido, cards com raio/sombra da direção B. Layout salvo, editor,
+biblioteca, cliques, permissões e anti-loop do §69 preservados; nenhuma série
+inventada (sparkline/tendência da prévia não entrou por falta de dado temporal
+real) e nenhuma outra página/sidebar/header/login foi tocada. Migration 114
+segue pendente de aplicação no Supabase para o layout pessoal do super-admin
+sem empresa seguir a conta.
