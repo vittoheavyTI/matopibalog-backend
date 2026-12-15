@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { movendoParaSubmenu, Tickets } from './Tickets';
 
@@ -61,7 +61,11 @@ describe('Fila de tickets (evolução aprovada)', () => {
     render(<MemoryRouter><Tickets /></MemoryRouter>);
     expect(await screen.findByRole('button', { name: /SLA vencendo/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /SLA vencido/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Ver todos os tickets/ })).toBeInTheDocument();
+    const baloes = screen.getByRole('group', { name: /Balões de SLA e fila/ });
+    expect(within(baloes).getByRole('button', { name: /Ver todos os tickets/ })).toBeInTheDocument();
+    expect(baloes.className).toContain('xl:grid-cols-6');
+    expect(screen.queryByText(/Mostrando todos os tickets/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Colunas de tickets por etapa/).className).toContain('min-[1150px]:grid-cols-4');
     expect(screen.getByRole('button', { name: /Todos os setores/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Novos/ })).toBeInTheDocument();
     expect(screen.getByText('Boleto duplicado')).toBeInTheDocument();
