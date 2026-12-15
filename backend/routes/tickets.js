@@ -79,6 +79,15 @@ async function registrarEvento(ticket, tipo, autorId, detalhe = null) {
   }).then(() => {}, () => {});
 }
 
+// Registro de e-mail no chamado (auditoria). Com corpo/cópia (migration
+// 110); sem ela, repete sem as colunas novas para não perder o registro.
+async function registrarEmailLog(dados) {
+  const { error } = await supabase.from('support_ticket_email_log').insert(dados);
+  if (!error) return;
+  const { corpo, copia, ...semNovas } = dados;
+  await supabase.from('support_ticket_email_log').insert(semNovas).then(() => {}, () => {});
+}
+
 // E-mail às duas partes (solicitante + responsável/fila), com registro.
 // Fail-closed via emailService; o log guarda enviado/motivo sem spam.
 async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = null) {
@@ -88,10 +97,10 @@ async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = nu
   const destinos = (usuarios || []).filter((u) => u.email && u.id !== excluirUsuarioId);
   for (const destino of destinos) {
     const r = await enviarEmail({ para: destino.email, assunto, texto });
-    await supabase.from('support_ticket_email_log').insert({
+    await registrarEmailLog({
       ticket_id: ticket.id, para: destino.email, assunto, evento, corpo: texto,
       enviado: r.enviado === true, motivo: r.motivo || null,
-    }).then(() => {}, () => {});
+    });
   }
   return destinos.length;
 }
@@ -267,12 +276,12 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
         assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
         texto: corpoGestor,
       });
-      await supabase.from('support_ticket_email_log').insert({
+      await registrarEmailLog({
         ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
         assunto: 'Autorização de acesso solicitada', corpo: corpoGestor,
         copia: copiaGestor.join(', ') || null,
         enviado: r.enviado === true, motivo: r.motivo || null,
-      }).then(() => {}, () => {});
+      });
       await criarParaUsuario(gestor.id, {
         empresa_id: empresaId, tipo: 'ticket_autorizacao',
         titulo: 'Autorização de acesso aguardando você',
@@ -697,11 +706,11 @@ router.post('/:id/email', verifyToken, verificarEmpresa, receberAnexos, async (r
       copia: analista?.email && analista.email !== solicitante.email ? [analista.email] : [],
       anexos: arquivos.map((a) => ({ filename: a.originalname, content: a.buffer.toString('base64') })),
     });
-    await supabase.from('support_ticket_email_log').insert({
+    await registrarEmailLog({
       ticket_id: ticket.id, para: solicitante.email, assunto, corpo,
       copia: analista?.email || null,
       evento: 'email_analista', enviado: r.enviado === true, motivo: r.motivo || null,
-    }).then(() => {}, () => {});
+    });
     const nomesAnexos = salvos.map((a) => a.nome).join(', ');
     await supabase.from('support_ticket_messages').insert({
       ticket_id: ticket.id, autor_id: req.user.uid, visibilidade: 'cliente',
