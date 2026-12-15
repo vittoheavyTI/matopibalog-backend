@@ -102,7 +102,7 @@ test('reconciliação main: escopo plataforma, link do gestor e endpoints de apo
   // Link do e-mail usa FRONTEND_URL e rota real do painel com confirmação.
   assert.match(rota, /FRONTEND_URL/);
   assert.doesNotMatch(rota, /PAINEL_URL/);
-  assert.match(rota, /\?autorizar=1&token=/);
+  assert.match(rota, /linkDecisao\('autorizada'\)/);
   // Gestores/responsáveis/anexo assinado sem depender de tela administrativa.
   assert.match(rota, /router\.get\('\/gestores'/);
   assert.match(rota, /router\.get\('\/fila\/responsaveis'/);
@@ -118,4 +118,51 @@ test('reconciliação main: escopo plataforma, link do gestor e endpoints de apo
   assert.equal((sidebar.match(/label: 'Fila de tickets'/g) || []).length, 2); // Suporte (analista) + super
   assert.match(sidebar, /label: 'Meus chamados'/);
   assert.match(sidebar, /label: 'Abrir chamado'/);
+});
+
+test('evolução aprovada: setores, etapas, pausa, agendamento e e-mail', () => {
+  const {
+    setorDe, etapaDe, validarPausa, validarAgendamento, validarEmailTicket, SETORES,
+  } = require('../services/ticketService');
+  assert.equal(setorDe({ categoria: 'pagamento' }), 'Financeiro');
+  assert.equal(setorDe({ categoria: 'acesso' }), 'Acesso/Permissões');
+  assert.equal(setorDe({ categoria: 'documento' }), 'Fiscal');
+  assert.equal(setorDe({ parte_sistema: 'App do motorista', categoria: 'frete' }), 'App do Motorista');
+  assert.equal(setorDe({ contexto: { setor: 'Fiscal' }, categoria: 'frete' }), 'Fiscal');
+  assert.equal(SETORES.length, 5);
+  assert.equal(etapaDe('novo'), 'novos');
+  assert.equal(etapaDe('escalado'), 'atendimento');
+  assert.equal(etapaDe('aguardando_gestor'), 'aguardando');
+  assert.equal(etapaDe('fechado'), 'resolvidos');
+  assert.equal(validarPausa({ motivo: 'Aguardando aprovação' }).ok, false);
+  assert.equal(validarPausa({ motivo: 'Aguardando aprovação', aprovador: 'Gestor' }).ok, true);
+  assert.equal(validarPausa({ motivo: 'inventado' }).ok, false);
+  assert.equal(validarAgendamento({ tipo: 'Ligação', data: '2026-12-15', hora: '09:00' }).ok, true);
+  assert.equal(validarAgendamento({ tipo: 'Ligação', data: '15/12/2026', hora: '09:00' }).ok, false);
+  assert.equal(validarEmailTicket({ assunto: 'Oi', corpo: 'Texto' }).ok, true);
+  assert.equal(validarEmailTicket({ assunto: '', corpo: 'Texto' }).ok, false);
+  // SLA pausado também aguardando gestor (fluxo de permissão).
+  const pausado = relogioSla({
+    status: 'aguardando_gestor', pausado_em: '2026-12-14T10:00:00Z',
+    criado_em: '2026-12-14T08:00:00Z', resolucao_ate: '2026-12-14T12:00:00Z',
+  }, new Date('2026-12-20T12:00:00Z'));
+  assert.equal(pausado.pausado, true);
+  assert.equal(pausado.estourado, false);
+});
+
+test('evolução aprovada: rotas de e-mail/anexos/mover e link do gestor com token real', () => {
+  const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  assert.match(rota, /router\.post\('\/:id\/email'/);
+  assert.match(rota, /router\.post\('\/:id\/anexos'/);
+  assert.match(rota, /acao === 'mover'/);
+  assert.match(rota, /Explique na observação por que está movendo/);
+  assert.match(rota, /acao === 'agendar'/);
+  assert.match(rota, /acao === 'prioridade'/);
+  assert.match(rota, /acao === 'setor'/);
+  // Link do gestor monta a query com o token gerado (não placeholder).
+  assert.match(rota, /qs\.set\('token', token\.token\)/);
+  assert.doesNotMatch(rota, /token=<redacted>/);
+  // Analista não transfere para si ticket de outro; super assume qualquer um.
+  assert.match(rota, /não pode ser assumido por si; transfira para outro analista/);
+  assert.match(rota, /assumir-super/);
 });

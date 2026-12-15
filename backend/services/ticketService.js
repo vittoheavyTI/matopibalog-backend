@@ -15,6 +15,71 @@ const STATUS = Object.freeze([
   'escalado', 'resolvido', 'fechado', 'reaberto',
 ]);
 
+// Evolução aprovada da fila (2026-12-14): setores com cor/rótulo e etapas
+// dos balões. Setor/pausa/agendamento vivem em `contexto` (jsonb da 109),
+// sem migration nova além da 109 pendente.
+const SETORES = Object.freeze([
+  'Financeiro', 'Operação/Fretes', 'Acesso/Permissões', 'Fiscal', 'App do Motorista',
+]);
+const ETAPAS = Object.freeze(['novos', 'atendimento', 'aguardando', 'resolvidos']);
+const MOTIVOS_PAUSA = Object.freeze([
+  'Aguardando cliente', 'Aguardando aprovação', 'Aguardando documentos',
+  'Aguardando outro setor/equipe', 'Aguardando terceiro/fornecedor',
+  'Aguardando janela/agendamento', 'Outro motivo',
+]);
+
+function etapaDe(status) {
+  if (status === 'novo' || status === 'reaberto') return 'novos';
+  if (status === 'em_atendimento' || status === 'escalado') return 'atendimento';
+  if (status === 'aguardando_cliente' || status === 'aguardando_gestor') return 'aguardando';
+  return 'resolvidos';
+}
+
+function setorDe(ticket = {}) {
+  const salvo = ticket.contexto && ticket.contexto.setor;
+  if (SETORES.includes(salvo)) return salvo;
+  const parte = String(ticket.parte_sistema || '');
+  if (/app do motorista/i.test(parte)) return 'App do Motorista';
+  if (ticket.categoria === 'pagamento' || /financeiro/i.test(parte)) return 'Financeiro';
+  if (ticket.categoria === 'acesso' || /permiss/i.test(parte)) return 'Acesso/Permissões';
+  if (ticket.categoria === 'documento' || /fiscal|nf-e|md-e/i.test(parte)) return 'Fiscal';
+  return 'Operação/Fretes';
+}
+
+function validarPausa(pausa = {}) {
+  const erros = [];
+  if (!MOTIVOS_PAUSA.includes(pausa.motivo)) erros.push('Escolha o motivo da pausa.');
+  if (pausa.motivo === 'Aguardando aprovação' && !String(pausa.aprovador || '').trim()) {
+    erros.push('Para aguardar aprovação, informe quem precisa aprovar.');
+  }
+  if (pausa.previsao && !/^\d{4}-\d{2}-\d{2}$/.test(String(pausa.previsao))) {
+    erros.push('Previsão de retorno inválida.');
+  }
+  if (contemSegredo(pausa.detalhe)) erros.push('Não envie senha, chave ou código de acesso no chamado.');
+  return { ok: erros.length === 0, erros };
+}
+
+const TIPOS_AGENDAMENTO = Object.freeze([
+  'Retorno ao cliente', 'Ligação', 'Reunião com o cliente',
+  'Visita / atendimento agendado', 'Follow-up interno',
+]);
+function validarAgendamento(ag = {}) {
+  const erros = [];
+  if (!TIPOS_AGENDAMENTO.includes(ag.tipo)) erros.push('Tipo de agendamento inválido.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ag.data || ''))) erros.push('Informe a data do agendamento.');
+  if (!/^\d{2}:\d{2}$/.test(String(ag.hora || ''))) erros.push('Informe a hora do agendamento.');
+  if (contemSegredo(ag.observacao)) erros.push('Não envie senha, chave ou código de acesso no chamado.');
+  return { ok: erros.length === 0, erros };
+}
+
+function validarEmailTicket({ assunto, corpo } = {}) {
+  const erros = [];
+  if (!String(assunto || '').trim()) erros.push('Informe o assunto do e-mail.');
+  if (!String(corpo || '').trim()) erros.push('Escreva o texto do e-mail ou escolha um modelo.');
+  if (contemSegredo(corpo)) erros.push('Não envie senha, chave ou código de acesso no chamado.');
+  return { ok: erros.length === 0, erros };
+}
+
 // Definições SLA padrão (editáveis só pelo super-admin; ticket aberto mantém
 // a regra com que nasceu — prazos congelados na criação).
 const SLA_PADRAO = Object.freeze({
@@ -54,7 +119,7 @@ function relogioSla(ticket, agora = new Date()) {
   if (['resolvido', 'fechado'].includes(ticket.status)) {
     return { pausado: false, encerrado: true, restante_min: null, pct_consumido: 100, em_risco: false, estourado: false };
   }
-  const pausado = ticket.status === 'aguardando_cliente' && Boolean(ticket.pausado_em);
+  const pausado = ['aguardando_cliente', 'aguardando_gestor'].includes(ticket.status) && Boolean(ticket.pausado_em);
   const referencia = pausado ? new Date(ticket.pausado_em) : agora;
   const inicio = new Date(ticket.criado_em || ticket.created_at || agora).getTime();
   const fim = new Date(ticket.resolucao_ate).getTime();
@@ -157,6 +222,8 @@ function linksContato({ telefone, email, assunto } = {}) {
 
 module.exports = {
   SEVERIDADES, CATEGORIAS, TIPOS, STATUS, SLA_PADRAO,
+  SETORES, ETAPAS, MOTIVOS_PAUSA, TIPOS_AGENDAMENTO,
+  etapaDe, setorDe, validarPausa, validarAgendamento, validarEmailTicket,
   severidadeDe, calcularPrazos, relogioSla,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, ANEXO_MIMES, validarAnexo,
   contemSegredo, validarAbertura, transicaoValida,

@@ -27,7 +27,7 @@ function habilitado(env = process.env) {
  * @param {object} [deps] { http?, env? } — injeção para teste (nunca toca rede real).
  * @returns {Promise<{ enviado: boolean, motivo?: string, id?: string|null }>}
  */
-async function enviarEmail({ para, assunto, html = null, texto = null, de = null } = {}, { http = null, env = process.env } = {}) {
+async function enviarEmail({ para, assunto, html = null, texto = null, de = null, responderPara = null, anexos = null } = {}, { http = null, env = process.env } = {}) {
   if (!para || !assunto || (!html && !texto)) {
     return { enviado: false, motivo: 'payload_invalido' };
   }
@@ -56,6 +56,10 @@ async function enviarEmail({ para, assunto, html = null, texto = null, de = null
         subject: assunto,
         ...(html ? { html } : {}),
         ...(texto ? { text: texto } : {}),
+        ...(responderPara ? { reply_to: responderPara } : {}),
+        ...(Array.isArray(anexos) && anexos.length
+          ? { attachments: anexos.map((a) => ({ filename: a.filename, content: a.content })) }
+          : {}),
       },
       {
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
