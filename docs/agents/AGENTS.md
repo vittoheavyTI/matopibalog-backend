@@ -881,3 +881,38 @@ que ele testou no Chrome): card de login cerca de 10% menor em todos os
 templates (`cardWidth` 342/378/324/360), padding 1.8rem, logo até 72px,
 campos e botão Entrar com 44px (mínimo confortável de clique/toque).
 Nada além das medidas mudou — layout, textos, cores e fluxo intactos.
+
+## 40. Migrations 105–109 aplicadas e estado pós-aplicação (2026-12-14)
+
+Migrations **105→106→107→108→109 aplicadas e verificadas** no Supabase
+(relato de Jordão em 2026-12-14 à noite). As pendências de migration das
+seções 25, 29, 31, 32, 33 e 38 estão encerradas; o que segue é o estado
+conferido por API em produção com usuários de teste por perfil:
+
+- **Tickets (109)**: `GET /tickets` responde 200 para Administrador e
+  Gestor da Empresa da empresa de teste (fila vazia) — sem o 503 de
+  provisionamento. E-mail real continua dependendo do gate de envio.
+- **Torre (108) e Auditoria (106)**: Gestor responde 200 em
+  `/torre/alertas`, `/relatorios/torre-controle` e
+  `/relatorios/auditoria-operadores`. O Administrador da empresa de
+  teste está **sem template** (`permission_template` nulo, permissões
+  efetivas zeradas) e recebe 403 em Torre/Auditoria — decisão pendente
+  sobre Administrador sem template, não falha das migrations.
+- **Gerentes (105)**: Filial/Regional/Nacional com paridade efetiva em
+  Frota, `pendencias.sla.manage`, `reports.operational.view`,
+  `audit.view` e solicitações de embarcador. `campaign.*` e
+  `partner_network.*` seguem falsos na empresa de teste (gate de plano
+  ou edição preservada pelo backfill — não confirmado qual).
+- **Demais perfis de teste** (Comercial, Operador, gerentes, Financeiro,
+  Motorista) estão com `senha_temporaria` e a API responde 403 "Troca
+  de senha obrigatória pendente" nas rotas — teste logado completo por
+  perfil exige concluir a troca ou reemitir as senhas de teste.
+- **Conversão de tipo (107)**: pré-checagens seguem só super-admin
+  (403 para Administrador/Gestor, como desenhado); efetivação agendada
+  depende do cron abaixo.
+- **Crons Railway**: arquivos `backend/railway.cron.conversoes-tipo.toml`
+  e `backend/railway.cron.torre-alertas.toml` no padrão dos crons
+  existentes (one-shot, `restartPolicyType = never`), expressão
+  `*/5 * * * *`. Registrar os dois serviços no Railway (root `backend`,
+  variáveis por referência ao serviço principal) é o passo que falta
+  para conversão agendada e escalonamento automático rodarem sozinhos.
