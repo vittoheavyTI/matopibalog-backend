@@ -108,7 +108,8 @@ export const layoutPadrao = (): WidgetDash[] => [
   { id: 'padrao-3', tipo: 'contador', metrica: 'vencem-7-dias', titulo: 'Vencem em até 7 dias', cor: CORES_SERIE[2], x: 6, y: 0, w: 3, h: 2 },
   { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
   { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
-  { id: 'padrao-6', tipo: 'contador-relogio', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[0], x: 6, y: 2, w: 3, h: 3 },
+  { id: 'padrao-6', tipo: 'medidor', metrica: 'empresas-em-frete', titulo: 'Empresas com fretes ativos', cor: '#178a5b', x: 6, y: 2, w: 3, h: 3 },
+  { id: 'padrao-7', tipo: 'contador-anel', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: '#175cd3', x: 9, y: 2, w: 3, h: 3 },
 ];
 
 const colide = (a: WidgetDash, b: WidgetDash) =>
@@ -173,6 +174,18 @@ export const escalaGauge = (valor: number) => {
   return 10 * pot;
 };
 
+// Leitura curta derivada só do valor real já carregado (sem série inventada).
+export const dicaMetrica = (metrica: MetricaId, valor: number): string => {
+  if (metrica === 'pendencias-abertas') return valor === 0 ? 'Nenhuma ação aguardando' : 'Clique para resolver ou agendar';
+  if (metrica === 'sla-vencido') return valor === 0 ? 'Sem vencimento crítico' : 'Exige ação imediata';
+  if (metrica === 'vencem-7-dias') return valor === 0 ? 'Janela da semana limpa' : 'Planeje antes de vencer';
+  if (metrica === 'agendadas-adiadas') return valor === 0 ? 'Nada represado' : 'Retomar no prazo agendado';
+  if (metrica === 'empresas-em-frete') return valor === 0 ? 'Sem frete ativo agora' : 'Operação em movimento';
+  if (metrica === 'motoristas-em-viagem') return valor === 0 ? 'Ninguém em viagem agora' : 'Acompanhar na Torre';
+  if (metrica === 'motoristas-bloqueados') return valor === 0 ? 'Nenhum bloqueio ativo' : 'Verificar o motivo do bloqueio';
+  return '';
+};
+
 /** Conteúdo visual do widget — o mesmo na grade e na prévia da biblioteca. */
 export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; valores: ValoresDash }) => {
   const valor = valores[widget.metrica];
@@ -184,17 +197,24 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
       return <RelogioWidget tipo={widget.tipo} cor={widget.cor} />;
     case 'contador-cor':
       return (
-        <div className="flex h-full flex-col justify-between p-4 text-white" style={{ background: widget.cor }}>
-          <span className="text-xs font-bold uppercase tracking-wide opacity-90">{widget.titulo}</span>
-          <span className="text-5xl font-extrabold tabular-nums">{valor}</span>
+        <div className="flex h-full flex-col justify-between p-4 text-white"
+          style={{ background: `linear-gradient(135deg, ${widget.cor} 0%, color-mix(in srgb, ${widget.cor} 72%, #2f6b4f) 100%)` }}>
+          <span className="text-[11px] font-bold uppercase tracking-[0.07em] opacity-90">{widget.titulo}</span>
+          <span>
+            <span className="block text-5xl font-extrabold leading-none tabular-nums">{valor}</span>
+            <span className="mt-2 block text-xs opacity-85">{dicaMetrica(widget.metrica, valor)}</span>
+          </span>
         </div>
       );
     case 'contador-gradiente':
       return (
         <div className="flex h-full flex-col justify-between p-4 text-white"
           style={{ background: `linear-gradient(135deg, ${widget.cor} 0%, color-mix(in srgb, ${widget.cor} 45%, #000000) 100%)` }}>
-          <span className="text-xs font-bold uppercase tracking-wide opacity-90">{widget.titulo}</span>
-          <span className="text-5xl font-extrabold tabular-nums">{valor}</span>
+          <span className="text-[11px] font-bold uppercase tracking-[0.07em] opacity-90">{widget.titulo}</span>
+          <span>
+            <span className="block text-5xl font-extrabold leading-none tabular-nums">{valor}</span>
+            <span className="mt-2 block text-xs opacity-85">{dicaMetrica(widget.metrica, valor)}</span>
+          </span>
         </div>
       );
     case 'contador-anel': {
@@ -213,11 +233,11 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
     }
     case 'barras':
       return (
-        <div className="flex h-full items-end gap-2 p-4 pt-8">
+        <div className="flex h-full items-end gap-3 border-b p-4 pb-3 pt-9" style={{ borderColor: 'var(--tema-borda)' }}>
           {serie.map((s, i) => (
             <div key={s.id} className="flex min-w-0 flex-1 flex-col items-center gap-1">
               <span className="text-xs font-bold tabular-nums">{s.valor}</span>
-              <div className="w-full rounded-t-md" style={{ height: `${Math.max(6, (s.valor / max) * 70)}%`, minHeight: 6, background: CORES_SERIE[i % CORES_SERIE.length] }} />
+              <div className="w-full rounded-t-lg" style={{ height: `${Math.max(6, (s.valor / max) * 70)}%`, minHeight: 6, background: CORES_SERIE[i % CORES_SERIE.length] }} />
               <span className="w-full truncate text-center text-[10px]" title={s.label}>{s.label}</span>
             </div>
           ))}
@@ -352,8 +372,11 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
     default:
       return (
         <div className="flex h-full flex-col justify-between p-4">
-          <span className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</span>
-          <span className="text-5xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+          <span className="text-[11px] font-bold uppercase tracking-[0.07em]" style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</span>
+          <span>
+            <span className="block text-5xl font-extrabold leading-none tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+            <span className="mt-2 block text-xs" style={{ color: 'var(--tema-texto-suave)' }}>{dicaMetrica(widget.metrica, valor)}</span>
+          </span>
         </div>
       );
   }
@@ -917,7 +940,7 @@ export const DashboardEditavel: React.FC<Props> = ({
         </p>
       )}
 
-      <div ref={gradeRef} data-testid="dashboard-grade" className="grid gap-3"
+      <div ref={gradeRef} data-testid="dashboard-grade" className="grid gap-3.5"
         style={{
           gridTemplateColumns: `repeat(${colunasTela}, minmax(0, 1fr))`,
           gridAutoRows: `${ALTURA_LINHA}px`,
@@ -947,7 +970,7 @@ export const DashboardEditavel: React.FC<Props> = ({
                 if (clicavel && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ativarCard(); }
               }}
               onClick={ativarCard}
-              className={`relative overflow-hidden rounded-2xl ${clicavel ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
+              className={`relative overflow-hidden rounded-xl shadow-[0_2px_0_rgba(78,98,83,0.08)] ${clicavel ? 'cursor-pointer' : ''} ${editando ? 'outline-dashed outline-2 outline-offset-2' : ''}`}
               style={{
                 gridColumn: `${Math.min(colunasTela - 1, Math.floor(widget.x * escalaX)) + 1} / span ${Math.max(2, Math.min(colunasTela, Math.round(widget.w * escalaX)))}`,
                 gridRow: `${(colunasTela < COLUNAS ? (posicoesEmpilhadas.get(widget.id) ?? widget.y) : widget.y) + 1} / span ${widget.h}`,
