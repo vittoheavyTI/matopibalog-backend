@@ -206,6 +206,9 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
                 src={config.loginLogo} alt="Matopiba Log"
                 style={{
                   maxWidth: '100%', maxHeight: '120px', objectFit: 'contain',
+                  // Logomarca enviada com fundo/recorte branco: multiply funde o
+                  // branco no fundo areia da Clara, sem caixa destoando.
+                  mixBlendMode: 'multiply',
                 }}
               />
             ) : (
