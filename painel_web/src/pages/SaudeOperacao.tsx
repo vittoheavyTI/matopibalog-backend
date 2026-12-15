@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, HelpCircle, RefreshCw, Siren } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, HelpCircle, KeyRound, MailWarning, RefreshCw, Siren } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -47,6 +47,27 @@ const ALERTA: Record<string, string> = {
   nao_enviado: 'Sem alerta',
 };
 
+type EventoAuth = {
+  id: string; tipo: string; severidade: string; email_mascarado?: string | null;
+  client_type?: string | null; detalhe?: string | null; status: string;
+  created_at: string; ocorrencias?: number; primeira_em?: string; ultima_em?: string;
+  contato?: { nome?: string | null; email?: string | null; telefone?: string | null; tipo?: string | null } | null;
+  empresa?: { nome?: string | null; tipo?: string | null } | null;
+};
+
+const TIPO_AUTH: Record<string, string> = {
+  cadastro_pendente_confirmacao: 'Cadastro aguardando confirmação',
+  login_email_nao_confirmado: 'Login barrado: e-mail não confirmado',
+  login_falha: 'Falha de login',
+  login_conta_inativa: 'Conta inativa tentou entrar',
+  login_perfil_incompleto: 'Perfil incompleto no login',
+  login_motorista_painel: 'Motorista tentou o painel web',
+  reenvio_confirmacao: 'Pediu reenvio da confirmação',
+  esqueceu_senha: 'Pediu recuperação de senha',
+  codigo_empresa_falha: 'Código da empresa recusado',
+  confirmacao_liberada_manual: 'Confirmação liberada manualmente',
+};
+
 function iconeServico(status: string) {
   if (status === 'ok') return <CheckCircle2 className="h-5 w-5 text-green-700" aria-hidden />;
   if (status === 'erro') return <Siren className="h-5 w-5 text-red-700" aria-hidden />;
@@ -65,22 +86,30 @@ export const SaudeOperacao: React.FC = () => {
   const [detalheId, setDetalheId] = useState<string | null>(null);
   const [detalhe, setDetalhe] = useState<any>(null);
   const [carregandoDetalhe, setCarregandoDetalhe] = useState(false);
+  const [authEventos, setAuthEventos] = useState<EventoAuth[]>([]);
+  const [authResumo, setAuthResumo] = useState<any>(null);
+  const [authAviso, setAuthAviso] = useState<string | null>(null);
+  const [authFiltro, setAuthFiltro] = useState<'aberto' | 'contatado' | 'resolvido' | 'todos'>('aberto');
 
   const carregar = useCallback(async () => {
     try {
-      const [r, i] = await Promise.all([
+      const [r, i, a] = await Promise.all([
         api.get('/observabilidade/resumo'),
         api.get('/observabilidade/incidentes', { params: filtro === 'todos' ? {} : { status: filtro } }),
+        api.get('/observabilidade/auth-monitoramento', { params: { status: authFiltro } }).catch(() => ({ data: null })),
       ]);
       setResumo(r.data);
       setIncidentes(i.data?.incidentes || []);
+      setAuthEventos(a.data?.eventos || []);
+      setAuthResumo(a.data?.resumo || null);
+      setAuthAviso(a.data && a.data.disponivel === false ? (a.data.aviso || null) : null);
       setErro(null);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível carregar a saúde da operação.');
     } finally {
       setCarregando(false);
     }
-  }, [filtro]);
+  }, [filtro, authFiltro]);
 
   useEffect(() => {
     carregar();
@@ -124,6 +153,26 @@ export const SaudeOperacao: React.FC = () => {
       await carregar();
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível gerar o incidente de teste.');
+    }
+  };
+
+  const agirAuth = async (ev: EventoAuth, acao: 'contatado' | 'resolvido' | 'aberto' | 'reenviar' | 'liberar') => {
+    try {
+      if (acao === 'reenviar') {
+        const { data } = await api.post(`/observabilidade/auth-monitoramento/${ev.id}/reenviar-confirmacao`);
+        setFeedback(data.message || 'Link de confirmação reenviado.');
+      } else if (acao === 'liberar') {
+        const motivo = window.prompt('Motivo da liberação (contato e conferência realizados):');
+        if (!motivo) return;
+        const { data } = await api.post(`/observabilidade/auth-monitoramento/${ev.id}/liberar`, { motivo });
+        setFeedback(data.message || 'Conta liberada.');
+      } else {
+        await api.patch(`/observabilidade/auth-monitoramento/${ev.id}`, { status: acao });
+        setFeedback(acao === 'contatado' ? 'Marcado como contatado.' : acao === 'resolvido' ? 'Evento resolvido.' : 'Evento reaberto.');
+      }
+      await carregar();
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível concluir a ação.');
     }
   };
 
@@ -183,6 +232,92 @@ export const SaudeOperacao: React.FC = () => {
             <p className="mt-1 text-3xl font-bold tabular-nums text-gray-900">{valor as number}</p>
           </article>
         ))}
+      </section>
+
+
+      <section aria-label="Acesso e validações" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+            <KeyRound className="h-5 w-5 text-green-800" aria-hidden /> Acesso e validações
+          </h2>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar eventos de acesso">
+            {(['aberto', 'contatado', 'resolvido', 'todos'] as const).map((f) => (
+              <button key={f} type="button" aria-pressed={authFiltro === f} onClick={() => setAuthFiltro(f)}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-green-600/60 ${authFiltro === f ? 'bg-green-800 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+                {f === 'aberto' ? 'Abertos' : f === 'contatado' ? 'Contatados' : f === 'resolvido' ? 'Resolvidos' : 'Todos'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mb-4 text-sm text-gray-600">
+          Cadastro sem confirmar o e-mail, login barrado ou falho e reenvios — para contatar e liberar antes de a pessoa desistir.
+          {authResumo ? ` Pendências de confirmação: ${authResumo.pendentesConfirmacao} · falhas de login (24 h): ${authResumo.falhasLogin24h}.` : ''}
+        </p>
+        {authAviso && (
+          <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{authAviso}</div>
+        )}
+        {authEventos.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">Nenhum evento de acesso neste filtro.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {authEventos.map((ev) => (
+              <li key={`${ev.tipo}-${ev.id}`} className="py-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${ev.severidade === 'alta' ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-700'}`}>
+                        {TIPO_AUTH[ev.tipo] || ev.tipo}
+                      </span>
+                      <span className="text-xs text-gray-500">
+                        {new Date(ev.ultima_em || ev.created_at).toLocaleString('pt-BR')}
+                        {(ev.ocorrencias || 1) > 1 ? ` · ${ev.ocorrencias} ocorrências` : ''}
+                        {ev.client_type ? ` · ${ev.client_type}` : ''}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-gray-800">
+                      {ev.contato?.nome ? <strong>{ev.contato.nome}</strong> : null}
+                      {ev.contato?.email ? ` ${ev.contato.email}` : (ev.email_mascarado ? ` ${ev.email_mascarado}` : '')}
+                      {ev.contato?.telefone ? ` · ${ev.contato.telefone}` : ''}
+                      {ev.empresa?.nome ? ` · ${ev.empresa.nome}` : ''}
+                    </p>
+                    {ev.detalhe && <p className="mt-0.5 text-xs text-gray-500">{ev.detalhe}</p>}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {ev.contato?.email && ev.status !== 'resolvido' && (
+                      <>
+                        <button type="button" onClick={() => agirAuth(ev, 'reenviar')}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                          <MailWarning className="h-4 w-4" aria-hidden /> Reenviar confirmação
+                        </button>
+                        <button type="button" onClick={() => agirAuth(ev, 'liberar')}
+                          className="min-h-11 rounded-xl bg-green-800 px-3 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                          Liberar conta
+                        </button>
+                      </>
+                    )}
+                    {ev.status === 'aberto' && (
+                      <button type="button" onClick={() => agirAuth(ev, 'contatado')}
+                        className="min-h-11 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                        Marcar contatado
+                      </button>
+                    )}
+                    {ev.status !== 'resolvido' ? (
+                      <button type="button" onClick={() => agirAuth(ev, 'resolvido')}
+                        className="min-h-11 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                        Resolver
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => agirAuth(ev, 'aberto')}
+                        className="min-h-11 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                        Reabrir
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section aria-label="Incidentes" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
