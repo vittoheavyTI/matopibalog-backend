@@ -14,7 +14,7 @@ const { criarGuardTelemetria, exigirTracking } = require('../middlewares/trackin
 const validate = require('../middlewares/validate');
 const upload = require('../middlewares/upload');
 const uploadDocumento = require('../middlewares/uploadDocumento');
-const { createFreteSchema, updateFreteSchema, correcaoFinanceiraFreteSchema } = require('../schemas/fretes');
+const { createFreteSchema, updateFreteSchema, correcaoFinanceiraFreteSchema, estimativaFreteSchema } = require('../schemas/fretes');
 const { registrarEpodSchema, atualizarEpodSchema, validarEvidenciaSchema, rejeitarComprovacaoSchema } = require('../schemas/freteEpod');
 const { criarOcorrenciaSchema, atualizarOcorrenciaSchema } = require('../schemas/freteOcorrencias');
 const { localizacaoSchema, localizacaoEstadoSchema } = require('../schemas/freteLocalizacao');
@@ -45,6 +45,9 @@ router.get('/', requirePermission('freight.view'), fretesController.getAll);
 // = false por padrão → fecha o gap de auto-criação por motorista). requirePermission
 // libera super-admin e não altera o comportamento de quem já podia (admin).
 router.post('/', requirePermission('freight.create'), validate(createFreteSchema), fretesController.create);
+// Estimativa de viagem/frete (não persiste): quem pode ver frete pode estimar;
+// a resposta é recortada pelo tipo de remuneração no controller.
+router.post('/estimativa', requirePermission('freight.view'), validate(estimativaFreteSchema), fretesController.estimativa);
 // Emissão da credencial de rastreamento — SEMPRE sob sessão SEC-1 (guard global acima).
 router.post('/localizacao/credencial', trackingCredentialController.emitir);
 // P2 — correção FINANCEIRA do frete é uma MUTAÇÃO de financeiro operacional →

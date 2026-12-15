@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const { calcularComissao } = require('../../utils/comissao');
-const { normalizarModalidade, calcularValorToneladaKm } = require('../../utils/calculoFrete');
+const { normalizarModalidade, calcularValorFrete, MODALIDADES_DERIVADAS } = require('../../utils/calculoFrete');
 const { validarLimitesFrete } = require('../../utils/limitesFrete');
 
 class FreightCreationError extends Error {
@@ -108,13 +108,11 @@ function buildFreightInsertPayload({
   const modalidade = normalizarModalidade(body.modalidade_calculo) || 'valor_fixo';
   let valorFreteFinal = body.valor_frete !== undefined ? Number(body.valor_frete) : null;
 
-  if (modalidade === 'tonelada_km') {
-    const calc = calcularValorToneladaKm({
-      toneladas: body.toneladas,
-      valorToneladaKm: body.valor_tonelada_km,
-      kmInicial: body.km_inicial,
-      kmFinal: body.km_final,
-    });
+  if (MODALIDADES_DERIVADAS.includes(modalidade)) {
+    // Valor sempre derivado dos insumos (cálculo canônico); sem insumo
+    // suficiente (ex.: por_km/tonelada_km sem KM final) grava 0 provisório —
+    // nunca null (coluna NOT NULL) nem valor digitado inconsistente.
+    const calc = calcularValorFrete({ ...body, modalidade_calculo: modalidade });
     valorFreteFinal = calc !== null ? calc : 0;
   }
 
@@ -123,6 +121,8 @@ function buildFreightInsertPayload({
     valorFrete: valorFreteFinal,
     toneladas: body.toneladas,
     valorToneladaKm: body.valor_tonelada_km,
+    valorKm: body.valor_km,
+    valorTonelada: body.valor_tonelada,
     kmInicial: body.km_inicial,
     kmFinal: body.km_final,
   });
@@ -143,8 +143,10 @@ function buildFreightInsertPayload({
     km_inicial: body.km_inicial,
     valor_frete: valorFreteFinal,
     modalidade_calculo: modalidade,
-    toneladas: modalidade === 'tonelada_km' && body.toneladas !== undefined ? Number(body.toneladas) : null,
+    toneladas: ['tonelada_km', 'por_tonelada'].includes(modalidade) && body.toneladas !== undefined ? Number(body.toneladas) : null,
     valor_tonelada_km: modalidade === 'tonelada_km' && body.valor_tonelada_km !== undefined ? Number(body.valor_tonelada_km) : null,
+    valor_km: modalidade === 'por_km' && body.valor_km !== undefined ? Number(body.valor_km) : null,
+    valor_tonelada: modalidade === 'por_tonelada' && body.valor_tonelada !== undefined ? Number(body.valor_tonelada) : null,
     quem_recebeu: resolveQuemRecebeu({ requestedQuemRecebeu: body.quem_recebeu, empresaTipo: empresa?.tipo }),
     placa: motorista.placa_veiculo,
     status: body.odometro_obrigatorio === true ? 'pendente' : 'ativo',
@@ -170,6 +172,8 @@ const FREIGHT_INTENT_FIELDS = [
   'modalidade_calculo',
   'toneladas',
   'valor_tonelada_km',
+  'valor_km',
+  'valor_tonelada',
   'quem_recebeu_solicitado',
   'unidade_operacional_solicitada',
   'odometro_obrigatorio',
@@ -180,6 +184,8 @@ const NUMERIC_INTENT_FIELDS = new Set([
   'valor_frete',
   'toneladas',
   'valor_tonelada_km',
+  'valor_km',
+  'valor_tonelada',
 ]);
 
 function normalizedIntentValue(field, value) {
@@ -198,6 +204,8 @@ function buildFreightIntent({ body = {}, payload = {} } = {}) {
     modalidade_calculo: payload.modalidade_calculo,
     toneladas: payload.toneladas,
     valor_tonelada_km: payload.valor_tonelada_km,
+    valor_km: payload.valor_km ?? null,
+    valor_tonelada: payload.valor_tonelada ?? null,
     // Estes campos representam o que o cliente pediu. Placa, unidade derivada,
     // quem_recebeu resolvido e status sao snapshots do contexto de criacao e
     // podem mudar depois sem transformar um retry legitimo em conflito.
@@ -240,6 +248,18 @@ async function createFreight(supabase, {
   }
 
   const { motorista, empresa } = await loadMotoristaFreightContext(supabase, effectiveMotoristaId);
+
+  // Decisão Jordão (frente app): motorista VINCULADO não lança viagem — quem
+  // lança é a empresa (interno/admin). Só o autônomo lança a própria. Vale
+  // mesmo com override/pode_criar_frete legado. Fail-closed: sem confirmar
+  // empresa autônoma, motorista não cria.
+  const criadorEhMotorista = user?.role === 'motorista' || user?.tipo === 'motorista';
+  if (criadorEhMotorista && user?.is_super_admin !== true && empresa?.tipo !== 'autonomo') {
+    throw new FreightCreationError('Motorista vinculado não lança viagem. A viagem é lançada pela empresa.', {
+      status: 403,
+      code: 'vinculado_nao_lanca_viagem',
+    });
+  }
   const unidadeOperacionalId = resolveOperationalUnit
     ? await resolveOperationalUnit({ motorista, empresa })
     : motorista.unidade_operacional_id || null;
@@ -267,6 +287,14 @@ async function createFreight(supabase, {
   if (error && payload.rota_estimativa && (error.code === 'PGRST204' || error.code === '42703' || /rota_estimativa/.test(error.message || ''))) {
     const { rota_estimativa: _omitida, ...semEstimativa } = payload;
     ({ data, error } = await supabase.from('fretes').insert(semEstimativa).select().single());
+  }
+  // Migration 111 ainda não aplicada: colunas valor_km/valor_tonelada podem
+  // não existir. Modalidade antiga segue criando sem elas; modalidade nova
+  // falha na constraint de modalidade (erro tratado no controller).
+  if (error && (error.code === 'PGRST204' || error.code === '42703')
+      && /valor_km|valor_tonelada/.test(error.message || '')) {
+    const { valor_km: _vk, valor_tonelada: _vt, ...semColunasNovas } = payload;
+    ({ data, error } = await supabase.from('fretes').insert(semColunasNovas).select().single());
   }
 
   if (error) {
@@ -299,7 +327,7 @@ async function createFreight(supabase, {
           });
         }
         if (existing.creation_intent_hash === creationIntentHash) {
-          return { data: existing, comissao, replay: true, payload };
+          return { data: existing, comissao, replay: true, payload, motorista, empresa };
         }
         throw new FreightCreationError('Identificador de requisição já usado para outro frete.', {
           status: 409,
@@ -314,7 +342,7 @@ async function createFreight(supabase, {
         .eq('id', forcedId)
         .eq('empresa_id', payload.empresa_id)
         .maybeSingle();
-      if (!existingError && existing) return { data: existing, comissao, replay: true, payload };
+      if (!existingError && existing) return { data: existing, comissao, replay: true, payload, motorista, empresa };
     }
     throw new FreightCreationError('Erro ao inserir frete.', {
       status: 500,
@@ -323,7 +351,7 @@ async function createFreight(supabase, {
     });
   }
 
-  return { data, comissao, replay: false, payload };
+  return { data, comissao, replay: false, payload, motorista, empresa };
 }
 
 module.exports = {

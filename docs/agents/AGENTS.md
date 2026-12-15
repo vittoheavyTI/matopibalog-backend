@@ -1119,3 +1119,36 @@ conferido por API em produção com usuários de teste por perfil:
 - Preservado sem perda: bloqueio de motorista do §54 (sem botão
   "Sou motorista", rota web redirecionando, 403 no login do painel,
   app livre), Enter para logar e `client_type='web'`.
+
+## §56. App backend: remuneração, modalidades e estimativa (2026-12-15)
+
+- Decisões de Jordão implantadas no backend (lote da frente app, sem tocar
+  no login da plataforma): tipo de remuneração exposto ao app
+  (`tipo_remuneracao` no login, no `/auth/me` e nos fretes):
+  `autonomo` (vê tudo, lança viagem), `vinculado_comissao` (salário +
+  comissão: vê SÓ a comissão) e `vinculado_salario` (salário fechado: não
+  vê comissão nem qualquer valor, sem acerto). O tipo é teto acima da
+  visibility policy da empresa e vale na leitura, nas escritas
+  (create/update/finalizar), no envelope, no relatório de fechamento e na
+  estimativa — campos omitidos no backend, não só escondidos no app.
+- Motorista vinculado NÃO lança viagem: `POST /fretes` por motorista de
+  empresa não-autônoma retorna 403 `vinculado_nao_lanca_viagem` mesmo com
+  override/`pode_criar_frete` legado (fail-closed sem confirmar autônomo).
+  Empresa (interno/admin) lança para o vinculado; finalizar pelo motorista
+  segue permitido conforme `freight.finish`.
+- Frete com três opções + legado: `valor_fixo`, `por_km`
+  (distância × `valor_km`), `por_tonelada` (toneladas × `valor_tonelada`) e
+  `tonelada_km` mantido compatível. Cálculo canônico único em
+  `backend/utils/calculoFrete.js` (`calcularValorFrete`/`estimarValorFrete`),
+  usado em criação, edição, correção financeira e finalização; limites de
+  sanidade `valor_km` ≤ R$ 100 e `valor_tonelada` ≤ R$ 1.000.
+- Estimativa: `POST /fretes/estimativa` (não persiste; aceita
+  `distancia_km` da rota) recortada pelo tipo de remuneração; interno pode
+  estimar para um motorista com `motorista_id`.
+- Migration `111_fretes_modalidades_por_km_por_tonelada.sql` (aditiva:
+  colunas `valor_km`/`valor_tonelada`, constraint de modalidade e RPC de
+  correção financeira com os campos novos) deve ser aplicada no Supabase
+  ANTES do deploy; sem ela, modalidades novas falham na constraint e a
+  correção financeira pode recusar por snapshot divergente (fail-closed,
+  sem corrupção). Criação em modalidade antiga tolera a ausência das
+  colunas novas (retry sem elas).

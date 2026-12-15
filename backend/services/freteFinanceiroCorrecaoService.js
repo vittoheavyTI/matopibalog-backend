@@ -1,14 +1,26 @@
-const { calcularValorToneladaKm, normalizarModalidade } = require('../utils/calculoFrete');
+const { calcularValorFrete, normalizarModalidade, MODALIDADES_DERIVADAS } = require('../utils/calculoFrete');
 const { validarLimitesFrete } = require('../utils/limitesFrete');
 
 const CAMPOS_FINANCEIROS_FRETE = Object.freeze([
   'modalidade_calculo',
   'toneladas',
   'valor_tonelada_km',
+  'valor_km',
+  'valor_tonelada',
   'valor_frete',
   'km_inicial',
   'km_final',
 ]);
+
+// Insumos de precificação que cada modalidade mantém; os demais são limpos
+// para não deixar resíduo de modalidade anterior.
+const INSUMOS_POR_MODALIDADE = Object.freeze({
+  valor_fixo: [],
+  por_km: ['valor_km'],
+  por_tonelada: ['toneladas', 'valor_tonelada'],
+  tonelada_km: ['toneladas', 'valor_tonelada_km'],
+});
+const TODOS_INSUMOS = ['toneladas', 'valor_tonelada_km', 'valor_km', 'valor_tonelada'];
 
 const STATUS_OPERACIONAIS_CORRECAO = Object.freeze(['ativo', 'pendente']);
 const STATUS_TRAVADOS_CORRECAO = Object.freeze(['finalizado', 'cancelado']);
@@ -20,6 +32,8 @@ const snapshotFinanceiroFrete = (frete) => ({
   modalidade_calculo: frete?.modalidade_calculo ?? null,
   toneladas: frete?.toneladas ?? null,
   valor_tonelada_km: frete?.valor_tonelada_km ?? null,
+  valor_km: frete?.valor_km ?? null,
+  valor_tonelada: frete?.valor_tonelada ?? null,
   valor_frete: frete?.valor_frete ?? null,
   km_inicial: frete?.km_inicial ?? null,
   km_final: frete?.km_final ?? null,
@@ -65,6 +79,8 @@ function prepararCorrecaoFinanceira({ freteAtual, campos }) {
     modalidade_calculo: freteAtual.modalidade_calculo ?? 'valor_fixo',
     toneladas: freteAtual.toneladas,
     valor_tonelada_km: freteAtual.valor_tonelada_km,
+    valor_km: freteAtual.valor_km,
+    valor_tonelada: freteAtual.valor_tonelada,
     valor_frete: freteAtual.valor_frete,
     km_inicial: freteAtual.km_inicial,
     km_final: freteAtual.km_final,
@@ -80,7 +96,7 @@ function prepararCorrecaoFinanceira({ freteAtual, campos }) {
     patch.modalidade_calculo = modalidade;
   }
 
-  for (const campo of ['toneladas', 'valor_tonelada_km', 'valor_frete', 'km_inicial', 'km_final']) {
+  for (const campo of ['toneladas', 'valor_tonelada_km', 'valor_km', 'valor_tonelada', 'valor_frete', 'km_inicial', 'km_final']) {
     if (campo in campos) {
       const n = numeroOuNull(campos[campo]);
       if (n !== null && !Number.isFinite(n)) {
@@ -91,28 +107,27 @@ function prepararCorrecaoFinanceira({ freteAtual, campos }) {
     }
   }
 
-  if (efetivo.modalidade_calculo === 'tonelada_km') {
+  // Limpa insumos que a modalidade efetiva não usa (sem resíduo).
+  const insumosMantidos = INSUMOS_POR_MODALIDADE[efetivo.modalidade_calculo] || [];
+  for (const campo of TODOS_INSUMOS) {
+    if (!insumosMantidos.includes(campo)) {
+      patch[campo] = null;
+      efetivo[campo] = null;
+    }
+  }
+
+  if (MODALIDADES_DERIVADAS.includes(efetivo.modalidade_calculo)) {
     if ('valor_frete' in campos) {
       return {
         ok: false,
         error: 'frete_financial_correction_value_is_derived',
         field: 'valor_frete',
-        message: 'Em fretes por tonelada/km, valor_frete e derivado dos insumos e nao deve ser digitado manualmente.',
+        message: 'Nesta modalidade, valor_frete e derivado dos insumos e nao deve ser digitado manualmente.',
       };
     }
-    const calc = calcularValorToneladaKm({
-      toneladas: efetivo.toneladas,
-      valorToneladaKm: efetivo.valor_tonelada_km,
-      kmInicial: efetivo.km_inicial,
-      kmFinal: efetivo.km_final,
-    });
+    const calc = calcularValorFrete(efetivo);
     patch.valor_frete = calc !== null ? calc : 0;
     efetivo.valor_frete = patch.valor_frete;
-  } else {
-    patch.toneladas = null;
-    patch.valor_tonelada_km = null;
-    efetivo.toneladas = null;
-    efetivo.valor_tonelada_km = null;
   }
 
   const limite = validarLimitesFrete({
@@ -120,6 +135,8 @@ function prepararCorrecaoFinanceira({ freteAtual, campos }) {
     valorFrete: efetivo.valor_frete,
     toneladas: efetivo.toneladas,
     valorToneladaKm: efetivo.valor_tonelada_km,
+    valorKm: efetivo.valor_km,
+    valorTonelada: efetivo.valor_tonelada,
     kmInicial: efetivo.km_inicial,
     kmFinal: efetivo.km_final,
   });
