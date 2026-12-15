@@ -8,6 +8,8 @@ import { SessionTimeoutWatcher } from './SessionTimeoutWatcher';
 import { NotificacoesDropdown } from './NotificacoesDropdown';
 import { OperationalContextSelector } from './OperationalContextSelector';
 import { CabecalhoSaudacao } from './CabecalhoSaudacao';
+import { CentralPendencias } from './CentralPendencias';
+import { usePermissions } from '../hooks/usePermissions';
 import { AiCopilot } from './AiCopilot';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
@@ -25,6 +27,7 @@ function formatarDataTrial(valor?: string | null) {
 
 export const Layout: React.FC = () => {
   const { user, logout } = useAuth();
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const location = useLocation();
   // §11 — os banners comerciais oferecem CTAs ("Assinar contrato", "Contratar
@@ -174,6 +177,13 @@ export const Layout: React.FC = () => {
           <CabecalhoSaudacao />
           <OperationalContextSelector />
           <div className="flex items-center gap-3 ml-auto">
+            {can('fleet.view') && user?.is_super_admin !== true && (
+              <CentralPendencias
+                canManage={can('fleet.manage')}
+                canConfigureSla={can('pendencias.sla.manage')}
+                onResolver={(code) => navigate(`/frota?pendencia=${encodeURIComponent(code)}`)}
+              />
+            )}
             <NotificacoesDropdown />
             <div className="relative" ref={dropdownRef}>
             <button

@@ -48,7 +48,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('Central de Pendências', () => {
-  test('card flutuante mostra contador e painel permite assumir e adiar com motivo', async () => {
+  test('botão da barra superior mostra contador e painel permite assumir e adiar com motivo', async () => {
     const onResolver = vi.fn();
     const onAtualizar = vi.fn();
     render(<CentralPendencias canManage onResolver={onResolver} onAtualizar={onAtualizar} />);
@@ -83,7 +83,12 @@ describe('Central de Pendências', () => {
     expect(paraIsoLocal('2026-12-12T09:00')).toBe(new Date('2026-12-12T09:00').toISOString());
     expect(new Date(paraIsoLocal('2026-12-12T09:00')).getHours()).toBe(9);
 
+    // Trava: Resolver não libera nem some com pendência real; explica e só
+    // então oferece o fluxo de origem para o responsável conferir/liberar.
     fireEvent.click(screen.getByRole('button', { name: 'Resolver' }));
+    expect(onResolver).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Ainda há pendência real no sistema/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Abrir no fluxo de origem/ }));
     expect(onResolver).toHaveBeenCalledWith('documents_expired');
   });
 
@@ -118,5 +123,18 @@ describe('Central de Pendências', () => {
     expect(screen.queryByRole('button', { name: 'Assumir' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Prazos (SLA)' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resolver' })).toBeInTheDocument();
+  });
+});
+
+describe('Central de Pendências — filtros do resumo', () => {
+  test('avisos do topo viram botões de filtro', async () => {
+    render(<CentralPendencias canManage onResolver={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir central de pendências/ }));
+    const chip = await screen.findByRole('button', { name: '1 com SLA vencido' });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('CRLV 2026')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '0 agendadas ou adiadas' }));
+    await waitFor(() => expect(screen.queryByText('CRLV 2026')).not.toBeInTheDocument());
   });
 });

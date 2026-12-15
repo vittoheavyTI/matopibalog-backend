@@ -109,7 +109,6 @@ export const layoutPadrao = (): WidgetDash[] => [
   { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
   { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
   { id: 'padrao-6', tipo: 'contador-relogio', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[0], x: 6, y: 2, w: 3, h: 3 },
-  { id: 'padrao-7', tipo: 'contador', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: CORES_SERIE[1], x: 9, y: 2, w: 3, h: 2 },
 ];
 
 const colide = (a: WidgetDash, b: WidgetDash) =>

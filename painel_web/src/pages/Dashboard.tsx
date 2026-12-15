@@ -9,8 +9,6 @@ import {
 import api, { newClientRequestId } from '../api';
 import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { PlanoBloqueadoCard } from '../components/PlanoBloqueadoCard';
-import { CentralPendencias } from '../components/CentralPendencias';
-import type { PeriodoPendencias } from '../components/PendenciasDashboardCards';
 import { DashboardEditavel } from '../components/DashboardEditavel';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
@@ -30,12 +28,11 @@ const extrairMensagemPlano = (err: any): string | null => {
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const { can } = usePermissions();
-  const [abrirCentral, setAbrirCentral] = useState<{ n: number; periodo: PeriodoPendencias }>({ n: 0, periodo: 'semana' });
   const [searchParams, setSearchParams] = useSearchParams();
   // Atalho do cabeçalho (?pendencias=1): abre a Central e limpa o parâmetro.
   useEffect(() => {
     if (searchParams.get('pendencias') !== '1') return;
-    setAbrirCentral((atual) => ({ n: atual.n + 1, periodo: 'todas' }));
+    window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo: 'todas' } }));
     const proximos = new URLSearchParams(searchParams);
     proximos.delete('pendencias');
     setSearchParams(proximos, { replace: true });
@@ -488,16 +485,7 @@ export const Dashboard: React.FC = () => {
           motoristasEmViagem={motoristasEmViagemFiltrados.length}
           motoristasBloqueados={motoristasEmViagem.filter((m) => m.statusCadastro === 'bloqueado').length}
           empresasEmFrete={empresasEmFrete.length}
-          onAbrirPendencias={(periodo) => setAbrirCentral((atual) => ({ n: atual.n + 1, periodo }))}
-        />
-      )}
-      {can('fleet.view') && (
-        <CentralPendencias
-          canManage={can('fleet.manage')}
-          canConfigureSla={can('pendencias.sla.manage')}
-          abrirSignal={abrirCentral}
-          onAtualizar={() => setPendenciasRefresh((atual) => atual + 1)}
-          onResolver={(code) => navigate(`/frota?pendencia=${encodeURIComponent(code)}`)}
+          onAbrirPendencias={(periodo) => window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo } }))}
         />
       )}
 
