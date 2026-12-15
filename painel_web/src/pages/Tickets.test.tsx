@@ -65,7 +65,9 @@ describe('Fila de tickets (evolução aprovada)', () => {
     expect(within(baloes).getByRole('button', { name: /Ver todos os tickets/ })).toBeInTheDocument();
     expect(baloes.className).toContain('xl:grid-cols-6');
     expect(screen.queryByText(/Mostrando todos os tickets/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Colunas de tickets por etapa/).className).toContain('min-[1150px]:grid-cols-4');
+    // lg (não variante arbitrária): no CSS gerado, min-[1150px] vinha
+    // antes de md e era sobrescrito — falso positivo com sidebar aberta.
+    expect(screen.getByLabelText(/Colunas de tickets por etapa/).className).toContain('lg:grid-cols-4');
     expect(screen.getByRole('button', { name: /Todos os setores/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Novos/ })).toBeInTheDocument();
     expect(screen.getByText('Boleto duplicado')).toBeInTheDocument();
