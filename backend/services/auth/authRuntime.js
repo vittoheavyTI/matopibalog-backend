@@ -30,7 +30,7 @@ function getAuthRuntime() {
   let sessionService = null;
   if (cfg.sessionsEnabled) {
     const supabase = require('../../config/supabase');
-    sessionService = criarSessionService({ supabase, cfg, auditar: criarAuditorAuth(supabase) });
+    sessionService = criarSessionService({ supabase, cfg, auditar: criarAuditorAuth(supabase), authorityCache: true });
   }
   cached = Object.freeze({ cfg, sessionService });
   return cached;

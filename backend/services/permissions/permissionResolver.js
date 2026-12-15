@@ -24,6 +24,7 @@ const {
   templateBaselineMap,
   TEMPLATE_DEFAULT_FINANCIAL_VISIBILITY,
 } = require('./permissionRegistry');
+const { comCacheAutoridade } = require('./authorityCache');
 
 function legacyTipoToStableKey(tipo) {
   return LEGACY_TIPO_TO_TEMPLATE[tipo] || null;
@@ -156,7 +157,7 @@ function hasPermission(effective, key) {
  * @param {import('@supabase/supabase-js').SupabaseClient} supabase
  * @param {object} user  {uid|id, tipo|role, is_super_admin, empresa_id, empresa_tipo}
  */
-async function loadEffectivePermissions(supabase, user = {}) {
+async function loadEffectivePermissionsSemCache(supabase, user = {}) {
   const uid = user.uid || user.id || null;
   const tipo = user.tipo || user.role || null;
   const isSuperAdmin = user.is_super_admin === true;
@@ -261,6 +262,34 @@ async function loadEffectivePermissions(supabase, user = {}) {
   }
 
   return computeEffectivePermissions(base);
+}
+
+/**
+ * Cache de autoridade (TTL curto) só quando o chamador de produção pede
+ * (`user.cache === true`, via ensureEffective/getMe). A chave inclui todos
+ * os insumos que mudam o resultado; escrita HTTP bem-sucedida invalida
+ * tudo e erro nunca é cacheado. Super-admin não consulta banco: sem cache.
+ */
+async function loadEffectivePermissions(supabase, user = {}) {
+  if (user.cache !== true || user.is_super_admin === true || !(user.uid || user.id)) {
+    return loadEffectivePermissionsSemCache(supabase, user);
+  }
+  const entPortal = user.portal_governanca?.entitlements || null;
+  const chave = [
+    'efetivo',
+    user.uid || user.id,
+    user.empresa_id || '',
+    user.tipo || user.role || '',
+    user.empresa_tipo || '',
+    user.perfil_carregado === true ? 'perfil' : 'sem-perfil',
+    user.permission_template_id || '',
+    JSON.stringify(user.permissoes || null),
+    JSON.stringify(user.motorista_carregado || null),
+    entPortal ? JSON.stringify(Object.fromEntries(
+      Object.entries(entPortal).map(([k, v]) => [k, v?.permitido === true])
+    )) : '',
+  ].join(':');
+  return comCacheAutoridade(chave, () => loadEffectivePermissionsSemCache(supabase, user));
 }
 
 async function carregarTemplate(supabase, { id, empresaId, stableKey } = {}) {

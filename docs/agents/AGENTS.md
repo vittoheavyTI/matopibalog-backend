@@ -1368,3 +1368,26 @@ conferido por API em produção com usuários de teste por perfil:
   coluna contra o schema conhecido e devolve erro tipo PostgREST (42703)
   para coluna inexistente.
 
+
+## 66. Cache de autoridade com TTL curto (2026-12-15)
+
+- Decisão do dono após a correção dos 500: ler as regiões e implantar o
+  cache. Supabase em `sa-east-1` (baseline forense v9); região do serviço
+  Railway não confirmada por esta via (edge `sjc1` é PoP, não a região do
+  serviço) — não mover região sem essa leitura no painel e nova decisão.
+- `backend/services/permissions/authorityCache.js`: TTL padrão 30 s (teto
+  60 s, `AUTHORITY_CACHE_TTL_MS=0` desliga), só sucesso entra, erro nunca
+  é cacheado, sem stale (vencido recarrega e falha fechado), valores
+  clonados, tamanho limitado e geração anti-ressurreição pós-invalidação.
+- O que é cacheado, só na fiação de produção: validação de sessão SEC-1
+  (hit confere expiração absoluta/idle a cada requisição; revogação neste
+  processo invalida na hora), autoridade do token legado, termos
+  obrigatórios, permissões efetivas+entitlements (`ensureEffective` e
+  `/auth/me`) e dados de escopo operacional (a resolução da seleção pedida
+  roda a cada requisição sobre os dados).
+- Invalidação: toda escrita HTTP bem-sucedida derruba o cache inteiro
+  (middleware em `server.js`). Escrita fora do processo (outra instância,
+  cron, SQL direto) é limitada pelo TTL — compromisso explícito da
+  decisão; revogação/permissão pode demorar até o TTL nesses caminhos.
+- Testes: `backend/tests/authorityCache.test.js` (hit, erro não cacheado,
+  TTL, geração, anti-envenenamento, middleware, sessão, efetivo, termos).

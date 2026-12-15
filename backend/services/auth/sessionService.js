@@ -8,6 +8,7 @@
 const util = require('util');
 const crypto = require('./authCrypto');
 const E = require('./authErrors');
+const { comCacheAutoridade, invalidarCacheAutoridade } = require('../permissions/authorityCache');
 
 // Envelope do refresh aberto: valor NÃO-enumerável; toJSON/inspect redigem.
 class RefreshDelivery {
@@ -75,9 +76,11 @@ function calcularPrazoEfetivoIdle(sess, cfg) {
  * `auditar` é opcional (login/logout auditados fora da RPC); rotação/reuse já são
  * auditados atomicamente pela RPC 062/087.
  */
-function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
+function criarSessionService({ supabase, cfg, auditar = async () => {}, authorityCache = false }) {
   if (!supabase) throw new Error('supabase obrigatório');
   if (!cfg) throw new Error('cfg obrigatório');
+
+  const atividadeDisparadaEm = new Map(); // sid -> ms (evita update repetido no hit do cache)
 
   function assinarAccessDaSessao({ session_id, usuario_id, role, is_super_admin }) {
     return crypto.assinarAccessToken({ uid: usuario_id, sid: session_id, role: role ?? null, isSuperAdmin: !!is_super_admin }, cfg);
@@ -166,7 +169,7 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
    * fallback legado nem "válido". Atualiza atividade com throttle (server-side).
    * Retorna dados atuais do banco (fonte de autoridade), NÃO os claims do token.
    */
-  async function validarSessaoParaAcesso({ sid, uid }) {
+  async function validarSessaoParaAcessoSemCache({ sid, uid }) {
     if (!sid) throw new E.SessionInvalid('sid ausente');
     // Sessão e usuário são independentes depois da assinatura: o uid já veio
     // verificado do access token e a igualdade sessão×uid×usuário continua
@@ -240,7 +243,53 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
       _permission_template_id: user.permission_template_id || null,
       _permissoes: user.permissoes || null,
       _empresa_tipo: (Array.isArray(user.empresas) ? user.empresas[0]?.tipo : user.empresas?.tipo) || null,
+      // Prazos para o hit do cache conferir expiração sem reler o banco;
+      // removido antes de entregar ao middleware.
+      _prazos_sessao: {
+        id: sess.id, client_type: sess.client_type,
+        last_activity_at: sess.last_activity_at,
+        idle_expires_at: sess.idle_expires_at,
+        absolute_expires_at: sess.absolute_expires_at,
+      },
     };
+  }
+
+  /**
+   * Cache de autoridade (TTL curto, decisão do dono 2026-12-15): só na
+   * fiação de produção (authorityCache=true). O hit continua conferindo
+   * expiração absoluta/idle a cada requisição sobre os prazos gravados;
+   * revogação feita neste processo invalida na hora, e qualquer escrita
+   * HTTP bem-sucedida derruba o cache (server.js). Erro nunca é cacheado.
+   */
+  async function validarSessaoParaAcesso({ sid, uid }) {
+    if (!authorityCache || !sid) {
+      const direto = await validarSessaoParaAcessoSemCache({ sid, uid });
+      delete direto._prazos_sessao;
+      return direto;
+    }
+    const chave = `sessao:${sid}:${uid || ''}`;
+    const pacote = await comCacheAutoridade(chave, async () => {
+      const resultado = await validarSessaoParaAcessoSemCache({ sid, uid });
+      return { resultado, prazos: resultado._prazos_sessao || null };
+    });
+    const agora = Date.now();
+    const prazos = pacote.prazos;
+    if (prazos) {
+      if (new Date(prazos.absolute_expires_at).getTime() <= agora) throw new E.SessionAbsoluteExpired();
+      const prazoIdle = calcularPrazoEfetivoIdle(prazos, cfg);
+      if (!prazoIdle || new Date(prazoIdle).getTime() <= agora) throw new E.SessionIdleExpired();
+      // Atividade desliza igual ao caminho sem cache (throttle + update
+      // condicional atômico que não reativa revogada).
+      const ultimoDisparo = atividadeDisparadaEm.get(prazos.id) || 0;
+      if (agora - ultimoDisparo >= (cfg.sessionActivityThrottleSeconds || 60) * 1000) {
+        atividadeDisparadaEm.set(prazos.id, agora);
+        if (atividadeDisparadaEm.size > 2000) atividadeDisparadaEm.delete(atividadeDisparadaEm.keys().next().value);
+        atualizarAtividadeThrottled(prazos).catch(() => {});
+      }
+    }
+    const resultado = { ...pacote.resultado };
+    delete resultado._prazos_sessao;
+    return resultado;
   }
 
   /** Atualiza last_activity só se passou do throttle; desliza idle; nunca prorroga absoluto. */
@@ -263,6 +312,7 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
   }
 
   async function revogarSessao(sid, motivo = 'logout') {
+    invalidarCacheAutoridade();
     const { data, error } = await supabase.rpc('revogar_sessao_auth', {
       p_session_id: sid,
       p_motivo: motivo,
@@ -276,6 +326,7 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
   }
 
   async function revogarTodasDoUsuario(uid, motivo = 'logout_global') {
+    invalidarCacheAutoridade();
     const { data, error } = await supabase.rpc('revogar_sessoes_usuario', {
       p_usuario_id: uid,
       p_motivo: motivo,
@@ -289,6 +340,7 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
 
   /** Revoga UMA sessão do PRÓPRIO usuário (impede tenant/usuário alheio). */
   async function revogarUmaDoUsuario(uid, sid, motivo = 'revogacao_usuario') {
+    invalidarCacheAutoridade();
     const { data: existente, error: erroBusca } = await supabase.from('auth_sessions')
       .select('id, usuario_id, revoked_at').eq('id', sid).maybeSingle();
     if (erroBusca) throw new E.SessionDependencyUnavailable(erroBusca.message);

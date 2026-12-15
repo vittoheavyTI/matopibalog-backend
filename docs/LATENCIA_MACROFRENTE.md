@@ -59,3 +59,15 @@
   autoridade com TTL (decisão de segurança) ou aproximar regiões —
   não mascarar com limiar maior. Validação logada do super-admin nas
   telas reais segue pendente com o dono.
+
+## Cache de autoridade TTL curto (2026-12-15)
+
+- Antes (produção, conta Gestor de teste, medianas de 5): `/auth/me`
+  1532 ms, `/admin/motoristas` 1734 ms, `/admin/usuarios` 1937 ms,
+  `/fleet/pendencias` 2752 ms, `/operacional/contexto` 1122 ms (403),
+  `/notificacoes` 923 ms.
+- Implantado cache de autoridade de 30 s (sessão, legado, termos,
+  permissões/entitlements, escopo) com invalidação em escrita — desenho e
+  invariantes em `docs/agents/AGENTS.md` §66. Medição depois registrada
+  no relatório da frente; região Railway segue não confirmada por esta
+  via e nenhuma região foi movida.

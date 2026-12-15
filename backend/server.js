@@ -143,6 +143,9 @@ app.use(attachCorrelationContext);
 app.use(require('./middlewares/operatorAudit').createOperatorAudit());
 // Observabilidade Fase 1: 5xx/lentidão viram incidente + alerta (fail-open).
 app.use(require('./middlewares/incidentCapture').createIncidentCapture());
+// Cache de autoridade (TTL curto): escrita bem-sucedida pode mudar usuário/
+// perfil/permissão/entitlement/termo/escopo/sessão — derruba o cache.
+app.use(require('./services/permissions/authorityCache').invalidarAutoridadeAposEscrita);
 
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'UP', timestamp: new Date().toISOString() });

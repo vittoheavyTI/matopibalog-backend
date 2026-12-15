@@ -30,6 +30,7 @@ async function ensureEffective(req) {
     permission_template_id: user._permission_template_id || null,
     permissoes: user._permissoes || null,
     portal_governanca: req.portalGovernanca || null,
+    cache: true, // cache de autoridade TTL curto (produção)
   });
   req._effectivePermissions = eff;
   return eff;

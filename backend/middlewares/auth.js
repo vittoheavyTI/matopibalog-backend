@@ -50,7 +50,7 @@ const verifyToken = (req, res, next) => {
   const { cfg, sessionService } = getAuthRuntime();
   if (cfg.sessionsEnabled) {
     if (!verifyTokenSec1Memo) {
-      verifyTokenSec1Memo = criarVerifyTokenSec1({ cfg, sessionService });
+      verifyTokenSec1Memo = criarVerifyTokenSec1({ cfg, sessionService, authorityCache: true });
     }
     // Defesa em profundidade: mesmo com SEC-1 ligado (que valida sessão em
     // `auth_sessions`, onde uma identidade externa nunca existe), rejeitamos o

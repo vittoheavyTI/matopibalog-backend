@@ -15,6 +15,7 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('../services/auth/authCrypto');
 const { SessionDependencyUnavailable, SessionInvalid } = require('../services/auth/authErrors');
+const { comCacheAutoridade } = require('../services/permissions/authorityCache');
 
 /** Classificação por claims (payload NÃO-verificado — só para roteamento). */
 function classificarPorClaims(payload) {
@@ -132,7 +133,7 @@ function rotaIsentaTermosObrigatorios(req) {
  * Bloqueia usuários com termos obrigatórios ativos não aceitos em rotas de negócio.
  * Fail-closed: se a consulta de autoridade falhar/der erro → 503.
  */
-async function aplicarGateTermosObrigatorios(req, res, next, { termsAuthorityService: injectedTermsService, supabase: supabaseParam } = {}) {
+async function aplicarGateTermosObrigatorios(req, res, next, { termsAuthorityService: injectedTermsService, supabase: supabaseParam, authorityCache = false } = {}) {
   if (!req.user) return next();
 
   // Super-admin é isento de termos obrigatórios de negócio
@@ -156,6 +157,8 @@ async function aplicarGateTermosObrigatorios(req, res, next, { termsAuthoritySer
       role,
       isSuperAdmin: req.user.is_super_admin === true,
       supabaseClient: supabaseParam,
+      // Cache só na fiação de produção e sem serviço injetado (testes).
+      cache: authorityCache === true && !injectedTermsService,
     });
   } catch (err) {
     return res.status(503).json({
@@ -181,7 +184,7 @@ async function aplicarGateTermosObrigatorios(req, res, next, { termsAuthoritySer
  * Retorna um middleware Express assíncrono que popula req.user (fonte confiável) e
  * req.authKind ('legacy'|'session').
  */
-function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, termsAuthorityService: injectedTermsService }) {
+function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, termsAuthorityService: injectedTermsService, authorityCache = false }) {
   if (!cfg) throw new Error('cfg obrigatório');
   return async function verifyTokenSec1(req, res, next) {
     const token = lerToken(req);
@@ -210,6 +213,7 @@ function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, te
           aplicarGateTermosObrigatorios(req, res, next, {
             termsAuthorityService: injectedTermsService,
             supabase: supabaseParam,
+            authorityCache,
           })
         );
       } catch (e) {
@@ -248,27 +252,27 @@ function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, te
       }
 
       let uDb;
-      let dbError;
       try {
-        const resposta = await client
-          .from('usuarios')
-          .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria, permission_template_id, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
-          .eq('id', uid)
-          .maybeSingle();
-        uDb = resposta && resposta.data;
-        dbError = resposta && resposta.error;
+        const carregarUsuarioLegado = async () => {
+          const resposta = await client
+            .from('usuarios')
+            .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria, permission_template_id, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
+            .eq('id', uid)
+            .maybeSingle();
+          if (resposta && resposta.error) throw resposta.error;
+          if (!resposta || !resposta.data) throw new SessionInvalid('usuario não encontrado na base de dados');
+          return resposta.data;
+        };
+        // Cache de autoridade (TTL curto) só na fiação de produção e sem
+        // cliente injetado; erro/ausência nunca entra no cache.
+        uDb = authorityCache === true && supabaseParam === undefined
+          ? await comCacheAutoridade(`legado:${uid}`, carregarUsuarioLegado)
+          : await carregarUsuarioLegado();
       } catch (errQuery) {
+        if (errQuery instanceof SessionInvalid) {
+          return res.status(errQuery.httpStatus).json(errQuery.toPublic());
+        }
         const err = new SessionDependencyUnavailable(errQuery && errQuery.message);
-        return res.status(err.httpStatus).json(err.toPublic());
-      }
-
-      if (dbError) {
-        const err = new SessionDependencyUnavailable(dbError.message || 'erro na consulta de autoridade');
-        return res.status(err.httpStatus).json(err.toPublic());
-      }
-
-      if (!uDb) {
-        const err = new SessionInvalid('usuario não encontrado na base de dados');
         return res.status(err.httpStatus).json(err.toPublic());
       }
 
@@ -285,6 +289,7 @@ function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, te
         aplicarGateTermosObrigatorios(req, res, next, {
           termsAuthorityService: injectedTermsService,
           supabase: supabaseParam,
+          authorityCache,
         })
       );
     }
