@@ -125,4 +125,28 @@ describe('Fila de tickets (evolução aprovada)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Chamado técnico \/ erro \/ dúvida/ }));
     expect(screen.queryByLabelText(/Gestor que aprova/)).not.toBeInTheDocument();
   });
+
+  test('menu perto do rodapé não estoura a tela, não trava a página e fecha ao rolar fora', async () => {
+    render(<MemoryRouter><Tickets /></MemoryRouter>);
+    await screen.findByText('Boleto duplicado');
+    const cartao = screen.getByLabelText(/Ticket ML-1042/);
+    // Botão direito perto do rodapé (jsdom: innerHeight 768): o menu tem
+    // ~640px estimados, então o topo precisa subir para caber inteiro.
+    fireEvent.contextMenu(cartao, { clientX: 900, clientY: 760 });
+    const menu = await screen.findByRole('menu', { name: /Funções do ticket ML-1042/ });
+    expect(Number.parseInt((menu as HTMLElement).style.top, 10)).toBeLessThanOrEqual(768 - 640 - 8);
+    expect(menu.className).toContain('overflow-y-scroll');
+    // Menu aberto não trava a rolagem da página.
+    expect(document.body.style.overflow).not.toBe('hidden');
+    // Rolar dentro do menu mantém aberto; rolar a página fecha.
+    fireEvent.scroll(menu);
+    expect(screen.getByRole('menu', { name: /Funções do ticket ML-1042/ })).toBeInTheDocument();
+    fireEvent.scroll(document);
+    await waitFor(() => expect(screen.queryByRole('menu', { name: /Funções do ticket ML-1042/ })).not.toBeInTheDocument());
+    // Reabre e fecha clicando fora.
+    fireEvent.click(screen.getByRole('button', { name: /Funções do ticket ML-1042/ }));
+    expect(await screen.findByRole('menu', { name: /Funções do ticket ML-1042/ })).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByRole('menu', { name: /Funções do ticket ML-1042/ })).not.toBeInTheDocument());
+  });
 });

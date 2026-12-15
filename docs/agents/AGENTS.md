@@ -1016,3 +1016,19 @@ conferido por API em produção com usuários de teste por perfil:
 - Definições e exibições de SLA da fila de tickets são em **dias**
   (fração quando menor que um dia). O cálculo e o armazenamento internos
   seguem em minutos, sem migração e sem alterar tickets existentes.
+
+## §48. Menu dos três pontinhos da Fila de tickets (2026-12-15)
+
+- Regressão relatada por Jordão com prints: menu abria abaixo do ticket
+  estourando o rodapé, barra de rolagem só em alguns, página sem rolar
+  com o menu aberto e fechamento confuso. Causas: clamp de `y` só
+  garantia 120px (menu tem ~600px), `body overflow hidden` incluía o
+  menu e overlay fixo capturava a rolagem fora dele.
+- Regra permanente: menu mede a altura real (`useLayoutEffect`) e vira
+  para cima quando não cabe abaixo; nunca estoura a tela. Menu aberto
+  **não trava a página**: rolar fora fecha o menu, rolar dentro rola o
+  menu com a bolinha (`overflow-y-scroll` + `scrollbar-gutter: stable`,
+  barra sempre presente). Fecha com clique fora, Escape, rolagem da
+  página e redimensionamento; três pontinhos alterna abrir/fechar.
+  Submenus seguem abrindo ao passar o mouse e fecham ao passar por
+  item sem submenu.
