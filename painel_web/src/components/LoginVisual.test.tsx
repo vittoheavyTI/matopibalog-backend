@@ -26,6 +26,8 @@ describe('LoginVisual — prévia fiel ao login real', () => {
     expect(screen.queryByText(/Sou motorista/)).toBeNull();
     const logo = screen.getByAltText('Matopiba Log');
     expect(logo.style.maxHeight).toBe('120px');
+    // Fundo/recorte branco da logomarca funde no areia, sem caixa branca.
+    expect(logo.style.mixBlendMode).toBe('multiply');
     const cartao = screen.getByTestId('cartao-login');
     expect(cartao.style.maxWidth).toBe('412px');
     const palco = screen.getByTestId('previa-login');
