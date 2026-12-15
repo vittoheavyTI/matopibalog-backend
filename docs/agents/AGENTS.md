@@ -1420,3 +1420,14 @@ conferido por API em produção com usuários de teste por perfil:
   exigia ausência de client, desligando o cache de escopo §66 justamente
   nos lançamentos/dashboard. Correção: cache vale quando o client é o
   padrão; mock injetado continua fora.
+
+## 69. Fila de tickets compacta: colunas lado a lado (2026-12-15)
+
+- Pedido de Jordão com prints (referência Bitrix24 só ilustra colunas de
+  status lado a lado; tickets NÃO viram balões): subir o conteúdo da
+  fila, balões de métrica mais estreitos cabendo “Ver todos os tickets”
+  como balão na mesma linha (sem o link acima dos balões) e colunas
+  Kanban de etapa compactas lado a lado a partir de 1150px, aproveitando
+  a largura sem sidebar ou com sidebar recolhida; com sidebar aberta,
+  sem quebrar. Funções, filtros, arrastar, menus, SLA e permissões
+  preservados.
