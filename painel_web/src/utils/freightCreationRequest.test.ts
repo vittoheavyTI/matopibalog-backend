@@ -89,9 +89,26 @@ describe('freight creation request identity', () => {
     expect(created.confirmedFreightId).toBe('freight-safe-id');
     const serialized = [...storage.data.values()].join('');
     expect(serialized).not.toContain('Segredo Operacional');
-    expect(serialized).not.toContain('999');
     expect(serialized).not.toContain('tenant-a');
     expect(serialized).not.toContain('user-a');
+    // Nao procurar '999' no JSON inteiro: timestamps legitimos podem conter
+    // essa sequencia por coincidencia (flake da main 5abd064). A prova de
+    // minimizacao e estrutural: so chaves opacas/metadados, sem payload.
+    const persisted = JSON.parse([...storage.data.values()][0]);
+    expect(persisted).toHaveLength(1);
+    expect(Object.keys(persisted[0]).sort()).toEqual([
+      'clientRequestId',
+      'confirmedFreightId',
+      'createdAt',
+      'expiresAt',
+      'fingerprint',
+      'scopeHash',
+      'status',
+    ]);
+    expect(persisted[0].fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(persisted[0].scopeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(persisted[0]).not.toHaveProperty('origem');
+    expect(persisted[0]).not.toHaveProperty('valor_frete');
   });
 
   it('RET-013/014 preserves expired prepared and ambiguous identities for reconciliation', async () => {
