@@ -51,3 +51,33 @@ trabalho do operador. Começa pela Frota e é extensível ao sistema inteiro.
    spam: um aviso por janela, agrupado por responsável.
 4. Relatório de SLA: tempo médio de resolução, adiamentos e motivos mais
    frequentes, a partir de `pending_task_events`.
+
+## Gerenciamento por setor/gestor — agendado (decisão de Jordão, 2026-12-14)
+
+Não implantado nesta etapa; desenho para a macrofrente seguinte:
+
+- Cada tipo de pendência tem **setor dono** e **perfil responsável por
+  receber e liberar** (ex.: CNH vencida → setor de documentos/RH
+  operacional; quem confere o documento novo é quem libera). O sistema
+  identifica a área e encaminha direto ao setor/profissional, sem o
+  usuário precisar caçar o responsável.
+- **Gestor responsável** por gerenciar a Central da empresa: atribuir
+  responsabilidade, transferir entre setores/profissionais, acompanhar
+  SLA e **gerir os prazos de SLA que aparecem para os usuários**
+  (hoje `pendencias.sla.manage` já está no baseline do Gestor,
+  Administrador e gerentes — consolidar/restringir no gestor faz parte
+  deste desenho, sem retirar de quem opera até a transição).
+- Acesso do gestor: a Central atual **mais subpágina/seletor de
+  gerenciamento** (visão por setor, fila sem responsável, carga por
+  profissional, SLA por setor), reaproveitando a fila de tickets como
+  padrão visual.
+- **Conexão usuários↔gestores**: vínculo explícito de quem responde a
+  quem (por setor/unidade), para escalonamento responsável → gestor →
+  administrador e notificação só a quem precisa agir.
+- Liberação com trava (já na parte do usuário): pendência real só sai
+  quando o setor responsável confere e libera no fluxo de origem;
+  registrar quem liberou, quando e com base em quê (auditoria §12).
+- Sugestões: regra de roteamento editável pelo gestor por tipo de
+  pendência (setor + perfil + SLA), fila "sem responsável" com alerta
+  ao gestor, transferência com motivo obrigatório e histórico, e
+  relatório de liberação por setor/profissional.

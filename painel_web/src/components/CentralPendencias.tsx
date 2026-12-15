@@ -3,13 +3,15 @@ import { AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, X } from 'lu
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 
-// Central de Pendências: card flutuante discreto com contador e painel com
-// todas as pendências juntas (hoje as da Frota), sem bloquear o trabalho.
+// Central de Pendências: botão na barra superior com contador e painel
+// centralizado (igual aos tickets) com todas as pendências juntas.
 // São pendências da operação dos clientes (manutenção, documentos, ativos
 // sem motorista) — não suporte da plataforma. Por isso a Central é oculta
 // para o super-admin e permanece para os usuários das empresas.
-// Resolver continua no fluxo de origem (onResolver leva até ele); aqui o
-// operador assume, agenda a resolução ou adia com motivo, com SLA visível.
+// Resolver tem trava: pendência real listada não some por clique. O botão
+// explica que a liberação ocorre no sistema/setor responsável conferindo
+// no fluxo de origem (onResolver leva até ele); só então ela sai da Central.
+// Aqui o operador assume, agenda a resolução ou adia com motivo, com SLA.
 
 export type Pendencia = {
   key: string;
@@ -29,6 +31,7 @@ export type Pendencia = {
 };
 
 type Periodo = 'hoje' | 'semana' | 'mes' | 'todas';
+type FiltroResumo = 'abertas' | 'vencido' | 'vencem7' | 'agendadas' | null;
 
 export type SlaRules = Record<string, Record<string, number>>;
 
@@ -111,6 +114,8 @@ export const CentralPendencias: React.FC<{
   const [stateAvailable, setStateAvailable] = useState(true);
   const [periodo, setPeriodo] = useState<Periodo>('semana');
   const [prioridade, setPrioridade] = useState('');
+  const [filtroResumo, setFiltroResumo] = useState<FiltroResumo>(null);
+  const [travaResolver, setTravaResolver] = useState('');
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
   const [salvando, setSalvando] = useState('');
@@ -148,6 +153,17 @@ export const CentralPendencias: React.FC<{
   }, [sucesso]);
 
   useEffect(() => {
+    const abrir = (event: Event) => {
+      const periodoEvento = (event as CustomEvent<{ periodo?: Periodo }>).detail?.periodo;
+      if (periodoEvento) setPeriodo(periodoEvento);
+      setAberto(true);
+      void carregar();
+    };
+    window.addEventListener('central-pendencias:abrir', abrir);
+    return () => window.removeEventListener('central-pendencias:abrir', abrir);
+  }, [carregar]);
+
+  useEffect(() => {
     if (abrirSignal && abrirSignal.n > 0) {
       setPeriodo(abrirSignal.periodo);
       setAberto(true);
@@ -157,11 +173,22 @@ export const CentralPendencias: React.FC<{
 
   const abertas = items.filter((i) => i.status === 'aberta').length;
   const vencidas = items.filter((i) => i.sla_vencido).length;
+  const vencem7 = items.filter((i) => !i.sla_vencido && i.sla_due_at
+    && new Date(i.sla_due_at).getTime() <= Date.now() + 7 * 86400000).length;
+  const agendadas = items.filter((i) => i.status === 'agendada' || i.status === 'adiada').length;
   const visiveis = useMemo(() => {
     const agora = new Date();
-    return items.filter((i) => dentroDoPeriodo(i, periodo, agora)
+    const noResumo = (i: Pendencia) => {
+      if (!filtroResumo) return true;
+      if (filtroResumo === 'abertas') return i.status === 'aberta';
+      if (filtroResumo === 'vencido') return Boolean(i.sla_vencido);
+      if (filtroResumo === 'agendadas') return i.status === 'agendada' || i.status === 'adiada';
+      return !i.sla_vencido && Boolean(i.sla_due_at)
+        && new Date(i.sla_due_at as string).getTime() <= agora.getTime() + 7 * 86400000;
+    };
+    return items.filter((i) => dentroDoPeriodo(i, periodo, agora) && noResumo(i)
       && (!prioridade || i.prioridade === prioridade));
-  }, [items, periodo, prioridade]);
+  }, [items, periodo, prioridade, filtroResumo]);
 
   const agir = async (item: Pendencia, body: Record<string, unknown>) => {
     setSalvando(item.key);
@@ -236,7 +263,7 @@ export const CentralPendencias: React.FC<{
         type="button"
         onClick={() => setAberto(true)}
         aria-label={`Abrir central de pendências, ${abertas} abertas`}
-        className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gray-900 px-4 py-3 text-sm font-bold text-white shadow-lg hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-gray-900 px-3 py-2 text-sm font-bold text-white shadow hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
       >
         <ClipboardList size={18} aria-hidden="true" />
         Pendências
@@ -244,9 +271,9 @@ export const CentralPendencias: React.FC<{
       </button>
 
       {aberto && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/30" role="dialog" aria-modal="true" aria-labelledby="central-pendencias-titulo"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" role="dialog" aria-modal="true" aria-labelledby="central-pendencias-titulo"
           onClick={(event) => { if (event.target === event.currentTarget) setAberto(false); }}>
-          <section className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
+          <section className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
             <header className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3">
               <div>
                 <h2 id="central-pendencias-titulo" className="text-lg font-bold text-gray-900">Central de Pendências</h2>
@@ -257,6 +284,21 @@ export const CentralPendencias: React.FC<{
                 <X size={16} aria-hidden="true" />
               </button>
             </header>
+
+            <div className="flex flex-wrap gap-2 px-4 pt-3" role="group" aria-label="Filtrar pendências pelo resumo">
+              {([
+                ['abertas', `${abertas} abertas`],
+                ['vencido', `${vencidas} com SLA vencido`],
+                ['vencem7', `${vencem7} vencem em até 7 dias`],
+                ['agendadas', `${agendadas} agendadas ou adiadas`],
+              ] as [Exclude<FiltroResumo, null>, string][]).map(([chave, rotulo]) => (
+                <button key={chave} type="button" aria-pressed={filtroResumo === chave}
+                  onClick={() => setFiltroResumo((atual) => (atual === chave ? null : chave))}
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ${filtroResumo === chave ? 'bg-green-700 text-white' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
+                  {rotulo}
+                </button>
+              ))}
+            </div>
 
             <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
               {(['hoje', 'semana', 'mes', 'todas'] as Periodo[]).map((p) => (
@@ -367,7 +409,7 @@ export const CentralPendencias: React.FC<{
                       <p className="mt-1 flex items-center gap-1 text-xs text-gray-600"><CalendarClock size={14} aria-hidden="true" /> Resolução agendada para {fmtData(item.scheduled_for)}</p>
                     )}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => { setAberto(false); onResolver(item.code); }}
+                      <button type="button" onClick={() => setTravaResolver(item.key)}
                         className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-800">Resolver</button>
                       {canManage && stateAvailable && (
                         <>
@@ -380,6 +422,17 @@ export const CentralPendencias: React.FC<{
                         </>
                       )}
                     </div>
+                    {travaResolver === item.key && (
+                      <div role="alert" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        <p><strong>Ainda há pendência real no sistema.</strong> Ela não é liberada só pelo clique aqui:
+                        o setor responsável confere e libera no fluxo de origem (por exemplo, o documento identificado
+                        e liberado pelo responsável). Só depois dessa liberação o Resolver é liberado e a pendência sai da Central.</p>
+                        <button type="button" onClick={() => { setAberto(false); onResolver(item.code); }}
+                          className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">
+                          Abrir no fluxo de origem para conferir e liberar
+                        </button>
+                      </div>
+                    )}
                     {canManage && stateAvailable && (
                       <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
                         <label className="text-xs font-medium text-gray-600">Quando

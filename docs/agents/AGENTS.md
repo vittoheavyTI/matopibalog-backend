@@ -926,3 +926,31 @@ conferido por API em produção com usuários de teste por perfil:
   (`GET/PUT/DELETE /dashboard/layout*`) exige `tickets.view_all`
   (super-admin passa pela autoridade de plataforma). Gestor/Administrador
   da empresa não editam mais o painel.
+
+## §42. Central de Pendências centralizada e trava do Resolver (2026-12-14)
+
+- Layout aprovado por Jordão: botão **Pendências** na barra superior
+  (Layout, só quem tem `fleet.view`, oculto ao super-admin) e Central
+  abrindo **no meio da tela**, igual aos tickets. Instâncias das páginas
+  Dashboard/Frota removidas para não duplicar; cards do Dashboard abrem
+  pelo evento `central-pendencias:abrir`.
+- Avisos do topo (abertas, SLA vencido, vencem em até 7 dias,
+  agendadas/adiadas) são **botões de filtro** alternáveis.
+- **Trava do Resolver**: pendência real listada não some por clique. O
+  botão explica que ainda há pendência e que a liberação ocorre no
+  sistema/setor responsável conferindo no fluxo de origem (ex.: documento
+  identificado e liberado pelo responsável); só então o Resolver é
+  liberado e a pendência sai da Central. O caminho oferecido é "Abrir no
+  fluxo de origem para conferir e liberar".
+- Dashboard: "Meu painel" segue só super-admin/Analistas (§41); removido
+  do layout padrão o segundo card duplicado "Motoristas em viagem"
+  (contador), mantido o relógio.
+- **Agendado para depois (não implantado)**: gerenciamento de pendências
+  por setor/perfil com gestor responsável — roteamento automático para
+  área/profissional (ex.: CNH → setor que recebe e perfil que libera),
+  gestor atribuindo/transferindo, gerindo prazos de SLA exibidos aos
+  usuários (hoje `pendencias.sla.manage` já está no baseline do Gestor,
+  Administrador e gerentes; restringir/consolidar no gestor é parte
+  desse desenho), subpágina/seletor de gerenciamento na Central e
+  conexão usuários↔gestores. Sugestões registradas em
+  `docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`.
