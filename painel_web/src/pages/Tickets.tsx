@@ -122,7 +122,7 @@ function slaTexto(t: any): string {
   if (sla.encerrado) return 'Resolvido';
   if (sla.pausado) return `Pausado — ${t.contexto?.pausa?.motivo || 'aguardando'}`;
   const min = sla.restante_min ?? 0;
-  const fmt = (m: number) => (m >= 1440 ? `${Math.floor(m / 1440)}d` : m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}` : ''}` : `${m} min`);
+  const fmt = (m: number) => { const d = m / 1440; const txt = d.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); return `${txt} ${d === 1 ? 'dia' : 'dias'}`; };
   return sla.estourado ? `SLA: vencido há ${fmt(Math.abs(min))}` : `SLA: ${fmt(min)}`;
 }
 function slaClasse(t: any): string {
@@ -414,7 +414,7 @@ export const Tickets: React.FC = () => {
 
   const baloes = [
     { chave: 'novos', rotulo: 'Novos aguardando', numero: indicadores?.novos ?? 0, dica: 'clique para ver só os novos', classe: '' },
-    { chave: 'vencendo', rotulo: 'SLA vencendo', numero: indicadores?.vencendo ?? 0, dica: 'vence em até 2 h', classe: 'border-amber-300 bg-amber-50' },
+    { chave: 'vencendo', rotulo: 'SLA vencendo', numero: indicadores?.vencendo ?? 0, dica: 'vence em menos de 1 dia', classe: 'border-amber-300 bg-amber-50' },
     { chave: 'vencido', rotulo: 'SLA vencido', numero: indicadores?.vencidos ?? 0, dica: 'prazo já estourado', classe: 'border-red-300 bg-red-50' },
     { chave: 'semresp', rotulo: 'Sem responsável', numero: indicadores?.sem_responsavel ?? 0, dica: 'precisam de um analista', classe: '' },
     { chave: 'resolvidos', rotulo: 'Resolvidos', numero: indicadores?.resolvidos ?? 0, dica: 'na fila', classe: '' },
@@ -774,18 +774,18 @@ export const Tickets: React.FC = () => {
   const definicoesSla = isSuperAdmin && slaAberto && slaDefs && (
     <section className={`${classeCartao} mb-3`} aria-label="Definições de SLA">
       <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Definições administrativas — só super-admin</h2>
-      <p className="mb-3 text-xs text-gray-500">Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
+      <p className="mb-3 text-xs text-gray-500">Prazos em dias. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {['S1', 'S2', 'S3', 'S4'].map((sev) => (
           <div key={sev} className="space-y-2 rounded-lg border border-gray-100 p-3">
             <strong className="text-sm">{sev}</strong>
-            <CampoParametro label="1ª resposta (min)">
-              <input type="number" min="1" className={classeCampoParametro} value={slaDefs[sev]?.primeira_resposta_min ?? ''}
-                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], primeira_resposta_min: Number(e.target.value) } })} />
+            <CampoParametro label="1ª resposta (dias)">
+              <input type="number" min="0.01" step="0.01" className={classeCampoParametro} value={slaDefs[sev]?.primeira_resposta_min != null ? Number((slaDefs[sev].primeira_resposta_min / 1440).toFixed(2)) : ''}
+                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], primeira_resposta_min: Math.max(1, Math.round(Number(e.target.value) * 1440)) } })} />
             </CampoParametro>
-            <CampoParametro label="Resolução (min)">
-              <input type="number" min="1" className={classeCampoParametro} value={slaDefs[sev]?.resolucao_min ?? ''}
-                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], resolucao_min: Number(e.target.value) } })} />
+            <CampoParametro label="Resolução (dias)">
+              <input type="number" min="0.01" step="0.01" className={classeCampoParametro} value={slaDefs[sev]?.resolucao_min != null ? Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)) : ''}
+                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], resolucao_min: Math.max(1, Math.round(Number(e.target.value) * 1440)) } })} />
             </CampoParametro>
           </div>
         ))}
