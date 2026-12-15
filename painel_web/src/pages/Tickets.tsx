@@ -163,6 +163,35 @@ function agendamentoTexto(t: any): string {
 const ponteiroFino = () => typeof window !== 'undefined'
   && Boolean(window.matchMedia && window.matchMedia('(pointer:fine)').matches);
 
+type PontoPonteiro = { x: number; y: number };
+
+// Triângulo seguro (menu-aim): ao atravessar um item vizinho a caminho do
+// submenu, as inclinações do ponteiro até os cantos próximos do submenu
+// mostram a intenção. Nesse caso a troca de submenu espera um instante em
+// vez de fechar no primeiro desvio diagonal do mouse.
+export function movendoParaSubmenu(
+  anterior: PontoPonteiro,
+  atual: PontoPonteiro,
+  submenu: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
+): boolean {
+  const paraDireita = submenu.left >= atual.x;
+  const paraEsquerda = submenu.right <= atual.x;
+  if (!paraDireita && !paraEsquerda) return false;
+  // Espelha o eixo X quando o submenu abre para a esquerda, para usar a
+  // mesma geometria dos dois lados. A folga vertical tolera o pequeno
+  // desvio natural da mão ao mirar o submenu.
+  const espelhar = (p: PontoPonteiro) => ({ x: paraEsquerda ? -p.x : p.x, y: p.y });
+  const a = espelhar(anterior);
+  const b = espelhar(atual);
+  const bordaProxima = paraEsquerda ? -submenu.right : submenu.left;
+  if (b.x >= bordaProxima || a.x >= bordaProxima) return false;
+  const topo = submenu.top - 24;
+  const base = submenu.bottom + 24;
+  const inclinacao = (p: PontoPonteiro, y: number) => (y - p.y) / (bordaProxima - p.x);
+  return inclinacao(b, topo) < inclinacao(a, topo)
+    && inclinacao(b, base) > inclinacao(a, base);
+}
+
 type Sobreposicao =
   | { tipo: 'email' } | { tipo: 'transferir' } | { tipo: 'agendamento' }
   | { tipo: 'pausar'; motivo?: string } | { tipo: 'aprovacao'; decisao: 'aprovado' | 'reprovado' }
@@ -203,6 +232,9 @@ export const Tickets: React.FC = () => {
   const [sobre, setSobre] = useState<Sobreposicao>(null);
   const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; ancoraY: number; sub: string } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+  const ultimoPonteiroRef = useRef<PontoPonteiro | null>(null);
+  const trocaSubmenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [arrastandoSobre, setArrastandoSobre] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
   const [form, setForm] = useState({
@@ -318,6 +350,10 @@ export const Tickets: React.FC = () => {
       window.removeEventListener('resize', aoRedimensionar);
     };
   }, [menu]);
+  // O respiro do triângulo seguro não sobrevive à página.
+  useEffect(() => () => {
+    if (trocaSubmenuTimerRef.current) clearTimeout(trocaSubmenuTimerRef.current);
+  }, []);
 
   const podeAssumir = (t: any) => isSuperAdmin || !t.responsavel_id || t.responsavel_id === meuId;
   const ehDeOutro = (t: any) => !isSuperAdmin && t.responsavel_id && t.responsavel_id !== meuId;
@@ -474,7 +510,42 @@ export const Tickets: React.FC = () => {
     { chave: 'resolvidos', rotulo: 'Resolvidos', numero: indicadores?.resolvidos ?? 0, dica: 'na fila', classe: '' },
   ];
 
+  function cancelarTrocaSubmenu() {
+    if (trocaSubmenuTimerRef.current) {
+      clearTimeout(trocaSubmenuTimerRef.current);
+      trocaSubmenuTimerRef.current = null;
+    }
+  }
+  function aplicarSubmenu(sub: string) {
+    cancelarTrocaSubmenu();
+    setMenu((m) => (m ? { ...m, sub } : m));
+  }
+  function aoEntrarItemMenu(sub: string, evento: React.MouseEvent, dentroSubmenu = false) {
+    if (!ponteiroFino()) return;
+    const atual = { x: evento.clientX, y: evento.clientY };
+    const anterior = ultimoPonteiroRef.current;
+    ultimoPonteiroRef.current = atual;
+    if (dentroSubmenu) { cancelarTrocaSubmenu(); return; }
+    if (!menu?.sub || menu.sub === sub) { aplicarSubmenu(sub); return; }
+    const retangulo = submenuRef.current?.getBoundingClientRect();
+    if (anterior && retangulo && movendoParaSubmenu(anterior, atual, retangulo)) {
+      // Dentro do triângulo seguro: mantém o submenu aberto enquanto o
+      // ponteiro atravessa o item vizinho. Entrar no submenu cancela a
+      // troca; parar no item vizinho troca depois do respiro.
+      cancelarTrocaSubmenu();
+      const subAtual = menu.sub;
+      const ticketId = menu.ticket.id;
+      trocaSubmenuTimerRef.current = setTimeout(() => {
+        trocaSubmenuTimerRef.current = null;
+        setMenu((m) => (m && m.ticket.id === ticketId && m.sub === subAtual ? { ...m, sub } : m));
+      }, 350);
+      return;
+    }
+    aplicarSubmenu(sub);
+  }
   function abrirMenu(ticket: any, x: number, y: number) {
+    cancelarTrocaSubmenu();
+    ultimoPonteiroRef.current = null;
     const largura = 272;
     // Estimativa inicial conservadora; o useLayoutEffect mede a altura
     // real e ajusta (vira para cima) antes de pintar.
@@ -488,11 +559,11 @@ export const Tickets: React.FC = () => {
     });
   }
   function alternarMenu(ticket: any, elemento: HTMLElement) {
-    if (menu && menu.ticket.id === ticket.id) { setMenu(null); return; }
+    if (menu && menu.ticket.id === ticket.id) { cancelarTrocaSubmenu(); setMenu(null); return; }
     const r = elemento.getBoundingClientRect();
     abrirMenu(ticket, r.right - 272, r.bottom + 4);
   }
-  function itemMenu(rotulo: React.ReactNode, onClick?: () => void, opcoes: { desativado?: boolean; sub?: string } = {}) {
+  function itemMenu(rotulo: React.ReactNode, onClick?: () => void, opcoes: { desativado?: boolean; sub?: string; dentroSubmenu?: boolean } = {}) {
     const temSub = Boolean(opcoes.sub);
     return (
       <button
@@ -501,9 +572,10 @@ export const Tickets: React.FC = () => {
         aria-haspopup={temSub || undefined}
         aria-expanded={temSub ? menu?.sub === opcoes.sub : undefined}
         className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium text-gray-800 outline-none hover:bg-green-50 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-45 ${temSub && menu?.sub === opcoes.sub ? 'bg-green-50' : ''}`}
-        onMouseEnter={() => { if (ponteiroFino()) setMenu((m) => (m ? { ...m, sub: temSub ? (opcoes.sub || '') : '' } : m)); }}
-        onFocus={() => { if (temSub) setMenu((m) => (m ? { ...m, sub: opcoes.sub || '' } : m)); }}
+        onMouseEnter={(evento) => aoEntrarItemMenu(temSub ? (opcoes.sub || '') : '', evento, opcoes.dentroSubmenu)}
+        onFocus={() => { if (temSub) aplicarSubmenu(opcoes.sub || ''); }}
         onClick={() => {
+          cancelarTrocaSubmenu();
           if (temSub && !ponteiroFino()) {
             setMenu((m) => (m ? { ...m, sub: m.sub === opcoes.sub ? '' : (opcoes.sub || '') } : m));
             return;
@@ -521,6 +593,7 @@ export const Tickets: React.FC = () => {
     const paraEsquerda = menu.x + 272 + 248 > window.innerWidth - 8;
     return (
       <div
+        ref={submenuRef}
         role="menu"
         data-menu-ticket="submenu"
         className="fixed z-[91] max-h-[calc(100svh-16px)] w-[248px] overflow-y-scroll overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl [scrollbar-gutter:stable]"
@@ -528,7 +601,30 @@ export const Tickets: React.FC = () => {
           left: paraEsquerda ? Math.max(8, menu.x - 245) : menu.x + 269,
           top: Math.max(8, Math.min(menu.y + 40, window.innerHeight - 280)),
         }}
-        onMouseLeave={() => { if (ponteiroFino()) setMenu((m) => (m ? { ...m, sub: '' } : m)); }}
+        onMouseEnter={(evento) => {
+          ultimoPonteiroRef.current = { x: evento.clientX, y: evento.clientY };
+          cancelarTrocaSubmenu();
+        }}
+        onMouseMove={(evento) => { ultimoPonteiroRef.current = { x: evento.clientX, y: evento.clientY }; }}
+        onMouseLeave={(evento) => {
+          if (!ponteiroFino()) return;
+          // Voltando para o menu principal, quem decide é o item sob o
+          // ponteiro (com o triângulo seguro), não a saída do submenu.
+          const destino = evento.relatedTarget;
+          if (destino instanceof Element && destino.closest('[data-menu-ticket="principal"]')) {
+            // Respiro para o item sob o ponteiro decidir; se for área sem
+            // item (cabeçalho/divisor), o submenu fecha ao fim dele.
+            cancelarTrocaSubmenu();
+            const subAtual = menu.sub;
+            const ticketId = menu.ticket.id;
+            trocaSubmenuTimerRef.current = setTimeout(() => {
+              trocaSubmenuTimerRef.current = null;
+              setMenu((m) => (m && m.ticket.id === ticketId && m.sub === subAtual ? { ...m, sub: '' } : m));
+            }, 350);
+            return;
+          }
+          aplicarSubmenu('');
+        }}
       >
         {filhos}
       </div>
@@ -549,6 +645,7 @@ export const Tickets: React.FC = () => {
           role="menu" aria-label={`Funções do ticket ${t.codigo}`}
           className="fixed z-[90] max-h-[calc(100svh-16px)] w-[272px] overflow-y-scroll overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl [scrollbar-gutter:stable]"
           style={{ left: menu.x, top: menu.y }}
+          onMouseMove={(evento) => { ultimoPonteiroRef.current = { x: evento.clientX, y: evento.clientY }; }}
         >
           <div className="border-b border-gray-100 px-2.5 py-1.5">
             <div className="text-[11.5px] font-bold text-gray-500">{t.codigo} · {t.setor} · {etapaRotulo(t.etapa)}</div>
@@ -556,6 +653,7 @@ export const Tickets: React.FC = () => {
           </div>
           <a href={`/tickets/${t.id}?modo=trabalho`} target="_blank" rel="noreferrer"
             className="flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-gray-800 hover:bg-green-50"
+            onMouseEnter={(evento) => aoEntrarItemMenu('', evento)}
             onClick={() => setMenu(null)}>
             <ExternalLink size={15} aria-hidden="true" /> Abrir em outra aba
           </a>
@@ -588,21 +686,17 @@ export const Tickets: React.FC = () => {
           {itemMenu(<><Check size={15} aria-hidden="true" /> Resolver ticket</>,
             () => { setMenu(null); void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'resolver' })); },
             { desativado: t.etapa === 'resolvidos' })}
-          <p className="border-t border-gray-100 px-2.5 pb-1 pt-2 text-xs text-gray-500">
-            Passe o mouse nas opções com ▸ para abrir o submenu; o menu rola com a bolinha do mouse.
-            Ticket de outro analista não pode ser assumido por si, mas pode ser transferido.
-          </p>
         </div>
         {submenu('transferir', outrosAnalistas.length ? outrosAnalistas.map((r) => (
           <React.Fragment key={r.id}>
             {itemMenu(<>{r.nome}{r.id === meuId ? ' (você)' : ''}</>,
-              () => void acaoEm(t, 'transferir', { responsavel_id: r.id }))}
+              () => void acaoEm(t, 'transferir', { responsavel_id: r.id }), { dentroSubmenu: true })}
           </React.Fragment>
         )) : <p className="px-2.5 py-2 text-sm text-gray-500">Nenhum analista disponível.</p>)}
         {submenu('prioridade', [['alta', 'Alta'], ['normal', 'Média'], ['baixa', 'Baixa']].map(([valor, rotulo]) => (
           <React.Fragment key={valor}>
             {itemMenu(<>{t.urgencia === valor && <Check size={14} aria-hidden="true" />}{rotulo}</>,
-              () => void acaoEm(t, 'prioridade', { urgencia: valor }), { desativado: t.urgencia === valor })}
+              () => void acaoEm(t, 'prioridade', { urgencia: valor }), { desativado: t.urgencia === valor, dentroSubmenu: true })}
           </React.Fragment>
         )))}
         {submenu('etapa', ETAPAS.map((e) => (
@@ -613,19 +707,19 @@ export const Tickets: React.FC = () => {
                 if (e.id === 'aguardando') void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'pausar' }));
                 else if (e.id === 'resolvidos') void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'resolver' }));
                 else setSobre({ tipo: 'mover', etapa: e.id, ticket: t });
-              }, { desativado: t.etapa === e.id })}
+              }, { desativado: t.etapa === e.id, dentroSubmenu: true })}
           </React.Fragment>
         )))}
         {submenu('setor', Object.keys(SETORES).map((setor) => (
           <React.Fragment key={setor}>
             {itemMenu(<>{t.setor === setor && <Check size={14} aria-hidden="true" />}{setor}</>,
-              () => void acaoEm(t, 'setor', { setor }), { desativado: t.setor === setor })}
+              () => void acaoEm(t, 'setor', { setor }), { desativado: t.setor === setor, dentroSubmenu: true })}
           </React.Fragment>
         )))}
         {submenu('pausar', MOTIVOS_PAUSA.map((motivo) => (
           <React.Fragment key={motivo}>
             {itemMenu(motivo,
-              () => { setMenu(null); void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'pausar', motivo })); })}
+              () => { setMenu(null); void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'pausar', motivo })); }, { dentroSubmenu: true })}
           </React.Fragment>
         )))}
       </>
