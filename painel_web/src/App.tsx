@@ -47,7 +47,6 @@ const PainelTermosLGPD = lazyComRecarga(() => import('./pages/PainelTermosLGPD')
 const PlanosPublicos = lazyComRecarga(() => import('./pages/PlanosPublicos').then(m => ({ default: m.PlanosPublicos })));
 const CadastroPublico = lazyComRecarga(() => import('./pages/CadastroPublico').then(m => ({ default: m.CadastroPublico })));
 const EmailConfirmado = lazyComRecarga(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
-const MotoristaCodigo = lazyComRecarga(() => import('./pages/MotoristaCodigo').then(m => ({ default: m.MotoristaCodigo })));
 const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
@@ -64,7 +63,6 @@ const TermosPendentes = lazyComRecarga(() => import('./pages/TermosPendentes').t
 // rota protegida só renderiza após /auth/me autoritativo (ProtectedRoute).
 const ROTAS_PUBLICAS = new Set([
   '/login', '/reset-password', '/planos', '/cadastro', '/confirmado',
-  '/motorista-codigo',
 ]);
 
 const AppRoutes = () => {
@@ -100,7 +98,8 @@ const AppRoutes = () => {
       <Route path="/planos" element={<PlanosPublicos />} />
       <Route path="/cadastro" element={<CadastroPublico />} />
       <Route path="/confirmado" element={<EmailConfirmado />} />
-      <Route path="/motorista-codigo" element={<MotoristaCodigo />} />
+      {/* Motorista não acessa a plataforma: entrada só pelo app. Link antigo cai no login. */}
+      <Route path="/motorista-codigo" element={<Navigate to="/login" replace />} />
       
       <Route path="/" element={
         <ProtectedRoute>

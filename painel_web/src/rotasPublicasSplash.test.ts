@@ -9,10 +9,15 @@ describe('splash inicial só bloqueia rota protegida', () => {
   const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 
   it('lista as rotas públicas que pintam sem esperar /auth/me', () => {
-    for (const rota of ['/login', '/reset-password', '/planos', '/cadastro', '/confirmado', '/motorista-codigo']) {
+    for (const rota of ['/login', '/reset-password', '/planos', '/cadastro', '/confirmado']) {
       expect(app).toContain(`'${rota}'`);
     }
     expect(app).toContain('ROTAS_PUBLICAS.has(location.pathname)');
+  });
+
+  it('motorista não tem rota na plataforma: /motorista-codigo só redireciona ao login', () => {
+    expect(app).not.toContain("from './pages/MotoristaCodigo'");
+    expect(app).toContain('<Route path="/motorista-codigo" element={<Navigate to="/login" replace />} />');
   });
 
   it('splash continua existindo para a restauração em rota protegida', () => {

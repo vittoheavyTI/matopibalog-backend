@@ -32,6 +32,27 @@ function clientTypeAuth(req) {
   return CLIENT_TYPES.has(tipo) ? tipo : 'web';
 }
 
+// Motorista (tipo='motorista', vinculado ou autônomo) NÃO acessa a
+// plataforma/painel web — a entrada dele é só pelo app. O login do painel
+// se identifica por client_type='web' (explícito) ou pela Origin do painel
+// (bundle antigo em cache, que não enviava client_type). App atual envia
+// android/ios e APK legado não envia client_type nem Origin de navegador:
+// nenhum dos dois é barrado aqui. A UI já barrava no ProtectedRoute; esta
+// trava impede a própria sessão web de motorista ser emitida.
+function ehLoginDoPainelWeb(req) {
+  const raw = req.body && req.body.client_type;
+  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'web') return true;
+  const origin = req.headers && req.headers.origin;
+  if (typeof origin === 'string' && origin) {
+    try {
+      const host = new URL(origin).hostname.toLowerCase();
+      return host === 'matopibalog.com.br' || host.endsWith('.matopibalog.com.br')
+        || host === 'localhost' || host === '127.0.0.1';
+    } catch { return false; }
+  }
+  return false;
+}
+
 function setRefreshCookie(res, delivery, cfg = {}) {
   res.cookie(REFRESH_COOKIE, delivery.reveal(), {
     httpOnly: true,
@@ -528,6 +549,12 @@ exports.login = async (req, res) => {
 
     if (userData.status !== 'ativo') {
       return res.status(403).json({ message: 'Sua conta não está habilitada para login. Entre em contato com o suporte.' });
+    }
+
+    if (userData.tipo === 'motorista' && ehLoginDoPainelWeb(req)) {
+      return res.status(403).json({
+        message: 'Motoristas devem utilizar o aplicativo Matopiba Log. O painel web é só para a equipe da empresa.',
+      });
     }
 
     const userResponse = {

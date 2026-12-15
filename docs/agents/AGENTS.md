@@ -1087,3 +1087,23 @@ conferido por API em produção com usuários de teste por perfil:
   Sistema sem fechar o menu; Sair com confirmação; badge de avisos
   não lidos de volta à barra, no "Mais"; tema escuro na família
   sálvia. Validação visual no aparelho segue pendente.
+
+## §54. Motorista fora da plataforma (2026-12-15)
+
+- Decisão de Jordão: a opção "Sou motorista — tenho código da empresa"
+  não existe na página de login da plataforma, pois motorista não tem
+  acesso a ela. Botão e prop removidos do `LoginVisual` (login real e
+  prévia), rota web `/motorista-codigo` virou só redirecionamento ao
+  login e a página web de ativação saiu do bundle.
+- Auditoria: o `ProtectedRoute` já barrava não-admin na UI
+  (`tipo` só é `admin`/`motorista`; todo interno é classe `admin`), mas
+  a sessão web de motorista ainda era emitida. Agora `POST /auth/login`
+  recusa `tipo='motorista'` vindo do painel (`client_type='web'`
+  explícito — o painel passou a enviá-lo — ou Origin do painel, p/ bundle
+  antigo em cache) com 403 orientando usar o aplicativo, antes de criar
+  sessão/token.
+- Entrada pelo app preservada: `client_type` android/ios e APK legado
+  (sem `client_type` e sem Origin de navegador) seguem entrando, e os
+  endpoints `/auth/motorista/codigo|reivindicar` continuam os mesmos
+  para a ativação no app. Autônomo+admin entra no painel pela conta
+  admin, como antes.
