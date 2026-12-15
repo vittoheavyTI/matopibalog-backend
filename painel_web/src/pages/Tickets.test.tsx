@@ -38,6 +38,7 @@ vi.mock('../api', () => ({
         return Promise.resolve({ data: { responsaveis: [{ id: 'me', nome: 'Jordão Vittor', email: 'jordao@matopibalog.example' }] } });
       }
       if (url === '/tickets/t1') return Promise.resolve({ data: detalhe });
+      if (url === '/tickets/gestores') return Promise.resolve({ data: { gestores: [{ id: 'g1', nome: 'Carlos Mendes', email: 'carlos@vale.example' }] } });
       return Promise.resolve({ data: {} });
     }),
     post: vi.fn(() => Promise.resolve({ data: { ok: true, enviado: false, motivo: 'desabilitado', para: { email: 'patricia@vale.example' } } })),
@@ -99,5 +100,21 @@ describe('Fila de tickets (evolução aprovada)', () => {
     fireEvent.drop(coluna, { dataTransfer });
     expect(await screen.findByText(/Explique o porquê na observação/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /Mover para Em atendimento/ })).toBeDisabled());
+  });
+
+  test('abertura: técnico sem gestor, permissão com gestor, sem upgrade', async () => {
+    render(<MemoryRouter><Tickets /></MemoryRouter>);
+    await screen.findByText('Boleto duplicado');
+    fireEvent.click(screen.getByRole('button', { name: /Novo ticket/ }));
+    expect(await screen.findByRole('button', { name: /Chamado técnico \/ erro \/ dúvida/ })).toBeInTheDocument();
+    expect(screen.getByText(/reconhecido automaticamente/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Gestor que aprova/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Permissão desejada/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Upgrade de plano/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Solicitar permissão \/ elevação/ }));
+    expect(await screen.findByLabelText(/Gestor que aprova/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Permissão desejada/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Chamado técnico \/ erro \/ dúvida/ }));
+    expect(screen.queryByLabelText(/Gestor que aprova/)).not.toBeInTheDocument();
   });
 });

@@ -89,7 +89,7 @@ async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = nu
   for (const destino of destinos) {
     const r = await enviarEmail({ para: destino.email, assunto, texto });
     await supabase.from('support_ticket_email_log').insert({
-      ticket_id: ticket.id, para: destino.email, assunto, evento,
+      ticket_id: ticket.id, para: destino.email, assunto, evento, corpo: texto,
       enviado: r.enviado === true, motivo: r.motivo || null,
     }).then(() => {}, () => {});
   }
@@ -260,14 +260,18 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
         qs.set('token', token.token);
         return `${base}/tickets/${ticket.id}?${qs.toString()}`;
       };
+      const corpoGestor = `${req.user.nome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}" no chamado ML-${ticket.numero} (${ticket.assunto}). Justificativa: ${body.justificativa}\n\nAutorizar: ${linkDecisao('autorizada')}\nRecusar: ${linkDecisao('recusada')}\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias. O solicitante vai em cópia e tudo fica registrado no chamado.`;
+      const copiaGestor = req.user.email && req.user.email !== gestor.email ? [req.user.email] : [];
       const r = await enviarEmail({
-        para: gestor.email,
+        para: gestor.email, copia: copiaGestor,
         assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
-        texto: `${req.user.nome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}". Justificativa: ${body.justificativa}\n\nAutorizar: ${linkDecisao('autorizada')}\nRecusar: ${linkDecisao('recusada')}\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias.`,
+        texto: corpoGestor,
       });
       await supabase.from('support_ticket_email_log').insert({
         ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
-        assunto: 'Autorização de acesso solicitada', enviado: r.enviado === true, motivo: r.motivo || null,
+        assunto: 'Autorização de acesso solicitada', corpo: corpoGestor,
+        copia: copiaGestor.join(', ') || null,
+        enviado: r.enviado === true, motivo: r.motivo || null,
       }).then(() => {}, () => {});
       await criarParaUsuario(gestor.id, {
         empresa_id: empresaId, tipo: 'ticket_autorizacao',
@@ -690,10 +694,12 @@ router.post('/:id/email', verifyToken, verificarEmpresa, receberAnexos, async (r
       assunto,
       texto: corpo,
       responderPara: analista?.email || null,
+      copia: analista?.email && analista.email !== solicitante.email ? [analista.email] : [],
       anexos: arquivos.map((a) => ({ filename: a.originalname, content: a.buffer.toString('base64') })),
     });
     await supabase.from('support_ticket_email_log').insert({
-      ticket_id: ticket.id, para: solicitante.email, assunto,
+      ticket_id: ticket.id, para: solicitante.email, assunto, corpo,
+      copia: analista?.email || null,
       evento: 'email_analista', enviado: r.enviado === true, motivo: r.motivo || null,
     }).then(() => {}, () => {});
     const nomesAnexos = salvos.map((a) => a.nome).join(', ');
@@ -889,6 +895,23 @@ router.get('/:id/anexos/:anexoId/url', verifyToken, verificarEmpresa, async (req
     console.error('[tickets/anexo]', err.message || err);
     return res.status(500).json({ message: 'Erro ao abrir anexo.' });
   }
+});
+
+// Configurações de e-mail: só super-admin audita o gate (sem segredos).
+// O envio é automático no sistema; aqui só o estado honesto da configuração.
+router.get('/email/configuracao', verifyToken, isSuperAdmin, async (req, res) => {
+  return res.json({
+    envio_habilitado: process.env.EMAIL_ENVIO_HABILITADO === 'true',
+    provedor_configurado: Boolean(String(process.env.RESEND_API_KEY || '').trim()),
+    remetente: process.env.EMAIL_REMETENTE || null,
+    automatico: [
+      'E-mail de registro ao solicitante na abertura',
+      'E-mail ao gestor somente em solicitação de permissão, com solicitante em cópia',
+      'Registro de cada e-mail dentro do chamado, com corpo e cópias',
+      'Analista em cópia nos e-mails que envia pelo chamado',
+      'Resposta do gestor registrada no chamado e avisada às partes',
+    ],
+  });
 });
 
 // ── Definições SLA: só super-admin; valem para tickets novos ───────────────

@@ -954,3 +954,25 @@ conferido por API em produção com usuários de teste por perfil:
   desse desenho), subpágina/seletor de gerenciamento na Central e
   conexão usuários↔gestores. Sugestões registradas em
   `docs/PLANEJAMENTO_CENTRAL_PENDENCIAS.md`.
+
+## §43. Suporte do cliente aprovado (2026-12-14)
+
+- Prévia da página do usuário aprovada por Jordão ("ficou perfeito"),
+  implantada com os apontamentos finais: **sem bloco Upgrade de plano**
+  (foi confusão dele); abertura em dois modos — **chamado técnico /
+  erro / dúvida não aciona o gestor** (sem seleção de gestor nem
+  permissão desejada) × **solicitar permissão/elevação aciona o
+  gestor** por e-mail com todos os detalhes, solicitante em cópia,
+  SLA pausado aguardando e resposta do gestor registrada no chamado
+  e avisada às partes.
+- E-mails dos usuários já estão no sistema e são **reconhecidos
+  automaticamente** na abertura (exibidos, sem digitar). Prioridade do
+  chamado é urgência percebida, não upgrade.
+- Cada e-mail fica **registrado dentro do chamado** com destinatário,
+  cópias, assunto, corpo e status (migration 110 adiciona `corpo`/
+  `copia` ao `support_ticket_email_log`); analista vai em cópia nos
+  e-mails que envia pelo chamado. Entrega/leitura só são afirmadas
+  com evidência do provedor — sem evidência, "ainda não confirmado".
+- Envio é **automático no sistema** (gate existente); super-admin
+  audita em "Configurações de e-mail" (`GET /tickets/email/configuracao`,
+  só super-admin, sem segredos) e nos e-mails registrados de cada chamado.
