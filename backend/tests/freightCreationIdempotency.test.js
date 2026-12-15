@@ -41,7 +41,8 @@ function createPersistentSupabase() {
           return driver ? { data: { ...driver }, error: null } : { data: null, error: { message: 'not found' } };
         }
         if (table === 'empresas') {
-          return { data: { tipo: 'transportadora' }, error: null };
+          // Motorista que lança a própria viagem = autônomo (vinculado não lança).
+          return { data: { tipo: 'autonomo' }, error: null };
         }
         if (table === 'fretes' && state.insertPayload) {
           // Entrega o controle ao event loop para que Promise.all exercite a

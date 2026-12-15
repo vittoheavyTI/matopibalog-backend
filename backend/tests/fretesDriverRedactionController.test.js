@@ -78,21 +78,26 @@ test('getById motorista commission_only: brutos omitidos; comissão exposta', as
   assert.equal(r.b.comissao_percentual, 12);
 });
 
-test('getById motorista commission_plus_base: valor_frete presente; demais brutos omitidos', async () => {
+// Decisão Jordão (frente app 2026-12-15): vinculado com comissão vê SÓ a
+// comissão — o tipo de remuneração é teto acima da visibility policy da
+// empresa (commission_plus_base/full não expõem bruto ao vinculado).
+test('getById vinculado comissão commission_plus_base: só comissão, sem bruto', async () => {
   const r = await getById(MOTORISTA_USER, { financial_visibility_mode: 'commission_plus_base', percentual_comissao: 10, pode_finalizar_viagem: false });
   assert.equal(r.s, 200);
-  assert.equal(r.b.valor_frete, 1000);          // base do cálculo mantida
-  assert.equal(r.b.valor_tonelada_km, undefined); // demais brutos omitidos
+  assert.equal(r.b.valor_frete, undefined);
+  assert.equal(r.b.valor_tonelada_km, undefined);
   assert.equal(r.b.toneladas, undefined);
   assert.equal(r.b.comissao_valor, 100);
+  assert.equal(r.b.tipo_remuneracao, 'vinculado_comissao');
 });
 
-test('getById motorista full_freight_financial: todos os brutos presentes', async () => {
+test('getById vinculado comissão full_freight_financial: só comissão, sem bruto', async () => {
   const r = await getById(MOTORISTA_USER, { financial_visibility_mode: 'full_freight_financial', percentual_comissao: 10, pode_finalizar_viagem: false });
   assert.equal(r.s, 200);
-  assert.equal(r.b.valor_frete, 1000);
-  assert.equal(r.b.valor_tonelada_km, 2.5);
-  assert.equal(r.b.toneladas, 30);
+  assert.equal(r.b.valor_frete, undefined);
+  assert.equal(r.b.valor_tonelada_km, undefined);
+  assert.equal(r.b.toneladas, undefined);
+  assert.equal(r.b.comissao_valor, 100);
 });
 
 test('getById admin/super-admin: sem redação (valor_frete presente)', async () => {
@@ -126,18 +131,19 @@ test('getAll motorista commission_only: lista redige brutos; comissão exposta',
   assert.equal(r.b[0].comissao_valor, 120);
 });
 
-test('getAll motorista commission_plus_base: lista mantém valor_frete, omite demais', async () => {
+test('getAll vinculado comissão commission_plus_base: lista só com comissão', async () => {
   const r = await getAll(MOTORISTA_USER, { financial_visibility_mode: 'commission_plus_base', percentual_comissao: 10, pode_finalizar_viagem: false });
   assert.equal(r.s, 200);
-  assert.equal(r.b[0].valor_frete, 1000);
+  assert.equal(r.b[0].valor_frete, undefined);
   assert.equal(r.b[0].valor_tonelada_km, undefined);
   assert.equal(r.b[0].comissao_valor, 100);
 });
 
-test('getAll motorista full_freight_financial: lista sem redação', async () => {
+test('getAll vinculado comissão full_freight_financial: lista só com comissão', async () => {
   const r = await getAll(MOTORISTA_USER, { financial_visibility_mode: 'full_freight_financial', percentual_comissao: 10, pode_finalizar_viagem: false });
   assert.equal(r.s, 200);
-  assert.equal(r.b[0].valor_frete, 1000);
-  assert.equal(r.b[0].valor_tonelada_km, 2.5);
-  assert.equal(r.b[0].toneladas, 30);
+  assert.equal(r.b[0].valor_frete, undefined);
+  assert.equal(r.b[0].valor_tonelada_km, undefined);
+  assert.equal(r.b[0].toneladas, undefined);
+  assert.equal(r.b[0].comissao_valor, 100);
 });

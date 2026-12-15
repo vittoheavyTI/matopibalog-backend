@@ -6,12 +6,16 @@ const { z } = require('zod');
 const vazioComoIndefinido = (schema) =>
   z.preprocess((v) => (v === null || v === '' ? undefined : v), schema);
 
-// Modalidade de cálculo (PR-1 tonelada/km). Ausente → tratada como 'valor_fixo'
-// no controller, preservando o contrato de clientes antigos (app/APK que não
-// enviam o campo). null/'' viram undefined para não reprovar no enum.
+// Modalidade de cálculo: valor_fixo | por_km | por_tonelada (+ tonelada_km
+// legado compatível). Ausente → tratada como 'valor_fixo' no controller,
+// preservando o contrato de clientes antigos (app/APK que não enviam o
+// campo). null/'' viram undefined para não reprovar no enum.
 const modalidadeSchema = vazioComoIndefinido(
-  z.enum(['valor_fixo', 'tonelada_km'], { invalid_type_error: 'Modalidade inválida.' }).optional()
+  z.enum(['valor_fixo', 'por_km', 'por_tonelada', 'tonelada_km'], { invalid_type_error: 'Modalidade inválida.' }).optional()
 );
+
+const valorKmSchema = vazioComoIndefinido(z.coerce.number({ invalid_type_error: 'Valor por km deve ser um número.' }).positive('Valor por km deve ser maior que zero.').optional());
+const valorToneladaSchema = vazioComoIndefinido(z.coerce.number({ invalid_type_error: 'Valor por tonelada deve ser um número.' }).positive('Valor por tonelada deve ser maior que zero.').optional());
 
 // Regra condicional compartilhada por create/update:
 //  - modalidade 'tonelada_km' exige toneladas > 0 e valor_tonelada_km > 0
@@ -20,13 +24,19 @@ const modalidadeSchema = vazioComoIndefinido(
 // No update, valor_frete e os campos de tonelada só são cobrados quando o próprio
 // update declara a modalidade — edição parcial de outros campos não é bloqueada.
 const aplicarRegraModalidade = (data, ctx, { exigirValorFixo }) => {
+  const exigir = (campo, mensagem) => {
+    if (data[campo] === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [campo], message: mensagem });
+    }
+  };
   if (data.modalidade_calculo === 'tonelada_km') {
-    if (data.toneladas === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['toneladas'], message: 'Informe as toneladas para frete por tonelada/km.' });
-    }
-    if (data.valor_tonelada_km === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['valor_tonelada_km'], message: 'Informe o valor por tonelada/km.' });
-    }
+    exigir('toneladas', 'Informe as toneladas para frete por tonelada/km.');
+    exigir('valor_tonelada_km', 'Informe o valor por tonelada/km.');
+  } else if (data.modalidade_calculo === 'por_km') {
+    exigir('valor_km', 'Informe o valor por km rodado.');
+  } else if (data.modalidade_calculo === 'por_tonelada') {
+    exigir('toneladas', 'Informe as toneladas para frete por tonelada.');
+    exigir('valor_tonelada', 'Informe o valor por tonelada.');
   } else if (exigirValorFixo && (data.valor_frete === undefined || data.valor_frete === null)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['valor_frete'], message: 'Valor do frete deve ser maior que zero.' });
   }
@@ -49,6 +59,8 @@ const createFreteSchema = z.object({
   modalidade_calculo: modalidadeSchema,
   toneladas: vazioComoIndefinido(z.coerce.number({ invalid_type_error: 'Toneladas deve ser um número.' }).positive('Toneladas deve ser maior que zero.').optional()),
   valor_tonelada_km: vazioComoIndefinido(z.coerce.number({ invalid_type_error: 'Valor por tonelada/km deve ser um número.' }).positive('Valor por tonelada/km deve ser maior que zero.').optional()),
+  valor_km: valorKmSchema,
+  valor_tonelada: valorToneladaSchema,
   quem_recebeu: z.enum(['proprietario', 'motorista']).optional(),
   motorista_id: z.string().uuid('ID do motorista inválido.').optional(),
   unidade_operacional_id: z.string().uuid('ID da unidade operacional inválido.').optional(),
@@ -66,6 +78,8 @@ const updateFreteSchema = z.object({
   modalidade_calculo: modalidadeSchema,
   toneladas: vazioComoIndefinido(z.coerce.number().positive('Toneladas deve ser maior que zero.').optional()),
   valor_tonelada_km: vazioComoIndefinido(z.coerce.number().positive('Valor por tonelada/km deve ser maior que zero.').optional()),
+  valor_km: valorKmSchema,
+  valor_tonelada: valorToneladaSchema,
   quem_recebeu: z.enum(['proprietario', 'motorista']).optional(),
   status: z.enum(['ativo', 'finalizado', 'cancelado', 'pendente']).optional(),
   data: vazioComoIndefinido(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').optional()),
@@ -79,6 +93,8 @@ const campoCorrecaoFinanceiraSchema = z.object({
   modalidade_calculo: modalidadeSchema,
   toneladas: vazioComoIndefinido(z.coerce.number().positive('Toneladas deve ser maior que zero.').optional()),
   valor_tonelada_km: vazioComoIndefinido(z.coerce.number().positive('Valor por tonelada/km deve ser maior que zero.').optional()),
+  valor_km: valorKmSchema,
+  valor_tonelada: valorToneladaSchema,
   valor_frete: vazioComoIndefinido(z.coerce.number().nonnegative('Valor do frete nao pode ser negativo.').optional()),
   km_inicial: vazioComoIndefinido(z.coerce.number().positive('KM inicial deve ser maior que zero.').optional()),
   km_final: vazioComoIndefinido(z.coerce.number().positive('KM final deve ser maior que zero.').optional()),
@@ -92,4 +108,20 @@ const correcaoFinanceiraFreteSchema = z.object({
   request_id: z.string().trim().min(8).max(128),
 }).strict();
 
-module.exports = { createFreteSchema, updateFreteSchema, correcaoFinanceiraFreteSchema };
+// Estimativa de viagem/frete (sem persistir): mesmos insumos do cálculo
+// canônico; distancia_km é a distância estimada da rota quando ainda não há
+// KM final. motorista_id só é usado por interno estimando para um motorista.
+const estimativaFreteSchema = z.object({
+  modalidade_calculo: modalidadeSchema,
+  valor_frete: vazioComoIndefinido(z.coerce.number().positive('Valor do frete deve ser maior que zero.').optional()),
+  toneladas: vazioComoIndefinido(z.coerce.number().positive('Toneladas deve ser maior que zero.').optional()),
+  valor_tonelada_km: vazioComoIndefinido(z.coerce.number().positive('Valor por tonelada/km deve ser maior que zero.').optional()),
+  valor_km: valorKmSchema,
+  valor_tonelada: valorToneladaSchema,
+  km_inicial: vazioComoIndefinido(z.coerce.number().positive('KM inicial deve ser maior que zero.').optional()),
+  km_final: vazioComoIndefinido(z.coerce.number().positive('KM final deve ser maior que zero.').optional()),
+  distancia_km: vazioComoIndefinido(z.coerce.number().positive('Distância deve ser maior que zero.').optional()),
+  motorista_id: z.string().uuid('ID do motorista inválido.').optional(),
+}).superRefine((data, ctx) => aplicarRegraModalidade(data, ctx, { exigirValorFixo: true }));
+
+module.exports = { createFreteSchema, updateFreteSchema, correcaoFinanceiraFreteSchema, estimativaFreteSchema };

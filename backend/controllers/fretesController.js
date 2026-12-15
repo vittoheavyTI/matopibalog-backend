@@ -1,6 +1,6 @@
 const supabase = require('../config/supabase');
 const notificacaoService = require('../services/notificacaoService');
-const { calcularComissao, carregarFlagsComissao, colunaComissaoAusente } = require('../utils/comissao');
+const { calcularComissao, carregarFlagsComissao, colunaComissaoAusente, resolverTipoRemuneracao, TIPOS_REMUNERACAO } = require('../utils/comissao');
 
 // Percentual + flag de comissão do motorista, tolerante à coluna
 // paga_comissao ainda ausente (pré-migration 104 → flag undefined = legado).
@@ -18,7 +18,33 @@ async function carregarComissaoMotorista(motoristaId) {
     return { percentual: null, paga: undefined };
   }
 }
-const { normalizarModalidade, calcularValorToneladaKm } = require('../utils/calculoFrete');
+// Contexto de remuneração do motorista (tipo + comissão) para redação.
+// empresaTipoHint (req.user.empresa_tipo) evita consulta quando já conhecido;
+// sem hint, resolve por motoristas.empresa_id → empresas.tipo. Fail-closed:
+// tipo desconhecido nunca vira autônomo/comissão (resolverTipoRemuneracao).
+async function carregarContextoRemuneracao(motoristaId, empresaTipoHint) {
+  const comMot = await carregarComissaoMotorista(motoristaId);
+  let empresaTipo = empresaTipoHint || null;
+  if (!empresaTipo && motoristaId) {
+    try {
+      const { data: mot } = await supabase.from('motoristas')
+        .select('empresa_id').eq('id', motoristaId).maybeSingle();
+      if (mot?.empresa_id) {
+        const { data: emp } = await supabase.from('empresas')
+          .select('tipo').eq('id', mot.empresa_id).maybeSingle();
+        empresaTipo = emp?.tipo || null;
+      }
+    } catch (_) { empresaTipo = null; }
+  }
+  return {
+    ...comMot,
+    empresaTipo,
+    tipoRemuneracao: resolverTipoRemuneracao({
+      empresaTipo, pagaComissao: comMot.paga, percentualComissao: comMot.percentual,
+    }),
+  };
+}
+const { normalizarModalidade, calcularValorFrete, estimarValorFrete, MODALIDADES_DERIVADAS, MODALIDADES_EXIGEM_KM_FINAL } = require('../utils/calculoFrete');
 const { validarLimitesFrete } = require('../utils/limitesFrete');
 const { createFreight, FreightCreationError } = require('../services/freights/freightCreationService');
 const {
@@ -383,8 +409,8 @@ exports.getAll = async (req, res) => {
       const eff = await loadEffectivePermissions(supabase, {
         uid: req.user.uid, tipo: 'motorista', empresa_id: req.empresa_id, empresa_tipo: req.user.empresa_tipo,
       });
-      const comMot = await carregarComissaoMotorista(req.user.uid);
-      payload = redactFretesForDriver(data, eff.driverFinancialVisibility, comMot.percentual, comMot.paga);
+      const ctxRem = await carregarContextoRemuneracao(req.user.uid, req.user.empresa_tipo);
+      payload = redactFretesForDriver(data, eff.driverFinancialVisibility, ctxRem.percentual, ctxRem.paga, ctxRem.tipoRemuneracao);
     }
     res.status(200).json(payload);
   } catch (error) {
@@ -453,7 +479,30 @@ exports.create = async (req, res) => {
       notificacaoService.notificarFreteCriado(data, { actorId: req.user?.uid })
         .catch((e) => console.warn('[fretesController:create] notificarFreteCriado falhou:', e?.message || e));
     }
-    res.status(201).json({ ...data, comissao_calculada: comissao, idempotent: replay === true });
+    // Escrita também redige: motorista nunca recebe bruto/comissão fora do
+    // seu tipo de remuneração na resposta do create (vinculado nem cria).
+    const criadorEhMotorista = req.user?.role === 'motorista' || req.user?.tipo === 'motorista';
+    // Redige com o contexto já carregado na criação (sem reconsulta frágil).
+    const payloadCriado = criadorEhMotorista
+      ? require('../services/permissions/driverFinancialRedaction').redactFreteForDriver(
+        data,
+        'commission_only',
+        result.motorista?.percentual_comissao ?? null,
+        result.motorista?.paga_comissao,
+        resolverTipoRemuneracao({
+          empresaTipo: result.empresa?.tipo ?? req.user?.empresa_tipo ?? null,
+          pagaComissao: result.motorista?.paga_comissao,
+          percentualComissao: result.motorista?.percentual_comissao,
+        })
+      )
+      : data;
+    res.status(201).json({
+      ...payloadCriado,
+      ...(criadorEhMotorista && req.user?.is_super_admin !== true
+        ? {}
+        : { comissao_calculada: comissao }),
+      idempotent: replay === true,
+    });
   } catch (error) {
     if (error instanceof FreightCreationError) {
       if (error.details?.error === 'frete_operational_limit') return res.status(error.status).json(error.details);
@@ -466,7 +515,7 @@ exports.create = async (req, res) => {
     // Não expõe detalhe interno do Postgres ao cliente.
     if (error?.code === '23502' || error?.code === '23514') {
       return res.status(400).json({
-        message: 'Não foi possível salvar o frete. Verifique os campos: no tonelada/km informe toneladas, valor por tonelada/km e KM inicial; no valor fixo informe o valor do frete.'
+        message: 'Não foi possível salvar o frete. Verifique os campos conforme a modalidade: valor fixo (valor do frete), por km (valor por km), por tonelada (toneladas e valor por tonelada) ou tonelada/km (toneladas, valor por tonelada/km e KM inicial).'
       });
     }
     res.status(500).json({ message: 'Erro ao criar frete.' });
@@ -527,13 +576,13 @@ async function redigirFreteParaMotoristaSeAplicavel(req, frete) {
     const eff = await loadEffectivePermissions(supabase, {
       uid: req.user.uid, tipo: 'motorista', empresa_id: frete.empresa_id, empresa_tipo: req.user.empresa_tipo,
     });
-    const comMot = await carregarComissaoMotorista(req.user.uid);
-    return redactFreteForDriver(frete, eff.driverFinancialVisibility, comMot.percentual, comMot.paga);
+    const ctxRem = await carregarContextoRemuneracao(req.user.uid, req.user.empresa_tipo);
+    return redactFreteForDriver(frete, eff.driverFinancialVisibility, ctxRem.percentual, ctxRem.paga, ctxRem.tipoRemuneracao);
   } catch (_) {
-    // fail-closed conservador: na dúvida, redige como commission_only.
+    // fail-closed: na dúvida, nenhum valor (salário fechado é o teto seguro).
     try {
       const { redactFreteForDriver } = require('../services/permissions/driverFinancialRedaction');
-      return redactFreteForDriver(frete, 'commission_only', null);
+      return redactFreteForDriver(frete, 'commission_only', null, false, TIPOS_REMUNERACAO.VINCULADO_SALARIO);
     } catch { return frete; }
   }
 }
@@ -586,7 +635,7 @@ async function carregarFreteAutorizado(req, id) {
 function redactInternalFinancialFields(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   const out = { ...obj };
-  const fields = ['valor_frete', 'valor_tonelada_km', 'toneladas', 'modalidade_calculo'];
+  const fields = ['valor_frete', 'valor_tonelada_km', 'valor_km', 'valor_tonelada', 'toneladas', 'modalidade_calculo', 'comissao_valor', 'comissao_percentual', 'comissao_calculada'];
   for (const f of fields) delete out[f];
   return out;
 }
@@ -605,11 +654,11 @@ async function redigirEnvelopeSeAplicavel(req, envelope) {
 
     if (isDriver) {
       const { redactFreteForDriver } = require('../services/permissions/driverFinancialRedaction');
-      const comMot = await carregarComissaoMotorista(req.user.uid);
+      const ctxRem = await carregarContextoRemuneracao(req.user.uid, req.user.empresa_tipo);
       const visibility = eff?.driverFinancialVisibility || 'commission_only';
 
-      const redactedSnapshot = redactFreteForDriver(envelope.frete_snapshot, visibility, comMot.percentual, comMot.paga);
-      const redactedFinancial = redactFreteForDriver(envelope.financial_snapshot, visibility, comMot.percentual, comMot.paga);
+      const redactedSnapshot = redactFreteForDriver(envelope.frete_snapshot, visibility, ctxRem.percentual, ctxRem.paga, ctxRem.tipoRemuneracao);
+      const redactedFinancial = redactFreteForDriver(envelope.financial_snapshot, visibility, ctxRem.percentual, ctxRem.paga, ctxRem.tipoRemuneracao);
 
       const clone = { ...envelope };
       clone.frete_snapshot = redactedSnapshot;
@@ -746,7 +795,7 @@ exports.getRelatorioFechamento = async (req, res) => {
 
     const { data: freteData, error: freteErr } = await supabase
       .from('fretes')
-      .select('id, empresa_id, motorista_id, unidade_operacional_id, status, data, origem, destino, km_inicial, km_final, modalidade_calculo, toneladas, valor_tonelada_km, valor_frete, quem_recebeu, foto_odometro_inicial_path, foto_odometro_final_path, created_at, updated_at, motoristas(placa_veiculo, percentual_comissao, usuarios(nome), empresas(tipo))')
+      .select('*, motoristas(placa_veiculo, percentual_comissao, usuarios(nome), empresas(tipo))')
       .eq('id', freteId)
       .single();
     if (freteErr || !freteData) return res.status(404).json({ message: 'Frete não encontrado.' });
@@ -883,17 +932,43 @@ exports.getRelatorioFechamento = async (req, res) => {
       modalidade_calculo: freteData.modalidade_calculo,
       toneladas: freteData.toneladas,
       valor_tonelada_km: freteData.valor_tonelada_km,
+      valor_km: freteData.valor_km ?? null,
+      valor_tonelada: freteData.valor_tonelada ?? null,
       valor_frete: freteData.valor_frete,
       quem_recebeu: freteData.quem_recebeu,
       foto_odometro_inicial_presente: Boolean(freteData.foto_odometro_inicial_path),
       foto_odometro_final_presente: Boolean(freteData.foto_odometro_final_path),
     };
 
+    // Tipo de remuneração é o teto da visibilidade do motorista: salário
+    // fechado não vê valor nenhum (sem acerto); salário+comissão vê só a
+    // comissão; autônomo vê tudo.
+    const tipoRemuneracaoFicha = resolverTipoRemuneracao({
+      empresaTipo: motEmpresaTipo, pagaComissao: pagaComissaoFicha, percentualComissao,
+    });
+    resumoFinanceiro.tipo_remuneracao = tipoRemuneracaoFicha;
+    if (isDriver && tipoRemuneracaoFicha === TIPOS_REMUNERACAO.VINCULADO_COMISSAO) {
+      driverVisibility = DRIVER_FINANCIAL_VISIBILITY.COMMISSION_ONLY;
+    }
+
     // ── FIELD-LEVEL FINANCIAL REDACTION POLICY ─────────────────────────
-    if (isDriver) {
+    if (isDriver && tipoRemuneracaoFicha === TIPOS_REMUNERACAO.VINCULADO_SALARIO) {
+      freteLimpo.valor_frete = null;
+      freteLimpo.valor_tonelada_km = null;
+      freteLimpo.valor_km = null;
+      freteLimpo.valor_tonelada = null;
+      freteLimpo.toneladas = null;
+      resumoFinanceiro = {
+        tipo_remuneracao: tipoRemuneracaoFicha,
+        restricted: true,
+        message: 'Motorista com salário fechado não visualiza valores nem acerto da viagem.',
+      };
+    } else if (isDriver) {
       if (driverVisibility === DRIVER_FINANCIAL_VISIBILITY.COMMISSION_ONLY) {
         freteLimpo.valor_frete = null;
         freteLimpo.valor_tonelada_km = null;
+        freteLimpo.valor_km = null;
+        freteLimpo.valor_tonelada = null;
         freteLimpo.toneladas = null;
         resumoFinanceiro.receita_realizada = null;
         resumoFinanceiro.frete_bruto = null;
@@ -905,6 +980,8 @@ exports.getRelatorioFechamento = async (req, res) => {
         resumoFinanceiro.total_vales_efetivados = null;
       } else if (driverVisibility === DRIVER_FINANCIAL_VISIBILITY.COMMISSION_PLUS_BASE) {
         freteLimpo.valor_tonelada_km = null;
+        freteLimpo.valor_km = null;
+        freteLimpo.valor_tonelada = null;
         freteLimpo.toneladas = null;
         // Não expõe resultado operacional nem decomposição de custos internos da empresa
         resumoFinanceiro.resultado_operacional = null;
@@ -918,6 +995,8 @@ exports.getRelatorioFechamento = async (req, res) => {
     } else if (!hasFinanceView) {
       freteLimpo.valor_frete = null;
       freteLimpo.valor_tonelada_km = null;
+      freteLimpo.valor_km = null;
+      freteLimpo.valor_tonelada = null;
       freteLimpo.toneladas = null;
       resumoFinanceiro = {
         restricted: true,
@@ -928,6 +1007,7 @@ exports.getRelatorioFechamento = async (req, res) => {
     // Regra de visibilidade de valores de lançamentos individuais
     const permitirVerValorLancamento = (linha) => {
       if (isSuperAdmin) return true;
+      if (isDriver && tipoRemuneracaoFicha === TIPOS_REMUNERACAO.VINCULADO_SALARIO) return false;
       if (!isDriver) return hasFinanceView;
       if (driverVisibility === DRIVER_FINANCIAL_VISIBILITY.FULL_FREIGHT_FINANCIAL) return true;
       // Em commission_only e commission_plus_base, o motorista só enxerga valores que ele mesmo pagou (crédito)
@@ -936,6 +1016,7 @@ exports.getRelatorioFechamento = async (req, res) => {
 
     const permitirVerValorVale = (_vale) => {
       if (isSuperAdmin) return true;
+      if (isDriver && tipoRemuneracaoFicha === TIPOS_REMUNERACAO.VINCULADO_SALARIO) return false;
       if (!isDriver) return hasFinanceView;
       return true; // Vale do próprio motorista (débito de acerto)
     };
@@ -1109,7 +1190,7 @@ exports.corrigirFinanceiro = async (req, res) => {
 
     const { data: frete, error: freteError } = await supabase
       .from('fretes')
-      .select('id, motorista_id, empresa_id, unidade_operacional_id, status, modalidade_calculo, toneladas, valor_tonelada_km, valor_frete, km_inicial, km_final')
+      .select('*')
       .eq('id', id)
       .single();
 
@@ -1186,7 +1267,7 @@ exports.update = async (req, res) => {
 
     const { data: checkData, error: checkError } = await supabase
       .from('fretes')
-      .select('motorista_id, empresa_id, unidade_operacional_id, status, modalidade_calculo, toneladas, valor_tonelada_km, km_inicial, km_final, foto_odometro_inicial_path, foto_odometro_final_path')
+      .select('*')
       .eq('id', id)
       .single();
 
@@ -1218,7 +1299,7 @@ exports.update = async (req, res) => {
 
     // Extrair APENAS campos permitidos (previne mass assignment)
     // data com alias (dataFrete) para não colidir com o const { data } do Supabase abaixo
-    const { origem, destino, km_inicial, km_final, valor_frete, status, quem_recebeu, data: dataFrete, modalidade_calculo, toneladas, valor_tonelada_km } = req.body;
+    const { origem, destino, km_inicial, km_final, valor_frete, status, quem_recebeu, data: dataFrete, modalidade_calculo, toneladas, valor_tonelada_km, valor_km, valor_tonelada } = req.body;
     const allowedUpdate = {};
     if (origem !== undefined) allowedUpdate.origem = origem;
     if (destino !== undefined) allowedUpdate.destino = destino;
@@ -1231,32 +1312,47 @@ exports.update = async (req, res) => {
     if (modalidade_calculo !== undefined) allowedUpdate.modalidade_calculo = modalidade_calculo;
     if (toneladas !== undefined) allowedUpdate.toneladas = Number(toneladas);
     if (valor_tonelada_km !== undefined) allowedUpdate.valor_tonelada_km = Number(valor_tonelada_km);
+    if (valor_km !== undefined) allowedUpdate.valor_km = Number(valor_km);
+    if (valor_tonelada !== undefined) allowedUpdate.valor_tonelada = Number(valor_tonelada);
 
     if (Object.keys(allowedUpdate).length === 0) {
       return res.status(400).json({ message: 'Nenhum campo válido para atualizar.' });
     }
 
     // Cálculo por modalidade (merge do que veio no body sobre o já gravado):
-    //  - tonelada_km: valor_frete é SEMPRE derivado; ignora valor manual. Se ainda
-    //    não dá para calcular (ex.: falta km_final), não deixa passar valor
-    //    inconsistente — remove valor_frete do update, preservando o valor atual.
-    //  - voltar para valor_fixo: limpa os campos de tonelada para não deixar resíduo.
+    //  - derivada (por_km/por_tonelada/tonelada_km): valor_frete é SEMPRE
+    //    derivado pelo cálculo canônico; ignora valor manual. Se ainda não dá
+    //    para calcular (ex.: falta km_final), não deixa passar valor
+    //    inconsistente — remove valor_frete do update, preservando o atual.
+    //  - trocar de modalidade: limpa insumos que a nova não usa (sem resíduo).
     const modalidadeEfetiva = allowedUpdate.modalidade_calculo ?? checkData.modalidade_calculo ?? 'valor_fixo';
-    if (modalidadeEfetiva === 'tonelada_km') {
-      const calc = calcularValorToneladaKm({
-        toneladas: allowedUpdate.toneladas ?? checkData.toneladas,
-        valorToneladaKm: allowedUpdate.valor_tonelada_km ?? checkData.valor_tonelada_km,
-        kmInicial: allowedUpdate.km_inicial ?? checkData.km_inicial,
-        kmFinal: allowedUpdate.km_final ?? checkData.km_final,
-      });
+    const insumosEfetivos = {
+      modalidade_calculo: modalidadeEfetiva,
+      toneladas: allowedUpdate.toneladas ?? checkData.toneladas,
+      valor_tonelada_km: allowedUpdate.valor_tonelada_km ?? checkData.valor_tonelada_km,
+      valor_km: allowedUpdate.valor_km ?? checkData.valor_km,
+      valor_tonelada: allowedUpdate.valor_tonelada ?? checkData.valor_tonelada,
+      km_inicial: allowedUpdate.km_inicial ?? checkData.km_inicial,
+      km_final: allowedUpdate.km_final ?? checkData.km_final,
+    };
+    if (MODALIDADES_DERIVADAS.includes(modalidadeEfetiva)) {
+      const calc = calcularValorFrete(insumosEfetivos);
       if (calc !== null) {
         allowedUpdate.valor_frete = calc;
       } else {
         delete allowedUpdate.valor_frete;
       }
-    } else if (allowedUpdate.modalidade_calculo === 'valor_fixo') {
-      allowedUpdate.toneladas = null;
-      allowedUpdate.valor_tonelada_km = null;
+    }
+    if (allowedUpdate.modalidade_calculo !== undefined) {
+      const manter = {
+        valor_fixo: [],
+        por_km: ['valor_km'],
+        por_tonelada: ['toneladas', 'valor_tonelada'],
+        tonelada_km: ['toneladas', 'valor_tonelada_km'],
+      }[modalidadeEfetiva] || [];
+      for (const campo of ['toneladas', 'valor_tonelada_km', 'valor_km', 'valor_tonelada']) {
+        if (!manter.includes(campo)) allowedUpdate[campo] = null;
+      }
     }
 
     // Defense-in-depth: autônomo SEMPRE recebe via 'motorista'. Força o valor independentemente
@@ -1297,10 +1393,12 @@ exports.update = async (req, res) => {
     const limite = validarLimitesFrete({
       modalidade: modalidadeEfetiva,
       valorFrete: 'valor_frete' in allowedUpdate ? allowedUpdate.valor_frete : undefined,
-      toneladas: allowedUpdate.toneladas ?? checkData.toneladas,
-      valorToneladaKm: allowedUpdate.valor_tonelada_km ?? checkData.valor_tonelada_km,
-      kmInicial: allowedUpdate.km_inicial ?? checkData.km_inicial,
-      kmFinal: allowedUpdate.km_final ?? checkData.km_final,
+      toneladas: insumosEfetivos.toneladas,
+      valorToneladaKm: insumosEfetivos.valor_tonelada_km,
+      valorKm: insumosEfetivos.valor_km,
+      valorTonelada: insumosEfetivos.valor_tonelada,
+      kmInicial: insumosEfetivos.km_inicial,
+      kmFinal: insumosEfetivos.km_final,
     });
     if (!limite.ok) return res.status(422).json(respostaLimiteFrete(limite));
 
@@ -1332,7 +1430,12 @@ exports.update = async (req, res) => {
         patch: allowedUpdate,
         reason: 'formal freight closure via patch update',
       });
-      return res.status(200).json(resultado?.frete || null);
+      const freteFechado = resultado?.frete || null;
+      return res.status(200).json(
+        (!isAdmin && !isSuperAdmin && freteFechado)
+          ? await redigirFreteParaMotoristaSeAplicavel(req, freteFechado)
+          : freteFechado
+      );
     }
 
     const { data, error } = await supabase
@@ -1343,7 +1446,12 @@ exports.update = async (req, res) => {
       .single();
 
     if (error) throw error;
-    res.status(200).json(data);
+    // Escrita também redige para o motorista (interno mantém o contrato).
+    res.status(200).json(
+      (!isAdmin && !isSuperAdmin)
+        ? await redigirFreteParaMotoristaSeAplicavel(req, data)
+        : data
+    );
   } catch (error) {
     if (responderErroEnvelope(res, error)) return;
     console.error('Erro ao atualizar frete:', error);
@@ -1360,7 +1468,7 @@ exports.finalizar = async (req, res) => {
     // Busca o frete e verifica ownership
     const { data: frete, error: freteError } = await supabase
       .from('fretes')
-      .select('id, motorista_id, empresa_id, unidade_operacional_id, status, km_inicial, km_final, modalidade_calculo, toneladas, valor_tonelada_km, foto_odometro_inicial_path, foto_odometro_final_path')
+      .select('*')
       .eq('id', id)
       .single();
 
@@ -1473,32 +1581,38 @@ exports.finalizar = async (req, res) => {
     //  - km_final > km_inicial (calcularValorToneladaKm devolve null caso contrário).
     // Só quando tudo é válido calculamos o valor definitivo e prosseguimos com a
     // finalização = toneladas * (km_final - km_inicial) * valor_tonelada_km.
-    if (frete.modalidade_calculo === 'tonelada_km') {
+    if (MODALIDADES_DERIVADAS.includes(frete.modalidade_calculo)) {
       const kmFinalEfetivo = updatePayload.km_final ?? frete.km_final;
       const kmInicialEfetivo = updatePayload.km_inicial ?? frete.km_inicial;
-      if (kmFinalEfetivo === null || kmFinalEfetivo === undefined || kmFinalEfetivo === '') {
-        return res.status(422).json({ message: 'Informe o KM final para finalizar um frete por tonelada/km.' });
+      if (MODALIDADES_EXIGEM_KM_FINAL.includes(frete.modalidade_calculo)) {
+        if (kmFinalEfetivo === null || kmFinalEfetivo === undefined || kmFinalEfetivo === '') {
+          return res.status(422).json({ message: 'Informe o KM final para finalizar um frete calculado por distância.' });
+        }
+        if (kmInicialEfetivo === null || kmInicialEfetivo === undefined || kmInicialEfetivo === '') {
+          return res.status(422).json({ message: 'Informe o KM inicial para finalizar um frete calculado por distância.' });
+        }
       }
-      if (kmInicialEfetivo === null || kmInicialEfetivo === undefined || kmInicialEfetivo === '') {
-        return res.status(422).json({ message: 'Informe o KM inicial para finalizar um frete por tonelada/km.' });
-      }
-      const calc = calcularValorToneladaKm({
-        toneladas: frete.toneladas,
-        valorToneladaKm: frete.valor_tonelada_km,
-        kmInicial: kmInicialEfetivo,
-        kmFinal: kmFinalEfetivo,
+      const calc = calcularValorFrete({
+        ...frete,
+        km_inicial: kmInicialEfetivo,
+        km_final: kmFinalEfetivo,
       });
       if (calc === null) {
-        return res.status(422).json({ message: 'O KM final deve ser maior que o KM inicial.' });
+        return res.status(422).json({
+          message: MODALIDADES_EXIGEM_KM_FINAL.includes(frete.modalidade_calculo)
+            ? 'O KM final deve ser maior que o KM inicial.'
+            : 'Insumos do cálculo do frete incompletos. Corrija o frete pelo painel antes de finalizar.',
+        });
       }
-      // Trava de sanidade operacional: o valor derivado na finalização também respeita
-      // os tetos (toneladas, valor por tonelada/km e valor final). Reprova → 422, sem
-      // finalizar (impede que um frete legado com insumos absurdos vire valor final).
+      // Trava de sanidade operacional: o valor derivado na finalização também
+      // respeita os tetos. Reprova → 422, sem finalizar.
       const limite = validarLimitesFrete({
-        modalidade: 'tonelada_km',
+        modalidade: frete.modalidade_calculo,
         valorFrete: calc,
         toneladas: frete.toneladas,
         valorToneladaKm: frete.valor_tonelada_km,
+        valorKm: frete.valor_km,
+        valorTonelada: frete.valor_tonelada,
         kmInicial: kmInicialEfetivo,
         kmFinal: kmFinalEfetivo,
       });
@@ -1519,11 +1633,103 @@ exports.finalizar = async (req, res) => {
     revogarTrackingSeSemViagemAtiva({ empresaId: frete.empresa_id, motoristaId: frete.motorista_id, motivo: 'viagem_finalizada' });
     // Sinal realtime para refresh direcionado (Torre/Campaign). Best-effort.
     publicarStatusFrete(data);
-    res.status(200).json(data);
+    // Finalizar pelo motorista é mantido, mas a resposta é redigida pelo
+    // tipo de remuneração (salário: nenhum valor; comissão: só a comissão).
+    res.status(200).json(
+      (!isAdmin && !isSuperAdmin)
+        ? await redigirFreteParaMotoristaSeAplicavel(req, data)
+        : data
+    );
   } catch (error) {
     if (responderErroEnvelope(res, error)) return;
     console.error('Erro ao finalizar frete:', error);
     res.status(500).json({ message: 'Erro ao finalizar viagem.' });
+  }
+};
+
+// Estimativa de viagem/frete (não persiste): cálculo canônico com a distância
+// estimada da rota quando ainda não há KM final. A resposta respeita o tipo
+// de remuneração de quem pergunta: autônomo/interno vê o valor; vinculado com
+// comissão vê só a comissão estimada; salário fechado não vê valor nenhum.
+// Interno pode estimar para um motorista (motorista_id) e recebe o recorte
+// daquele motorista junto do valor cheio (campo *_motorista).
+exports.estimativa = async (req, res) => {
+  try {
+    const isSuperAdmin = req.user?.is_super_admin === true;
+    const isMotorista = req.user?.role === 'motorista' || req.user?.tipo === 'motorista';
+    const estimativa = estimarValorFrete(req.body || {});
+    if (estimativa.modalidade === null) {
+      return res.status(400).json({ message: 'Modalidade inválida.' });
+    }
+    const limite = validarLimitesFrete({
+      modalidade: estimativa.modalidade,
+      valorFrete: estimativa.valor_estimado ?? undefined,
+      toneladas: req.body.toneladas,
+      valorToneladaKm: req.body.valor_tonelada_km,
+      valorKm: req.body.valor_km,
+      valorTonelada: req.body.valor_tonelada,
+      kmInicial: req.body.km_inicial,
+      kmFinal: req.body.km_final,
+    });
+    if (!limite.ok) return res.status(422).json(respostaLimiteFrete(limite));
+
+    const base = {
+      modalidade_calculo: estimativa.modalidade,
+      distancia_km: estimativa.distancia_km,
+      estimativa: estimativa.estimativa,
+    };
+
+    if (isMotorista && !isSuperAdmin) {
+      const ctxRem = await carregarContextoRemuneracao(req.user.uid, req.user.empresa_tipo);
+      if (ctxRem.tipoRemuneracao === TIPOS_REMUNERACAO.VINCULADO_SALARIO) {
+        return res.status(200).json({
+          ...base,
+          tipo_remuneracao: ctxRem.tipoRemuneracao,
+          estimativa_disponivel: false,
+          message: 'Motorista com salário fechado não visualiza valores da viagem.',
+        });
+      }
+      if (ctxRem.tipoRemuneracao === TIPOS_REMUNERACAO.VINCULADO_COMISSAO) {
+        const pct = Number(ctxRem.percentual);
+        return res.status(200).json({
+          ...base,
+          tipo_remuneracao: ctxRem.tipoRemuneracao,
+          estimativa_disponivel: estimativa.valor_estimado !== null,
+          comissao_percentual: Number.isFinite(pct) ? pct : null,
+          comissao_estimada: (estimativa.valor_estimado !== null && Number.isFinite(pct))
+            ? Math.round(estimativa.valor_estimado * (pct / 100) * 100) / 100
+            : null,
+        });
+      }
+      return res.status(200).json({
+        ...base,
+        tipo_remuneracao: ctxRem.tipoRemuneracao,
+        estimativa_disponivel: estimativa.valor_estimado !== null,
+        valor_estimado: estimativa.valor_estimado,
+      });
+    }
+
+    // Interno/super-admin: valor cheio; com motorista_id, também o recorte dele.
+    const resposta = {
+      ...base,
+      estimativa_disponivel: estimativa.valor_estimado !== null,
+      valor_estimado: estimativa.valor_estimado,
+    };
+    if (req.body.motorista_id) {
+      const ctxRem = await carregarContextoRemuneracao(req.body.motorista_id, null);
+      resposta.tipo_remuneracao_motorista = ctxRem.tipoRemuneracao;
+      if (ctxRem.tipoRemuneracao === TIPOS_REMUNERACAO.VINCULADO_COMISSAO) {
+        const pct = Number(ctxRem.percentual);
+        resposta.comissao_percentual_motorista = Number.isFinite(pct) ? pct : null;
+        resposta.comissao_estimada_motorista = (estimativa.valor_estimado !== null && Number.isFinite(pct))
+          ? Math.round(estimativa.valor_estimado * (pct / 100) * 100) / 100
+          : null;
+      }
+    }
+    return res.status(200).json(resposta);
+  } catch (error) {
+    console.error('Erro ao estimar frete:', error);
+    return res.status(500).json({ message: 'Erro ao estimar o frete.' });
   }
 };
 
