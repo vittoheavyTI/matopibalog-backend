@@ -332,7 +332,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final finance = context.watch<FinanceProvider>();
+    context.watch<FinanceProvider>(); // rebuild ao mudar plano/saldo
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inicial = auth.nome.isNotEmpty ? auth.nome[0].toUpperCase() : 'M';
 

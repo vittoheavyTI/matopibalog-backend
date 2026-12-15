@@ -368,7 +368,7 @@ test('getEnvelopeDigital: applies driver financial redaction for motorista (comm
   assert.equal(bodyRes.envelope.frete_snapshot.comissao_valor, 500);
 });
 
-test('getEnvelopeDigital: motorista with full_freight_financial receives full data where authorized', async () => {
+test('getEnvelopeDigital: vinculado com full_freight_financial NAO recebe valor do frete (teto do tipo de remuneracao, 2026-12-15)', async () => {
   const frete = { id: 'f-1', empresa_id: 'e-1', motorista_id: 'm-driver', status: 'finalizado' };
   const supabaseMock = criarMockSupabase({ frete, envelope: sampleEnvelope });
   const controller = carregarController(supabaseMock, {
@@ -389,8 +389,11 @@ test('getEnvelopeDigital: motorista with full_freight_financial receives full da
   await controller.getEnvelopeDigital(req, res);
   assert.equal(statusRes, 200);
   assert.equal(bodyRes.status, 'FORMAL_ENVELOPE_SEALED');
-  assert.equal(bodyRes.envelope.frete_snapshot.valor_frete, 5000);
-  assert.equal(bodyRes.envelope.frete_snapshot.valor_tonelada_km, 0.15);
+  // Decisão 2026-12-15: vinculado salário+comissão vê só a comissão; a
+  // visibility policy da empresa não libera o valor do frete.
+  assert.equal(bodyRes.envelope.frete_snapshot.valor_frete, undefined);
+  assert.equal(bodyRes.envelope.frete_snapshot.valor_tonelada_km, undefined);
+  assert.equal(bodyRes.envelope.frete_snapshot.comissao_valor, 500);
 });
 
 test('getAuditoriaUnificadaFrete: passes entity filter to SQL RPC before limit and returns timeline', async () => {
@@ -843,7 +846,7 @@ test('F — driver commission_only: no gross/base/company result/internal breakd
   assert.equal(bodyRes.lancamentos.despesas[1].valor, 120);
 });
 
-test('G — driver commission_plus_base: base + commission allowed, full company breakdown still denied', async () => {
+test('G — driver commission_plus_base: teto do vinculado nega a base, comissao visivel (2026-12-15)', async () => {
   const frete = { id: 'f-1', empresa_id: 'e-1', motorista_id: 'm-1', status: 'finalizado', valor_frete: 5000, valor_tonelada_km: 0.20, toneladas: 30 };
   const despesas = [
     { id: 'd-prop', descricao: 'Pedágio Empresa', tipo: 'pedagio', valor: 350, status: 'aprovado', quem_pagou: 'proprietario' },
@@ -867,9 +870,10 @@ test('G — driver commission_plus_base: base + commission allowed, full company
 
   await controller.getRelatorioFechamento(req, res);
 
-  // Base is allowed
-  assert.equal(bodyRes.frete.valor_frete, 5000);
-  assert.equal(bodyRes.resumo_financeiro.frete_bruto, 5000);
+  // Base negada pelo teto do tipo de remuneração (vinculado nunca vê o
+  // valor do frete); a comissão segue visível.
+  assert.equal(bodyRes.frete.valor_frete, null);
+  assert.equal(bodyRes.resumo_financeiro.frete_bruto, null);
   assert.equal(bodyRes.resumo_financeiro.comissao_valor, 500);
 
   // Internal breakdown / operational result is DENIED
@@ -881,7 +885,7 @@ test('G — driver commission_plus_base: base + commission allowed, full company
   assert.equal(bodyRes.lancamentos.despesas[1].valor, 120); // driver expense visible
 });
 
-test('H — driver full_freight_financial: full authorized projection', async () => {
+test('H — driver full_freight_financial: teto do vinculado nega valor/resultado (2026-12-15)', async () => {
   const frete = { id: 'f-1', empresa_id: 'e-1', motorista_id: 'm-1', status: 'finalizado', valor_frete: 5000, valor_tonelada_km: 0.20, toneladas: 30 };
   const despesas = [
     { id: 'd-prop', descricao: 'Pedágio Empresa', tipo: 'pedagio', valor: 350, status: 'aprovado', quem_pagou: 'proprietario' },
@@ -904,10 +908,10 @@ test('H — driver full_freight_financial: full authorized projection', async ()
 
   await controller.getRelatorioFechamento(req, res);
 
-  assert.equal(bodyRes.frete.valor_frete, 5000);
-  assert.equal(bodyRes.resumo_financeiro.frete_bruto, 5000);
-  assert.equal(bodyRes.resumo_financeiro.resultado_operacional, 4150); // 5000 - 500 (comissao) - 350 (pedagio)
-  assert.equal(bodyRes.lancamentos.despesas[0].valor, 350);
+  assert.equal(bodyRes.frete.valor_frete, null);
+  assert.equal(bodyRes.resumo_financeiro.frete_bruto, null);
+  assert.equal(bodyRes.resumo_financeiro.resultado_operacional, null);
+  assert.equal(bodyRes.lancamentos.despesas[0].valor, null);
 });
 
 test('I — effective-permission lookup failure: financial output fails closed', async () => {

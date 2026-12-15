@@ -674,34 +674,15 @@ class ApiService {
 
   static Future<List<PlanoPublico>> getPlanosPublicos({
     String? categoria,
-    bool? comAdministrador,
   }) async {
     final filtro = (categoria != null && categoria.trim().isNotEmpty)
         ? categoria.trim()
         : '';
-    // No cadastro, cada tipo de conta recebe somente o plano correspondente:
-    // autônomo puro não vê o plano com administrador e vice-versa.
-    final tipoConta = comAdministrador == null
-        ? ''
-        : (comAdministrador ? 'autonomo_admin' : 'autonomo');
-    final sufixoCache = [
-      if (filtro.isNotEmpty) filtro,
-      if (tipoConta.isNotEmpty) tipoConta,
-    ].join('_');
-    // Cache segmentado por categoria E tipo de conta.
+    // Cache segmentado por categoria: o catálogo do autônomo difere do geral.
     final cacheKey =
-        sufixoCache.isEmpty ? _planosCacheKey : '${_planosCacheKey}_$sufixoCache';
-    final cacheAtKey = sufixoCache.isEmpty
-        ? _planosCacheAtKey
-        : '${_planosCacheAtKey}_$sufixoCache';
-
-    List<PlanoPublico> filtrarTipoConta(List<PlanoPublico> planos) {
-      if (comAdministrador == null) return planos;
-      return filtrarPlanosParaTipoConta(
-        planos,
-        comAdministrador: comAdministrador,
-      );
-    }
+        filtro.isEmpty ? _planosCacheKey : '${_planosCacheKey}_$filtro';
+    final cacheAtKey =
+        filtro.isEmpty ? _planosCacheAtKey : '${_planosCacheAtKey}_$filtro';
     final prefs = await SharedPreferences.getInstance();
     final agora = DateTime.now();
     final cacheRaw = prefs.getString(cacheKey);
@@ -735,19 +716,14 @@ class ApiService {
         cacheAge != null &&
         !cacheAge.isNegative &&
         cacheAge <= _planosCacheTtl) {
-      return filtrarTipoConta(cache);
+      return cache;
     }
 
     try {
-      final parametros = <String, String>{
-        if (filtro.isNotEmpty) 'categoria': filtro,
-        if (tipoConta.isNotEmpty) 'tipo_conta': tipoConta,
-      };
-      final query = parametros.isEmpty
-          ? ''
-          : '?${Uri(queryParameters: parametros).query}';
       final response = await http.get(
-        Uri.parse('$_baseUrl/planos/publicos$query'),
+        Uri.parse(
+          '$_baseUrl/planos/publicos${filtro.isEmpty ? '' : '?categoria=$filtro'}',
+        ),
         headers: {'Content-Type': 'application/json'},
       ).timeout(_timeoutGet);
 
@@ -762,13 +738,11 @@ class ApiService {
         throw Exception('Resposta inválida do catálogo de planos.');
       }
 
-      final planos = filtrarTipoConta(
-        planosRaw
-            .whereType<Map>()
-            .map((item) => PlanoPublico.fromJson(Map<String, dynamic>.from(item)))
-            .where((plano) => plano.id.isNotEmpty)
-            .toList(),
-      );
+      final planos = planosRaw
+          .whereType<Map>()
+          .map((item) => PlanoPublico.fromJson(Map<String, dynamic>.from(item)))
+          .where((plano) => plano.id.isNotEmpty)
+          .toList();
 
       await prefs.setString(
         cacheKey,
@@ -781,7 +755,7 @@ class ApiService {
           cacheAge != null &&
           !cacheAge.isNegative &&
           cacheAge <= _planosCacheMaxAge) {
-        return filtrarTipoConta(cache);
+        return cache;
       }
       throw Exception(
         'Não foi possível carregar os planos. Verifique sua internet.',

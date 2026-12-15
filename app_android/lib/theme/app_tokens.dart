@@ -42,10 +42,10 @@ abstract final class AppTokens {
   static const Color erro = Color(0xFFB42318);
 
   // --- Tema escuro (mesma família quente, sem cinza-azulado) ---
-  static const Color fundoEscuro = Color(0xFF141A16);
-  static const Color superficieEscuraTema = Color(0xFF1E2821);
-  static const Color bordaEscura = Color(0xFF36443A);
-  static const Color textoEscuro = Color(0xFFF2EFE4);
+  static const Color fundoEscuro = Color(0xFF161410);
+  static const Color superficieEscuraTema = Color(0xFF211E17);
+  static const Color bordaEscura = Color(0xFF3A352A);
+  static const Color textoEscuro = Color(0xFFF6F4EF);
   static const Color erroEscuro = Color(0xFFF2B8B5);
 
   // --- Geometria ---
@@ -104,9 +104,8 @@ ThemeData buildAppTheme(Brightness brightness) {
         isDark ? AppTokens.fundoEscuro : AppTokens.fundo,
     textTheme: _appTextTheme,
     // Barra superior na superfície escura da marca, como a sidebar.
-    appBarTheme: AppBarTheme(
-      backgroundColor:
-          isDark ? AppTokens.superficieEscuraTema : AppTokens.superficieEscura,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: AppTokens.superficieEscura,
       foregroundColor: Colors.white,
       elevation: 0,
     ),
