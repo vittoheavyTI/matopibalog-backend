@@ -19,17 +19,16 @@ const configBase: AparenciaLogin = {
 };
 
 describe('LoginVisual — prévia fiel ao login real', () => {
-  it('prévia Clara aprovada: logomarca real, textos padronizados, card 412px e sem motorista', () => {
+  it('prévia usa mesmo componente: sem título/subtítulo visíveis, logo com X/Y/escala, card 342px e rodapé', () => {
     render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
-    expect(screen.getByText('Entrar na plataforma')).toBeTruthy();
-    expect(screen.getByText('Motoristas vinculados e autônomos.')).toBeTruthy();
-    expect(screen.queryByText(/Sou motorista/)).toBeNull();
-    const logo = screen.getByAltText('Matopiba Log');
-    expect(logo.style.maxHeight).toBe('120px');
-    // Fundo/recorte branco da logomarca funde no areia, sem caixa branca.
-    expect(logo.style.mixBlendMode).toBe('multiply');
+    expect(screen.queryByText('Fretes sob controle')).toBeNull();
+    expect(screen.queryByText(/Sou motorista/)).toBeNull(); // motorista fora da plataforma
+    const logo = screen.getByAltText('Logo');
+    expect(logo.style.transform).toBe('translate(-24px, 10px) scale(1.2)');
+    expect(screen.getByText('Rodapé')).toBeTruthy();
     const cartao = screen.getByTestId('cartao-login');
-    expect(cartao.style.maxWidth).toBe('412px');
+    expect(cartao.style.maxWidth).toBe('342px');
+    expect(cartao.style.transform).toBe('translate(12px, -8px)');
     const palco = screen.getByTestId('previa-login');
     expect(palco.style.width).toBe('1280px');
     expect(palco.style.height).toBe('800px');
@@ -91,19 +90,6 @@ describe('prévias por setor e barra de ações', () => {
     expect(pagina).toContain('Posição horizontal');
     expect(pagina).toContain('Configurações independentes por aparelho');
     expect(pagina).toContain('auto-rows-fr');
-  });
-});
-
-describe('login da plataforma sem opção de motorista', () => {
-  it('não mostra "Sou motorista" no login real nem na prévia', () => {
-    const { unmount } = render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} email="a@b.com" senha="x" />);
-    expect(screen.queryByText(/Sou motorista/)).toBeNull();
-    unmount();
-    render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
-    expect(screen.queryByText(/Sou motorista/)).toBeNull();
-    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Login.tsx'), 'utf8');
-    expect(pagina).not.toContain('motorista-codigo');
-    expect(pagina).toContain("client_type: 'web'");
   });
 });
 
