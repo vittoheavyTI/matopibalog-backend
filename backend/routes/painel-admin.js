@@ -120,10 +120,10 @@ router.get('/billing-health', async (req, res) => {
   try {
     const [faturasR, empresasR, eventosR, promocoesR, resgatesR, planosR, motoristasR, syncEstadoR] = await Promise.all([
       supabase.from('faturas').select('id, empresa_id, status, valor, origem, periodo_referencia, asaas_id, invoice_url, bank_slip_url, due_date, pago_em'),
-      // `planos(*)` (em vez de lista explícita) traz capacidade_inclusa/
+      // `planos!empresas_plano_id_fkey(*)` (em vez de lista explícita) traz capacidade_inclusa/
       // requer_negociacao SÓ SE as colunas existirem — deploy-safe: antes da
       // migration 038 elas somem do retorno sem erro (idem `*` em empresas p/ 036).
-      supabase.from('empresas').select('*, planos(*)'),
+      supabase.from('empresas').select('*, planos!empresas_plano_id_fkey(*)'),
       supabase.from('asaas_webhook_events').select('event_type, status, last_error, asaas_payment_id').order('created_at', { ascending: false }).limit(500),
       // FASE 4 (comercial) — leituras OPCIONAIS. Se a tabela ainda não existe
       // (migration 040 pendente) ou dá erro, seguimos com [] (fail-closed).
@@ -192,8 +192,11 @@ router.get('/dashboard', async (req, res) => {
 // (empresaArquivamentoService): onde a coluna arquivada_em ainda não existe, nada
 // é filtrado e o comportamento é idêntico ao de hoje.
 router.get('/empresas', async (req, res) => {
-  const { data, error } = await supabase.from('empresas').select('*, planos(id, nome, preco_mensal)').order('created_at', { ascending: false });
-  if (error) return res.status(500).json({ message: 'Erro ao listar empresas.' });
+  const { data, error } = await supabase.from('empresas').select('*, planos!empresas_plano_id_fkey(id, nome, preco_mensal)').order('created_at', { ascending: false });
+  if (error) {
+    console.error('[painel-admin/empresas] Falha ao listar', { code: error.code || null, message: error.message || null });
+    return res.status(500).json({ message: 'Erro ao listar empresas.' });
+  }
   const includeArchived = req.query.includeArchived === 'true';
   res.json(aplicarFiltroArquivamento(data || [], { includeArchived }));
 });
@@ -212,10 +215,13 @@ router.get('/empresas/:id', async (req, res) => {
   if (!empresaIdValido(req.params.id)) return res.status(400).json({ message: 'Empresa informada é inválida.' });
   const { data, error } = await supabase
     .from('empresas')
-    .select('*, planos(id, nome, preco_mensal)')
+    .select('*, planos!empresas_plano_id_fkey(id, nome, preco_mensal)')
     .eq('id', req.params.id)
     .maybeSingle();
-  if (error) return res.status(500).json({ message: 'Erro ao carregar a empresa.' });
+  if (error) {
+    console.error('[painel-admin/empresas/:id] Falha ao carregar', { code: error.code || null, message: error.message || null });
+    return res.status(500).json({ message: 'Erro ao carregar a empresa.' });
+  }
   if (!data) return res.status(404).json({ message: 'Empresa não encontrada.' });
   return res.json(data);
 });
@@ -796,7 +802,7 @@ function colunaQuantidadeAusente(error) {
 async function carregarParaValorEfetivo(empresaId) {
   const { data: empresa, error } = await supabase
     .from('empresas')
-    .select('*, planos(id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo, limite_motoristas, limite_negociacao)')
+    .select('*, planos!empresas_plano_id_fkey(id, nome, categoria, preco_mensal, capacidade_inclusa, preco_motorista_extra, requer_negociacao, ativo, limite_motoristas, limite_negociacao)')
     .eq('id', empresaId).maybeSingle();
   if (error || !empresa) return { erro: true };
   const plano = Array.isArray(empresa.planos) ? empresa.planos[0] : empresa.planos;
@@ -1390,7 +1396,7 @@ router.get('/planos/:id/impacto-preco', async (req, res) => {
 
 // ASSINATURAS (virtuais - derivadas de empresas + planos)
 router.get('/assinaturas', async (req, res) => {
-  const { data: empresas, error } = await supabase.from('empresas').select('*, planos(id, nome, preco_mensal)').order('created_at', { ascending: false });
+  const { data: empresas, error } = await supabase.from('empresas').select('*, planos!empresas_plano_id_fkey(id, nome, preco_mensal)').order('created_at', { ascending: false });
   if (error) return res.status(500).json({ message: 'Erro ao listar assinaturas.' });
   const assinaturas = (empresas || []).map(e => ({
     id: e.id,

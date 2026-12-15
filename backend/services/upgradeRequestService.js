@@ -228,7 +228,7 @@ async function solicitarUpgrade({
   // 1. Empresa + plano atual (join) + dados para o cliente Asaas.
   const { data: empresa, error: empErr } = await supabase
     .from('empresas')
-    .select('id, status, plano_id, asaas_customer_id, nome, cnpj, email_contato, telefone_contato, planos(id, nome, preco_mensal)')
+    .select('id, status, plano_id, asaas_customer_id, nome, cnpj, email_contato, telefone_contato, planos!empresas_plano_id_fkey(id, nome, preco_mensal)')
     .eq('id', empresaId)
     .single();
   if (empErr || !empresa) throw erroHttp(404, 'Empresa não encontrada.');

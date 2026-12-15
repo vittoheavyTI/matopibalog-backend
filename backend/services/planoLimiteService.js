@@ -52,7 +52,7 @@ async function contarMotoristasUtilizaveis(supabase, empresaId) {
 async function carregarLimiteMotoristas(supabase, empresaId) {
   const { data, error } = await supabase
     .from('empresas')
-    .select('plano_id, quantidade_contratada, planos(nome, limite_motoristas, capacidade_inclusa, requer_negociacao)')
+    .select('plano_id, quantidade_contratada, planos!empresas_plano_id_fkey(nome, limite_motoristas, capacidade_inclusa, requer_negociacao)')
     .eq('id', empresaId)
     .maybeSingle();
 

@@ -310,7 +310,7 @@ router.get('/cobrancas/all', verifyToken, isSuperAdmin, async (req, res) => {
   try {
     const { data } = await supabase
       .from('faturas')
-      .select('*, empresas(nome, tipo, status, plano_id, planos(nome))')
+      .select('*, empresas(nome, tipo, status, plano_id, planos!empresas_plano_id_fkey(nome))')
       .order('created_at', { ascending: false });
 
     res.json(data || []);
@@ -341,7 +341,7 @@ async function carregarPlanoStatus(empresaId, user, { minimo = false } = {}) {
   const [empresaResult, adminsResult, configResult] = await Promise.all([
     supabase
       .from('empresas')
-      .select('status, tipo, trial_ends_at, plano_id, planos(nome, preco_mensal, limite_motoristas)')
+      .select('status, tipo, trial_ends_at, plano_id, planos!empresas_plano_id_fkey(nome, preco_mensal, limite_motoristas)')
       .eq('id', empresaId)
       .single(),
     supabase
@@ -907,7 +907,7 @@ router.get('/billing/overview/:empresa_id', verifyToken, isSuperAdmin, async (re
   try {
     const { data: empresa, error } = await supabase
       .from('empresas')
-      .select('id, nome, status, plano_id, trial_ends_at, asaas_customer_id, asaas_subscription_id, billing_status, next_due_date, billing_updated_at, planos(nome)')
+      .select('id, nome, status, plano_id, trial_ends_at, asaas_customer_id, asaas_subscription_id, billing_status, next_due_date, billing_updated_at, planos!empresas_plano_id_fkey(nome)')
       .eq('id', empresaId)
       .maybeSingle();
     if (error) throw error;
@@ -1093,7 +1093,7 @@ router.post('/faturas-recorrentes/gerar', verifyToken, isSuperAdmin, async (req,
     if (limite > LIMITE_LOTE_MAX) limite = LIMITE_LOTE_MAX;
 
     const selectEmpresa =
-      `${CAMPOS_EMPRESA}, planos(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas)`;
+      `${CAMPOS_EMPRESA}, planos!empresas_plano_id_fkey(id, nome, ativo, arquivado_em, preco_mensal, modelo_cobranca, preco_por_motorista, limite_motoristas)`;
 
     let empresas;
     if (empresaId) {
@@ -1239,7 +1239,7 @@ router.post('/asaas-sync/processar', verifyToken, isSuperAdmin, async (req, res)
       // planos traz os campos comerciais (038 já aplicada).
       const { data: e } = await supabase
         .from('empresas')
-        .select('*, planos(id, preco_mensal, requer_negociacao, capacidade_inclusa, preco_motorista_extra)')
+        .select('*, planos!empresas_plano_id_fkey(id, preco_mensal, requer_negociacao, capacidade_inclusa, preco_motorista_extra)')
         .eq('id', empresaId)
         .single();
       empresa = e;
