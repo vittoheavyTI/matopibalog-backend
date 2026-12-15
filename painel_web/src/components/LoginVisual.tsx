@@ -245,7 +245,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             <div>
               <label htmlFor={idEmail} style={rotuloStyle}>E-mail</label>
               <input
-                id={idEmail} type="email" placeholder="seu@email.com"
+                id={idEmail} name="email" type="email" placeholder="seu@email.com" autoFocus={!previa}
                 value={previa ? 'seu@email.com' : email}
                 onChange={previa ? undefined : (e) => onEmail?.(e.target.value)}
                 readOnly={previa} tabIndex={previa ? -1 : undefined}
@@ -256,7 +256,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
               <label htmlFor={idSenha} style={rotuloStyle}>Senha</label>
               <div style={{ position: 'relative' }}>
                 <input
-                  id={idSenha} type={mostrarSenha && !previa ? 'text' : 'password'} placeholder="Sua senha"
+                  id={idSenha} name="password" type={mostrarSenha && !previa ? 'text' : 'password'} placeholder="Sua senha"
                   value={previa ? 'senha-exemplo' : senha}
                   onChange={previa ? undefined : (e) => onSenha?.(e.target.value)}
                   readOnly={previa} tabIndex={previa ? -1 : undefined}
