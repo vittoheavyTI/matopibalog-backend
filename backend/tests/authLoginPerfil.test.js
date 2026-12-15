@@ -280,6 +280,46 @@ test('SEC-1 regressao: validate(loginSchema) preserva client_type android para a
   assert.equal(res.cookies.some((c) => c.nome === 'refresh_token'), false);
 });
 
+// ─── Motorista não acessa a plataforma (painel web), app segue livre ─────
+
+const perfilMotorista = {
+  ...perfilComEmpresa,
+  tipo: 'motorista',
+};
+
+test('motorista no login do painel (client_type web) recebe 403 sem token', async () => {
+  const { res } = await executarLogin({ userData: perfilMotorista, body: { client_type: 'web' } });
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.message, /aplicativo Matopiba Log/);
+  assert.equal(res.body.token, undefined);
+});
+
+test('motorista com Origin do painel (bundle antigo sem client_type) recebe 403', async () => {
+  const capturas = [];
+  const controller = carregarController({ userData: perfilMotorista, capturas });
+  const req = {
+    body: { email: 'teste@example.com', senha: 'senha-de-teste' },
+    headers: { 'user-agent': 'Mozilla/5.0', origin: 'https://matopibalog.com.br' },
+  };
+  const res = fakeRes();
+  await controller.login(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.token, undefined);
+});
+
+test('motorista pelo app (android) continua entrando', async () => {
+  const { res } = await executarLogin({ userData: perfilMotorista, body: { client_type: 'android' } });
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.token, 'token do app deve ser emitido');
+  assert.equal(res.body.user.role, 'motorista');
+});
+
+test('motorista em APK legado (sem client_type e sem Origin) continua entrando', async () => {
+  const { res } = await executarLogin({ userData: perfilMotorista });
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.token, 'token do APK legado deve ser emitido');
+});
+
 // ─── 4. Perfil realmente ausente ─────────────────────────────────────────────
 
 test('perfil ausente (PGRST116) continua retornando 409 Perfil incompleto', async () => {
