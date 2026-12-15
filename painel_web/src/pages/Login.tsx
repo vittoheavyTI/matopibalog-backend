@@ -82,7 +82,7 @@ export const Login: React.FC = () => {
       // Pré-carrega o chunk do Dashboard em paralelo ao POST: ao navegar, a
       // página já está pronta, sem skeleton intermediário.
       void import('./Dashboard').catch(() => {});
-      const response = await api.post('/auth/login', { email: emailEnvio, senha: senhaEnvio });
+      const response = await api.post('/auth/login', { email: emailEnvio, senha: senhaEnvio, client_type: 'web' });
       const { token } = response.data;
       // Save token for future requests (Bearer)
       try { localStorage.setItem('auth_token', token); } catch (e) {}
@@ -153,7 +153,6 @@ export const Login: React.FC = () => {
         onEntrar={handleLogin}
         entrando={loadingLocal}
         onCriarConta={() => navigate('/cadastro')}
-        onCodigoMotorista={() => navigate('/motorista-codigo')}
         onEsqueceuSenha={() => { setShowForgotModal(true); setForgotEmail(email); setForgotMessage(''); setForgotError(''); }}
       >
             {/* Aviso de sessão expirada por inatividade */}

@@ -92,6 +92,19 @@ describe('prévias por setor e barra de ações', () => {
   });
 });
 
+describe('login da plataforma sem opção de motorista', () => {
+  it('não mostra "Sou motorista" no login real nem na prévia', () => {
+    const { unmount } = render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} email="a@b.com" senha="x" />);
+    expect(screen.queryByText(/Sou motorista/)).toBeNull();
+    unmount();
+    render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
+    expect(screen.queryByText(/Sou motorista/)).toBeNull();
+    const pagina = readFileSync(resolve(process.cwd(), 'src/pages/Login.tsx'), 'utf8');
+    expect(pagina).not.toContain('motorista-codigo');
+    expect(pagina).toContain("client_type: 'web'");
+  });
+});
+
 describe('login com Enter', () => {
   it('campo de e-mail recebe foco ao abrir e o formulário envia no submit (Enter)', () => {
     const onEntrar = vi.fn((e: React.FormEvent) => e.preventDefault());

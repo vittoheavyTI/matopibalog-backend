@@ -23,8 +23,8 @@
    só Administrador/Gestor (`company.settings.manage`).
 
 ### Motorista
-1. Na tela de entrada (web ou app), toca em
-   **"Sou motorista — tenho código da empresa"**.
+1. Na tela de entrada **do app** (motorista não acessa a plataforma/painel
+   web), toca em **"Sou motorista — tenho código da empresa"**.
 2. Digita o código; o sistema identifica e mostra o nome da empresa para
    ele confirmar.
 3. Informa o **e-mail que a empresa cadastrou + CPF** e define a própria
@@ -54,3 +54,15 @@ autocadastrar no app com o código (fluxo anterior, inalterado).
 - `POST /auth/motorista/codigo` `{ codigo_convite }` → `{ empresa_nome }`
 - `POST /auth/motorista/reivindicar`
   `{ codigo_convite, email, cpf, senha }` → ativa o cadastro prévio
+
+## Plataforma sem entrada de motorista (2026-12-15)
+
+- A opção "Sou motorista — tenho código da empresa" saiu da página de
+  login da plataforma e a rota web `/motorista-codigo` só redireciona ao
+  login. A ativação pelo código continua **somente no app**, pelos mesmos
+  endpoints abaixo.
+- Login de conta `tipo='motorista'` vindo do painel web
+  (`client_type='web'` ou Origin do painel) é recusado com 403 orientando
+  usar o aplicativo, antes de emitir sessão. App atual (`android`/`ios`) e
+  APK legado (sem `client_type` e sem Origin de navegador) não são
+  afetados. O `ProtectedRoute` do painel já barrava não-admin na UI.
