@@ -13,13 +13,14 @@ const { verificarPlano } = require('../middlewares/verificarPlano');
 // é authority separada.
 router.get('/summary', verifyToken, verificarEmpresa, verificarPlano, requirePermission('finance.operational.view'), dashboardController.getSummary);
 
-// Layout do Dashboard editável (migration 095): pessoal segue a conta;
-// modelo da empresa é o padrão da equipe e exige company.settings.manage
-// (Administrador/Gestor/super-admin). Leitura devolve o efetivo já resolvido.
-router.get('/layout', verifyToken, verificarEmpresa, dashboardLayoutController.obterLayout);
-router.put('/layout/pessoal', verifyToken, verificarEmpresa, dashboardLayoutController.salvarPessoal);
-router.delete('/layout/pessoal', verifyToken, verificarEmpresa, dashboardLayoutController.removerPessoal);
-router.put('/layout/empresa', verifyToken, verificarEmpresa, requirePermission('company.settings.manage'), dashboardLayoutController.salvarEmpresa);
-router.delete('/layout/empresa', verifyToken, verificarEmpresa, requirePermission('company.settings.manage'), dashboardLayoutController.removerEmpresa);
+// Layout do Dashboard editável (migration 095): "Meu painel" e a edição
+// são só do super-admin e dos Analistas (tickets.view_all) — cliente não
+// vê nem edita (decisão de Jordão, 2026-12-14). requirePermission deixa o
+// super-admin passar; analista entra pela chave da fila de tickets.
+router.get('/layout', verifyToken, verificarEmpresa, requirePermission('tickets.view_all'), dashboardLayoutController.obterLayout);
+router.put('/layout/pessoal', verifyToken, verificarEmpresa, requirePermission('tickets.view_all'), dashboardLayoutController.salvarPessoal);
+router.delete('/layout/pessoal', verifyToken, verificarEmpresa, requirePermission('tickets.view_all'), dashboardLayoutController.removerPessoal);
+router.put('/layout/empresa', verifyToken, verificarEmpresa, requirePermission('tickets.view_all'), dashboardLayoutController.salvarEmpresa);
+router.delete('/layout/empresa', verifyToken, verificarEmpresa, requirePermission('tickets.view_all'), dashboardLayoutController.removerEmpresa);
 
 module.exports = router;

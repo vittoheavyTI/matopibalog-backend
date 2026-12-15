@@ -17,8 +17,9 @@ const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
 vi.mock('../api', () => ({
   default: { get: getMock, put: putMock, delete: deleteMock },
 }));
+const permissoesMock = vi.hoisted(() => ({ can: (_k: string) => true, isSuper: true }));
 vi.mock('../hooks/usePermissions', () => ({
-  usePermissions: () => ({ can: () => true, isSuper: true }),
+  usePermissions: () => permissoesMock,
 }));
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ user: { uid: 'u1', email: 'a@b.c', empresa_id: 'e1', is_super_admin: true } }),
@@ -30,7 +31,21 @@ const props = {
 };
 
 describe('Dashboard editável', () => {
-  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); });
+  beforeEach(() => { localStorage.clear(); putMock.mockClear(); deleteMock.mockClear(); permissoesMock.can = () => true; permissoesMock.isSuper = true; });
+
+  it('cliente não vê Meu painel nem Editar painel; analista vê os dois', async () => {
+    permissoesMock.isSuper = false;
+    permissoesMock.can = () => false;
+    const { container, unmount } = render(<DashboardEditavel {...props} />);
+    expect(screen.queryByText('Meu painel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Editar painel/ })).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    permissoesMock.can = (k: string) => k === 'tickets.view_all';
+    render(<DashboardEditavel {...props} />);
+    expect(await screen.findByText('Meu painel')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Editar painel/ })).toBeInTheDocument();
+  });
 
   it('corrige FRTES salvo no layout da conta (produção 2026-12-14)', () => {
     expect(corrigirTituloWidget('EMPRESAS COM FRTES ATIVOS')).toBe('EMPRESAS COM FRETES ATIVOS');

@@ -130,3 +130,14 @@ test('migration 095 é aditiva, idempotente e com RLS', () => {
   assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
   assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
 });
+
+
+test('rotas de layout exigem tickets.view_all (só super-admin e Analistas)', () => {
+  const fonte = fs.readFileSync(path.join(__dirname, '..', 'routes', 'dashboard.js'), 'utf8');
+  const rotasLayout = fonte.split('\n').filter((l) => l.includes("'/layout"));
+  assert.equal(rotasLayout.length, 5);
+  for (const rota of rotasLayout) {
+    assert.match(rota, /requirePermission\('tickets\.view_all'\)/);
+  }
+  assert.doesNotMatch(fonte, /layout[^\n]*company\.settings\.manage/);
+});

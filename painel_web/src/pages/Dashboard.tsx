@@ -479,7 +479,10 @@ export const Dashboard: React.FC = () => {
       {/* E1.3 · F-04 (D-035): indicadores comerciais da plataforma ficam na
           superfície SaaS dedicada de super-admin, não no dashboard operacional. */}
 
-      {!selectedMot && (
+      {/* Meu painel/Editar painel: só super-admin e Analistas
+          (tickets.view_all). Cliente não vê o painel editável
+          (decisão de Jordão, 2026-12-14). */}
+      {!selectedMot && (isSuperAdmin || can('tickets.view_all')) && (
         <DashboardEditavel
           refreshKey={pendenciasRefresh}
           motoristasEmViagem={motoristasEmViagemFiltrados.length}

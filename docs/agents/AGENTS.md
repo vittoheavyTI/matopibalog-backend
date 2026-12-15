@@ -916,3 +916,13 @@ conferido por API em produção com usuários de teste por perfil:
   `*/5 * * * *`. Registrar os dois serviços no Railway (root `backend`,
   variáveis por referência ao serviço principal) é o passo que falta
   para conversão agendada e escalonamento automático rodarem sozinhos.
+
+## §41. Meu painel só super-admin e Analistas (2026-12-14)
+
+- Decisão de Jordão: o painel editável "Meu painel" e a opção "Editar
+  painel" do Dashboard não aparecem para cliente; somente super-admin e
+  Analistas (`tickets.view_all`) veem e editam.
+- Gate no Dashboard e no componente `DashboardEditavel`; API de layout
+  (`GET/PUT/DELETE /dashboard/layout*`) exige `tickets.view_all`
+  (super-admin passa pela autoridade de plataforma). Gestor/Administrador
+  da empresa não editam mais o painel.
