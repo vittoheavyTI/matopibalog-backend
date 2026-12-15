@@ -1348,3 +1348,22 @@ conferido por API em produção com usuários de teste por perfil:
 - SEC-1 da mesma main falhou sem anotação de causa (log exige admin);
   com árvore idêntica e head verde, tratar como flake só após run verde
   posterior na main — nunca declarar saudável sem essa evidência.
+
+## 65. Select estreito não pode pedir coluna inexistente (2026-12-15)
+
+- Regressão do PR #684: `MOTORISTA_COLUNAS` e o select de `getUsuarios`
+  foram montados a partir da whitelist de projeção PII, que tolera campo
+  ausente, e pediam `telefone`/`created_at`/`updated_at` de `motoristas`
+  e `created_at`/`updated_at` de `usuarios` — colunas que não existem
+  (telefone mora em `usuarios`). O PostgREST recusava a consulta inteira:
+  `/admin/motoristas`, `/admin/motoristas/em-viagem`,
+  `/admin/motoristas/pendentes` e `/admin/usuarios` em 500 para perfil
+  autorizado, com retries virando travamento percebido. A medição de
+  latência com conta 403 não exercitava a query — medir rota sempre no
+  caminho autorizado real.
+- Correção: selects só com colunas reais e whitelist `piiProjecao` sem os
+  campos fantasmas; resposta projetada idêntica (telefone segue vindo do
+  embed `usuarios`). Teste `backend/tests/adminSelectColunas.test.js`
+  exercita as quatro listagens como super-admin com mock que valida cada
+  coluna contra o schema conhecido e devolve erro tipo PostgREST (42703)
+  para coluna inexistente.
