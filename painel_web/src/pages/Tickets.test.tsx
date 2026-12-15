@@ -196,6 +196,17 @@ describe('Fila de tickets (evolução aprovada)', () => {
       expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
       act(() => { vi.advanceTimersByTime(1); });
       expect(screen.queryByRole('button', { name: 'Aguardando cliente' })).not.toBeInTheDocument();
+
+      // Voltar do submenu para área sem item do menu principal fecha
+      // depois do mesmo respiro, sem ficar preso aberto.
+      fireEvent.mouseEnter(pausar, { clientX: 250, clientY: 430 });
+      const submenu2 = container.querySelector('[data-menu-ticket="submenu"]') as HTMLElement;
+      expect(submenu2).toBeInTheDocument();
+      fireEvent.mouseLeave(submenu2, { relatedTarget: screen.getByText(/ML-1042 · Financeiro/) });
+      act(() => { vi.advanceTimersByTime(349); });
+      expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByRole('button', { name: 'Aguardando cliente' })).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
