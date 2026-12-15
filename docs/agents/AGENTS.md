@@ -1107,3 +1107,15 @@ conferido por API em produção com usuários de teste por perfil:
   endpoints `/auth/motorista/codigo|reivindicar` continuam os mesmos
   para a ativação no app. Autônomo+admin entra no painel pela conta
   admin, como antes.
+## §55. Login da plataforma revertido ao visual anterior (2026-12-15)
+
+- A opção Clara (PR #671) foi implantada por engano de interpretação:
+  Jordão tinha aprovado a prévia, não a implantação no login da
+  plataforma. A pedido dele, o visual voltou exatamente ao anterior
+  (card, templates, logomarca com X/Y/escala, imagem de fundo,
+  posição/opacidade do card e rodapé — todos os comandos de
+  Configurações → Aparência ligados de novo no mesmo `LoginVisual`
+  do login real e da prévia).
+- Preservado sem perda: bloqueio de motorista do §54 (sem botão
+  "Sou motorista", rota web redirecionando, 403 no login do painel,
+  app livre), Enter para logar e `client_type='web'`.
