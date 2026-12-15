@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import 'package:geolocator/geolocator.dart';
+import '../utils/regime_motorista.dart';
 import 'api_service.dart';
 import 'app_logger.dart';
 
@@ -17,7 +19,7 @@ class OfflineSync {
     String path = join(await getDatabasesPath(), 'offline_sync.db');
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE sync_queue (
@@ -26,9 +28,19 @@ class OfflineSync {
             fields TEXT,
             local_path TEXT,
             attempts INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'pending'
+            status TEXT DEFAULT 'pending',
+            criado_em TEXT,
+            latitude REAL,
+            longitude REAL
           )
         ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE sync_queue ADD COLUMN criado_em TEXT');
+          await db.execute('ALTER TABLE sync_queue ADD COLUMN latitude REAL');
+          await db.execute('ALTER TABLE sync_queue ADD COLUMN longitude REAL');
+        }
       },
     );
   }
@@ -40,17 +52,51 @@ class OfflineSync {
     String localPath = '', // vazio = tarefa sem foto (ex.: Vale)
   }) async {
     final db = await database;
+    // Registra horário e, quando disponível, localização do lançamento
+    // offline (best-effort: sem permissão/sinal, segue só com o horário).
+    final agora = DateTime.now();
+    double? latitude;
+    double? longitude;
+    try {
+      final pos = await Geolocator.getLastKnownPosition()
+          .timeout(const Duration(seconds: 3));
+      latitude = pos?.latitude;
+      longitude = pos?.longitude;
+    } catch (_) {}
+    final carimbados = comRegistroOffline(
+      fields,
+      registradoEm: agora,
+      latitude: latitude,
+      longitude: longitude,
+    );
     await db.insert('sync_queue', {
       'id': id,
       'task_type': taskType,
-      'fields': jsonEncode(fields),
+      'fields': jsonEncode(carimbados),
       'local_path': localPath,
       'attempts': 0,
       'status': 'pending',
+      'criado_em': agora.toUtc().toIso8601String(),
+      'latitude': latitude,
+      'longitude': longitude,
     });
   }
 
+  static bool _sincronizando = false;
+
+  /// Envia a fila local. Chamado ao voltar o sinal, ao retomar o app e
+  /// pelo Workmanager. Reentrância é ignorada (uma sincronização por vez).
   static Future<void> syncPendingTasks() async {
+    if (_sincronizando) return;
+    _sincronizando = true;
+    try {
+      await _syncPendingTasks();
+    } finally {
+      _sincronizando = false;
+    }
+  }
+
+  static Future<void> _syncPendingTasks() async {
     final db = await database;
     final List<Map<String, dynamic>> tasks = await db.query(
       'sync_queue',

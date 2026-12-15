@@ -21,11 +21,11 @@ void main() {
       ),
     );
 
-    for (final rotulo in ['Início', 'Histórico', 'Novo', 'Suporte', 'Mais']) {
+    for (final rotulo in ['Início', 'Histórico', 'Novo', 'Minha viagem', 'Mais']) {
       expect(find.text(rotulo), findsOneWidget, reason: rotulo);
     }
-    expect(find.text('2'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
+    // Suporte vive no Mais: badge soma avisos + chamados aguardando.
+    expect(find.text('5'), findsOneWidget);
   });
 
   test('tema escuro difere do claro e mantém a família sálvia', () {

@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
 import '../services/push_service.dart';
+import '../utils/regime_motorista.dart';
 
 enum AuthStatus { initial, loading, authenticated, unauthenticated, error }
 
@@ -37,6 +38,7 @@ class AuthProvider extends ChangeNotifier {
     'user_uid',
     'user_empresa_id',
     'user_empresa_tipo',
+    'user_tem_administrador',
   ];
 
   AuthStatus _status = AuthStatus.initial;
@@ -70,6 +72,26 @@ class AuthProvider extends ChangeNotifier {
   String get empresaTipo => _empresaTipo;
   String get empresaId => _empresaId;
   bool get isAutonomo => _empresaTipo == 'autonomo';
+
+  // Autônomo com administrador (tipo_conta='autonomo_admin' do backend):
+  // mesmas opções do autônomo puro, com administrador no painel web.
+  bool _temAdministrador = false;
+  bool get temAdministrador => _temAdministrador;
+  TipoConta get tipoConta => tipoContaDoMotorista(
+        isAutonomo: isAutonomo,
+        temAdministrador: _temAdministrador,
+      );
+
+  /// Vale só para vinculado e autônomo com administrador; o autônomo puro
+  /// não vê a opção (backend também bloqueia a criação).
+  bool get podeVale => podePegarVale(
+        isAutonomo: isAutonomo,
+        temAdministrador: _temAdministrador,
+      );
+  bool? _pagaComissao;
+  bool? get pagaComissao => _pagaComissao;
+  RegimeMotorista get regime =>
+      regimeDoMotorista(isAutonomo: isAutonomo, pagaComissao: _pagaComissao);
   bool get senhaTemporaria => _senhaTemporaria;
   bool get termosPendentes => _termosPendentes;
   int get termosPendentesCount => _termosPendentesCount;
@@ -91,6 +113,15 @@ class AuthProvider extends ChangeNotifier {
 
   /// Extrai o efetivo/visibilidade de um perfil (/auth/me). Tolerante a ausência
   /// (compat com backend/APK antigos).
+  /// Extrai o tipo de conta do perfil/login (`tipo_conta`). Backend antigo
+  /// sem o campo mantém o valor conhecido (vale segue como estava).
+  void _aplicarTipoConta(Map<String, dynamic> dados) {
+    final tipoConta = dados['tipo_conta'];
+    if (tipoConta is String && tipoConta.isNotEmpty) {
+      _temAdministrador = tipoConta == 'autonomo_admin';
+    }
+  }
+
   void _aplicarPermissoesEfetivas(Map<String, dynamic> profile) {
     final eff = profile['effective_permissions'];
     _effectivePermissions =
@@ -134,6 +165,7 @@ class AuthProvider extends ChangeNotifier {
     _uid = prefs.getString('user_uid') ?? '';
     _empresaTipo = prefs.getString('user_empresa_tipo') ?? '';
     _empresaId = prefs.getString('user_empresa_id') ?? '';
+    _temAdministrador = prefs.getBool('user_tem_administrador') ?? false;
 
     final resultado = await ApiService.getMeDetalhado();
     final profile = resultado.profile;
@@ -151,6 +183,9 @@ class AuthProvider extends ChangeNotifier {
       _termosPendentes = profile['termos_pendentes'] == true;
       _termosPendentesCount =
           (profile['termos_pendentes_count'] as num?)?.toInt() ?? 0;
+      final pagaComissao = profile['motoristas']?['paga_comissao'];
+      _pagaComissao = pagaComissao is bool ? pagaComissao : _pagaComissao;
+      _aplicarTipoConta(profile);
       _aplicarPermissoesEfetivas(profile);
       _status = AuthStatus.authenticated;
       // Registra o token de push para este aparelho (best-effort, não bloqueia).
@@ -306,29 +341,25 @@ class AuthProvider extends ChangeNotifier {
     _uid = res['user']['uid'];
     _fotoUrl = res['user']['foto_url'] ?? '';
     _empresaTipo = res['user']['empresa_tipo'] as String? ?? '';
+    _aplicarTipoConta(Map<String, dynamic>.from(res['user'] as Map));
     _empresaId = res['user']['empresa_id']?.toString() ?? '';
     _senhaTemporaria = res['user']['senha_temporaria'] == true;
 
+    // Sessão preservada em segundo plano/fechado (decisão 2026-12-15):
+    // o login sempre persiste no armazenamento seguro; sair é só pelo
+    // botão Sair. O parâmetro manterConectado é mantido por compatibilidade.
     await ApiService.setSessionTokens(
       accessToken: _token,
       refreshToken: refreshToken,
-      persistence: manterConectado
-          ? SessionPersistence.persistent
-          : SessionPersistence.memoryOnly,
+      persistence: SessionPersistence.persistent,
     );
 
-    if (manterConectado) {
-      await prefs.setString('user_role', _role);
-      await prefs.setString('user_nome', _nome);
-      await prefs.setString('user_uid', _uid);
-      await prefs.setString('user_empresa_tipo', _empresaTipo);
-      await prefs.setString('user_empresa_id', _empresaId);
-    } else {
-      await prefs.remove('token'); // legado em texto claro
-      for (final k in _prefKeysSessao) {
-        await prefs.remove(k);
-      }
-    }
+    await prefs.setString('user_role', _role);
+    await prefs.setString('user_nome', _nome);
+    await prefs.setString('user_uid', _uid);
+    await prefs.setString('user_empresa_tipo', _empresaTipo);
+    await prefs.setString('user_empresa_id', _empresaId);
+    await prefs.setBool('user_tem_administrador', _temAdministrador);
 
     // O /auth/login NÃO retorna termos_pendentes (só /auth/me calcula). Busca o
     // perfil para acionar o gate de termos sem depender de reabrir o app. Feito
@@ -339,6 +370,10 @@ class AuthProvider extends ChangeNotifier {
       _termosPendentes = profile['termos_pendentes'] == true;
       _termosPendentesCount =
           (profile['termos_pendentes_count'] as num?)?.toInt() ?? 0;
+      final pagaComissao = profile['motoristas']?['paga_comissao'];
+      _pagaComissao = pagaComissao is bool ? pagaComissao : _pagaComissao;
+      _aplicarTipoConta(profile);
+      await prefs.setBool('user_tem_administrador', _temAdministrador);
       _aplicarPermissoesEfetivas(profile);
       _empresaId = profile['empresa_id']?.toString() ?? _empresaId;
     }
@@ -393,6 +428,7 @@ class AuthProvider extends ChangeNotifier {
     _uid = '';
     _empresaTipo = '';
     _empresaId = '';
+    _temAdministrador = false;
     _senhaTemporaria = false;
     _termosPendentes = false;
     _termosPendentesCount = 0;

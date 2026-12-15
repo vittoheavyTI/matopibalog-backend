@@ -13,6 +13,7 @@ const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
+const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
 
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
@@ -237,6 +238,16 @@ async function rollbackEmpresaAutonoma(empresaId) {
 const STATUS_EMPRESA_SEM_CONVITE = new Set(['expirado', 'bloqueado', 'suspenso', 'cancelado', 'cancelada']);
 
 exports.register = async (req, res) => {
+  // Cadastro de motorista é só pelo app (autônomo puro, autônomo com
+  // administrador e vinculado por código da empresa) — nunca pela
+  // plataforma web, cujo cadastro público é só de empresa
+  // (/auth/register-empresa). Cliente web explícito é recusado aqui.
+  if (cadastroMotoristaBloqueadoNaWeb(req)) {
+    return res.status(403).json({
+      code: 'cadastro_motorista_somente_app',
+      message: 'O cadastro de motorista (autônomo ou vinculado) é feito somente pelo aplicativo Matopiba Log.',
+    });
+  }
   const { nome, email, senha, codigo_convite, plano_id, cpf, placa_veiculo, administrador } = req.body;
 
   if (!nome || !email || !senha) {
@@ -597,6 +608,7 @@ exports.login = async (req, res) => {
     const userResponse = {
       uid: userData.id,
       tipo_remuneracao: await tipoRemuneracaoDoMotorista(userData),
+      tipo_conta: await tipoContaDoMotorista(supabase, userData),
       nome: userData.nome,
       email: userData.email,
       role: userData.tipo,
@@ -879,6 +891,7 @@ exports.getMe = async (req, res) => {
     res.status(200).json({
       ...data,
       tipo_remuneracao: await tipoRemuneracaoDoMotorista(data, motoristaRowMe),
+      tipo_conta: await tipoContaDoMotorista(dbClient, data),
       termos_pendentes,
       termos_pendentes_count,
       trial_v2,

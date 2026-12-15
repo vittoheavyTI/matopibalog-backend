@@ -3,15 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
-import '../providers/auth_provider.dart';
 import '../providers/finance_provider.dart';
+import '../utils/regime_motorista.dart';
 import '../services/app_logger.dart';
 import '../services/realtime_service.dart';
-import '../widgets/seletor_frete.dart';
-import 'add_frete_screen.dart';
-import 'add_despesa_screen.dart';
-import 'add_abastecimento_screen.dart';
-import 'add_vale_screen.dart';
 import 'historico_screen.dart';
 import 'detalhe_viagem_screen.dart';
 import 'minhas_faturas_screen.dart';
@@ -230,98 +225,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (alterou == true && mounted) _refresh();
   }
 
-  void _abrirNovoLancamento() {
-    AppLogger.action('novo_lancamento_sheet_open');
-    final finance = context.read<FinanceProvider>();
-    // Usa o helper compartilhado para resolver 0/1/2+ fretes ativos.
-    // O seletor modal é o mesmo bottom sheet usado pelo drawer.
-    SeletorFrete.resolver(
-      context,
-      finance.fretesAtivos,
-      onIniciarFrete: () => _navegarERefresh(const AddFreteScreen()),
-    ).then((freteId) {
-      if (freteId != null && mounted) {
-        _mostrarBottomSheetLancamento(freteId);
-      }
-    });
-  }
 
   /// Seletor modal quando há mais de um frete ativo.
   /// Bottom sheet de tipo de lançamento, extraído com [freteId] por parâmetro.
-  void _mostrarBottomSheetLancamento(String? freteId) {
-    AppLogger.action('novo_lancamento_sheet_open');
-    final isAutonomo = context.read<AuthProvider>().isAutonomo;
-    final finance = context.read<FinanceProvider>();
-    // Resolve o frete realmente escolhido pelo freteId (pode não ser o mais
-    // recente quando há 2+ ativos). Antes usava finance.freteAtivo, que mostrava
-    // sempre o mais recente — texto podia divergir do frete em que o lançamento cai.
-    final freteEscolhido = finance.fretesAtivos.firstWhere(
-      (f) => f['id']?.toString() == freteId,
-      orElse: () => finance.freteAtivo ?? <String, dynamic>{},
-    );
-
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
-            const SizedBox(height: 16),
-            const Text('Novo Lançamento', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (freteEscolhido.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: Text(
-                  'Despesa/Abastecimento/Vale serão vinculados ao frete ativo: '
-                  '${freteEscolhido['origem'] ?? '-'} → ${freteEscolhido['destino'] ?? '-'}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-                ),
-              ),
-            const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.local_shipping_outlined, color: Color(0xFF1B5E20)),
-              title: const Text('Frete'),
-              onTap: () { Navigator.pop(ctx); _navegarERefresh(const AddFreteScreen()); },
-            ),
-            ListTile(
-              leading: const Icon(Icons.receipt_outlined, color: Color(0xFF1B5E20)),
-              title: const Text('Despesa'),
-              onTap: () { Navigator.pop(ctx); _navegarERefresh(AddDespesaScreen(freteId: freteId)); },
-            ),
-            ListTile(
-              leading: const Icon(Icons.local_gas_station_outlined, color: Color(0xFF1B5E20)),
-              title: const Text('Abastecimento'),
-              onTap: () { Navigator.pop(ctx); _navegarERefresh(AddAbastecimentoScreen(freteId: freteId)); },
-            ),
-            ListTile(
-              leading: const Icon(Icons.build_outlined, color: Color(0xFF1B5E20)),
-              title: const Text('Manutenção'),
-              onTap: () { Navigator.pop(ctx); _navegarERefresh(AddDespesaScreen(freteId: freteId, tipoInicial: 'Manutenção')); },
-            ),
-            ListTile(
-              leading: const Icon(Icons.more_horiz, color: Color(0xFF1B5E20)),
-              title: const Text('Outro'),
-              onTap: () { Navigator.pop(ctx); _navegarERefresh(AddDespesaScreen(freteId: freteId, tipoInicial: 'Outros')); },
-            ),
-            // Vale: oculto para autônomo (ele é proprietário, não faz sentido)
-            if (!isAutonomo)
-              ListTile(
-                leading: const Icon(Icons.payments_outlined, color: Color(0xFF1B5E20)),
-                title: const Text('Vale'),
-                onTap: () { Navigator.pop(ctx); _navegarERefresh(AddValeScreen(freteId: freteId)); },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -453,10 +359,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             _infoRow('Despesas', finance.deducoesMes, color: Colors.red),
                             const Divider(),
                             _infoRow('Resultado', finance.saldoMes, color: finance.saldoMes >= 0 ? Colors.green : Colors.red, bold: true),
+                          ] else if (finance.regime.salarioFechado) ...[
+                            // Salário fechado: sem comissão e sem valor de
+                            // acerto no app.
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'Suas viagens do mês ficam registradas aqui. '
+                                'O acerto é feito pela empresa.',
+                              ),
+                            ),
                           ] else ...[
-                            _infoRow('Fretes realizados', finance.totalFretesMes),
-                            if (finance.emAndamentoMes > 0)
-                              _infoRow('Em andamento (previsto)', finance.emAndamentoMes, color: Colors.grey),
+                            // Salário+comissão: só a própria comissão/saldo,
+                            // nunca o valor do frete.
                             _infoRow(
                               'Comissão (${finance.percentualComissao.toStringAsFixed(1)}%)',
                               finance.comissaoMes,
@@ -472,17 +387,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 16),
 
-                  // Botão principal
-                  SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.add, size: 22),
-                      label: const Text('NOVO LANÇAMENTO', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                      onPressed: finance.planoBloqueado ? null : _abrirNovoLancamento,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
                   // Histórico de Fretes — acesso PERMANENTE, independe de haver frete no
                   // mês. Fica visualmente separado do bloco "Últimos Fretes" abaixo.
                   Card(
@@ -495,14 +399,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             children: [
                               Icon(Icons.history, color: Theme.of(context).colorScheme.primary, size: 26),
                               const SizedBox(width: 10),
-                              const Expanded(
-                                child: Text('Histórico de Fretes',
+                              Expanded(
+                                child: Text('Histórico de ${finance.regime.palavraPlural}',
                                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text('Consulte fretes de meses anteriores',
+                          Text('Consulte ${finance.regime.palavraPlural.toLowerCase()} de meses anteriores',
                               style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
                           const SizedBox(height: 12),
                           // Botão grande e de alto contraste: onSurface = preto no claro,
@@ -530,7 +434,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   // Em erro de carga NÃO mostramos "Nenhum frete" (o banner de erro acima
                   // já avisa) — evita falso vazio quando a API falhou.
                   if (fretesHome.isNotEmpty) ...[
-                    const Text('Últimos Fretes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    Text('Últimos ${finance.regime.palavraPlural}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     ...fretesHome.take(3).map((f) => _buildViagemCard(f)),
                   ] else if (finance.error.isEmpty && finance.fretes.isNotEmpty) ...[
@@ -543,7 +447,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             Icon(Icons.search_off, size: 48, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
                             Text(
-                              'Sem fretes ativos ou do mês atual.',
+                              'Sem ${finance.regime.palavraPlural.toLowerCase()} ativos ou do mês atual.',
                               style: TextStyle(color: Colors.grey.shade600),
                               textAlign: TextAlign.center,
                             ),
@@ -560,9 +464,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           children: [
                             Icon(Icons.local_shipping_outlined, size: 48, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
-                            Text('Nenhum frete ainda.', style: TextStyle(color: Colors.grey.shade600)),
+                            Text('Nenhum ${finance.regime.palavra.toLowerCase()} ainda.', style: TextStyle(color: Colors.grey.shade600)),
                             const SizedBox(height: 4),
-                            Text('Toque em NOVO LANÇAMENTO para começar.', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+                            Text('Use o botão Novo da barra para lançar.', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
                           ],
                         ),
                       ),
@@ -703,6 +607,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildViagemCard(dynamic frete) {
+    final finance = context.read<FinanceProvider>();
     final data = frete['data'] != null
         ? DateFormat('dd/MM/yyyy').format(DateTime.parse(frete['data']))
         : '--';
@@ -725,7 +630,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('R\$ ${valor.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            if (finance.regime.veValorFrete)
+              Text('R\$ ${valor.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14))
+            else if (finance.regime.veComissao)
+              Text('Comissão R\$ ${(valor * finance.percentualComissao / 100).toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             const SizedBox(height: 2),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),

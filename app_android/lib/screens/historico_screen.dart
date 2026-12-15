@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../providers/finance_provider.dart';
 import '../services/api_service.dart';
+import '../utils/regime_motorista.dart';
 import '../services/app_logger.dart';
 import 'detalhe_viagem_screen.dart';
 
@@ -79,7 +82,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
     final anos = List.generate(6, (i) => anoAtual - i); // ano atual + 5 anteriores
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Histórico de Fretes')),
+      appBar: AppBar(title: Text('Histórico de ${context.watch<FinanceProvider>().regime.palavraPlural}')),
       body: Column(
         children: [
           // Seletor de mês/ano
@@ -172,7 +175,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
             Icon(Icons.local_shipping_outlined, size: 64, color: Colors.grey.shade400),
             const SizedBox(height: 16),
             Text(
-              'Nenhum frete encontrado para\n${_meses[_mesSelecionado - 1]} de $_anoSelecionado.',
+              'Nada encontrado para\n${_meses[_mesSelecionado - 1]} de $_anoSelecionado.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
             ),
@@ -243,10 +246,16 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
                   const SizedBox(width: 4),
                   Text(data, style: TextStyle(color: corSecundaria, fontSize: 13)),
                   const Spacer(),
-                  Text(
-                    'R\$ ${valor.toStringAsFixed(2)}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
+                  if (context.read<FinanceProvider>().regime.veValorFrete)
+                    Text(
+                      'R\$ ${valor.toStringAsFixed(2)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    )
+                  else if (context.read<FinanceProvider>().regime.veComissao)
+                    Text(
+                      'Comissão R\$ ${(valor * context.read<FinanceProvider>().percentualComissao / 100).toStringAsFixed(2)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
                   const SizedBox(width: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

@@ -786,7 +786,13 @@ class ApiService {
       final response = await http
           .post(
             Uri.parse('$_baseUrl/auth/register'),
-            headers: {'Content-Type': 'application/json'},
+            // Cadastro de motorista é só pelo app (autônomo puro, autônomo
+            // com administrador e vinculado por código): assina a origem
+            // para o backend recusar cadastro vindo da plataforma web.
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Client-Platform': 'app',
+            },
             body: jsonEncode(payload),
           )
           .timeout(_timeoutPostJson);

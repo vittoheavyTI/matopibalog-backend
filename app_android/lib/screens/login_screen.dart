@@ -17,8 +17,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _showPass = false;
-  // Pré-marcado: preserva o comportamento atual de manter a sessão salva.
-  bool _manterConectado = true;
   String _lastShownError = '';
   bool _reenviando = false;
 
@@ -40,7 +38,6 @@ class _LoginScreenState extends State<LoginScreen> {
     await context.read<AuthProvider>().login(
       _emailCtrl.text.trim().toLowerCase(),
       _passCtrl.text,
-      manterConectado: _manterConectado,
     );
   }
 
@@ -248,19 +245,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: const Text('Esqueceu a senha?'),
                                 ),
                               ),
-                              // Mantém a sessão salva neste aparelho (token em
-                              // armazenamento seguro). Não salva a senha.
-                              CheckboxListTile(
-                                value: _manterConectado,
-                                onChanged: (v) =>
-                                    setState(() => _manterConectado = v ?? false),
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                title: const Text('Manter conectado neste aparelho'),
-                                subtitle: const Text(
-                                  'Mantém sua sessão neste aparelho. Sua senha não é salva.',
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'Você continuará conectado neste aparelho. '
+                                  'Sua senha não é salva.',
                                   style: TextStyle(fontSize: 12),
                                 ),
                               ),

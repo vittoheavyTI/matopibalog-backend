@@ -334,6 +334,10 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
     return empresa?['tipo'] == 'autonomo';
   }
 
+  /// Salário fechado: empresa não paga comissão — sem valor de acerto.
+  bool get _salarioFechado =>
+      !_isAutonomo && _perfilCache?['motoristas']?['paga_comissao'] == false;
+
   double get _percentualComissao {
     // Sem fallback de 12%: percentual ausente/desconhecido → 0% (nunca assume 12).
     // Usado só no ramo vinculado; autônomo tem cálculo próprio (faturamento−gastos).
@@ -1575,7 +1579,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
             // P2 — visibilidade financeira: o backend omite valor_frete quando o
             // motorista não pode ver o bruto (commission_only). Só exibe a linha
             // quando o campo veio na resposta (não redigido).
-            if (f['valor_frete'] != null)
+            if (_isAutonomo && f['valor_frete'] != null)
               _linhaDado('Valor', 'R\$ ${valorFrete.toStringAsFixed(2)}'),
             if (f['quem_recebeu'] != null)
               _linhaDado('Quem recebeu', f['quem_recebeu']),
@@ -1774,13 +1778,19 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Resumo do Frete',
+            Text('Resumo da Viagem',
                 style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Theme.of(context).colorScheme.onSurface)),
             const Divider(),
-            _linhaResumo('Valor do Frete', valorFrete),
+            if (_salarioFechado)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                    'Viagem registrada. O acerto é feito pela empresa.'),
+              )
+            else ...[
             _linhaResumo('Comissão ($pct%)', comissao, color: Colors.blue),
             if (reembolso > 0)
               _linhaResumo('Reembolso (pago por você)', reembolso,
@@ -1792,6 +1802,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
             _linhaResumo('Saldo Líquido', saldoLiquido,
                 color: saldoLiquido >= 0 ? Colors.green : Colors.red,
                 bold: true),
+            ],
             _avisosPendentes(pendentes, rejeitados),
           ],
         ),

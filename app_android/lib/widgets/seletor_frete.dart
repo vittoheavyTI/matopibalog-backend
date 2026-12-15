@@ -47,8 +47,6 @@ class SeletorFrete {
               final origem = f['origem'] ?? '-';
               final destino = f['destino'] ?? '-';
               final status = f['status'] ?? 'pendente';
-              final valor =
-                  double.tryParse(f['valor_frete']?.toString() ?? '') ?? 0.0;
               return ListTile(
                 leading: const Icon(
                   Icons.local_shipping_outlined,
@@ -58,7 +56,7 @@ class SeletorFrete {
                   '$origem → $destino',
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text('$status · R\$ ${valor.toStringAsFixed(2)}'),
+                subtitle: Text('$status'),
                 onTap: () => Navigator.pop(ctx, f['id']?.toString()),
               );
             }),

@@ -227,14 +227,14 @@ class _AddAbastecimentoScreenState extends State<AddAbastecimentoScreen> {
       }
 
       // Sem conexão
-      if (_image != null) {
+      {
         AppLogger.action('abastecimento_offline_queued');
         final queueId = const Uuid().v4();
         await OfflineSync.addPendingTask(
           id: queueId,
           taskType: 'CREATE_ABASTECIMENTO',
           fields: fieldsStr,
-          localPath: _image!.path,
+          localPath: _image?.path ?? '',
         );
         Workmanager().registerOneOffTask(
           queueId,

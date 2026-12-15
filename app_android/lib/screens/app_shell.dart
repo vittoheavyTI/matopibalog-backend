@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import '../config.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,7 @@ import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
+import '../services/offline_sync.dart';
 import '../services/push_service.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/menu_inferior_flutuante.dart';
@@ -22,14 +25,14 @@ import 'situacao_comercial_screen.dart';
 import 'notificacoes_screen.dart';
 import 'minhas_faturas_screen.dart';
 import 'dispatch_ofertas_screen.dart';
+import 'minha_viagem_screen.dart';
 import 'suporte_screen.dart';
 import '../services/suporte_service.dart';
 
-/// Casca do app do motorista: menu inferior flutuante com 4 destinos
-/// (Início, Histórico, Suporte, Mais; Avisos no sino e no Mais) e ação
-/// central "Novo", herdando os
-/// tokens da plataforma. "Mais" abre o drawer com os demais destinos —
-/// nada foi removido, só reorganizado no padrão familiar.
+/// Casca do app do motorista: barra Início · Histórico · Novo (+) ·
+/// Minha viagem · Mais (prévia aprovada 2026-12-15). Suporte vive no
+/// Mais como "Ajuda e suporte"; Avisos no sino e no Mais. Barras no
+/// verde-sálvia da sidebar da plataforma (AppTokens.superficieEscura).
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -42,8 +45,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _naoLidas = 0;
   int _suporteAguardando = 0;
   bool _verificouOnboardingLocalizacao = false;
+  StreamSubscription<List<ConnectivityResult>>? _conectividadeSub;
 
-  /// Aba ativa do menu inferior: 0 Início, 1 Histórico, 2 Avisos.
+  /// Aba ativa: 0 Início, 1 Histórico, 2 Minha viagem, 3 Avisos, 4 Suporte.
   int _aba = 0;
 
   /// Abas já abertas: Histórico/Avisos só nascem no primeiro toque
@@ -62,10 +66,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // Ao receber um push em primeiro plano, atualiza o badge E os dados
     // da tela (Últimos Fretes/Lançamentos) sem o usuário precisar recarregar.
     PushService.onPushRecebido = _onEventoNotificacao;
+    // Offline: ao voltar o sinal, envia a fila local automaticamente.
+    _conectividadeSub =
+        Connectivity().onConnectivityChanged.listen((resultados) {
+      if (!resultados.contains(ConnectivityResult.none)) {
+        OfflineSync.syncPendingTasks();
+      }
+    });
+    OfflineSync.syncPendingTasks();
   }
 
   @override
   void dispose() {
+    _conectividadeSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     // Evita segurar referência a este State após ser descartado.
     if (PushService.onPushRecebido == _onEventoNotificacao) {
@@ -81,6 +94,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // exigir que o usuário abra os avisos ou puxe a lista.
     if (state == AppLifecycleState.resumed) {
       _onEventoNotificacao();
+      // Voltou do segundo plano: tenta enviar a fila offline.
+      OfflineSync.syncPendingTasks();
     }
   }
 
@@ -124,10 +139,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _selecionarAba(0);
       case DestinoApp.historico:
         _selecionarAba(1);
-      case DestinoApp.avisos:
+      case DestinoApp.minhaViagem:
         _selecionarAba(2);
-      case DestinoApp.suporte:
+      case DestinoApp.avisos:
         _selecionarAba(3);
+      case DestinoApp.suporte:
+        _selecionarAba(4);
       case DestinoApp.mais:
         _scaffoldKey.currentState?.openDrawer();
     }
@@ -207,7 +224,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final freteId = await SeletorFrete.resolver(
       context,
       finance.fretesAtivos,
-      onIniciarFrete: () async {
+      onIniciarFrete: !context.read<AuthProvider>().isAutonomo
+          ? null
+          : () async {
         final criou = await Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const AddFreteScreen()),
         );
@@ -219,11 +238,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   /// Ação central "Novo": folha inferior com os lançamentos, respeitando
-  /// permissão, plano bloqueado e perfil (vale só para vinculado).
+  /// permissão, plano bloqueado e perfil (vale só para vinculado e
+  /// autônomo com administrador).
   Future<void> _abrirNovo() async {
     final auth = context.read<AuthProvider>();
     final finance = context.read<FinanceProvider>();
-    final podeFrete = Config.canCreateFreight &&
+    // Vinculado não lança viagem: Novo Frete é só do autônomo.
+    final podeFrete = auth.isAutonomo &&
+        Config.canCreateFreight &&
         !finance.planoBloqueado &&
         auth.can('freight.create');
     final podeLancamento = !finance.planoBloqueado;
@@ -248,14 +270,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.local_shipping_outlined),
-              title: const Text('Novo Frete'),
-              enabled: podeFrete,
-              onTap: podeFrete
-                  ? () => Navigator.pop(context, 'add_frete')
-                  : null,
-            ),
+            if (auth.isAutonomo)
+              ListTile(
+                leading: const Icon(Icons.local_shipping_outlined),
+                title: const Text('Novo Frete'),
+                enabled: podeFrete,
+                onTap: podeFrete
+                    ? () => Navigator.pop(context, 'add_frete')
+                    : null,
+              ),
             ListTile(
               leading: const Icon(Icons.receipt_outlined),
               title: const Text('Nova Despesa'),
@@ -272,8 +295,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   ? () => Navigator.pop(context, 'add_abastecimento')
                   : null,
             ),
-            // Vale: oculto para autônomo (ele é proprietário, não faz sentido pedir vale)
-            if (!auth.isAutonomo)
+            // Vale: oculto para o autônomo puro (ele não pega vale); aparece
+            // para o vinculado e para o autônomo com administrador.
+            if (auth.podeVale)
               ListTile(
                 leading: const Icon(Icons.payments_outlined),
                 title: const Text('Novo Vale'),
@@ -308,7 +332,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final finance = context.watch<FinanceProvider>();
+    context.watch<FinanceProvider>(); // rebuild ao mudar plano/saldo
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inicial = auth.nome.isNotEmpty ? auth.nome[0].toUpperCase() : 'M';
 
@@ -371,79 +395,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       : null,
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.home_outlined),
-                title: const Text('Início'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _onDestino(DestinoApp.inicio);
-                },
-              ),
-              const _TituloSecaoDrawer('Lançamentos'),
-              ListTile(
-                leading: const Icon(Icons.local_shipping_outlined),
-                title: const Text('Novo Frete'),
-                enabled: Config.canCreateFreight &&
-                    !finance.planoBloqueado &&
-                    auth.can('freight.create'),
-                onTap: !Config.canCreateFreight ||
-                        finance.planoBloqueado ||
-                        !auth.can('freight.create')
-                    ? null
-                    : () {
-                        AppLogger.action('menu_nav',
-                            params: {'destino': 'add_frete'});
-                        _navegarPara(context, const AddFreteScreen());
-                      },
-              ),
-              ListTile(
-                leading: const Icon(Icons.receipt_outlined),
-                title: const Text('Nova Despesa'),
-                enabled: !finance.planoBloqueado,
-                onTap: finance.planoBloqueado
-                    ? null
-                    : () {
-                        AppLogger.action('menu_nav',
-                            params: {'destino': 'add_despesa'});
-                        Navigator.of(context).pop();
-                        _novoLancamentoComFrete(
-                            (freteId) => AddDespesaScreen(freteId: freteId));
-                      },
-              ),
-              ListTile(
-                leading: const Icon(Icons.local_gas_station_outlined),
-                title: const Text('Novo Abastecimento'),
-                enabled: !finance.planoBloqueado,
-                onTap: finance.planoBloqueado
-                    ? null
-                    : () {
-                        AppLogger.action('menu_nav',
-                            params: {'destino': 'add_abastecimento'});
-                        Navigator.of(context).pop();
-                        _novoLancamentoComFrete((freteId) =>
-                            AddAbastecimentoScreen(freteId: freteId));
-                      },
-              ),
-              // Vale: oculto para autônomo (ele é proprietário, não faz sentido pedir vale)
-              if (!auth.isAutonomo)
-                ListTile(
-                  leading: const Icon(Icons.payments_outlined),
-                  title: const Text('Novo Vale'),
-                  enabled: !finance.planoBloqueado,
-                  onTap: finance.planoBloqueado
-                      ? null
-                      : () {
-                          AppLogger.action('menu_nav',
-                              params: {'destino': 'add_vale'});
-                          Navigator.of(context).pop();
-                          _novoLancamentoComFrete(
-                              (freteId) => AddValeScreen(freteId: freteId));
-                        },
-                ),
-              const _TituloSecaoDrawer('Operação'),
+              const _TituloSecaoDrawer('Minha conta'),
               ListTile(
                 leading: const Icon(Icons.history),
-                title: const Text('Histórico de Fretes'),
+                title: Text('Histórico de ${auth.isAutonomo ? 'Fretes' : 'Viagens'}'),
                 onTap: () {
                   Navigator.of(context).pop();
                   _onDestino(DestinoApp.historico);
@@ -488,7 +443,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               ),
               ListTile(
                 leading: const Icon(Icons.support_agent_outlined),
-                title: const Text('Suporte Técnico'),
+                title: const Text('Ajuda e suporte'),
                 trailing: _suporteAguardando > 0
                     ? Badge(
                         label: Text(
@@ -503,7 +458,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   _onDestino(DestinoApp.suporte);
                 },
               ),
-              const _TituloSecaoDrawer('Conta e aparência'),
+              const _TituloSecaoDrawer('Perfil e aparência'),
               ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: const Text('Perfil'),
@@ -524,7 +479,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 },
               ),
               const Divider(),
-              // Aparência explícita: Claro / Escuro / Sistema, sem fechar
+              // Aparência só Claro/Escuro, sem fechar
               // o menu, para o motorista ver a troca na hora.
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -553,11 +508,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       value: ThemeMode.dark,
                       icon: Icon(Icons.dark_mode_outlined),
                       label: Text('Escuro'),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.system,
-                      icon: Icon(Icons.phone_android_outlined),
-                      label: Text('Sistema'),
                     ),
                   ],
                   selected: {context.watch<ThemeProvider>().themeMode},
@@ -611,10 +561,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             else
               const SizedBox.shrink(),
             if (_abasVisitadas.contains(2))
-              const NotificacoesScreen()
+              const MinhaViagemScreen()
             else
               const SizedBox.shrink(),
             if (_abasVisitadas.contains(3))
+              const NotificacoesScreen()
+            else
+              const SizedBox.shrink(),
+            if (_abasVisitadas.contains(4))
               const SuporteScreen()
             else
               const SizedBox.shrink(),
@@ -623,9 +577,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         bottomNavigationBar: MenuInferiorFlutuante(
           destinoAtual: switch (_aba) {
             1 => DestinoApp.historico,
-            3 => DestinoApp.suporte,
-            2 => null,
-            _ => DestinoApp.inicio,
+            2 => DestinoApp.minhaViagem,
+            _ => _aba == 0 ? DestinoApp.inicio : null,
           },
           pendencias: _suporteAguardando,
           avisosNaoLidos: _naoLidas,

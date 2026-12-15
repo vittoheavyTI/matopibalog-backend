@@ -7,7 +7,7 @@ import '../theme/app_tokens.dart';
 /// consagrado, 3 a 5 destinos com ícone + rótulo de texto, ação principal
 /// destacada no centro e badge só para pendência que exige ação.
 /// Destinos além dos cinco ficam em "Mais" (drawer), nunca espremidos.
-enum DestinoApp { inicio, historico, avisos, suporte, mais }
+enum DestinoApp { inicio, historico, minhaViagem, avisos, suporte, mais }
 
 class MenuInferiorFlutuante extends StatelessWidget {
   const MenuInferiorFlutuante({
@@ -27,7 +27,7 @@ class MenuInferiorFlutuante extends StatelessWidget {
   /// Ação principal central ("Novo"): abre as opções de lançamento.
   final VoidCallback onAcaoCentral;
 
-  /// Chamados aguardando o usuário. Zero = sem badge.
+  /// Chamados aguardando o usuário (badge no Mais, onde vive o suporte).
   final int pendencias;
 
   /// Avisos não lidos: badge no "Mais" (Avisos vive no sino e no Mais,
@@ -65,18 +65,17 @@ class MenuInferiorFlutuante extends StatelessWidget {
                 ),
                 _AcaoCentral(onTap: onAcaoCentral),
                 _ItemMenu(
-                  icone: Icons.support_agent_outlined,
-                  iconeAtivo: Icons.support_agent,
-                  rotulo: 'Suporte',
-                  ativo: destinoAtual == DestinoApp.suporte,
-                  badge: pendencias,
-                  onTap: () => onDestino(DestinoApp.suporte),
+                  icone: Icons.local_shipping_outlined,
+                  iconeAtivo: Icons.local_shipping,
+                  rotulo: 'Minha viagem',
+                  ativo: destinoAtual == DestinoApp.minhaViagem,
+                  onTap: () => onDestino(DestinoApp.minhaViagem),
                 ),
                 _ItemMenu(
                   icone: Icons.menu,
                   iconeAtivo: Icons.menu,
                   rotulo: 'Mais',
-                  badge: avisosNaoLidos,
+                  badge: avisosNaoLidos + pendencias,
                   badgeRotulo: 'avisos não lidos',
                   ativo: destinoAtual == DestinoApp.mais,
                   onTap: () => onDestino(DestinoApp.mais),
