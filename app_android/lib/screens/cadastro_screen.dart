@@ -256,7 +256,10 @@ class _CadastroScreenState extends State<CadastroScreen> {
     if (!_formKey.currentState!.validate()) return;
     final resultado = await Navigator.push<ResultadoSelecaoPlano>(
       context,
-      MaterialPageRoute(builder: (_) => const SelecaoPlanoScreen()),
+      MaterialPageRoute(
+        builder: (_) =>
+            SelecaoPlanoScreen(comAdministrador: _comAdministrador),
+      ),
     );
     // resultado == null → usuário voltou sem confirmar; não cadastra.
     if (resultado == null || !mounted) return;

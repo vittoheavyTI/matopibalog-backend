@@ -1174,5 +1174,12 @@ conferido por API em produção com usuários de teste por perfil:
   `X-Client-Platform: app` e o backend recusa cliente web explícito em
   `POST /auth/register` (403 `cadastro_motorista_somente_app`); APK antigo
   sem assinatura continua aceito para não quebrar aparelho instalado.
+- Plano no cadastro do app filtrado pelo tipo de conta: autônomo puro vê
+  somente o plano sem administrador e autônomo com administrador vê
+  somente o plano com administrador (`GET /planos/publicos?tipo_conta=
+  autonomo|autonomo_admin`, campo `com_administrador`, cache do app
+  separado por tipo). O backend também recusa `plano_id` trocado no
+  cadastro e, sem `plano_id`, escolhe o plano do tipo de conta — nunca
+  simplesmente o mais barato.
 - Login da plataforma não foi tocado nesta frente (revertido no PR #674;
   aprovação de prévia não é implantação e o escopo é literal).

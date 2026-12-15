@@ -11,11 +11,14 @@ class ResultadoSelecaoPlano {
   final PlanoPublico? plano;
 }
 
-/// Segunda etapa do cadastro autônomo: escolha do plano.
-/// Os dados cadastrais já foram preenchidos e validados na tela anterior;
-/// aqui o usuário só seleciona o plano e confirma ("Criar conta").
+/// Segunda etapa do cadastro autônomo: confirmação do plano.
+/// Os dados cadastrais já foram preenchidos e validados na tela anterior.
+/// Cada tipo de conta vê SOMENTE o plano correspondente: autônomo puro não
+/// vê o plano com administrador e vice-versa, para não confundir.
 class SelecaoPlanoScreen extends StatefulWidget {
-  const SelecaoPlanoScreen({super.key});
+  const SelecaoPlanoScreen({super.key, required this.comAdministrador});
+
+  final bool comAdministrador;
 
   @override
   State<SelecaoPlanoScreen> createState() => _SelecaoPlanoScreenState();
@@ -37,9 +40,12 @@ class _SelecaoPlanoScreenState extends State<SelecaoPlanoScreen> {
 
   Future<void> _carregarPlanos() async {
     try {
-      // Só planos destinados a autônomo (categoria autonomo/ambos). O default é
-      // o primeiro da lista (mais barato) — não dependemos mais do nome do plano.
-      final planos = await ApiService.getPlanosPublicos(categoria: 'autonomo');
+      // Só o plano do tipo de conta escolhido na primeira tela. O filtro é
+      // feito no backend e repetido no app como defesa (cache/backend antigo).
+      final planos = await ApiService.getPlanosPublicos(
+        categoria: 'autonomo',
+        comAdministrador: widget.comAdministrador,
+      );
       if (!mounted) return;
       setState(() {
         _planos = planos;
@@ -54,8 +60,8 @@ class _SelecaoPlanoScreenState extends State<SelecaoPlanoScreen> {
         _carregando = false;
         // Falha de rede: não bloqueia — sem plano_id, o backend escolhe um plano
         // elegível de autônomo (ou retorna erro amigável). Nunca plano de empresa.
-        _erro = 'Não foi possível carregar os planos. Você pode tentar concluir; '
-            'usaremos um plano de autônomo disponível.';
+        _erro = 'Não foi possível carregar o plano. Você pode tentar concluir; '
+            'usaremos o plano do tipo de conta que você escolheu.';
       });
     }
   }
@@ -134,9 +140,11 @@ class _SelecaoPlanoScreenState extends State<SelecaoPlanoScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Selecione o plano para iniciar seu período de teste.',
-              style: TextStyle(fontSize: 14),
+            Text(
+              widget.comAdministrador
+                  ? 'Este é o plano para autônomo com administrador.'
+                  : 'Este é o plano para autônomo sem administrador.',
+              style: const TextStyle(fontSize: 14),
             ),
             const SizedBox(height: 16),
             if (_carregando)
@@ -154,7 +162,7 @@ class _SelecaoPlanoScreenState extends State<SelecaoPlanoScreen> {
                     border: Border.all(color: Colors.red.shade200),
                   ),
                   child: const Text(
-                    'Nenhum plano para autônomo disponível no momento. '
+                    'Nenhum plano para este tipo de conta disponível no momento. '
                     'Tente novamente mais tarde ou fale com o suporte.',
                     style: TextStyle(fontSize: 13),
                   ),

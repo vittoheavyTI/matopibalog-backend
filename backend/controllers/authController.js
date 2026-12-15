@@ -14,6 +14,10 @@ const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
+const {
+  planoAutonomoCompativel,
+  selecionarPlanoAutonomo,
+} = require('../utils/planoAutonomo');
 
 // Tipo de remuneração do motorista p/ o app decidir o que mostrar
 // (autonomo | vinculado_comissao | vinculado_salario); null p/ não-motorista.
@@ -324,16 +328,22 @@ exports.register = async (req, res) => {
       }
       cpfMotorista = documentoBilling.length === 11 ? documentoBilling : cpfMotoristaInformado;
 
-      // Selecao do plano do autonomo:
-      //  - com plano_id: valida o plano escolhido (precisa existir e estar ativo).
-      //  - sem plano_id: fallback para o 1o plano ATIVO elegivel a autonomo
-      //    (categoria 'autonomo' ou 'ambos'). NUNCA cai em plano de empresa;
-      //    se nao houver plano elegivel, bloqueia o cadastro com 400 amigavel.
+      // Seleção do plano do autônomo pelo TIPO DE CONTA escolhido no app:
+      //  - autônomo puro recebe somente plano sem administrador;
+      //  - autônomo com administrador recebe somente plano com administrador.
+      // Com plano_id, um plano trocado é recusado. Sem plano_id (ex.: catálogo
+      // não carregou no aparelho), o fallback escolhe o plano correspondente,
+      // nunca simplesmente o mais barato. Plano de empresa nunca entra aqui.
+      const comAdministrador = Boolean(
+        administrador
+        && (String(administrador.nome || '').trim()
+          || String(administrador.email || '').trim()),
+      );
       let planoData = null;
       if (plano_id) {
         const { data, error: planoError } = await supabase
           .from('planos')
-          .select('id, dias_trial, ativo')
+          .select('id, nome, dias_trial, ativo, categoria, recursos')
           .eq('id', plano_id)
           .maybeSingle();
         if (planoError) {
@@ -344,24 +354,33 @@ exports.register = async (req, res) => {
         if (!data || data.ativo !== true) {
           return res.status(400).json({ message: 'Plano selecionado inválido ou indisponível.' });
         }
+        if (!planoAutonomoCompativel(data, comAdministrador)) {
+          return res.status(400).json({
+            message: comAdministrador
+              ? 'Este plano não inclui administrador. Volte e escolha o plano com administrador.'
+              : 'Este plano é para autônomo com administrador. Volte e escolha o plano sem administrador.',
+          });
+        }
         planoData = data;
       } else {
         const { data, error: planoError } = await supabase
           .from('planos')
-          .select('id, dias_trial, ativo, categoria')
+          .select('id, nome, dias_trial, ativo, categoria, recursos')
           .eq('ativo', true)
           .in('categoria', ['autonomo', 'ambos'])
-          .order('preco_mensal', { ascending: true })
-          .limit(1)
-          .maybeSingle();
+          .order('preco_mensal', { ascending: true });
         if (planoError) {
           console.error('[register] Falha ao buscar plano autônomo:', planoError.message);
           return res.status(500).json({ message: 'Erro ao validar plano. Tente novamente.' });
         }
-        if (!data) {
-          return res.status(400).json({ message: 'Nenhum plano para autônomo disponível no momento. Contate o suporte.' });
+        planoData = selecionarPlanoAutonomo(data || [], comAdministrador);
+        if (!planoData) {
+          return res.status(400).json({
+            message: comAdministrador
+              ? 'Nenhum plano com administrador disponível no momento. Contate o suporte.'
+              : 'Nenhum plano para autônomo sem administrador disponível no momento. Contate o suporte.',
+          });
         }
-        planoData = data;
       }
 
       // Criacao da conta autonoma com documento de billing para Asaas.

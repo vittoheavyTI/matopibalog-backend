@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const supabase = require('../config/supabase');
 const { carregarMatrizPublicaPorPlano } = require('../services/funcionalidadeService');
+const {
+  planoComAdministrador,
+  planoAutonomoCompativel,
+} = require('../utils/planoAutonomo');
 
 // Normaliza o campo `recursos` para um array simples de strings.
 // Defesa: pode vir como array (jsonb/text[]), string JSON, string separada
@@ -34,7 +38,13 @@ function normalizarRecursos(recursos) {
 router.get('/publicos', async (req, res) => {
   // Filtro opcional por publico-alvo. 'autonomo' → planos autonomo/ambos;
   // 'empresa' → empresa/ambos. Sem o parametro, retorna todos (compatibilidade).
+  // No cadastro do app, `tipo_conta` separa ainda o autônomo puro do autônomo
+  // com administrador: cada fluxo recebe SOMENTE o plano correspondente.
   const categoria = String(req.query.categoria || '').trim().toLowerCase();
+  const tipoConta = String(req.query.tipo_conta || '').trim().toLowerCase();
+  if (tipoConta && !['autonomo', 'autonomo_admin'].includes(tipoConta)) {
+    return res.status(400).json({ message: 'Tipo de conta inválido.' });
+  }
 
   let query = supabase
     .from('planos')
@@ -44,7 +54,7 @@ router.get('/publicos', async (req, res) => {
     .select('*')
     .eq('ativo', true);
 
-  if (categoria === 'autonomo') {
+  if (categoria === 'autonomo' || tipoConta) {
     query = query.in('categoria', ['autonomo', 'ambos']);
   } else if (categoria === 'empresa') {
     query = query.in('categoria', ['empresa', 'ambos']);
@@ -64,6 +74,8 @@ router.get('/publicos', async (req, res) => {
     // aparece na vitrine/cadastro. NULL (nunca setado) e true seguem a regra legada
     // (aparece se ativo) — deploy-safe: antes da migration 059 o campo vem undefined.
     .filter((p) => p.visivel_cadastro !== false)
+    .filter((p) => !tipoConta
+      || planoAutonomoCompativel(p, tipoConta === 'autonomo_admin'))
     .map((p) => ({
     id: p.id,
     nome: p.nome,
@@ -79,6 +91,10 @@ router.get('/publicos', async (req, res) => {
     recursos: normalizarRecursos(p.recursos),
     ativo: p.ativo === true,
     categoria: p.categoria || 'ambos',
+    // Discriminador explícito para o app não depender do nome do plano.
+    com_administrador: ['autonomo', 'ambos'].includes(p.categoria || 'ambos')
+      ? planoComAdministrador(p)
+      : false,
     // Campos comerciais (mega-frente). Podem vir undefined antes da migration 038;
     // normalizamos para null/false para a vitrine/cadastro exibirem com segurança.
     capacidade_inclusa: p.capacidade_inclusa != null ? Number(p.capacidade_inclusa) : null,
