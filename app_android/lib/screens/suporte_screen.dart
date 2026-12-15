@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/suporte_service.dart';
 import '../theme/app_tokens.dart';
+import 'assistente_ia_screen.dart';
 
 /// Suporte Técnico no app: réplica do fluxo do painel (§43/§44) — lista de
 /// "meus chamados", botão Solicitar Suporte, chamado técnico sem gestor e
@@ -62,6 +63,26 @@ class _SuporteScreenState extends State<SuporteScreen> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
+                // Assistente por voz (estrutura IA 2026-12-15): botão grande
+                // também dentro de Ajuda e suporte, sem remover nada do
+                // fluxo de chamados. Gate fechado = tela honesta de
+                // "em preparação", sem microfone e sem gravação.
+                SizedBox(
+                  height: 64,
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const AssistenteIaScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.mic_none_outlined, size: 30),
+                    label: const Text(
+                      'Falar com o assistente',
+                      style: TextStyle(fontSize: 20),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
                 const Text(
                   'Meus chamados',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),

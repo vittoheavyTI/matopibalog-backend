@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Bot, Send, X, Plus, Sparkles, Info } from 'lucide-react';
+import { Bot, Send, X, Plus, Sparkles, Info, Mic } from 'lucide-react';
 import api from '../api';
 import { agendarIdle } from '../utils/idle';
 
@@ -10,7 +10,13 @@ import { agendarIdle } from '../utils/idle';
 type Papel = 'user' | 'assistant';
 type Mensagem = { role: Papel; content: string; evidence?: Evidencia[]; warnings?: string[] };
 type Evidencia = { tool?: string; label?: string; entity_type?: string; snapshot_at?: string };
-type Capabilities = { enabled: boolean; provider_available: boolean; read_only: boolean; capabilities?: { name: string; description: string }[] };
+type EstruturaIA = {
+  chat?: { permitido: boolean; codigo?: string; motivo?: string | null };
+  voz?: { permitido: boolean; codigo?: string; motivo?: string | null; estado?: string };
+  gate_motivo?: string | null;
+  quotas?: Record<string, number>;
+};
+type Capabilities = { enabled: boolean; provider_available: boolean; read_only: boolean; capabilities?: { name: string; description: string }[]; estrutura?: EstruturaIA };
 
 const SUGESTOES = [
   'Quais fretes precisam de atenção?',
@@ -72,8 +78,13 @@ export const AiCopilot: React.FC = () => {
         evidence: Array.isArray(data?.evidence) ? data.evidence : [],
         warnings: Array.isArray(data?.warnings) ? data.warnings : [],
       }]);
-    } catch {
-      setMensagens((prev) => [...prev, { role: 'assistant', content: 'O assistente está indisponível no momento.' }]);
+    } catch (err) {
+      // Gate fechado (403 ia_indisponivel) traz motivo seguro em pt-BR.
+      const motivo = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+      setMensagens((prev) => [...prev, {
+        role: 'assistant',
+        content: typeof motivo === 'string' && motivo ? motivo : 'O assistente está indisponível no momento.',
+      }]);
     } finally {
       setCarregando(false);
     }
@@ -117,7 +128,25 @@ export const AiCopilot: React.FC = () => {
               {caps && !caps.enabled && (
                 <div className="flex items-start gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">
                   <Info size={16} className="mt-0.5 shrink-0" />
-                  O assistente ainda não está habilitado. As demais funções do sistema seguem normais.
+                  <div>
+                    <p>O assistente ainda não está habilitado. As demais funções do sistema seguem normais.</p>
+                    {caps.estrutura?.gate_motivo && (
+                      <p className="mt-1 text-xs text-gray-500">{caps.estrutura.gate_motivo}</p>
+                    )}
+                    <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                      <Mic size={12} className="shrink-0" />
+                      A conversa por voz está em preparação.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {caps?.enabled && (
+                <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <Mic size={12} className="shrink-0" />
+                  {caps.estrutura?.voz?.permitido
+                    ? 'A conversa por voz está disponível no aplicativo.'
+                    : 'A conversa por voz está em preparação. Por enquanto, o assistente responde por texto.'}
                 </div>
               )}
 

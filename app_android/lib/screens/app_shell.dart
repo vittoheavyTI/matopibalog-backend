@@ -27,6 +27,7 @@ import 'minhas_faturas_screen.dart';
 import 'dispatch_ofertas_screen.dart';
 import 'minha_viagem_screen.dart';
 import 'suporte_screen.dart';
+import 'assistente_ia_screen.dart';
 import '../services/suporte_service.dart';
 
 /// Casca do app do motorista: barra Início · Histórico · Novo (+) ·
@@ -456,6 +457,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 onTap: () {
                   Navigator.of(context).pop();
                   _onDestino(DestinoApp.suporte);
+                },
+              ),
+              // Assistente por voz (estrutura IA 2026-12-15): entrada no
+              // Mais junto à Ajuda e suporte, sem tirar nenhum destino nem
+              // mexer na barra Início/Histórico/Novo/Minha viagem/Mais.
+              // Com o gate fechado a tela mostra "em preparação" e não
+              // pede microfone nem grava áudio.
+              ListTile(
+                leading: const Icon(Icons.mic_none_outlined),
+                title: const Text('Assistente por voz'),
+                subtitle: const Text('Falar com o assistente'),
+                onTap: () {
+                  AppLogger.action('menu_nav',
+                      params: {'destino': 'assistente_ia'});
+                  _navegarPara(context, const AssistenteIaScreen());
                 },
               ),
               const _TituloSecaoDrawer('Perfil e aparência'),

@@ -1223,3 +1223,31 @@ conferido por API em produção com usuários de teste por perfil:
   escopo). Erro de listagem/detalhe de empresas no painel-admin agora é
   logado com `code`/`message` (antes era 500 silencioso).
 - Login da plataforma não foi tocado nesta frente.
+
+## §60. Estrutura de IA app + plataforma com gates (2026-12-15)
+
+- Jordão autorizou implantar a estrutura de IA no app e na plataforma
+  conforme o plano de voz via VPS/OpenClaw, **sem contratar provedor e
+  sem gasto**: tudo nasce fechado e só abre com decisão dele de
+  provedor, teto mensal e piloto.
+- Backend: `services/ai/estruturaConfig.js` concentra os gates por env
+  (`AI_ENABLED` kill-switch, `AI_MONTHLY_BUDGET_USD` teto — zero/ausente
+  fecha, `AI_VOICE_ENABLED`, `AI_VOICE_WS_URL`, `AI_PILOT_COMPANY_IDS`,
+  quotas de chat/voz). `GET /ai/capabilities` expõe `estrutura`
+  (chat/voz/motivo/quotas) sem vazar teto, URL ou allowlist;
+  `POST /ai/chat` respeita o gate antes do orquestrador;
+  `POST /ai/voice/session` exige consentimento e devolve o contrato de
+  sessão sem token de provedor nem chamada externa;
+  `POST /ai/voice/session/:id/end` é idempotente e não é barrado pelo
+  kill-switch. Sessões de voz são em memória nesta etapa — persistir
+  duração/custo/auditoria antes de abrir a voz para valer.
+- Plataforma: o copiloto mostra o estado verdadeiro da estrutura
+  (desligado/aguardando ativação, voz em preparação) e o motivo seguro
+  do gate. App: tela "Assistente por voz" no Mais e em Ajuda e suporte,
+  com consentimento, legenda grande e Sim/Não/Repetir/Encerrar; com o
+  gate fechado não grava áudio, não pede microfone e oferece suporte
+  humano. Transporte de áudio/WebRTC entra só na ativação do serviço.
+- Regras permanentes: IA herda permissões/escopo de quem usa, nunca vê
+  outra empresa nem valor redigido por regime; leitura livre, escrita
+  só confirmada e auditada; financeiro/fiscal/exclusão fora da voz v1;
+  login da plataforma não foi tocado nesta frente.
