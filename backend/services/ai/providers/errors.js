@@ -9,6 +9,7 @@ const PROVIDER_ERROR = Object.freeze({
   RATE_LIMIT: 'RATE_LIMIT',
   UPSTREAM_ERROR: 'UPSTREAM_ERROR',
   INVALID_RESPONSE: 'INVALID_RESPONSE',
+  BUDGET_EXCEEDED: 'BUDGET_EXCEEDED',
 });
 
 // Mensagens pt-BR seguras exibidas ao usuário (sem internals).
@@ -19,6 +20,7 @@ const USER_MESSAGE = Object.freeze({
   RATE_LIMIT: 'O assistente está com muitas solicitações agora. Tente em instantes.',
   UPSTREAM_ERROR: 'O assistente está indisponível no momento.',
   INVALID_RESPONSE: 'Não foi possível interpretar a resposta do assistente.',
+  BUDGET_EXCEEDED: 'O limite de uso do assistente foi atingido. Tente novamente mais tarde.',
 });
 
 class AIProviderError extends Error {

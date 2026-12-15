@@ -31,7 +31,7 @@ function normalizeToolCalls(message) {
 
 const openaiProvider = {
   name: 'openai',
-  async generate({ system, messages, tools }) {
+  async generate({ system, messages, tools, maxTokensSaida }) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) throw new AIProviderError(PROVIDER_ERROR.NOT_CONFIGURED, 'missing OPENAI_API_KEY');
     const baseURL = process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
@@ -43,6 +43,9 @@ const openaiProvider = {
       tools: toOpenAITools(tools),
       tool_choice: 'auto',
       temperature: 0,
+      // Teto de saída: a reserva de custo assume este pior caso; sem ele o
+      // gasto de uma chamada não seria limitável antes de acontecer.
+      max_tokens: Math.max(1, Math.floor(Number(maxTokensSaida) || Number(process.env.AI_MAX_OUTPUT_TOKENS) || 1000)),
     };
 
     let resp;
@@ -68,6 +71,7 @@ const openaiProvider = {
       toolCalls,
       content: typeof message.content === 'string' ? message.content : '',
       usage: resp.data?.usage || null,
+      model: resp.data?.model || model,
     };
   },
 };

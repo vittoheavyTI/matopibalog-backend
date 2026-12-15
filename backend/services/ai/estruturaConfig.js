@@ -19,6 +19,13 @@
 //   AI_VOICE_QUOTA_MINUTES_MONTH  minutos de voz/mês por empresa (padrão 120)
 //   AI_VOICE_QUOTA_SESSIONS_DAY   sessões de voz/dia por empresa (padrão 30)
 //   AI_VOICE_SESSION_MAX_MINUTES  duração máxima de uma sessão (padrão 10)
+//   AI_PRICE_INPUT_USD_PER_1M     preço de entrada do modelo (USD/1M tokens)
+//   AI_PRICE_OUTPUT_USD_PER_1M    preço de saída do modelo (USD/1M tokens)
+//   AI_VOICE_PRICE_USD_PER_MINUTE preço da voz (USD/minuto)
+//   AI_MAX_OUTPUT_TOKENS          teto de tokens de saída por chamada (1000)
+//
+// A linha ai_controle (migration 113), editável no painel super-admin, é a
+// fonte da verdade quando existe; env é o fallback antes da migration.
 //
 // Módulo puro (sem express/banco/rede) para ser testável isolado.
 
@@ -79,6 +86,12 @@ function lerConfigEstruturaIA(env = process.env) {
       voz_sessoes_dia: lerInteiro(e.AI_VOICE_QUOTA_SESSIONS_DAY, QUOTAS_PADRAO.voz_sessoes_dia),
       voz_duracao_max_minutos: lerInteiro(e.AI_VOICE_SESSION_MAX_MINUTES, QUOTAS_PADRAO.voz_duracao_max_minutos),
     },
+    precos: {
+      entradaUsd1m: lerNumero(e.AI_PRICE_INPUT_USD_PER_1M, 0),
+      saidaUsd1m: lerNumero(e.AI_PRICE_OUTPUT_USD_PER_1M, 0),
+      vozUsdMinuto: lerNumero(e.AI_VOICE_PRICE_USD_PER_MINUTE, 0),
+    },
+    maxTokensSaida: Math.max(1, lerInteiro(e.AI_MAX_OUTPUT_TOKENS, 1000)),
   };
 }
 
@@ -104,8 +117,8 @@ const MOTIVOS = Object.freeze({
 // qualquer segredo — só permitido/código/motivo seguro/quotas.
 // Super admin ignora apenas a restrição de piloto; kill-switch, teto e
 // voz desligada valem para todos, sem exceção.
-function avaliarGateIA({ empresaId = null, superficie = 'chat', isSuperAdmin = false, env = process.env } = {}) {
-  const cfg = lerConfigEstruturaIA(env);
+function avaliarGateIA({ empresaId = null, superficie = 'chat', isSuperAdmin = false, env = process.env, cfg = null } = {}) {
+  cfg = cfg || lerConfigEstruturaIA(env);
   const sup = normalizarSuperficie(superficie);
   const resultado = (permitido, codigo) => ({
     permitido,
@@ -139,9 +152,9 @@ function avaliarGateIA({ empresaId = null, superficie = 'chat', isSuperAdmin = f
 
 // Resumo público para GET /ai/capabilities: estado do chat e da voz,
 // motivo do gate e quotas. Sem teto, sem URL, sem allowlist.
-function resumoEstruturaIA({ empresaId = null, isSuperAdmin = false, env = process.env } = {}) {
-  const chat = avaliarGateIA({ empresaId, superficie: 'chat', isSuperAdmin, env });
-  const voz = avaliarGateIA({ empresaId, superficie: 'voz', isSuperAdmin, env });
+function resumoEstruturaIA({ empresaId = null, isSuperAdmin = false, env = process.env, cfg = null } = {}) {
+  const chat = avaliarGateIA({ empresaId, superficie: 'chat', isSuperAdmin, env, cfg });
+  const voz = avaliarGateIA({ empresaId, superficie: 'voz', isSuperAdmin, env, cfg });
   return {
     chat: { permitido: chat.permitido, codigo: chat.codigo, motivo: chat.motivo },
     voz: {
@@ -155,7 +168,36 @@ function resumoEstruturaIA({ empresaId = null, isSuperAdmin = false, env = proce
   };
 }
 
+// Converte a linha ai_controle (painel super-admin) no mesmo formato do env.
+// Valores inválidos viram fail-closed (0/false), nunca abrem o gate.
+function configDeLinhaControle(row) {
+  if (!row || typeof row !== 'object') return null;
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const inteiro = (v, padrao) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 0 ? n : padrao; };
+  return {
+    habilitada: row.habilitada === true,
+    tetoMensalUsd: num(row.teto_mensal_usd),
+    vozHabilitada: row.voz_habilitada === true,
+    vozWsUrl: urlWsValida(row.voz_ws_url),
+    empresasPiloto: Array.isArray(row.empresas_piloto)
+      ? [...new Set(row.empresas_piloto.map((x) => String(x).trim()).filter(Boolean))] : [],
+    quotas: {
+      chat_mensagens_dia: inteiro(row.chat_mensagens_dia, QUOTAS_PADRAO.chat_mensagens_dia),
+      voz_minutos_mes: inteiro(row.voz_minutos_mes, QUOTAS_PADRAO.voz_minutos_mes),
+      voz_sessoes_dia: inteiro(row.voz_sessoes_dia, QUOTAS_PADRAO.voz_sessoes_dia),
+      voz_duracao_max_minutos: inteiro(row.voz_duracao_max_minutos, QUOTAS_PADRAO.voz_duracao_max_minutos),
+    },
+    precos: {
+      entradaUsd1m: num(row.preco_entrada_usd_1m),
+      saidaUsd1m: num(row.preco_saida_usd_1m),
+      vozUsdMinuto: num(row.preco_voz_usd_minuto),
+    },
+    maxTokensSaida: Math.max(1, inteiro(row.max_tokens_saida, 1000)),
+  };
+}
+
 module.exports = {
+  configDeLinhaControle,
   QUOTAS_PADRAO,
   lerConfigEstruturaIA,
   avaliarGateIA,
