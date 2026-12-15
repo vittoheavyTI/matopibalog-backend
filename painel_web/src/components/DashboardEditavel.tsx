@@ -582,9 +582,10 @@ export const DashboardEditavel: React.FC<Props> = ({
 }) => {
   const { can, isSuper } = usePermissions();
   const { user } = useAuth();
-  // Gestor da empresa (e Administrador) editam; super-admin também.
-  // Gerente de frota sozinho não edita o painel da empresa.
-  const podeEditar = isSuper || can('company.settings.manage');
+  // Meu painel e a edição são só do super-admin e dos Analistas
+  // (tickets.view_all); cliente não vê nem edita (2026-12-14).
+  const podeVerPainel = isSuper || can('tickets.view_all');
+  const podeEditar = podeVerPainel;
   const chave = `matopiba-dashboard-layout-v1:${user?.empresa_id || 'global'}:${user?.uid || user?.email || 'anon'}`;
 
   const [widgets, setWidgets] = useState<WidgetDash[]>(() => {
@@ -825,6 +826,8 @@ export const DashboardEditavel: React.FC<Props> = ({
     [...widgets].sort((a, b) => a.y - b.y || a.x - b.x).forEach((w) => { mapa.set(w.id, linha); linha += w.h; });
     return mapa;
   }, [widgets]);
+
+  if (!podeVerPainel) return null;
 
   return (
     <section aria-labelledby="dashboard-editavel-titulo" className="space-y-3">
