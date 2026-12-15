@@ -734,14 +734,14 @@ export const Tickets: React.FC = () => {
         draggable={ponteiroFino()}
         onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'move'; }}
         onContextMenu={(e) => { e.preventDefault(); abrirMenu(t, e.clientX, e.clientY); }}
-        className="mb-2 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm hover:border-gray-300"
+        className="mb-1.5 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm hover:border-gray-300"
         aria-label={`Ticket ${t.codigo}: ${t.assunto}`}
       >
         <div className="h-[5px]" style={{ background: SETORES[t.setor] || '#999' }} />
         <a
           href={`/tickets/${t.id}?modo=trabalho`}
           title="Clique abre sobreposto · Ctrl+clique abre em outra aba · Botão direito: funções"
-          className="block px-2.5 pb-1 pt-2 text-inherit no-underline"
+          className="block px-2 pb-0.5 pt-1.5 text-inherit no-underline"
           onClick={(e) => {
             if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
             e.preventDefault(); void carregarDetalhe(t.id);
@@ -755,19 +755,19 @@ export const Tickets: React.FC = () => {
             {t.status === 'escalado' && <span className="rounded bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">Escalado</span>}
             <span className="ml-auto text-xs font-bold text-gray-500">{t.codigo}</span>
           </div>
-          <h3 className="m-0 text-[14.5px] font-bold leading-snug text-gray-800">{t.assunto}</h3>
-          <div className="mt-0.5 grid gap-0 text-[12.5px] leading-snug text-gray-500">
+          <h3 className="m-0 text-[13.5px] font-bold leading-snug text-gray-800">{t.assunto}</h3>
+          <div className="mt-0.5 grid gap-0 text-[12px] leading-snug text-gray-500">
             <span className="font-semibold text-gray-700">{t.empresa_nome || 'Empresa'}</span>
             <span>Solicitante: {t.solicitante_nome || '—'}{t.parte_sistema ? ` · ${t.parte_sistema}` : ''}</span>
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${slaClasse(t)}`}>
               <Clock size={12} aria-hidden="true" />{slaTexto(t)}
             </span>
             <span className="text-xs text-gray-500">{tempoEtapa(t)}</span>
           </div>
         </a>
-        <div className="mt-1 flex items-center gap-1 border-t border-gray-100 py-1 pl-2.5 pr-1.5">
+        <div className="mt-0.5 flex items-center gap-1 border-t border-gray-100 py-0.5 pl-2 pr-1">
           <span className="mr-auto flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold">
             {t.responsavel_id ? (
               <>
@@ -999,29 +999,29 @@ export const Tickets: React.FC = () => {
   function renderFila() {
     return (
       <>
-        <div className="mb-1 flex flex-wrap items-center gap-2 text-[13px] text-gray-500">
-          <span>{balao ? `Filtrando pelo balão: ${baloes.find((b) => b.chave === balao)?.rotulo}.` : 'Mostrando todos os tickets'}</span>
-          <button type="button" className="font-bold text-green-800 underline underline-offset-2"
+        <div className="mb-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-6" role="group" aria-label="Balões de SLA e fila">
+          <button type="button" aria-pressed={!balao}
             onClick={() => {
               setBalao(''); setSetorFiltro(''); setPrioridadeFiltro(''); setResponsavelFiltro(''); setBusca('');
-            }}>
-            Ver todos os tickets
+            }}
+            className={`flex min-h-[72px] flex-col items-start gap-0.5 rounded-lg border border-gray-200 bg-white px-2.5 pb-2 pt-1.5 text-left shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${!balao ? 'outline outline-[3px] -outline-offset-1 outline-green-700' : ''}`}>
+            <span className="text-[11px] font-bold uppercase leading-tight tracking-wide text-gray-500">Ver todos os tickets</span>
+            <span className="text-[11.5px] leading-tight text-gray-500">sem filtro de balão</span>
+            <span className="mt-auto pt-0.5 text-2xl font-extrabold leading-none text-green-800">{tickets.length}</span>
           </button>
-        </div>
-        <div className="mb-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" role="group" aria-label="Balões de SLA e fila">
           {baloes.map((b) => (
             <button key={b.chave} type="button" aria-pressed={balao === b.chave}
               onClick={() => setBalao(balao === b.chave ? '' : b.chave)}
-              className={`flex min-h-[86px] flex-col items-start gap-0.5 rounded-lg border border-gray-200 bg-white px-3 pb-2.5 pt-2 text-left shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${b.classe} ${balao === b.chave ? 'outline outline-[3px] -outline-offset-1 outline-green-700' : ''}`}>
+              className={`flex min-h-[72px] flex-col items-start gap-0.5 rounded-lg border border-gray-200 bg-white px-2.5 pb-2 pt-1.5 text-left shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${b.classe} ${balao === b.chave ? 'outline outline-[3px] -outline-offset-1 outline-green-700' : ''}`}>
               <span className="text-[11px] font-bold uppercase leading-tight tracking-wide text-gray-500">{b.rotulo}</span>
               <span className="text-[11.5px] leading-tight text-gray-500">{b.dica}</span>
-              <span className={`mt-auto pt-1 text-[28px] font-extrabold leading-none ${b.chave === 'vencido' ? 'text-red-700' : b.chave === 'vencendo' || b.chave === 'semresp' ? 'text-amber-700' : 'text-green-800'}`}>
+              <span className={`mt-auto pt-0.5 text-2xl font-extrabold leading-none ${b.chave === 'vencido' ? 'text-red-700' : b.chave === 'vencendo' || b.chave === 'semresp' ? 'text-amber-700' : 'text-green-800'}`}>
                 {b.numero}
               </span>
             </button>
           ))}
         </div>
-        <div className={`${classeCartao} mb-2 flex flex-wrap items-center gap-2 !p-2`} role="search">
+        <div className={`${classeCartao} mb-1.5 flex flex-wrap items-center gap-1.5 !p-1.5`} role="search">
           <label className="flex min-h-10 flex-[1_1_220px] items-center gap-2 rounded-md border border-gray-200 bg-white px-3">
             <Search size={16} className="text-gray-400" aria-hidden="true" />
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
@@ -1063,7 +1063,7 @@ export const Tickets: React.FC = () => {
             </button>
           ))}
         </div>
-        <p className="mb-2 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-gray-500">
+        <p className="mb-1.5 mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-gray-500">
           <span><b className="text-gray-700">Clique</b> no ticket abre o chamado sobreposto.</span>
           <span><kbd className="rounded border border-gray-200 bg-white px-1 font-bold">Ctrl</kbd>+clique abre em <b className="text-gray-700">outra aba</b>, sem a sidebar.</span>
           <span><b className="text-gray-700">Botão direito</b> ou três pontinhos: funções do ticket.</span>
@@ -1076,7 +1076,7 @@ export const Tickets: React.FC = () => {
             <p className="text-sm text-gray-500">Nenhum ticket encontrado com esses filtros.</p>
           </div>
         ) : visao === 'baloes' ? (
-          <div className="grid items-start gap-2.5 md:grid-cols-2 2xl:grid-cols-4" aria-label="Tickets em balões por etapa">
+          <div className="grid items-start gap-2 md:grid-cols-2 min-[1150px]:grid-cols-4" aria-label="Colunas de tickets por etapa">
             {ETAPAS.map((etapa) => {
               const itens = visiveis.filter((t) => t.etapa === etapa.id);
               const abertos = itens.filter((t) => !t.sla?.pausado && t.sla?.restante_min !== null && t.sla?.restante_min !== undefined);
@@ -1090,21 +1090,21 @@ export const Tickets: React.FC = () => {
                     e.preventDefault(); setArrastandoSobre('');
                     soltarNaEtapa(etapa.id, e.dataTransfer.getData('text/plain'));
                   }}
-                  className={`self-start rounded-lg border border-gray-200 bg-white/60 p-2 ${arrastandoSobre === etapa.id ? 'outline outline-2 -outline-offset-4 outline-dashed outline-green-700' : ''}`}>
-                  <header className="mb-2 border-b-[3px] border-[var(--tema-sidebar-ativo,#17453a)] px-1 pb-1.5">
-                    <h2 className="m-0 flex items-center gap-2 text-[15px] font-extrabold text-[var(--tema-sidebar-ativo,#17453a)]">
+                  className={`min-w-0 self-start rounded-lg border border-gray-200 bg-white/60 p-1.5 ${arrastandoSobre === etapa.id ? 'outline outline-2 -outline-offset-4 outline-dashed outline-green-700' : ''}`}>
+                  <header className="mb-1.5 border-b-[3px] border-[var(--tema-sidebar-ativo,#17453a)] px-0.5 pb-1">
+                    <h2 className="m-0 flex items-center gap-1.5 text-sm font-extrabold leading-tight text-[var(--tema-sidebar-ativo,#17453a)]">
                       {etapa.rotulo}
                       <span className="rounded-full bg-[var(--tema-sidebar-ativo,#17453a)] px-2 py-px text-xs font-extrabold text-white">{itens.length}</span>
                     </h2>
-                    <div className="mt-0.5 text-[12.5px] text-gray-500">
+                    <div className="mt-0.5 text-[11.5px] leading-tight text-gray-500">
                       {etapa.id === 'resolvidos'
                         ? `${itens.length} resolvido(s)`
                         : `${itens.length} ticket(s)${maisCurto ? ` · SLA mais curto: ${slaTexto(maisCurto).replace('SLA: ', '')}` : ''}`}
                     </div>
                   </header>
                   {itens.length ? itens.map(cartaoTicket) : (
-                    <div className="rounded-lg border-[1.5px] border-dashed border-gray-200 bg-white/60 px-3 py-4 text-center text-[13px] text-gray-500">
-                      Nenhum ticket nesta etapa com os filtros atuais.<br />Arraste um balão para cá.
+                    <div className="rounded-lg border-[1.5px] border-dashed border-gray-200 bg-white/60 px-2 py-3 text-center text-[12.5px] text-gray-500">
+                      Nenhum ticket nesta etapa com os filtros atuais.<br />Arraste um ticket para cá.
                     </div>
                   )}
                 </section>
@@ -1934,8 +1934,8 @@ export const Tickets: React.FC = () => {
 
   const detalhePagina = Boolean(id);
   return (
-    <div className={`mx-auto p-3 sm:p-4 ${ehFila && !detalhePagina ? 'max-w-[1600px]' : 'max-w-6xl'}`}>
-      <div className="mb-1 flex flex-wrap items-center gap-2">
+    <div className={`mx-auto ${ehFila && !detalhePagina ? 'max-w-none p-2 sm:p-3' : 'max-w-6xl p-3 sm:p-4'}`}>
+      <div className="mb-0.5 flex flex-wrap items-center gap-2">
         <LifeBuoy className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">{ehFila ? 'Fila de tickets' : 'Meus chamados'}</h1>
         <span className="ml-auto flex flex-wrap gap-2">
@@ -1959,7 +1959,7 @@ export const Tickets: React.FC = () => {
           )}
         </span>
       </div>
-      <p className="mb-3 text-xs text-gray-500">
+      <p className={`${ehFila && !detalhePagina ? 'mb-2' : 'mb-3'} text-xs text-gray-500`}>
         {ehFila
           ? 'Tickets por etapa, setor e SLA — balões ou lista, a mesma informação dos dois jeitos.'
           : 'Abra um chamado e acompanhe aqui: status, responsável, prazo e respostas da equipe.'}

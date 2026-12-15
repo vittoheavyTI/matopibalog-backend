@@ -1478,3 +1478,14 @@ inventada (sparkline/tendência da prévia não entrou por falta de dado tempora
 real) e nenhuma outra página/sidebar/header/login foi tocada. Migration 114
 segue pendente de aplicação no Supabase para o layout pessoal do super-admin
 sem empresa seguir a conta.
+
+## 71. Fila de tickets compacta: colunas lado a lado (2026-12-15)
+
+- Pedido de Jordão com prints (referência Bitrix24 só ilustra colunas de
+  status lado a lado; tickets NÃO viram balões): subir o conteúdo da
+  fila, balões de métrica mais estreitos cabendo “Ver todos os tickets”
+  como balão na mesma linha (sem o link acima dos balões) e colunas
+  Kanban de etapa compactas lado a lado a partir de 1150px, aproveitando
+  a largura sem sidebar ou com sidebar recolhida; com sidebar aberta,
+  sem quebrar. Funções, filtros, arrastar, menus, SLA e permissões
+  preservados integralmente.
