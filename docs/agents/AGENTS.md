@@ -1391,3 +1391,14 @@ conferido por API em produção com usuários de teste por perfil:
   decisão; revogação/permissão pode demorar até o TTL nesses caminhos.
 - Testes: `backend/tests/authorityCache.test.js` (hit, erro não cacheado,
   TTL, geração, anti-envenenamento, middleware, sessão, efetivo, termos).
+
+## 67. Triângulo seguro nos submenus de tickets (2026-12-15)
+
+- Pedido de Jordão com print: submenu do menu de três pontinhos sumia ao
+  menor desvio diagonal do ponteiro e o rodapé tinha texto de orientação
+  desnecessário. Regra: submenu usa triângulo seguro (menu-aim) — ao
+  atravessar item vizinho em direção ao submenu, a troca espera 350 ms;
+  entrar no submenu cancela a troca, parar no vizinho troca depois do
+  respiro e passar o mouse numa opção do submenu nunca o fecha. Vale
+  para submenu abrindo à direita ou à esquerda. Sem texto de orientação
+  no rodapé do menu: as opções são autoexplicativas.

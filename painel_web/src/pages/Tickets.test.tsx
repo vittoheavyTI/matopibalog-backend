@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { Tickets } from './Tickets';
+import { movendoParaSubmenu, Tickets } from './Tickets';
 
 const ticketBase = {
   id: 't1', numero: 1042, codigo: 'ML-1042', assunto: 'Boleto duplicado',
@@ -148,5 +148,72 @@ describe('Fila de tickets (evolução aprovada)', () => {
     expect(await screen.findByRole('menu', { name: /Funções do ticket ML-1042/ })).toBeInTheDocument();
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(screen.queryByRole('menu', { name: /Funções do ticket ML-1042/ })).not.toBeInTheDocument());
+  });
+
+  test('triângulo seguro mantém submenu no caminho diagonal e sem texto de orientação', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      })),
+    });
+    const { container } = render(<MemoryRouter><Tickets /></MemoryRouter>);
+    await screen.findByText('Boleto duplicado');
+    fireEvent.click(screen.getByRole('button', { name: /Funções do ticket ML-1042/ }));
+    expect(await screen.findByRole('menu', { name: /Funções do ticket ML-1042/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Passe o mouse nas opções/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ticket de outro analista não pode ser assumido/)).not.toBeInTheDocument();
+
+    vi.useFakeTimers();
+    try {
+      const pausar = screen.getByRole('button', { name: /Pausar chamado/ });
+      const resolver = screen.getByRole('button', { name: /Resolver ticket/ });
+      fireEvent.mouseEnter(pausar, { clientX: 250, clientY: 430 });
+      const submenu = container.querySelector('[data-menu-ticket="submenu"]') as HTMLElement;
+      expect(submenu).toBeInTheDocument();
+      vi.spyOn(submenu, 'getBoundingClientRect').mockReturnValue({
+        x: 540, y: 300, left: 540, right: 788, top: 300, bottom: 600,
+        width: 248, height: 300, toJSON: () => ({}),
+      } as DOMRect);
+
+      // Diagonal atravessando o item vizinho a caminho do submenu:
+      // não fecha na hora e entrar no submenu cancela a troca.
+      fireEvent.mouseMove(pausar, { clientX: 250, clientY: 430 });
+      fireEvent.mouseEnter(resolver, { clientX: 285, clientY: 450 });
+      expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
+      fireEvent.mouseEnter(submenu, { clientX: 545, clientY: 460 });
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
+      // Passar o mouse numa opção do submenu também não o fecha.
+      fireEvent.mouseEnter(screen.getByRole('button', { name: 'Aguardando cliente' }), { clientX: 600, clientY: 330 });
+      expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
+
+      // Parando no item vizinho, a troca acontece depois do respiro.
+      fireEvent.mouseEnter(pausar, { clientX: 250, clientY: 430 });
+      fireEvent.mouseMove(pausar, { clientX: 250, clientY: 430 });
+      fireEvent.mouseEnter(resolver, { clientX: 285, clientY: 450 });
+      act(() => { vi.advanceTimersByTime(349); });
+      expect(screen.getByRole('button', { name: 'Aguardando cliente' })).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByRole('button', { name: 'Aguardando cliente' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('movendoParaSubmenu (triângulo seguro)', () => {
+  const direita = { left: 540, right: 788, top: 300, bottom: 600 };
+  const esquerda = { left: 12, right: 260, top: 300, bottom: 600 };
+
+  test('diagonal em direção ao submenu mantém; vertical não', () => {
+    expect(movendoParaSubmenu({ x: 250, y: 430 }, { x: 285, y: 450 }, direita)).toBe(true);
+    expect(movendoParaSubmenu({ x: 250, y: 430 }, { x: 250, y: 470 }, direita)).toBe(false);
+    expect(movendoParaSubmenu({ x: 250, y: 430 }, { x: 220, y: 450 }, direita)).toBe(false);
+  });
+
+  test('funciona com submenu abrindo para a esquerda', () => {
+    expect(movendoParaSubmenu({ x: 550, y: 430 }, { x: 515, y: 450 }, esquerda)).toBe(true);
+    expect(movendoParaSubmenu({ x: 550, y: 430 }, { x: 550, y: 470 }, esquerda)).toBe(false);
   });
 });
