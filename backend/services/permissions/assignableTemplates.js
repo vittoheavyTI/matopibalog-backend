@@ -30,7 +30,7 @@
 // obrigado a escolher a empresa-alvo explicitamente.
 
 const { loadEffectivePermissions, carregarEntitlements } = require('./permissionResolver');
-const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE } = require('./permissionRegistry');
+const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE, PLATFORM_ONLY_KEYS } = require('./permissionRegistry');
 
 // Perfis que descrevem gente de FORA da operação interna da transportadora. Não
 // aparecem como opção ao montar a equipe: motorista tem fluxo próprio (exige linha
@@ -195,6 +195,10 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
     if (baselineOculto) continue;
 
     const permissoes = await permissoesDoTemplate(supabase, t.id);
+    // Fila de suporte é da plataforma: gestor não atribui analista nem perfil
+    // com chave de plataforma, mesmo que já a tenha (contenção não basta).
+    if (!isSuperAdmin && (t.stable_key === TEMPLATE_KEYS.ANALISTA_SUPORTE
+      || PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k)))) continue;
     const efetivasDoPerfil = isSuperAdmin
       ? permissoes
       : filtrarPorEntitlement(permissoes, entitlements);
@@ -252,6 +256,9 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
   }
 
   if (actor?.is_super_admin === true) return { ok: true, template };
+  if (template.stable_key === TEMPLATE_KEYS.ANALISTA_SUPORTE) {
+    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede.' };
+  }
 
   const [permissoes, efetivoResolvido, entitlements] = await Promise.all([
     permissoesDoTemplate(supabase, template.id),
@@ -262,6 +269,9 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
     supabase, actor, empresaId, efetivoResolvido?.permissions || {},
   );
 
+  if (PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k))) {
+    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede.' };
+  }
   // Mesmo critério da listagem — filtro de tela e regra de gravação não podem
   // divergir, senão a lista oferece o que a gravação recusa.
   if (!contido(filtrarPorEntitlement(permissoes, entitlements), efetivoDoAtor)) {

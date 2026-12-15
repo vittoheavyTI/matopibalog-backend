@@ -206,6 +206,15 @@ function gerarTokenAutorizacao() {
   const token = crypto.randomBytes(32).toString('hex');
   return { token, hash: crypto.createHash('sha256').update(token).digest('hex') };
 }
+// O link de decisão do gestor carrega o token: ele NUNCA pode ir para o
+// log do chamado nem para cópia ao solicitante/analista (quem lê aprovaria a
+// própria elevação). Redação na escrita e na leitura (logs antigos).
+function redigirTokenAutorizacao(texto) {
+  if (!texto) return texto;
+  return String(texto)
+    .replace(/([?&]token=)[^&\s]+/gi, '$1[redigido]')
+    .replace(/(token\s*[:=]\s*)[A-Za-z0-9._-]{16,}/gi, '$1[redigido]');
+}
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');
 }
@@ -227,5 +236,5 @@ module.exports = {
   severidadeDe, calcularPrazos, relogioSla,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, ANEXO_MIMES, validarAnexo,
   contemSegredo, validarAbertura, transicaoValida,
-  gerarTokenAutorizacao, hashToken, linksContato,
+  gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato,
 };

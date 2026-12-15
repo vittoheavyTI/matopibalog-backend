@@ -995,3 +995,18 @@ conferido por API em produção com usuários de teste por perfil:
   "Solicitar permissão" da fila (fica dentro da abertura do chamado).
   Os três botões restantes (Novo ticket, Definições SLA,
   Configurações de e-mail) ficam em uma linha só no notebook dele.
+
+## §46. Correções da simulação de suporte (2026-12-15)
+
+- Token de autorização do gestor nunca vai para cópia ao solicitante nem para
+  o log do chamado (redação na escrita e na leitura de logs antigos);
+  solicitante recebe cópia do pedido sem os links de decisão, com nome/e-mail
+  lidos do cadastro (JWT pode vir sem eles).
+- Chaves da fila (`tickets.view_all/assign/pause_sla`,
+  `support.impersonate_audited`) são da plataforma: só super-admin concede
+  via template, override ou atribuição de perfil; gestor da empresa não
+  fabrica analista.
+- Assumir/transferir chamado aguardando gestor só troca o dono: estado
+  `aguardando_gestor` e SLA pausado ficam até a decisão pelo link;
+  mover/escalar/resolver nesse estado é recusado.
+- Chamado novo notifica a fila (super-admins e analistas), excluindo o autor.

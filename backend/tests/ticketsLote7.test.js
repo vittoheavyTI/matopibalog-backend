@@ -167,3 +167,24 @@ test('evolução aprovada: rotas de e-mail/anexos/mover e link do gestor com tok
   assert.match(rota, /não pode ser assumido por si; transfira para outro analista/);
   assert.match(rota, /assumir-super/);
 });
+
+test('simulação suporte: token redigido, plataforma só super, aguardando gestor preservado', () => {
+  const { redigirTokenAutorizacao } = require('../services/ticketService');
+  const corpo = 'Autorizar: https://x/tickets/1?autorizar=1&decisao=autorizada&token=abc123def456 token: abc123def4567890';
+  const redigido = redigirTokenAutorizacao(corpo);
+  assert.doesNotMatch(redigido, /abc123/);
+  assert.match(redigido, /\[redigido\]/);
+  assert.deepEqual([...registry.PLATFORM_ONLY_KEYS].sort(),
+    ['support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla', 'tickets.view_all']);
+  const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  // Solicitante nunca copiado no e-mail com links; recebe cópia sem links.
+  assert.doesNotMatch(rota, /copia: copiaGestor/);
+  assert.match(rota, /autorizacao_gestor_copia/);
+  assert.match(rota, /notificarFila\(ticket, req\.user\.uid\)/);
+  assert.match(rota, /autorizacao_status === 'pendente' \? 'aguardando_gestor'/);
+  const ctrl = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'permissionsController.js'), 'utf8');
+  assert.match(ctrl, /PLATFORM_ONLY_KEYS\.includes\(permission_key\)/);
+  assert.match(ctrl, /analista_suporte/);
+  const atrib = fs.readFileSync(path.join(__dirname, '..', 'services', 'permissions', 'assignableTemplates.js'), 'utf8');
+  assert.match(atrib, /PLATFORM_ONLY_KEYS\.some/);
+});
