@@ -62,7 +62,8 @@ function ctx(over = {}) {
   return {
     supabase: makeSupabase(fullData()),
     empresaId: EMP, user: { uid: 'u1' }, isSuperAdmin: false,
-    effectivePermissions: {}, operationalScope: SCOPE, ...over,
+    effectivePermissions: {}, operationalScope: SCOPE,
+    hasEntitlement: (c) => c === 'operation_campaign', ...over,
   };
 }
 
