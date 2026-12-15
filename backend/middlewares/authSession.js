@@ -252,7 +252,7 @@ function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, te
       try {
         const resposta = await client
           .from('usuarios')
-          .select('tipo, is_super_admin, senha_temporaria')
+          .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria, permission_template_id, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
           .eq('id', uid)
           .maybeSingle();
         uDb = resposta && resposta.data;
@@ -275,6 +275,12 @@ function criarVerifyTokenSec1({ cfg, sessionService, supabase: supabaseParam, te
       req.user.role = uDb.tipo || req.user.role;
       req.user.is_super_admin = uDb.is_super_admin === true;
       req.user.senha_temporaria = uDb.senha_temporaria === true;
+      req.user.empresa_id = uDb.empresa_id || null;
+      req.user._empresa_autoritativa = true;
+      req.user._status = uDb.status;
+      req.user._permission_template_id = uDb.permission_template_id || null;
+      req.user._permissoes = uDb.permissoes || null;
+      req.user._empresa_tipo = (Array.isArray(uDb.empresas) ? uDb.empresas[0]?.tipo : uDb.empresas?.tipo) || null;
       return aplicarGateSenhaTemporaria(req, res, () =>
         aplicarGateTermosObrigatorios(req, res, next, {
           termsAuthorityService: injectedTermsService,

@@ -34,3 +34,18 @@
   antes/depois em produção ainda a registrar; não declarar ganho sem medir.
 - Regra: caminho de login/autoridade não ganha consulta sequencial nova sem
   justificativa. Detalhe em `docs/agents/AGENTS.md` §19.
+
+## Rotas lentas pendências/contexto/admin (2026-12-15)
+
+- Antes (produção): sino do super-admin com `/fleet/pendencias` 4210 ms,
+  `/operacional/contexto` 3431 ms e `/admin/...` 3560 ms. Medição
+  autenticada com conta de teste (permissões zeradas, respostas 403):
+  pendências mediana 3023 ms, contexto 2944 ms, `/admin/motoristas`
+  2139 ms, `/admin/motoristas/em-viagem` 2211 ms, `/admin/usuarios`
+  2219 ms, `/auth/me` 1470 ms — ou seja, a pilha de middlewares custava
+  segundos antes do handler. Sem token as mesmas rotas respondiam
+  401 em ~150–470 ms e `/health` em ~180–410 ms.
+- Causa: round-trips sequenciais relendo `usuarios`/governança e payload
+  descartado (overview inteiro da Frota para a Central; `select *` em
+  motoristas/usuários projetado depois). Correção e anti-ruído em
+  `docs/agents/AGENTS.md` §63. Medição depois do deploy a registrar aqui.

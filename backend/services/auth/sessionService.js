@@ -168,12 +168,25 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
    */
   async function validarSessaoParaAcesso({ sid, uid }) {
     if (!sid) throw new E.SessionInvalid('sid ausente');
-    let sess, erroSess;
+    // Sessão e usuário são independentes depois da assinatura: o uid já veio
+    // verificado do access token e a igualdade sessão×uid×usuário continua
+    // conferida abaixo. Em série eram 2 round-trips em TODA requisição.
+    let sess, erroSess, user, erroUser;
     try {
-      ({ data: sess, error: erroSess } = await comTimeoutAuth(supabase
-        .from('auth_sessions')
-        .select('id, usuario_id, empresa_id, client_type, revoked_at, idle_expires_at, absolute_expires_at, last_activity_at')
-        .eq('id', sid).maybeSingle()));
+      const [resSess, resUser] = await Promise.all([
+        comTimeoutAuth(supabase
+          .from('auth_sessions')
+          .select('id, usuario_id, empresa_id, client_type, revoked_at, idle_expires_at, absolute_expires_at, last_activity_at')
+          .eq('id', sid).maybeSingle()),
+        uid
+          ? comTimeoutAuth(supabase
+            .from('usuarios')
+            .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria, permission_template_id, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
+            .eq('id', uid).maybeSingle())
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      ({ data: sess, error: erroSess } = resSess);
+      ({ data: user, error: erroUser } = resUser);
     } catch (e) {
       throw new E.SessionDependencyUnavailable(e.message);
     }
@@ -190,17 +203,18 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
     }
 
     // Usuário ATUAL do banco (autoridade de papel/tenant), não os claims do token.
-    let user, erroUser;
-    try {
-      ({ data: user, error: erroUser } = await comTimeoutAuth(supabase
-        .from('usuarios')
-        .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria')
-        .eq('id', sess.usuario_id).maybeSingle()));
-    } catch (e) {
-      throw new E.SessionDependencyUnavailable(e.message);
+    if (!uid) {
+      try {
+        ({ data: user, error: erroUser } = await comTimeoutAuth(supabase
+          .from('usuarios')
+          .select('id, tipo, status, is_super_admin, empresa_id, senha_temporaria, permission_template_id, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
+          .eq('id', sess.usuario_id).maybeSingle()));
+      } catch (e) {
+        throw new E.SessionDependencyUnavailable(e.message);
+      }
     }
     if (erroUser) throw new E.SessionDependencyUnavailable(erroUser.message);
-    if (!user) throw new E.SessionInvalid('usuário da sessão inexistente');
+    if (!user || String(user.id) !== String(sess.usuario_id)) throw new E.SessionInvalid('usuário da sessão inexistente');
     if (!STATUS_USUARIO_AUTENTICAVEL.has(String(user.status || '').toLowerCase())) {
       throw new E.SessionRevoked(`usuario_status_${user.status || 'ausente'}`);
     }
@@ -219,6 +233,13 @@ function criarSessionService({ supabase, cfg, auditar = async () => {} }) {
       empresa_id: user.empresa_id,        // autoridade do banco (tenant.js segue no legado)
       client_type: sess.client_type,
       senha_temporaria: user.senha_temporaria === true,
+      // Perfil já lido nesta validação: tenant/permissões/escopo reusam sem
+      // reler `usuarios` na mesma requisição (latência 2026-12-15).
+      _empresa_autoritativa: true,
+      _status: user.status,
+      _permission_template_id: user.permission_template_id || null,
+      _permissoes: user.permissoes || null,
+      _empresa_tipo: (Array.isArray(user.empresas) ? user.empresas[0]?.tipo : user.empresas?.tipo) || null,
     };
   }
 

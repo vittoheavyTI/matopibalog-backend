@@ -214,16 +214,19 @@ exports.getContexto = async (req, res) => {
       return res.status(403).json({ message: 'Unidade operacional selecionada fora do seu escopo.', scope });
     }
     const empresaIds = scope.authorized_empresa_ids || [];
-    const unidades = empresaIds.length
-      ? await supabase
-        .from('unidades_operacionais')
-        .select('id, empresa_id, grupo_id, nome, codigo, tipo, cidade, uf, timezone, status, is_default')
-        .in('empresa_id', empresaIds)
-        .order('is_default', { ascending: false })
-        .order('nome', { ascending: true })
-      : { data: [], error: null };
+    // Unidades e grupos são independentes depois do escopo: em paralelo.
+    const [unidades, grupos] = await Promise.all([
+      empresaIds.length
+        ? supabase
+          .from('unidades_operacionais')
+          .select('id, empresa_id, grupo_id, nome, codigo, tipo, cidade, uf, timezone, status, is_default')
+          .in('empresa_id', empresaIds)
+          .order('is_default', { ascending: false })
+          .order('nome', { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+      listarGruposContexto(req),
+    ]);
     if (unidades.error) throw unidades.error;
-    const grupos = await listarGruposContexto(req);
     return res.json({
       scope,
       unidades: (unidades.data || []).filter((u) => isSuper(req) || canAccessUnit(scope, u.id)),

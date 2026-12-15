@@ -38,7 +38,10 @@ function normalizarPath(path) {
 }
 
 function fingerprintDe({ kind, method, path, statusCode }) {
-  const base = [kind, method || '-', normalizarPath(path), statusCode || '-'].join('|');
+  // Lentidão é da rota, não do status: 200/403 lentos na mesma rota são o
+  // mesmo problema e não podem virar dois incidentes/notificações.
+  const statusBase = kind === 'lentidao' ? '-' : (statusCode || '-');
+  const base = [kind, method || '-', normalizarPath(path), statusBase].join('|');
   return crypto.createHash('sha256').update(base).digest('hex').slice(0, 32);
 }
 
@@ -125,7 +128,9 @@ async function tentarAlerta(incidente, { env = process.env, enviarEmail = null, 
 function agruparIncidentes(lista = []) {
   const grupos = new Map();
   for (const inc of lista) {
-    const chave = `${inc.fingerprint || inc.id}|${inc.status}`;
+    const chave = inc.kind === 'lentidao'
+      ? `lentidao|${inc.method || '-'}|${inc.path || '-'}|${inc.status}`
+      : `${inc.fingerprint || inc.id}|${inc.status}`;
     const g = grupos.get(chave);
     if (!g) {
       grupos.set(chave, {
@@ -195,16 +200,41 @@ function janelaNotificacaoMs(incidente) {
   return incidente.kind === 'lentidao' ? 6 * 60 * 60 * 1000 : 60 * 60 * 1000;
 }
 
+const LENTIDAO_MIN_OCORRENCIAS = 3;
+const LENTIDAO_JANELA_OCORRENCIAS_MS = 60 * 60 * 1000;
+
 async function notificarInterno(incidente, deps = {}) {
   try {
     const client = deps.supabase || require('../config/supabase');
     const agora = deps.agora || Date.now();
+    // O título promete "repetida": uma lentidão isolada fica registrada e
+    // agrupada na Saúde da Operação, mas só toca o sino quando repete
+    // (3× em 1h na mesma rota). Incidente real continua visível sempre.
+    let ocorrenciasRecentes = null;
+    if (incidente.kind === 'lentidao') {
+      try {
+        const desde = new Date(agora - LENTIDAO_JANELA_OCORRENCIAS_MS).toISOString();
+        const { data: recentes, error: recentesError } = await client
+          .from('system_incidents')
+          .select('id')
+          .eq('fingerprint', incidente.fingerprint)
+          .eq('kind', 'lentidao')
+          .gte('created_at', desde)
+          .limit(LENTIDAO_MIN_OCORRENCIAS);
+        if (!recentesError) ocorrenciasRecentes = (recentes || []).length;
+      } catch (_) { /* fail-open: sem contagem, avisa em vez de esconder */ }
+      if (ocorrenciasRecentes !== null && ocorrenciasRecentes < LENTIDAO_MIN_OCORRENCIAS) {
+        return { notificadas: 0, destinatarios: 0, suprimido: true, ocorrencias: ocorrenciasRecentes };
+      }
+    }
     const bucket = Math.floor(agora / janelaNotificacaoMs(incidente));
     const dedupe = `obs:${incidente.fingerprint}:${bucket}`;
     const titulo = incidente.kind === 'lentidao'
       ? 'Lentidão repetida detectada'
       : `Incidente ${incidente.severity} na operação`;
-    const mensagem = `${incidente.method || ''} ${incidente.path || incidente.kind} — ${incidente.message}`.slice(0, 300);
+    const sufixo = incidente.kind === 'lentidao' && ocorrenciasRecentes
+      ? ` (${ocorrenciasRecentes}× na última hora)` : '';
+    const mensagem = `${incidente.method || ''} ${incidente.path || incidente.kind} — ${incidente.message}${sufixo}`.slice(0, 300);
     const dados = {
       tipo: 'sistema', titulo, mensagem,
       entidade_tipo: 'system_incident', entidade_id: deps.incidenteId || null,
@@ -220,8 +250,23 @@ async function notificarInterno(incidente, deps = {}) {
     // exige SUPABASE_URL/KEY e encerra o processo sem elas (CI/teste).
     // Só carregar quando há destinatário real para avisar.
     const notificar = deps.notificar || require('./notificacaoService').criarParaUsuario;
+    // Cooldown rolante (não bucket fixo): lentidão às 05:59 e 06:01 não
+    // gera dois avisos só porque cruzou a fronteira da janela de 6h.
+    let jaAvisados = new Set();
+    try {
+      const desde = new Date(agora - janelaNotificacaoMs(incidente)).toISOString();
+      const { data: recentes, error: recentesError } = await client
+        .from('notificacoes')
+        .select('usuario_id')
+        .in('usuario_id', [...destinatarios])
+        .eq('metadata->>fingerprint', incidente.fingerprint)
+        .gte('created_at', desde)
+        .limit(50);
+      if (!recentesError) jaAvisados = new Set((recentes || []).map((n) => n.usuario_id));
+    } catch (_) { /* dedupe_key por bucket segue como trava */ }
     let enviadas = 0;
     for (const usuarioId of destinatarios) {
+      if (jaAvisados.has(usuarioId)) continue;
       const r = await notificar(usuarioId, { ...dados, empresa_id: incidente.empresa_id || null });
       if (r) enviadas += 1;
     }
@@ -288,4 +333,5 @@ module.exports = {
   registrarIncidente,
   _ultimosAlertas: ultimosAlertas,
   JANELA_ALERTA_MS_PADRAO,
+  LENTIDAO_MIN_OCORRENCIAS,
 };

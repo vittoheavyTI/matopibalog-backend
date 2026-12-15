@@ -22,7 +22,12 @@ router.use(async (req, res, next) => {
     const governanca = await carregarPortalGovernanca(supabase, {
       empresaId: req.empresa_id,
       usuarioId: req.user?.uid,
-      user: req.user,
+      user: {
+        ...req.user,
+        tipo: req.user?.role || req.user?.tipo,
+        permissoes: req.user?._permissoes || null,
+        usuario_carregado: req.user?._empresa_autoritativa === true,
+      },
     });
     const estrutura = governanca.entitlements?.estrutura_operacional;
     if (estrutura?.permitido === true) {

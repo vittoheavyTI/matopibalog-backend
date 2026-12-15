@@ -186,7 +186,7 @@ const isMissingTable = (error) => Boolean(error) && (
 // só a escrita fica bloqueada com erro claro, sem derrubar a Central.
 async function getSlaSettings(supabase, { empresaId }) {
   const { data, error } = await supabase.from('pending_task_sla_settings')
-    .select('*').eq('empresa_id', empresaId).maybeSingle();
+    .select('rules, updated_at, updated_by').eq('empresa_id', empresaId).maybeSingle();
   if (error) {
     if (!isMissingTable(error)) throw error;
     return {
@@ -249,13 +249,19 @@ async function updateSlaSettings(supabase, { empresaId, user, body }) {
 }
 
 async function listPendencias(supabase, { empresaId, operationalScope = null, now = new Date() }) {
-  const overview = await fleet.getOverview(supabase, { empresaId, query: {}, operationalScope });
-  const slaSettings = await getSlaSettings(supabase, { empresaId });
+  // Fonte da frota, SLA e estados são independentes: em paralelo, sem o
+  // overview inteiro (pneus/fretes/odômetros) no caminho da Central.
+  const [overview, slaSettings, statesRes] = await Promise.all([
+    fleet.getPendenciasSource(supabase, { empresaId, operationalScope }),
+    getSlaSettings(supabase, { empresaId }),
+    supabase.from('pending_task_states')
+      .select('task_key, responsible_user_id, scheduled_for, snoozed_until, snooze_reason, sla_due_at')
+      .eq('empresa_id', empresaId),
+  ]);
   const derived = deriveFleetPendencias(overview, now, slaSettings.rules);
   let states = [];
   let stateAvailable = true;
-  const { data, error } = await supabase.from('pending_task_states')
-    .select('*').eq('empresa_id', empresaId);
+  const { data, error } = statesRes;
   if (error) {
     // Antes da migration 090 a central ainda lista as pendências derivadas;
     // só assumir/adiar/agendar exige a tabela (erro claro na escrita).

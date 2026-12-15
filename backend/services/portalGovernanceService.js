@@ -138,7 +138,7 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
         .maybeSingle(),
       supabase
         .from('funcionalidades')
-        .select('*')
+        .select('id, codigo, ativo, status_ciclo_vida')
         .in('codigo', codigos),
     ]);
     const { data: empresa, error: empresaError } = resEmpresa;
@@ -158,14 +158,14 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
       empresa.plano_id && ids.length
         ? supabase
           .from('plano_funcionalidades')
-          .select('*')
+          .select('funcionalidade_id, disponibilidade, limite_incluso')
           .eq('plano_id', empresa.plano_id)
           .in('funcionalidade_id', ids)
         : Promise.resolve({ data: [], error: null }),
       ids.length
         ? supabase
           .from('empresa_funcionalidades')
-          .select('*')
+          .select('funcionalidade_id, status, vigencia_inicio, vigencia_fim, origem, quantidade')
           .eq('empresa_id', resolvedEmpresaId)
           .in('funcionalidade_id', ids)
         : Promise.resolve({ data: [], error: null }),
