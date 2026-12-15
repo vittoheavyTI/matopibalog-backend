@@ -1267,3 +1267,9 @@ conferido por API em produção com usuários de teste por perfil:
   nem roda. Super admin continua passando (autoridade de plataforma).
 - Testes: `aiToolRegistry.test.js` (ausente/quebrando/aprovado) e
   `aiRealToolsAuthz.test.js` (campanha com permissão sem entitlement).
+- Minimização na Torre: a tool `operation.command_center.summary` não
+  projeta `placa` nem `motorista_nome` para o modelo (política da versão
+  inicial); top-N só com frete_id/nível/código/situação/motivo. A tela da
+  Torre segue exibindo placa/nome normalmente — a remoção é só da
+  resposta da tool de IA. Teste em `aiCommandCenterTool.test.js` trava
+  os campos e os valores fora do envelope.
