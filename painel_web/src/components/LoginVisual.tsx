@@ -14,25 +14,25 @@ import { exibirTelefone } from '../utils/telefone';
 export const LOGIN_TEMPLATES = [
   {
     id: 'classico', nome: 'Clássico', descricao: 'Card centralizado com sombra',
-    cardWidth: 380, cardPosition: 'center', fontSize: 14, fontColor: '#333333',
+    cardWidth: 342, cardPosition: 'center', fontSize: 14, fontColor: '#333333',
     cardBackground: '#ffffff', cardShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
     cardBorder: 'none', cardBorderRadius: '1rem', buttonColor: '#185428',
   },
   {
     id: 'moderno', nome: 'Moderno', descricao: 'Card à esquerda, verde-petróleo da marca',
-    cardWidth: 420, cardPosition: 'left', fontSize: 15, fontColor: '#1f2937',
+    cardWidth: 378, cardPosition: 'left', fontSize: 15, fontColor: '#1f2937',
     cardBackground: 'rgba(255,255,255,0.95)', cardShadow: '0 10px 40px rgba(0,0,0,0.15)',
     cardBorder: 'none', cardBorderRadius: '1.5rem', buttonColor: '#103b34',
   },
   {
     id: 'minimalista', nome: 'Minimalista', descricao: 'Limpo, sem sombra, fundo suave',
-    cardWidth: 360, cardPosition: 'center', fontSize: 14, fontColor: '#4b5563',
+    cardWidth: 324, cardPosition: 'center', fontSize: 14, fontColor: '#4b5563',
     cardBackground: '#f9fafb', cardShadow: 'none',
     cardBorder: '1px solid #e5e7eb', cardBorderRadius: '0.75rem', buttonColor: '#185428',
   },
   {
     id: 'bold', nome: 'Bold', descricao: 'Card com borda grossa e destaque',
-    cardWidth: 400, cardPosition: 'center', fontSize: 16, fontColor: '#111827',
+    cardWidth: 360, cardPosition: 'center', fontSize: 16, fontColor: '#111827',
     cardBackground: '#ffffff', cardShadow: '0 0 0 4px #185428',
     cardBorder: '2px solid #185428', cardBorderRadius: '1rem', buttonColor: '#185428',
   },
@@ -148,7 +148,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
   const idSenha = previa ? 'previa-login-senha' : 'login-senha';
 
   const campoStyle: React.CSSProperties = {
-    width: '100%', height: '48px', padding: '12px 16px',
+    width: '100%', height: '44px', padding: '10px 14px',
     fontSize: `${tmpl.fontSize}px`, borderRadius: '10px',
     border: `2px solid ${cores.campoBorda}`, backgroundColor: cores.campoFundo,
     outline: 'none', boxSizing: 'border-box', color: cores.texto,
@@ -194,14 +194,14 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
       {carregandoConfig ? (
         <div
           role="status" aria-label="Carregando página de login"
-          style={{ position: 'relative', width: '100%', maxWidth: '380px', minHeight: '400px', margin: '0 auto', backgroundColor: cores.card, borderRadius: '1rem', padding: '2rem', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', color: cores.botao }}
+          style={{ position: 'relative', width: '100%', maxWidth: '342px', minHeight: '360px', margin: '0 auto', backgroundColor: cores.card, borderRadius: '1rem', padding: '1.8rem', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', color: cores.botao }}
         >
           <Spinner size={36} label="Carregando página de login" />
           <span style={{ fontSize: '14px', fontWeight: 600, color: cores.subtitulo }}>Carregando…</span>
           <span aria-hidden="true" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <span style={{ height: '44px', borderRadius: '10px', backgroundColor: cores.campoBorda, opacity: 0.45 }} />
             <span style={{ height: '44px', borderRadius: '10px', backgroundColor: cores.campoBorda, opacity: 0.45 }} />
-            <span style={{ height: '48px', borderRadius: '10px', backgroundColor: cores.botao, opacity: 0.25 }} />
+            <span style={{ height: '44px', borderRadius: '10px', backgroundColor: cores.botao, opacity: 0.25 }} />
           </span>
         </div>
       ) : (
@@ -213,18 +213,18 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             backgroundColor: `color-mix(in srgb, ${cores.card} ${config.cardOpacity}%, transparent)`,
             width: '100%', maxWidth: `${tmpl.cardWidth}px`,
             borderRadius: tmpl.cardBorderRadius, boxShadow: tmpl.cardShadow,
-            border: tmpl.cardBorder, padding: '2rem', boxSizing: 'border-box',
+            border: tmpl.cardBorder, padding: '1.8rem', boxSizing: 'border-box',
             margin: tmpl.cardPosition === 'left' ? '0 auto 0 48px' : '0 auto',
             transform: `translate(${config.cardOffsetX}px, ${config.cardOffsetY}px)`,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '20px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '18px' }}>
             {config.loginLogo ? (
               <img
                 src={config.loginLogo} alt="Logo"
                 style={{
                   transform: `translate(${config.loginLogoX ?? 0}px, ${config.loginLogoY}px) scale(${config.loginLogoScale / 100})`,
-                  transformOrigin: 'center', maxWidth: '100%', maxHeight: '80px', objectFit: 'contain',
+                  transformOrigin: 'center', maxWidth: '100%', maxHeight: '72px', objectFit: 'contain',
                 }}
               />
             ) : (
@@ -261,7 +261,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
                   onChange={previa ? undefined : (e) => onSenha?.(e.target.value)}
                   readOnly={previa} tabIndex={previa ? -1 : undefined}
                   autoComplete="current-password" required={!previa}
-                  style={{ ...campoStyle, padding: '12px 48px 12px 16px' }}
+                  style={{ ...campoStyle, padding: '10px 44px 10px 14px' }}
                 />
                 <button
                   type="button" tabIndex={previa ? -1 : undefined}
@@ -277,7 +277,7 @@ export const TelaLoginVisual: React.FC<TelaLoginVisualProps> = ({
             <button
               type="submit" disabled={entrando || previa} tabIndex={previa ? -1 : undefined}
               style={{
-                width: '100%', height: '48px', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
+                width: '100%', height: '44px', fontSize: `${tmpl.fontSize}px`, fontWeight: 600,
                 background: entrando ? '#9ca3af' : cores.botao, color: cores.botaoTexto,
                 border: 'none', borderRadius: '10px',
                 cursor: entrando ? 'not-allowed' : previa ? 'default' : 'pointer',

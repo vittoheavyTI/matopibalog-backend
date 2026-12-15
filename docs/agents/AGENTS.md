@@ -873,3 +873,11 @@ três ajustes finais — não reverter sem decisão dele:
   produção não é fila em operação; sem ela, `/tickets` segue no aviso
   503 honesto. Validação visual logada (fila/chamado/menu/arrastar,
   notebook 13" e celular) pendente após a migration.
+
+## 39. Card de login ~10% menor (2026-12-14, aprovado em prévia)
+
+Jordão aprovou a prévia "Prévia Login Menor" (equivalente ao zoom de 90%
+que ele testou no Chrome): card de login cerca de 10% menor em todos os
+templates (`cardWidth` 342/378/324/360), padding 1.8rem, logo até 72px,
+campos e botão Entrar com 44px (mínimo confortável de clique/toque).
+Nada além das medidas mudou — layout, textos, cores e fluxo intactos.

@@ -18,14 +18,14 @@ const configBase: AparenciaLogin = {
 };
 
 describe('LoginVisual — prévia fiel ao login real', () => {
-  it('prévia usa mesmo componente: sem título/subtítulo visíveis, logo com X/Y/escala, card 380px e rodapé', () => {
+  it('prévia usa mesmo componente: sem título/subtítulo visíveis, logo com X/Y/escala, card 342px e rodapé', () => {
     render(<TelaLoginVisual config={configBase} tema={TEMA_PADRAO} modo="previa" larguraPalco={1280} alturaPalco={800} />);
     expect(screen.queryByText('Fretes sob controle')).toBeNull();
     const logo = screen.getByAltText('Logo');
     expect(logo.style.transform).toBe('translate(-24px, 10px) scale(1.2)');
     expect(screen.getByText('Rodapé')).toBeTruthy();
     const cartao = screen.getByTestId('cartao-login');
-    expect(cartao.style.maxWidth).toBe('380px');
+    expect(cartao.style.maxWidth).toBe('342px');
     expect(cartao.style.transform).toBe('translate(12px, -8px)');
     const palco = screen.getByTestId('previa-login');
     expect(palco.style.width).toBe('1280px');
