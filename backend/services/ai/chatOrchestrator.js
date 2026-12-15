@@ -30,6 +30,27 @@ function boundHistory(history) {
   return out;
 }
 
+// Cada chamada ao provedor passa pela guarda de custo (reserva atômica do
+// teto mensal antes, custo real do usage depois). Sem guarda no ctx (testes
+// diretos do orquestrador) o comportamento é o anterior; a rota sempre passa.
+async function gerarComGuarda(ctx, input, mode) {
+  if (ctx?.maxTokensSaida) input = { ...input, maxTokensSaida: ctx.maxTokensSaida };
+  const guarda = ctx?.usageGuard;
+  if (!guarda) return gateway.generate(input, { mode });
+  const reserva = await guarda.antesDaChamada(input);
+  if (!reserva.ok) {
+    throw new AIProviderError(PROVIDER_ERROR.BUDGET_EXCEEDED, reserva.codigo || 'reserva_negada');
+  }
+  try {
+    const res = await gateway.generate(input, { mode });
+    await guarda.depoisDaChamada(reserva, res.usage);
+    return res;
+  } catch (err) {
+    await guarda.liberar(reserva).catch(() => {});
+    throw err;
+  }
+}
+
 // Executa a conversa. ctx traz autoridade do servidor (empresaId, user, scope...).
 async function runChat({ message, history = [] }, ctx) {
   const mode = resolveMode();
@@ -52,7 +73,7 @@ async function runChat({ message, history = [] }, ctx) {
         return { enabled: true, answer: 'A consulta demorou demais. Tente reformular a pergunta.', evidence, warnings, actions_available: [] };
       }
 
-      const res = await gateway.generate({ system: SYSTEM_PROMPT, messages, tools: specs }, { mode });
+      const res = await gerarComGuarda(ctx, { system: SYSTEM_PROMPT, messages, tools: specs }, mode);
 
       if (res.finishReason !== 'tool_calls' || !res.toolCalls?.length) {
         return {
@@ -86,7 +107,7 @@ async function runChat({ message, history = [] }, ctx) {
     }
 
     // Estourou o número de passos: pede resposta final sem mais tools.
-    const finalRes = await gateway.generate({ system: SYSTEM_PROMPT, messages, tools: [] }, { mode });
+    const finalRes = await gerarComGuarda(ctx, { system: SYSTEM_PROMPT, messages, tools: [] }, mode);
     return {
       enabled: true,
       answer: finalRes.content || 'Não consegui concluir a consulta com as informações disponíveis.',

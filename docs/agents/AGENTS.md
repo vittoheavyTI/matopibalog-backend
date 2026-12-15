@@ -1273,3 +1273,36 @@ conferido por API em produção com usuários de teste por perfil:
   Torre segue exibindo placa/nome normalmente — a remoção é só da
   resposta da tool de IA. Teste em `aiCommandCenterTool.test.js` trava
   os campos e os valores fora do envelope.
+
+## 62. IA: controle real de custos, quotas persistentes e painel (2026-12-15)
+
+- O teto `AI_MONTHLY_BUDGET_USD` deixou de ser só "maior que zero":
+  migration `113_ai_custos_quotas.sql` cria o ledger
+  `ai_usage_reservations` e a reserva atômica `ai_reservar_uso`
+  (advisory lock transacional por mês e por empresa). Nenhuma chamada
+  paga acontece sem reserva prévia do pior caso (entrada estimada com
+  margem + teto de saída `max_tokens`); duas chamadas simultâneas não
+  ultrapassam o teto mensal global. Ao final, o custo real do `usage`
+  do provedor substitui a estimativa; sem usage, cobra a estimativa.
+  Reserva expirada (crash) deixa de comprometer o teto. Finalização é
+  idempotente (`ai_finalizar_uso`).
+- Quotas persistentes no mesmo ledger (fim da contagem em memória):
+  mensagens de chat/dia por empresa, sessões de voz/dia e minutos de
+  voz/mês, sempre em America/Sao_Paulo. Sessão de voz reserva a duração
+  máxima × preço/minuto e finaliza com minutos/custo reais.
+- Fail-closed: controle indisponível (migration não aplicada/erro) ou
+  preços de entrada/saída zerados com provedor pago fecham o gate antes
+  de qualquer gasto. Sem provedor pago o custo é 0, mas as quotas
+  continuam contadas.
+- Painel super-admin em Saúde da Operação → "Controle de IA — custos e
+  quotas": consumido/reservado/restante do mês, chamadas, mensagens e
+  sessões de hoje, minutos de voz, tokens e consumo por empresa;
+  edição de kill-switch, teto, voz/URL, piloto, quotas, preços e teto
+  de saída (`GET/PUT /ai/admin/controle`, só super-admin, com auditoria
+  em `ai_controle_auditoria`). A linha `ai_controle` é a fonte da
+  verdade quando existe; env é fallback. RLS só super-admin nas três
+  tabelas; RPCs revogadas de anon/authenticated.
+- Ativação continua exigindo decisão do dono: aplicar a migration 113
+  no Supabase, configurar preços do provedor escolhido, teto e piloto
+  no painel. Nada foi contratado nem gasto nesta frente; login da
+  plataforma não foi tocado.

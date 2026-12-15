@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, HelpCircle, KeyRound, MailWarning, RefreshCw, Siren } from 'lucide-react';
+import { Activity, AlertTriangle, Bot, CheckCircle2, HelpCircle, KeyRound, MailWarning, RefreshCw, Siren } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -90,6 +90,9 @@ export const SaudeOperacao: React.FC = () => {
   const [authResumo, setAuthResumo] = useState<any>(null);
   const [authAviso, setAuthAviso] = useState<string | null>(null);
   const [authFiltro, setAuthFiltro] = useState<'aberto' | 'contatado' | 'resolvido' | 'todos'>('aberto');
+  const [ia, setIa] = useState<any>(null);
+  const [iaForm, setIaForm] = useState<any>(null);
+  const [iaSalvando, setIaSalvando] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
@@ -98,6 +101,25 @@ export const SaudeOperacao: React.FC = () => {
         api.get('/observabilidade/incidentes', { params: filtro === 'todos' ? {} : { status: filtro } }),
         api.get('/observabilidade/auth-monitoramento', { params: { status: authFiltro } }).catch(() => ({ data: null })),
       ]);
+      if (user?.is_super_admin === true) {
+        api.get('/ai/admin/controle').then(({ data }) => {
+          if (!data?.config) return;
+          setIa(data);
+          setIaForm((atual: any) => atual || {
+            habilitada: data.config.habilitada, teto_mensal_usd: data.config.teto_mensal_usd,
+            voz_habilitada: data.config.voz_habilitada, voz_ws_url: data.config.voz_ws_url || '',
+            empresas_piloto: (data.config.empresas_piloto || []).join(', '),
+            chat_mensagens_dia: data.config.quotas.chat_mensagens_dia,
+            voz_minutos_mes: data.config.quotas.voz_minutos_mes,
+            voz_sessoes_dia: data.config.quotas.voz_sessoes_dia,
+            voz_duracao_max_minutos: data.config.quotas.voz_duracao_max_minutos,
+            preco_entrada_usd_1m: data.config.precos.entrada_usd_1m,
+            preco_saida_usd_1m: data.config.precos.saida_usd_1m,
+            preco_voz_usd_minuto: data.config.precos.voz_usd_minuto,
+            max_tokens_saida: data.config.max_tokens_saida,
+          });
+        }).catch(() => setIa(null));
+      }
       setResumo(r.data);
       setIncidentes(i.data?.incidentes || []);
       setAuthEventos(a.data?.eventos || []);
@@ -109,7 +131,7 @@ export const SaudeOperacao: React.FC = () => {
     } finally {
       setCarregando(false);
     }
-  }, [filtro, authFiltro]);
+  }, [filtro, authFiltro, user?.is_super_admin]);
 
   useEffect(() => {
     carregar();
@@ -176,6 +198,31 @@ export const SaudeOperacao: React.FC = () => {
     }
   };
 
+  const salvarIA = async () => {
+    if (!iaForm) return;
+    setIaSalvando(true);
+    try {
+      const { data } = await api.put('/ai/admin/controle', {
+        ...iaForm,
+        teto_mensal_usd: Number(iaForm.teto_mensal_usd) || 0,
+        voz_ws_url: iaForm.voz_ws_url?.trim() || null,
+        empresas_piloto: String(iaForm.empresas_piloto || '').split(',').map((x: string) => x.trim()).filter(Boolean),
+        chat_mensagens_dia: Number(iaForm.chat_mensagens_dia) || 0,
+        voz_minutos_mes: Number(iaForm.voz_minutos_mes) || 0,
+        voz_sessoes_dia: Number(iaForm.voz_sessoes_dia) || 0,
+        voz_duracao_max_minutos: Number(iaForm.voz_duracao_max_minutos) || 0,
+        preco_entrada_usd_1m: Number(iaForm.preco_entrada_usd_1m) || 0,
+        preco_saida_usd_1m: Number(iaForm.preco_saida_usd_1m) || 0,
+        preco_voz_usd_minuto: Number(iaForm.preco_voz_usd_minuto) || 0,
+        max_tokens_saida: Number(iaForm.max_tokens_saida) || 1000,
+      });
+      setIa(data); setIaForm(null);
+      setFeedback('Controle de IA atualizado. Vale imediatamente para novas chamadas.');
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível salvar o controle de IA.');
+    } finally { setIaSalvando(false); }
+  };
+
   const servicos: Servico[] = resumo?.servicos || [];
   const ultimas = resumo?.ultimas24h || { total: 0, abertos: 0, porSeveridade: {}, alertasEnviados: 0 };
 
@@ -234,6 +281,109 @@ export const SaudeOperacao: React.FC = () => {
         ))}
       </section>
 
+
+
+      {user?.is_super_admin === true && ia && (
+        <section aria-label="Controle de IA" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
+            <Bot className="h-5 w-5 text-green-800" aria-hidden /> Controle de IA — custos e quotas
+          </h2>
+          <p className="mb-4 mt-1 text-sm text-gray-600">
+            Teto mensal garantido por reserva antes de cada chamada: duas chamadas simultâneas não passam do limite.
+            {ia.fonte === 'painel' ? ' Configuração do painel (vale sobre o servidor).' : ' Configuração vinda do servidor (salvar aqui passa a valer o painel).'}
+          </p>
+          {ia.aviso && <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{ia.aviso}</div>}
+          {ia.mes && (
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ['Consumido no mês', `US$ ${Number(ia.mes.consumido_usd).toFixed(2)}`],
+                ['Reservado agora', `US$ ${Number(ia.mes.reservado_usd).toFixed(2)}`],
+                ['Restante do teto', `US$ ${Number(ia.mes.restante_usd).toFixed(2)}`],
+                ['Chamadas no mês', ia.mes.chamadas],
+                ['Mensagens hoje', ia.mes.mensagens_hoje],
+                ['Sessões de voz hoje', ia.mes.sessoes_voz_hoje],
+                ['Minutos de voz no mês', Number(ia.mes.minutos_voz_mes).toFixed(1)],
+                ['Tokens (entrada/saída)', `${ia.mes.tokens_entrada} / ${ia.mes.tokens_saida}`],
+              ].map(([rotulo, valor]) => (
+                <article key={String(rotulo)} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{rotulo}</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">{valor as any}</p>
+                </article>
+              ))}
+            </div>
+          )}
+          {ia.por_empresa?.length > 0 && (
+            <div className="mb-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead><tr className="text-xs uppercase tracking-wide text-gray-500">
+                  <th className="py-2 pr-3">Empresa</th><th className="py-2 pr-3">Consumido</th>
+                  <th className="py-2 pr-3">Reservado</th><th className="py-2 pr-3">Chamadas</th><th className="py-2">Min. voz</th>
+                </tr></thead>
+                <tbody>
+                  {ia.por_empresa.map((e: any) => (
+                    <tr key={e.empresa_id || 'plataforma'} className="border-t border-gray-100">
+                      <td className="py-2 pr-3 font-semibold text-gray-800">{e.empresa_nome}</td>
+                      <td className="py-2 pr-3 tabular-nums">US$ {Number(e.consumido_usd).toFixed(2)}</td>
+                      <td className="py-2 pr-3 tabular-nums">US$ {Number(e.reservado_usd).toFixed(2)}</td>
+                      <td className="py-2 pr-3 tabular-nums">{e.chamadas}</td>
+                      <td className="py-2 tabular-nums">{Number(e.minutos_voz).toFixed(1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {iaForm && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-800">
+                <input type="checkbox" checked={iaForm.habilitada} onChange={(e) => setIaForm({ ...iaForm, habilitada: e.target.checked })} />
+                Assistente ligado (kill-switch)
+              </label>
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-800">
+                <input type="checkbox" checked={iaForm.voz_habilitada} onChange={(e) => setIaForm({ ...iaForm, voz_habilitada: e.target.checked })} />
+                Voz ligada
+              </label>
+              {([
+                ['teto_mensal_usd', 'Teto mensal (US$)'],
+                ['chat_mensagens_dia', 'Mensagens/dia por empresa'],
+                ['voz_minutos_mes', 'Minutos de voz/mês por empresa'],
+                ['voz_sessoes_dia', 'Sessões de voz/dia por empresa'],
+                ['voz_duracao_max_minutos', 'Duração máxima da sessão (min)'],
+                ['preco_entrada_usd_1m', 'Preço entrada (US$/1M tokens)'],
+                ['preco_saida_usd_1m', 'Preço saída (US$/1M tokens)'],
+                ['preco_voz_usd_minuto', 'Preço voz (US$/minuto)'],
+                ['max_tokens_saida', 'Máx. tokens de saída/chamada'],
+              ] as const).map(([campo, rotulo]) => (
+                <label key={campo} className="text-sm font-semibold text-gray-700">
+                  {rotulo}
+                  <input type="number" min="0" step="any" value={iaForm[campo]}
+                    onChange={(e) => setIaForm({ ...iaForm, [campo]: e.target.value })}
+                    className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 tabular-nums focus-visible:ring-2 focus-visible:ring-green-600/60" />
+                </label>
+              ))}
+              <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
+                URL de voz (wss://…)
+                <input type="text" value={iaForm.voz_ws_url} placeholder="wss://voz.exemplo.com.br"
+                  onChange={(e) => setIaForm({ ...iaForm, voz_ws_url: e.target.value })}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 focus-visible:ring-2 focus-visible:ring-green-600/60" />
+              </label>
+              <label className="text-sm font-semibold text-gray-700 sm:col-span-2 lg:col-span-3">
+                Empresas do piloto (IDs separados por vírgula; vazio = todas)
+                <input type="text" value={iaForm.empresas_piloto}
+                  onChange={(e) => setIaForm({ ...iaForm, empresas_piloto: e.target.value })}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 focus-visible:ring-2 focus-visible:ring-green-600/60" />
+              </label>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <button type="button" disabled={iaSalvando} onClick={salvarIA}
+                  className="min-h-11 rounded-xl bg-green-800 px-5 py-2 text-sm font-semibold text-white hover:bg-green-900 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                  {iaSalvando ? 'Salvando…' : 'Salvar controle de IA'}
+                </button>
+                <p className="mt-2 text-xs text-gray-500">Sem preços configurados, provedor pago não é liberado. Desligar aqui corta novas chamadas na hora; sessões de voz abertas podem encerrar.</p>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section aria-label="Acesso e validações" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
