@@ -1328,7 +1328,9 @@ conferido por API em produção com usuários de teste por perfil:
   repete 3× em 1h na mesma rota; cooldown rolante de 6h por super-admin
   (sem duplicar na fronteira do bucket); fingerprint de lentidão ignora
   status (200/403 lentos são o mesmo problema). Incidente real nunca é
-  escondido — só a notificação espera repetição.
+  escondido — só a notificação espera repetição. Sino agrupa
+  observabilidade por fingerprint (as 88 antigas viram 1 grupo por rota,
+  “N ocorrências agrupadas”) e marcar o representante marca o grupo.
 - Testes: `backend/tests/latenciaRotas20261215.test.js` (equivalência da
   fonte enxuta, escopo restrito, reuso de governança, fingerprint/
   agrupamento, sino só na repetição, cooldown rolante). PR #684, CI

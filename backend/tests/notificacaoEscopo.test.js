@@ -54,3 +54,23 @@ test('agrupamento: mesmo evento p/ vários admins vira 1; distintos não fundem'
   assert.equal(g1.categoria, 'operacional');
   assert.equal(contarGruposNaoLidos(lista), 2);
 });
+
+
+test('agrupamento observabilidade: janelas da mesma rota viram 1 grupo no sino', () => {
+  const base = {
+    tipo: 'sistema', titulo: 'Lentidão repetida detectada', referencia_tipo: 'system_incident',
+    metadata: { modulo: 'observabilidade', fingerprint: 'fp-pendencias' }, lida: false,
+  };
+  const lista = [
+    { ...base, id: 'o1', referencia_id: 'inc-1', mensagem: 'Resposta lenta: 4210 ms em GET /fleet/pendencias', created_at: '2026-12-15T08:00:00Z' },
+    { ...base, id: 'o2', referencia_id: 'inc-2', mensagem: 'Resposta lenta: 3900 ms em GET /fleet/pendencias', created_at: '2026-12-15T14:00:00Z' },
+    { ...base, id: 'o3', referencia_id: 'inc-3', mensagem: 'Resposta lenta: 3431 ms em GET /operacional/contexto', metadata: { modulo: 'observabilidade', fingerprint: 'fp-contexto' }, created_at: '2026-12-15T14:01:00Z' },
+  ];
+  const grupos = agruparNotificacoes(lista);
+  assert.equal(grupos.length, 2);
+  const pendencias = grupos.find((g) => g.metadata.fingerprint === 'fp-pendencias');
+  assert.equal(pendencias.id, 'o2');
+  assert.equal(pendencias.agrupadas, 2);
+  assert.equal(pendencias.nao_lidas_agrupadas, 2);
+  assert.equal(contarGruposNaoLidos(lista), 2);
+});

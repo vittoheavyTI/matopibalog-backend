@@ -87,6 +87,14 @@ function filtrarNotificacoes(lista, { escopo = 'empresa', tipo = null, q = null 
 // da mesma entidade. Representante = mais recente; lida só se todas lidas.
 // Eventos distintos (entidade/tipo/texto diferentes) nunca se fundem.
 function chaveGrupo(n) {
+  const meta = metadataDe(n);
+  // Observabilidade: cada janela de dedupe gerava uma linha com mensagem/
+  // referencia_id únicos, então o sino nunca agrupava e o contador somava
+  // janelas (ex.: 88 não lidas). O grupo é a rota/incidente (fingerprint);
+  // o detalhe completo continua na Saúde da Operação.
+  if (meta.modulo === 'observabilidade' && meta.fingerprint) {
+    return `obs:${meta.fingerprint}`;
+  }
   return [
     n?.empresa_id || '',
     n?.tipo || '',
