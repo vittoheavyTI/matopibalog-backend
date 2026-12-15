@@ -505,6 +505,13 @@ class ApiService {
   }) =>
       _getAutenticado(uri, timeout: timeout);
 
+  /// POST JSON autenticado publico para servicos de dominio do app.
+  static Future<http.Response> postJsonAutenticado(
+    Uri uri, {
+    Object? body,
+  }) =>
+      _postJsonAutenticado(uri, body: body);
+
   static Future<http.Response> _postJsonAutenticado(
     Uri uri, {
     Object? body,

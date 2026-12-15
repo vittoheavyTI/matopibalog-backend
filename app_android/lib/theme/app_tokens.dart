@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Tokens visuais do app do motorista, herdados da plataforma
-/// (docs/DESIGN_TOKENS_PLATAFORMA.md, fonte painel_web/src/index.css).
+/// (direção B aprovada em 2026-12-14: sidebar verde-sálvia, fundo areia,
+/// cartão branco quente, ação verde escura, foco mostarda).
 ///
 /// Plataforma primeiro, app depois: mesma marca, mesmos estados e mesma
 /// geometria — painel e app parecem o mesmo produto. Cor comunica estado
@@ -9,29 +10,33 @@ import 'package:flutter/material.dart';
 abstract final class AppTokens {
   // --- Cores da plataforma (tema claro) ---
   /// Fundo da tela: claro quente (`gray-50` da plataforma).
-  static const Color fundo = Color(0xFFF6F4EF);
+  static const Color fundo = Color(0xFFE9E1CF);
 
   /// Superfície/card: branco sobre o fundo quente.
-  static const Color superficie = Colors.white;
+  static const Color superficie = Color(0xFFFFFCF4);
 
   /// Borda de card/campo (`gray-200`).
-  static const Color borda = Color(0xFFDDD6C6);
+  static const Color borda = Color(0xFFD8CDB4);
 
   /// Texto principal (`gray-900` quente).
-  static const Color texto = Color(0xFF1C1A14);
+  static const Color texto = Color(0xFF232A24);
 
   /// Texto secundário (`gray-600`).
-  static const Color textoSecundario = Color(0xFF57503F);
+  static const Color textoSecundario = Color(0xFF47524A);
 
   /// Ação primária/ativo (`green-700` da marca).
-  static const Color primario = Color(0xFF185428);
+  static const Color primario = Color(0xFF175C3A);
 
   /// Superfície escura âncora: sidebar do painel / menu do app
   /// (`emerald-800`, verde-petróleo).
-  static const Color superficieEscura = Color(0xFF103B34);
+  static const Color superficieEscura = Color(0xFF4E6253);
 
   /// Link/informação: petróleo (`blue-600` remapeado).
-  static const Color link = Color(0xFF2A554E);
+  static const Color link = Color(0xFF175C3A);
+
+  /// Campo rebaixado da direção B e foco mostarda.
+  static const Color campo = Color(0xFFF2EAD8);
+  static const Color foco = Color(0xFF9A6206);
 
   /// Erro/vencido/pendência que exige ação.
   static const Color erro = Color(0xFFB42318);
