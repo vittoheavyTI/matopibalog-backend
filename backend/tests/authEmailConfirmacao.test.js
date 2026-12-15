@@ -46,9 +46,30 @@ function carregarController(cenario = {}) {
         not() { return Promise.resolve({ data: cenario.empresas || [], error: null }); },
         async maybeSingle() {
           if (tabela === 'planos') {
-            return { data: { id: 'plano-1', dias_trial: 7, ativo: true, categoria: 'ambos' }, error: null };
+            return {
+              data: {
+                id: 'plano-1', nome: 'Autônomo Solo', dias_trial: 7,
+                ativo: true, categoria: 'ambos', recursos: [],
+              },
+              error: null,
+            };
           }
           return { data: null, error: null };
+        },
+        // Fallback de plano no cadastro consulta a lista e escolhe pelo tipo
+        // de conta (autônomo puro x com administrador).
+        then(resolve) {
+          if (tabela === 'planos') {
+            resolve({
+              data: [{
+                id: 'plano-1', nome: 'Autônomo Solo', dias_trial: 7,
+                ativo: true, categoria: 'ambos', recursos: [],
+              }],
+              error: null,
+            });
+            return;
+          }
+          resolve({ data: [], error: null });
         },
         async single() {
           if (tabela === 'usuarios') return { data: cenario.userData || null, error: cenario.userError || null };
