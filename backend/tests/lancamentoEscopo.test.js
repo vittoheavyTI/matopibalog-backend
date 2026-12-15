@@ -148,3 +148,8 @@ test('latência <2s: escopo e ids em paralelo nos 3 lançamentos; mapa de unidad
   const escopo = ler('services/lancamentoEscopo.js');
   assert.match(escopo, /Promise\.all\(\[\s*freteIds\.length/);
 });
+
+test('latência <2s: cache de escopo vale com client padrão injetado, não com mock', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'services/operationalScopeService.js'), 'utf8');
+  assert.match(src, /options\.supabase === supabasePadrao/);
+});
