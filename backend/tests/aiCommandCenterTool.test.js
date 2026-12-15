@@ -73,10 +73,15 @@ test('com permissão e SEM finance: resumo sem valor_frete; top-N seguro', async
   assert.equal(r.data.top_atencao.length, 1);
   const item = r.data.top_atencao[0];
   assert.equal(item.attention_code, 'OCORRENCIA_CRITICA');
-  assert.equal(item.motorista_nome, 'João');
+  // Minimização: placa e nome do motorista fora da resposta da tool (2026-12-15)
+  assert.equal('placa' in item, false);
+  assert.equal('motorista_nome' in item, false);
   assert.equal('valor_frete' in item, false); // top-N nunca expõe valor
-  // O JSON completo do envelope não contém valor_frete (finance off)
-  assert.ok(!JSON.stringify(r.data).includes('999'));
+  // O JSON completo do envelope não contém valor, placa nem nome (finance off)
+  const envelope = JSON.stringify(r.data);
+  assert.ok(!envelope.includes('999'));
+  assert.ok(!envelope.includes('ABC1D23'));
+  assert.ok(!envelope.includes('João'));
 });
 
 test('com finance: engine inclui valor, mas top-N do tool segue sem valor', async () => {

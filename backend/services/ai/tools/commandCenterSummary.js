@@ -5,6 +5,9 @@
 // §72 — não duplica regras). READ-ONLY. Projeta contagens + categorias de atenção
 // + top-N itens de atenção com campos seguros (sem PII sensível, sem valores
 // financeiros salvo visibilidade, sem URL assinada).
+// Minimização (2026-12-15): placa e nome do motorista NÃO são projetados para
+// o modelo na versão inicial — só o operacional necessário. A tela da Torre
+// segue exibindo esses dados; a remoção é só da resposta desta tool.
 
 const { carregarCommandCenter } = require('../../commandCenterService');
 
@@ -36,8 +39,6 @@ module.exports = {
         attention_code: i.attention_code,
         situacao: i.situacao,
         motivo: i.motivo,
-        placa: i.placa || null,
-        motorista_nome: i.motorista_nome || null,
       }));
 
     return {
