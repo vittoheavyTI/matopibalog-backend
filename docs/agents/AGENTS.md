@@ -1416,3 +1416,7 @@ conferido por API em produção com usuários de teste por perfil:
   de escopo antes de erro de ids) e mapa de unidades (fretes/motoristas)
   em paralelo em `lancamentoEscopo.js` (§68). Sem mudar semântica, escopo ou
   resposta. Teste em `backend/tests/lancamentoEscopo.test.js`.
+- Causa restante: controllers injetam o client padrão e `usarCache`
+  exigia ausência de client, desligando o cache de escopo §66 justamente
+  nos lançamentos/dashboard. Correção: cache vale quando o client é o
+  padrão; mock injetado continua fora.

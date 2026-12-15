@@ -105,7 +105,10 @@ async function resolverEscopoOperacional(req, options = {}) {
     : (req.empresa_id || options.empresaId || userCarregado?.empresa_id || null);
   // Usuário e empresa são independentes quando a empresa já é conhecida
   // (tenant resolvido): em paralelo, não em série.
-  const usarCache = !options.supabase && options.cache !== false;
+  // Controllers de produção injetam o client padrão explicitamente: isso
+  // não pode desligar o cache. Só client injetado diferente (mock/teste)
+  // fica fora, para não vazar dado entre cenários.
+  const usarCache = (!options.supabase || options.supabase === supabasePadrao) && options.cache !== false;
   const carregarEmpresa = (id) => (usarCache && id
     ? comCacheAutoridade(`escopo-empresa:${id}`, () => loadCompany(supabase, id))
     : loadCompany(supabase, id));
