@@ -7,10 +7,12 @@ const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao'
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
 
-// Selects estreitos = exatamente a whitelist de piiProjecao: buscar `*`
-// transferia CPF/comissão/colunas futuras do banco só para descartar em
-// memória (latência 2026-12-15). Resposta idêntica.
-const MOTORISTA_COLUNAS = 'id, empresa_id, placa_veiculo, status_cadastro, pode_finalizar_viagem, pode_criar_frete, unidade_operacional_id, created_at, updated_at, cpf, telefone, financial_visibility_mode, percentual_comissao, paga_comissao';
+// Select estreito das colunas reais de `motoristas`: buscar `*` transferia
+// colunas futuras do banco só para descartar em memória (latência 2026-12-15).
+// Telefone mora em `usuarios` (vem pelo embed) e a tabela não tem
+// created_at/updated_at — pedir coluna inexistente faz o PostgREST recusar
+// a consulta inteira (500 em 2026-12-15). Resposta projetada idêntica.
+const MOTORISTA_COLUNAS = 'id, empresa_id, placa_veiculo, status_cadastro, pode_finalizar_viagem, pode_criar_frete, unidade_operacional_id, cpf, financial_visibility_mode, percentual_comissao, paga_comissao';
 
 // Grava linha de motoristas tolerando a coluna paga_comissao ainda ausente
 // (pré-migration 104): sem a coluna, "Não" é codificado como percentual 0
@@ -555,7 +557,7 @@ exports.getUsuarios = async (req, res) => {
       .from('usuarios')
       // FK explícita: !left não desambigua a relação (PGRST201 após migration 024);
       // embed to-one já é left join por padrão, semântica preservada.
-      .select('id, nome, tipo, status, empresa_id, foto_url, is_super_admin, permission_template_id, created_at, updated_at, email, telefone, cep, endereco, bairro, cidade, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
+      .select('id, nome, tipo, status, empresa_id, foto_url, is_super_admin, permission_template_id, email, telefone, cep, endereco, bairro, cidade, permissoes, empresas!usuarios_empresa_id_fkey(tipo)')
       .order('nome', { ascending: true });
 
     if (empresaAlvo) {

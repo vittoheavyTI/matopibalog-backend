@@ -25,9 +25,11 @@ function pick(obj, campos) {
 const MOTORISTA_BASE = [
   'id', 'empresa_id', 'placa_veiculo', 'status_cadastro',
   'pode_finalizar_viagem', 'pode_criar_frete', 'unidade_operacional_id',
-  'empresa_tipo', 'created_at', 'updated_at',
+  'empresa_tipo',
 ];
-const MOTORISTA_COMPLETO = ['cpf', 'telefone', 'financial_visibility_mode'];
+// Telefone do motorista mora em `usuarios` (USUARIO_MOTORISTA_BASE), não em
+// `motoristas`; created_at/updated_at não existem nessas tabelas.
+const MOTORISTA_COMPLETO = ['cpf', 'financial_visibility_mode'];
 const MOTORISTA_FINANCEIRO = ['percentual_comissao', 'paga_comissao'];
 const USUARIO_MOTORISTA_BASE = ['nome', 'status', 'empresa_id', 'telefone', 'foto_url'];
 const USUARIO_MOTORISTA_COMPLETO = ['email', 'cep', 'endereco', 'bairro', 'cidade'];
@@ -50,7 +52,7 @@ function projetarMotorista(motorista, { completo = false, financeiro = false } =
 const USUARIO_BASE = [
   'id', 'nome', 'tipo', 'status', 'empresa_id', 'empresa_tipo', 'foto_url',
   'is_super_admin', 'perfil_acesso_nome', 'ajustes_de_acesso',
-  'permission_template_id', 'created_at', 'updated_at', '_orphan',
+  'permission_template_id', '_orphan',
 ];
 const USUARIO_COMPLETO = ['email', 'telefone', 'cep', 'endereco', 'bairro', 'cidade', 'permissoes'];
 
