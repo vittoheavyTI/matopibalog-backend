@@ -184,6 +184,7 @@ export const Tickets: React.FC = () => {
   const [interna, setInterna] = useState(false);
   const [slaDefs, setSlaDefs] = useState<any>(null);
   const [slaAberto, setSlaAberto] = useState(false);
+  const [emailConfig, setEmailConfig] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
   const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; sub: string } | null>(null);
   const [arrastandoSobre, setArrastandoSobre] = useState('');
@@ -650,13 +651,37 @@ export const Tickets: React.FC = () => {
   const formularioAbertura = abrindo && (
     <form ref={formRef} onSubmit={enviarChamado} className={`${classeCartao} mb-3 space-y-3`} aria-label="Abrir chamado">
       <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-        {form.tipo === 'acesso' ? 'Solicitar permissão' : 'Abrir chamado'}
+        {form.tipo === 'acesso' ? 'Solicitar permissão' : 'Abrir chamado de suporte'}
       </h2>
-      {form.tipo === 'acesso' && (
+      <p className="text-xs text-gray-500">
+        Conte o que aconteceu. Você recebe o número e acompanha tudo por aqui.
+        Seu e-mail já está no sistema e é reconhecido automaticamente
+        {user?.email ? <>: <b className="text-gray-700">{user.email}</b></> : ''} — não precisa digitar.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Tipo de abertura">
+        <button type="button" aria-pressed={form.tipo !== 'acesso'}
+          onClick={() => setForm({ ...form, tipo: 'problema', permissao_solicitada: '', gestor_id: '', justificativa: '' })}
+          className={`rounded-lg border p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${form.tipo !== 'acesso' ? 'border-green-700 bg-green-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+          <span className="block text-sm font-bold text-gray-800">Chamado técnico / erro / dúvida</span>
+          <span className="block text-xs text-gray-500">Não aciona o gestor. Vai direto ao suporte.</span>
+        </button>
+        <button type="button" aria-pressed={form.tipo === 'acesso'}
+          onClick={() => setForm({ ...form, tipo: 'acesso', parte_sistema: 'Usuários e permissões', categoria: 'acesso' })}
+          className={`rounded-lg border p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${form.tipo === 'acesso' ? 'border-green-700 bg-green-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+          <span className="block text-sm font-bold text-gray-800">Solicitar permissão / elevação</span>
+          <span className="block text-xs text-gray-500">Aciona o gestor: ele aprova ou reprova por e-mail.</span>
+        </button>
+      </div>
+      {form.tipo === 'acesso' ? (
         <p className="rounded-lg border border-purple-200 bg-purple-50 p-2.5 text-sm text-purple-900">
           Ao enviar, o ticket vai para a fila do suporte e um e-mail automático sai para o gestor
-          com Aprovar / Reprovar. O chamado fica aguardando o gestor, com o SLA pausado; aprovado,
-          volta para o suporte conceder a permissão.
+          com todos os detalhes e Aprovar / Reprovar, com você em cópia e registro dentro do chamado.
+          O chamado fica aguardando o gestor, com o SLA pausado; aprovado, volta para o suporte conceder a permissão.
+        </p>
+      ) : (
+        <p className="rounded-lg border border-green-200 bg-green-50 p-2.5 text-sm text-green-900">
+          Sem aprovação do gestor: chamado técnico não envia e-mail ao gestor e não pausa o SLA por
+          aprovação. Você e o analista recebem os registros por e-mail.
         </p>
       )}
       <div className="grid gap-3 md:grid-cols-3">
@@ -670,10 +695,13 @@ export const Tickets: React.FC = () => {
         </CampoParametro>
         <CampoParametro label="Tipo">
           <select className={classeCampoParametro} value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}>
-            <option value="problema">Problema</option>
-            <option value="duvida">Dúvida</option>
-            <option value="acesso">Solicitação de acesso/permissão</option>
-            <option value="melhoria">Melhoria</option>
+            {form.tipo === 'acesso'
+              ? <option value="acesso">Solicitação de permissão</option>
+              : (<>
+                <option value="problema">Erro / problema</option>
+                <option value="duvida">Dúvida</option>
+                <option value="melhoria">Melhoria</option>
+              </>)}
           </select>
         </CampoParametro>
         <CampoParametro label="Categoria">
@@ -681,7 +709,7 @@ export const Tickets: React.FC = () => {
             {categoriasPorParte[form.parte_sistema].map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
           </select>
         </CampoParametro>
-        <CampoParametro label="Urgência">
+        <CampoParametro label="Prioridade do chamado">
           <select className={classeCampoParametro} value={form.urgencia} onChange={(e) => setForm({ ...form, urgencia: e.target.value })}>
             <option value="baixa">Baixa</option>
             <option value="normal">Normal</option>
@@ -705,11 +733,11 @@ export const Tickets: React.FC = () => {
             Elevação de permissão só com autorização do gestor por e-mail. Sem a autorização dele, nada muda.
           </p>
           <div className="grid gap-3 md:grid-cols-3">
-            <CampoParametro label="Permissão solicitada">
+            <CampoParametro label="Permissão desejada">
               <input className={classeCampoParametro} value={form.permissao_solicitada}
                 onChange={(e) => setForm({ ...form, permissao_solicitada: e.target.value })} required />
             </CampoParametro>
-            <CampoParametro label="Gestor que autoriza">
+            <CampoParametro label="Gestor que aprova (pré-selecionado)">
               <select className={classeCampoParametro} value={form.gestor_id}
                 onChange={(e) => setForm({ ...form, gestor_id: e.target.value })} required>
                 <option value="">Selecione…</option>
@@ -1223,9 +1251,30 @@ export const Tickets: React.FC = () => {
               ))}
             </ol>
             {(t.emails || []).length > 0 && (
-              <p className="mb-0 mt-2 text-xs text-gray-500">
-                E-mails registrados: {(t.emails || []).map((e: any) => `${e.evento} → ${e.para} (${e.enviado ? 'enviado' : e.motivo || 'não enviado'})`).join(' · ')}
-              </p>
+              <section className="mt-2" aria-label="E-mails registrados neste chamado">
+                <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                  E-mails registrados neste chamado
+                </h4>
+                <div className="space-y-1">
+                  {(t.emails || []).map((e: any) => (
+                    <details key={e.id} className="rounded-md border border-gray-100 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-600">
+                      <summary className="cursor-pointer font-semibold text-gray-700">
+                        Ver e-mail — {e.evento} → {e.para} ({e.enviado ? 'enviado' : e.motivo || 'não enviado'})
+                      </summary>
+                      <p className="mb-0 mt-1"><b>Assunto:</b> {e.assunto}</p>
+                      {e.copia && <p className="mb-0"><b>Cópia:</b> {e.copia}</p>}
+                      <p className="mb-0 whitespace-pre-wrap break-words">
+                        {e.corpo || 'Corpo não registrado em e-mails anteriores a esta auditoria.'}
+                      </p>
+                      <p className="mb-0 text-gray-500">
+                        {e.enviado
+                          ? 'Envio confirmado pelo sistema. Entrega/leitura: ainda não confirmado (sem evidência do provedor).'
+                          : `Não enviado${e.motivo ? ` (${e.motivo})` : ''} — registro mantido para auditoria.`}
+                      </p>
+                    </details>
+                  ))}
+                </div>
+              </section>
             )}
             <div className="mt-2 space-y-2">
               <CampoParametro label={interna ? 'Nota interna (cliente não vê)' : 'Responder'}>
@@ -1711,6 +1760,15 @@ export const Tickets: React.FC = () => {
               Definições SLA (super-admin)
             </button>
           )}
+          {isSuperAdmin && (
+            <button type="button" className={classeBotao} aria-expanded={Boolean(emailConfig)}
+              onClick={() => {
+                if (emailConfig) { setEmailConfig(null); return; }
+                api.get('/tickets/email/configuracao').then((r) => setEmailConfig(r.data)).catch(() => setEmailConfig({ erro: true }));
+              }}>
+              <Mail size={15} aria-hidden="true" /> Configurações de e-mail
+            </button>
+          )}
         </span>
       </div>
       <p className="mb-3 text-xs text-gray-500">
@@ -1738,6 +1796,30 @@ export const Tickets: React.FC = () => {
         </section>
       )}
       {definicoesSla}
+      {isSuperAdmin && emailConfig && (
+        <section className={`${classeCartao} mb-3`} aria-label="Configurações de e-mail dos chamados">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">
+            E-mail dos chamados — auditoria do super-admin
+          </h2>
+          {emailConfig.erro ? (
+            <p className="text-sm text-red-700">Não foi possível carregar a configuração agora.</p>
+          ) : (
+            <>
+              <p className="mb-2 text-sm text-gray-600">
+                Envio {emailConfig.envio_habilitado && emailConfig.provedor_configurado
+                  ? <b className="text-green-800">habilitado</b>
+                  : <b className="text-amber-700">desligado no gate</b>}
+                {emailConfig.remetente ? <> · remetente <b>{emailConfig.remetente}</b></> : ' · remetente não configurado'}.
+                O envio é automático no sistema; cada e-mail fica registrado dentro do chamado
+                (destinatário, cópias, corpo e status) para esta auditoria.
+              </p>
+              <ul className="m-0 list-disc space-y-0.5 pl-5 text-sm text-gray-600">
+                {(emailConfig.automatico || []).map((item: string) => <li key={item}>{item}</li>)}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
       {formularioAbertura}
       {carregando ? (
         <p className="py-8 text-center text-sm text-gray-500">Carregando chamados…</p>
