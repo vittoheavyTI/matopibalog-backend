@@ -350,6 +350,10 @@ export const Tickets: React.FC = () => {
       window.removeEventListener('resize', aoRedimensionar);
     };
   }, [menu]);
+  // O respiro do triângulo seguro não sobrevive à página.
+  useEffect(() => () => {
+    if (trocaSubmenuTimerRef.current) clearTimeout(trocaSubmenuTimerRef.current);
+  }, []);
 
   const podeAssumir = (t: any) => isSuperAdmin || !t.responsavel_id || t.responsavel_id === meuId;
   const ehDeOutro = (t: any) => !isSuperAdmin && t.responsavel_id && t.responsavel_id !== meuId;
