@@ -1076,7 +1076,7 @@ export const Tickets: React.FC = () => {
             <p className="text-sm text-gray-500">Nenhum ticket encontrado com esses filtros.</p>
           </div>
         ) : visao === 'baloes' ? (
-          <div className="grid items-start gap-2 md:grid-cols-2 min-[1150px]:grid-cols-4" aria-label="Colunas de tickets por etapa">
+          <div className="grid items-start gap-2 md:grid-cols-2 lg:grid-cols-4" aria-label="Colunas de tickets por etapa">
             {ETAPAS.map((etapa) => {
               const itens = visiveis.filter((t) => t.etapa === etapa.id);
               const abertos = itens.filter((t) => !t.sla?.pausado && t.sla?.restante_min !== null && t.sla?.restante_min !== undefined);

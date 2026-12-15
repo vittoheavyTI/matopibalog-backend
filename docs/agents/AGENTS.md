@@ -1489,3 +1489,11 @@ sem empresa seguir a conta.
   a largura sem sidebar ou com sidebar recolhida; com sidebar aberta,
   sem quebrar. Funções, filtros, arrastar, menus, SLA e permissões
   preservados integralmente.
+- **Correção do falso positivo (print do dono, sidebar aberta, só 2
+  colunas)**: a variante arbitrária `min-[1150px]:grid-cols-4` era
+  gerada ANTES de `md:grid-cols-2` no CSS do Tailwind v4 e perdia a
+  cascata; o teste só conferia a classe no DOM. As 4 etapas lado a lado
+  usam `lg:grid-cols-4` (ordem de cascata correta), validadas com
+  renderização real em viewport equivalente ao print (sidebar aberta),
+  sem sidebar e com sidebar recolhida — classe presente não é layout
+  provado.
