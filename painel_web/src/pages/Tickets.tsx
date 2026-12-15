@@ -125,6 +125,20 @@ function slaTexto(t: any): string {
   const fmt = (m: number) => { const d = m / 1440; const txt = d.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); return `${txt} ${d === 1 ? 'dia' : 'dias'}`; };
   return sla.estourado ? `SLA: vencido há ${fmt(Math.abs(min))}` : `SLA: ${fmt(min)}`;
 }
+// 1ª resposta é prazo curto: legível em minutos/horas; só vira dias a
+// partir de um dia inteiro. Resolução continua sempre em dias.
+function formatarPrimeiraResposta(min: number): string {
+  if (min < 60) return `${min} min`;
+  if (min < 1440) return `${Number((min / 60).toFixed(2)).toLocaleString('pt-BR')} h`;
+  const d = Number((min / 1440).toFixed(2));
+  return `${d.toLocaleString('pt-BR')} ${d === 1 ? 'dia' : 'dias'}`;
+}
+const FATOR_UNIDADE_RESPOSTA: Record<string, number> = { minutos: 1, horas: 60, dias: 1440 };
+function unidadePadraoResposta(min: number): string {
+  if (min < 60) return 'minutos';
+  if (min < 1440) return 'horas';
+  return 'dias';
+}
 function slaClasse(t: any): string {
   if (t.etapa === 'resolvidos') return 'bg-green-50 text-green-800';
   if (t.sla?.pausado) return 'bg-gray-100 text-gray-600';
@@ -184,6 +198,7 @@ export const Tickets: React.FC = () => {
   const [interna, setInterna] = useState(false);
   const [slaDefs, setSlaDefs] = useState<any>(null);
   const [slaAberto, setSlaAberto] = useState(false);
+  const [unidadesResposta, setUnidadesResposta] = useState<Record<string, string>>({});
   const [emailConfig, setEmailConfig] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
   const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; ancoraY: number; sub: string } | null>(null);
@@ -823,14 +838,27 @@ export const Tickets: React.FC = () => {
   const definicoesSla = isSuperAdmin && slaAberto && slaDefs && (
     <section className={`${classeCartao} mb-3`} aria-label="Definições de SLA">
       <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Definições administrativas — só super-admin</h2>
-      <p className="mb-3 text-xs text-gray-500">Prazos em dias. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
+      <p className="mb-3 text-xs text-gray-500">1ª resposta em minutos ou horas (dias quando passar de um dia); resolução em dias. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {['S1', 'S2', 'S3', 'S4'].map((sev) => (
           <div key={sev} className="space-y-2 rounded-lg border border-gray-100 p-3">
             <strong className="text-sm">{sev}</strong>
-            <CampoParametro label="1ª resposta (dias)">
-              <input type="number" min="0.01" step="0.01" className={classeCampoParametro} value={slaDefs[sev]?.primeira_resposta_min != null ? Number((slaDefs[sev].primeira_resposta_min / 1440).toFixed(2)) : ''}
-                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], primeira_resposta_min: Math.max(1, Math.round(Number(e.target.value) * 1440)) } })} />
+            <CampoParametro label="1ª resposta">
+              <div className="flex gap-2">
+                <input type="number" min="0.01" step="0.01" className={classeCampoParametro} aria-label={`1ª resposta ${sev}`}
+                  value={slaDefs[sev]?.primeira_resposta_min != null ? Number((slaDefs[sev].primeira_resposta_min / FATOR_UNIDADE_RESPOSTA[unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev].primeira_resposta_min)]).toFixed(2)) : ''}
+                  onChange={(e) => {
+                    const unidade = unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev]?.primeira_resposta_min || 60);
+                    setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], primeira_resposta_min: Math.max(1, Math.round(Number(e.target.value) * FATOR_UNIDADE_RESPOSTA[unidade])) } });
+                  }} />
+                <select className={classeCampoParametro} aria-label={`Unidade da 1ª resposta ${sev}`}
+                  value={unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev]?.primeira_resposta_min || 60)}
+                  onChange={(e) => setUnidadesResposta({ ...unidadesResposta, [sev]: e.target.value })}>
+                  <option value="minutos">minutos</option>
+                  <option value="horas">horas</option>
+                  <option value="dias">dias</option>
+                </select>
+              </div>
             </CampoParametro>
             <CampoParametro label="Resolução (dias)">
               <input type="number" min="0.01" step="0.01" className={classeCampoParametro} value={slaDefs[sev]?.resolucao_min != null ? Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)) : ''}
@@ -842,7 +870,7 @@ export const Tickets: React.FC = () => {
       <button type="button" className={`${classeBotaoPrimario} mt-3`} onClick={salvarSla} disabled={enviando}>Salvar definições</button>
       <div className="mt-4 overflow-x-auto">
         <h3 className="mb-1 text-sm font-bold text-gray-700">O que significa cada nível?</h3>
-        <p className="mb-2 text-xs text-gray-500">S1 a S4 são a gravidade do chamado. <strong>1ª resposta</strong> é o prazo do primeiro retorno ao cliente; <strong>resolução</strong> é o prazo para resolver o problema.</p>
+        <p className="mb-2 text-xs text-gray-500">S1 a S4 são a gravidade do chamado. <strong>1ª resposta</strong> é o prazo do primeiro retorno ao cliente, contado em minutos ou horas (dias só quando passar de um dia); <strong>resolução</strong> é o prazo para resolver o problema, contado em dias.</p>
         <table className="w-full min-w-[640px] text-left text-xs text-gray-600">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
@@ -864,7 +892,7 @@ export const Tickets: React.FC = () => {
                 <td className="py-1.5 pr-3 font-bold text-gray-700">{sev}</td>
                 <td className="py-1.5 pr-3">{gravidade}</td>
                 <td className="py-1.5 pr-3">{exemplo}</td>
-                <td className="py-1.5 pr-3">{slaDefs[sev]?.primeira_resposta_min != null ? `${Number((slaDefs[sev].primeira_resposta_min / 1440).toFixed(2)).toLocaleString('pt-BR')} dia(s)` : '—'}</td>
+                <td className="py-1.5 pr-3">{slaDefs[sev]?.primeira_resposta_min != null ? formatarPrimeiraResposta(slaDefs[sev].primeira_resposta_min) : '—'}</td>
                 <td className="py-1.5">{slaDefs[sev]?.resolucao_min != null ? `${Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)).toLocaleString('pt-BR')} dia(s)` : '—'}</td>
               </tr>
             ))}

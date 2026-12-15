@@ -1046,3 +1046,11 @@ conferido por API em produção com usuários de teste por perfil:
   preenchidas pelo Chrome. O envio lê os valores do formulário
   (FormData), pois o preenchimento automático pode não atualizar o
   estado do React.
+## §51. 1ª resposta do SLA em minutos/horas (2026-12-15)
+
+- Correção de Jordão ao §47: a linha de cima (1ª resposta) é prazo
+  curto e se conta em minutos ou horas de forma legível (ex.: 15 min,
+  2 h, 8 h), virando dias só a partir de um dia inteiro; a linha de
+  baixo (resolução) continua em dias. Vale nas Definições SLA (campo
+  com valor + unidade minutos/horas/dias) e na tabelinha S1–S4.
+  Cálculo e armazenamento internos seguem em minutos, sem migração.
