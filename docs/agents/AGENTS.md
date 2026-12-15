@@ -1010,3 +1010,9 @@ conferido por API em produção com usuários de teste por perfil:
   `aguardando_gestor` e SLA pausado ficam até a decisão pelo link;
   mover/escalar/resolver nesse estado é recusado.
 - Chamado novo notifica a fila (super-admins e analistas), excluindo o autor.
+
+## §47. SLA em dias (2026-12-15)
+
+- Definições e exibições de SLA da fila de tickets são em **dias**
+  (fração quando menor que um dia). O cálculo e o armazenamento internos
+  seguem em minutos, sem migração e sem alterar tickets existentes.
