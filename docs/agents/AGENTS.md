@@ -1331,4 +1331,6 @@ conferido por API em produção com usuários de teste por perfil:
   escondido — só a notificação espera repetição.
 - Testes: `backend/tests/latenciaRotas20261215.test.js` (equivalência da
   fonte enxuta, escopo restrito, reuso de governança, fingerprint/
-  agrupamento, sino só na repetição, cooldown rolante).
+  agrupamento, sino só na repetição, cooldown rolante). PR #684, CI
+  verde no head exato `a97fb6f`, merge `9d24c57` propagado; medianas
+  autenticadas depois em `docs/LATENCIA_MACROFRENTE.md`.
