@@ -1032,3 +1032,9 @@ conferido por API em produção com usuários de teste por perfil:
   página e redimensionamento; três pontinhos alterna abrir/fechar.
   Submenus seguem abrindo ao passar o mouse e fecham ao passar por
   item sem submenu.
+## §49. Explicação S1–S4 nas Definições SLA (2026-12-15)
+
+- Abaixo das Definições SLA fica uma explicação simples com tabelinha e
+  exemplos: S1 crítico, S2 alto, S3 médio, S4 baixo; 1ª resposta é o
+  primeiro retorno e resolução é o prazo para resolver, com os prazos
+  atuais em dias.

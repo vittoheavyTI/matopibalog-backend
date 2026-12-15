@@ -840,6 +840,37 @@ export const Tickets: React.FC = () => {
         ))}
       </div>
       <button type="button" className={`${classeBotaoPrimario} mt-3`} onClick={salvarSla} disabled={enviando}>Salvar definições</button>
+      <div className="mt-4 overflow-x-auto">
+        <h3 className="mb-1 text-sm font-bold text-gray-700">O que significa cada nível?</h3>
+        <p className="mb-2 text-xs text-gray-500">S1 a S4 são a gravidade do chamado. <strong>1ª resposta</strong> é o prazo do primeiro retorno ao cliente; <strong>resolução</strong> é o prazo para resolver o problema.</p>
+        <table className="w-full min-w-[640px] text-left text-xs text-gray-600">
+          <thead>
+            <tr className="border-b border-gray-200 text-gray-500">
+              <th className="py-1.5 pr-3 font-bold">Nível</th>
+              <th className="py-1.5 pr-3 font-bold">Gravidade</th>
+              <th className="py-1.5 pr-3 font-bold">Exemplo</th>
+              <th className="py-1.5 pr-3 font-bold">1ª resposta</th>
+              <th className="py-1.5 font-bold">Resolução</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ['S1', 'Crítico', 'Sistema parado, ninguém consegue trabalhar'],
+              ['S2', 'Alto', 'Função importante quebrada, operação prejudicada'],
+              ['S3', 'Médio', 'Problema contornável ou parte da equipe afetada'],
+              ['S4', 'Baixo', 'Dúvida, melhoria ou ajuste sem urgência'],
+            ].map(([sev, gravidade, exemplo]) => (
+              <tr key={sev} className="border-b border-gray-100">
+                <td className="py-1.5 pr-3 font-bold text-gray-700">{sev}</td>
+                <td className="py-1.5 pr-3">{gravidade}</td>
+                <td className="py-1.5 pr-3">{exemplo}</td>
+                <td className="py-1.5 pr-3">{slaDefs[sev]?.primeira_resposta_min != null ? `${Number((slaDefs[sev].primeira_resposta_min / 1440).toFixed(2)).toLocaleString('pt-BR')} dia(s)` : '—'}</td>
+                <td className="py-1.5">{slaDefs[sev]?.resolucao_min != null ? `${Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)).toLocaleString('pt-BR')} dia(s)` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 
