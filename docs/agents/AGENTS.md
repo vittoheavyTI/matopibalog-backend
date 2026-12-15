@@ -1464,3 +1464,14 @@ conferido por API em produção com usuários de teste por perfil:
   frio 2968 ms, quente mediana 678 ms; `/admin/motoristas/em-viagem`
   quente ~1041 ms; rajada do Dashboard ~0,93–1,08 s de parede. O ganho
   principal não é a rota: é o fim do loop (1 busca por montagem/refresh).
+
+## 70. Fila de tickets compacta: colunas lado a lado (2026-12-15)
+
+- Pedido de Jordão com prints (referência Bitrix24 só ilustra colunas de
+  status lado a lado; tickets NÃO viram balões): subir o conteúdo da
+  fila, balões de métrica mais estreitos cabendo “Ver todos os tickets”
+  como balão na mesma linha (sem o link acima dos balões) e colunas
+  Kanban de etapa compactas lado a lado a partir de 1150px, aproveitando
+  a largura sem sidebar ou com sidebar recolhida; com sidebar aberta,
+  sem quebrar. Funções, filtros, arrastar, menus, SLA e permissões
+  preservados.
