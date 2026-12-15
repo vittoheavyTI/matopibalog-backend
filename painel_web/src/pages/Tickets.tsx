@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight, CalendarDays, Check, ChevronRight, Clock,
@@ -186,7 +186,8 @@ export const Tickets: React.FC = () => {
   const [slaAberto, setSlaAberto] = useState(false);
   const [emailConfig, setEmailConfig] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
-  const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; sub: string } | null>(null);
+  const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; ancoraY: number; sub: string } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const [arrastandoSobre, setArrastandoSobre] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
   const [form, setForm] = useState({
@@ -248,12 +249,14 @@ export const Tickets: React.FC = () => {
     if (!ehFila || responsaveis.length > 0) return;
     api.get('/tickets/fila/responsaveis').then((r) => setResponsaveis(r.data?.responsaveis || [])).catch(() => setResponsaveis([]));
   }, [ehFila, responsaveis.length]);
-  // Trava a rolagem do fundo com chamado/menu abertos (sem travar a página).
+  // Trava a rolagem do fundo só com chamado/sobreposição abertos. O menu
+  // dos três pontinhos NÃO trava a página: rolar fora dele fecha o menu
+  // (efeito abaixo) e a página volta a rolar normalmente.
   useEffect(() => {
-    const travar = Boolean((detalhe && !id) || sobre || menu);
+    const travar = Boolean((detalhe && !id) || sobre);
     document.body.style.overflow = travar ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
-  }, [detalhe, id, sobre, menu]);
+  }, [detalhe, id, sobre]);
   useEffect(() => {
     const fechar = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
@@ -264,6 +267,42 @@ export const Tickets: React.FC = () => {
     document.addEventListener('keydown', fechar);
     return () => document.removeEventListener('keydown', fechar);
   }, [menu, sobre, detalhe, id]);
+
+  // Menu dos três pontinhos: posicionamento medido e fechamento previsível.
+  // Mede a altura real e vira para cima quando não cabe abaixo do ticket,
+  // para nunca estourar a parte inferior da tela (regressão 2026-12-15:
+  // o clamp antigo só garantia 120px e o menu ficava cortado embaixo).
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return;
+    const altura = menuRef.current.offsetHeight;
+    if (!altura) return;
+    const limite = window.innerHeight - 8;
+    const y = menu.ancoraY + altura <= limite
+      ? menu.ancoraY
+      : Math.max(8, Math.min(menu.ancoraY - altura, limite - altura));
+    if (Math.abs(y - menu.y) > 1) setMenu((m) => (m ? { ...m, y } : m));
+  }, [menu]);
+  useEffect(() => {
+    if (!menu) return;
+    const dentroDoMenu = (alvo: EventTarget | null) =>
+      alvo instanceof Element && Boolean(alvo.closest('[data-menu-ticket]'));
+    const aoClicarFora = (ev: MouseEvent) => {
+      if (ev.button !== 0) return;
+      if (dentroDoMenu(ev.target)) return;
+      if (ev.target instanceof Element && ev.target.closest('[data-menu-botao]')) return;
+      setMenu(null);
+    };
+    const aoRolar = (ev: Event) => { if (!dentroDoMenu(ev.target)) setMenu(null); };
+    const aoRedimensionar = () => setMenu(null);
+    document.addEventListener('mousedown', aoClicarFora, true);
+    document.addEventListener('scroll', aoRolar, true);
+    window.addEventListener('resize', aoRedimensionar);
+    return () => {
+      document.removeEventListener('mousedown', aoClicarFora, true);
+      document.removeEventListener('scroll', aoRolar, true);
+      window.removeEventListener('resize', aoRedimensionar);
+    };
+  }, [menu]);
 
   const podeAssumir = (t: any) => isSuperAdmin || !t.responsavel_id || t.responsavel_id === meuId;
   const ehDeOutro = (t: any) => !isSuperAdmin && t.responsavel_id && t.responsavel_id !== meuId;
@@ -422,12 +461,21 @@ export const Tickets: React.FC = () => {
 
   function abrirMenu(ticket: any, x: number, y: number) {
     const largura = 272;
+    // Estimativa inicial conservadora; o useLayoutEffect mede a altura
+    // real e ajusta (vira para cima) antes de pintar.
+    const alturaEstimada = Math.min(640, window.innerHeight - 16);
     setMenu({
       ticket,
       x: Math.max(8, Math.min(x, window.innerWidth - largura - 8)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 120)),
+      y: Math.max(8, Math.min(y, window.innerHeight - alturaEstimada - 8)),
+      ancoraY: y,
       sub: '',
     });
+  }
+  function alternarMenu(ticket: any, elemento: HTMLElement) {
+    if (menu && menu.ticket.id === ticket.id) { setMenu(null); return; }
+    const r = elemento.getBoundingClientRect();
+    abrirMenu(ticket, r.right - 272, r.bottom + 4);
   }
   function itemMenu(rotulo: React.ReactNode, onClick?: () => void, opcoes: { desativado?: boolean; sub?: string } = {}) {
     const temSub = Boolean(opcoes.sub);
@@ -438,7 +486,7 @@ export const Tickets: React.FC = () => {
         aria-haspopup={temSub || undefined}
         aria-expanded={temSub ? menu?.sub === opcoes.sub : undefined}
         className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm font-medium text-gray-800 outline-none hover:bg-green-50 focus-visible:ring-2 focus-visible:ring-green-600 disabled:opacity-45 ${temSub && menu?.sub === opcoes.sub ? 'bg-green-50' : ''}`}
-        onMouseEnter={() => { if (temSub && ponteiroFino()) setMenu((m) => (m ? { ...m, sub: opcoes.sub || '' } : m)); }}
+        onMouseEnter={() => { if (ponteiroFino()) setMenu((m) => (m ? { ...m, sub: temSub ? (opcoes.sub || '') : '' } : m)); }}
         onFocus={() => { if (temSub) setMenu((m) => (m ? { ...m, sub: opcoes.sub || '' } : m)); }}
         onClick={() => {
           if (temSub && !ponteiroFino()) {
@@ -459,10 +507,11 @@ export const Tickets: React.FC = () => {
     return (
       <div
         role="menu"
-        className="fixed z-[91] max-h-[calc(100svh-16px)] w-[248px] overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl"
+        data-menu-ticket="submenu"
+        className="fixed z-[91] max-h-[calc(100svh-16px)] w-[248px] overflow-y-scroll overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl [scrollbar-gutter:stable]"
         style={{
           left: paraEsquerda ? Math.max(8, menu.x - 245) : menu.x + 269,
-          top: Math.max(8, Math.min(menu.y + 40, window.innerHeight - 260)),
+          top: Math.max(8, Math.min(menu.y + 40, window.innerHeight - 280)),
         }}
         onMouseLeave={() => { if (ponteiroFino()) setMenu((m) => (m ? { ...m, sub: '' } : m)); }}
       >
@@ -480,10 +529,10 @@ export const Tickets: React.FC = () => {
       && !(ehDeOutro(t) && r.id === meuId));
     return (
       <>
-        <div className="fixed inset-0 z-[89]" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} aria-hidden="true" />
         <div
+          ref={menuRef} data-menu-ticket="principal"
           role="menu" aria-label={`Funções do ticket ${t.codigo}`}
-          className="fixed z-[90] max-h-[calc(100svh-16px)] w-[272px] overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl"
+          className="fixed z-[90] max-h-[calc(100svh-16px)] w-[272px] overflow-y-scroll overscroll-contain rounded-lg border border-gray-200 bg-white p-1.5 shadow-xl [scrollbar-gutter:stable]"
           style={{ left: menu.x, top: menu.y }}
         >
           <div className="border-b border-gray-100 px-2.5 py-1.5">
@@ -632,7 +681,7 @@ export const Tickets: React.FC = () => {
           </span>
           <button type="button" aria-label={`Funções do ticket ${t.codigo}`} title="Funções (ou botão direito no ticket)"
             className="grid h-[30px] w-7 flex-none place-items-center rounded-md text-gray-500 outline-none hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600"
-            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); abrirMenu(t, r.right - 272, r.bottom + 4); }}>
+            data-menu-botao="true" onClick={(e) => alternarMenu(t, e.currentTarget)}>
             <MoreVertical size={16} aria-hidden="true" />
           </button>
         </div>
@@ -968,7 +1017,7 @@ export const Tickets: React.FC = () => {
                   </div>
                   <button type="button" aria-label={`Funções do ticket ${t.codigo}`} title="Funções (ou botão direito)"
                     className="grid h-8 w-8 place-items-center justify-self-end rounded-md text-gray-500 outline-none hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600"
-                    onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); abrirMenu(t, r.right - 272, r.bottom + 4); }}>
+                    data-menu-botao="true" onClick={(e) => alternarMenu(t, e.currentTarget)}>
                     <MoreVertical size={16} aria-hidden="true" />
                   </button>
                 </div>
