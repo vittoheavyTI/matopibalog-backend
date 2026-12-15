@@ -1,0 +1,17 @@
+[build]
+builder = "nixpacks"
+buildCommand = "npm install"
+
+[deploy]
+# CRON de alertas da Torre de Controle (migration 108). One-shot: roda UMA
+# vez e sai (restartPolicyType = never). Avalia ciência/SLA dos alertas
+# abertos e escala empresa -> super-admin; claim CAS em next_escalation_at
+# evita notificação duplicada do mesmo degrau. E-mail só S1, fail-closed.
+#
+# Configurar no Railway como SERVIÇO DE CRON separado (root: backend),
+# apontando este arquivo como "Config File Path", expressão "*/5 * * * *"
+# (a cada 5 min, UTC) e as mesmas variáveis do serviço principal
+# (SUPABASE_URL, SUPABASE_SERVICE_KEY e as de e-mail/push por referência,
+# sem copiar valor).
+startCommand = "node jobs/torreAlertas.js"
+restartPolicyType = "never"

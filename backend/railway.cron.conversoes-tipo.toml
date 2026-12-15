@@ -1,0 +1,17 @@
+[build]
+builder = "nixpacks"
+buildCommand = "npm install"
+
+[deploy]
+# CRON de conversões de tipo de conta agendadas (migration 107). One-shot:
+# roda UMA vez e sai (restartPolicyType = never). Idempotente com CAS no
+# job: só efetiva tipo_pendente vencido e limpa o pendente no mesmo update.
+# Sem cobrança real: muda tipo/plano/quantidade; fatura/Asaas seguem o
+# fluxo normal de sync.
+#
+# Configurar no Railway como SERVIÇO DE CRON separado (root: backend),
+# apontando este arquivo como "Config File Path", expressão "*/5 * * * *"
+# (a cada 5 min, UTC) e as mesmas variáveis do serviço principal
+# (SUPABASE_URL e SUPABASE_SERVICE_KEY por referência, sem copiar valor).
+startCommand = "node jobs/aplicarConversoesTipo.js"
+restartPolicyType = "never"
