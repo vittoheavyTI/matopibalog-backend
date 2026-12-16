@@ -58,8 +58,7 @@ região `sa-east-1`.
 | 113 `ai_custos_quotas` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Pós-checagem: 3 tabelas, 2 RPCs SECURITY DEFINER, RLS/policies, índices, privilégios, linha única desligada; painel Controle de IA sem aviso. **Não reaplicar** |
 | 114 `dashboard_layout_sem_empresa` | **Não aplicada** | — | Aguarda SQL Editor logado; layout pessoal do super-admin sem empresa segue no aparelho |
 | 115 `ai_reserva_incerta_reconciliacao` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem aprovada: objetos da 113 íntegros, objetos da 115 ausentes e controle de IA desligado, com teto/preços zero e piloto vazio. Execução única retornou `Success`. Pós-checagem: objetos presentes, 14 colunas conferidas, CHECK aceitando `status='incerta'`, RLS ativa e 4 RPCs `SECURITY DEFINER`. Painel Controle de IA validado desligado e com consumo zero. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
-
-| 116 `conversas_whatsapp_fundacao` | **Não aplicada** | — | Fundação Conversas fechada; aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado |
+| 116 `conversas_whatsapp_fundacao` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-16) | Objetos verificados no Supabase: 8 tabelas de Conversas presentes, funcionalidade `conversas_whatsapp`, RLS ativa nas 8 tabelas e contagens zeradas (nenhum canal conectado, nenhuma empresa ativada, nenhuma campanha). Tela Conversas validada em produção em 1366px, sidebar aberta/recolhida na ordem Fila de tickets → Conversas → Saúde da Operação e abas Conversas/Campanhas internas/Conexão QR/Ativação por empresa renderizando, sem conectar QR nem enviar mensagem. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
 ## Ao aplicar qualquer próxima migration
 
