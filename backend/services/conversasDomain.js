@@ -12,7 +12,7 @@ function mascararTelefone(valor) {
   const d = normalizarTelefoneBR(valor); if (!d) return null;
   return `+55 (${d.slice(2, 4)}) *****-${d.slice(-4)}`;
 }
-function hashTelefone(valor, segredo = process.env.CONVERSAS_TELEFONE_HASH_SECRET || 'matopiba-conversas') {
+function hashTelefone(valor, segredo = process.env.CONVERSAS_TELEFONE_HASH_SECRET || process.env.JWT_SECRET || 'matopiba-conversas-sem-segredo') {
   const d = normalizarTelefoneBR(valor); if (!d) return null;
   return crypto.createHmac('sha256', segredo).update(d).digest('hex');
 }

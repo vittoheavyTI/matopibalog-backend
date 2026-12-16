@@ -1,8 +1,8 @@
 'use strict';
 // Conversas (2026-12-16): suporte vinculado a ticket + servico extra por
-// empresa + campanhas internas. Nasce fechado: sem migration/canal conectado
-// nada envia. Conector QR e servico isolado futuro; segredo/sessao nao vem
-// para o painel nem para estas tabelas.
+// empresa + campanhas internas. QR Baileys embutido no backend somente para
+// suporte no piloto; cliente/campanha bloqueados ate a VPS. Sessao fica
+// criptografada no banco e nunca e exposta ao painel.
 const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
@@ -11,6 +11,7 @@ const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const d = require('../services/conversasDomain');
+const { runtime: qrRuntime } = require('../services/conversasQr');
 
 const ausente = (e) => e && (e.code === 'PGRST205' || e.code === '42P01' || e.code === '42703' || /conversa|canal_preferido|schema cache/i.test(e.message || ''));
 async function contexto(req) {
@@ -37,9 +38,9 @@ router.get('/capabilities', verifyToken, verificarEmpresa, async (req, res) => {
     const visiveis = (canais || []).filter((x) => c.suporte ? x.escopo !== 'empresa' || x.empresa_id === c.empresaId : x.empresa_id === c.empresaId);
     return res.json({ disponivel: true, suporte: c.suporte, empresa: c.empresa, gerenciar: c.gerenciar, campanhas: c.campanhas,
       super_admin: c.superAdmin, servico_empresa: srv ? { status: srv.status, limite_usuarios: srv.limite_usuarios, limite_numeros: srv.limite_numeros } : { status: 'nao_contratado' },
-      canais: visiveis, conector: { configurado: !!process.env.CONVERSAS_CONNECTOR_URL, conectado: visiveis.some((x) => x.status === 'conectado') } });
+      canais: visiveis, conector: await qrRuntime.statusPublico() });
   } catch (e) {
-    if (ausente(e)) return res.json({ disponivel: false, codigo: 'migration_pendente', suporte: c.suporte, empresa: c.empresa, campanhas: c.campanhas, super_admin: c.superAdmin, canais: [], servico_empresa: { status: 'nao_contratado' }, conector: { configurado: false, conectado: false } });
+    if (ausente(e)) return res.json({ disponivel: false, codigo: 'migration_pendente', suporte: c.suporte, empresa: c.empresa, campanhas: c.campanhas, super_admin: c.superAdmin, canais: [], servico_empresa: { status: 'nao_contratado' }, conector: { configurado: false, conectado: false, migration_pendente: true, status: 'desconectado' } });
     console.error('[conversas/capabilities]', e.message || e); return res.status(500).json({ message: 'Erro ao carregar Conversas.' });
   }
 });
@@ -88,22 +89,80 @@ router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) =>
   if (conversa.escopo === 'suporte' ? !c.suporte : (!c.gerenciar || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem permissão para responder.' });
   const interna = req.body?.interna === true;
   if (!interna) {
-    const [{ data: canal }, srv] = await Promise.all([
-      conversa.canal_id ? supabase.from('conversa_canais').select('*').eq('id', conversa.canal_id).maybeSingle() : Promise.resolve({ data: null }),
-      conversa.escopo === 'empresa' ? servico(conversa.empresa_id).catch(() => null) : Promise.resolve(null),
-    ]);
-    const gate = d.podeEnviar({ escopo: conversa.escopo, servico: srv, canal });
-    if (!gate.ok) return res.status(409).json({ message: 'Canal WhatsApp desconectado. Nenhuma mensagem foi enviada.', codigo: gate.codigo });
+    if (conversa.escopo !== 'suporte') {
+      return res.status(409).json({ message: 'Conversas de empresa entram na VPS futura. Nenhuma mensagem foi enviada.', codigo: 'cliente_futuro_vps' });
+    }
+    const statusQr = await qrRuntime.statusPublico();
+    if (!statusQr.conectado) return res.status(409).json({ message: 'Canal WhatsApp de suporte desconectado. Nenhuma mensagem foi enviada.', codigo: 'canal_desconectado' });
+    const { data: optout } = conversa.contato_usuario_id
+      ? await supabase.from('usuarios').select('conversas_optout_em').eq('id', conversa.contato_usuario_id).maybeSingle()
+      : { data: null };
+    if (optout?.conversas_optout_em) return res.status(409).json({ message: 'Contato pediu para sair. Nenhuma mensagem foi enviada.', codigo: 'optout' });
   }
   const { data, error } = await supabase.from('conversa_mensagens').insert({ conversa_id: conversa.id, empresa_id: conversa.empresa_id,
     direcao: interna ? 'interna' : 'saida', tipo: interna ? 'nota' : 'texto', corpo, status: interna ? 'registrada' : 'enfileirada', autor_id: c.uid,
     idempotency_key: String(req.body?.idempotency_key || '').slice(0, 120) || null }).select('*').single();
-  if (error) return res.status(500).json({ message: 'Erro ao registrar mensagem.' });
+  if (error) {
+    if (error.code === '23505' && req.body?.idempotency_key) {
+      const { data: existente } = await supabase.from('conversa_mensagens').select('*')
+        .eq('empresa_id', conversa.empresa_id).eq('idempotency_key', String(req.body.idempotency_key).slice(0, 120)).maybeSingle();
+      if (existente) return res.json({ mensagem: existente, duplicada: true });
+    }
+    return res.status(500).json({ message: 'Erro ao registrar mensagem.' });
+  }
   await supabase.from('conversas').update({ atualizado_em: new Date().toISOString(), ultima_mensagem_em: new Date().toISOString() }).eq('id', conversa.id);
+  if (!interna) qrRuntime.agendarFila(0);
   return res.status(201).json({ mensagem: data });
+});
+
+router.get('/qr/status', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.suporte) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  return res.json({ conector: await qrRuntime.statusPublico({ incluirQr: c.superAdmin }) });
+});
+router.post('/qr/conectar', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.superAdmin) return res.status(403).json({ message: 'Só o super-admin conecta o número de suporte.' });
+  try {
+    const conector = await qrRuntime.conectar();
+    return res.json({ conector: await qrRuntime.statusPublico({ incluirQr: true }), iniciado: true, status: conector.status });
+  } catch (e) {
+    const codigo = e.codigo || 'erro_conector';
+    return res.status(codigo === 'kill_switch' ? 409 : 503).json({
+      message: codigo === 'kill_switch' ? 'Conversas QR está desligado pelo kill-switch.' : 'Não foi possível iniciar a conexão QR.',
+      codigo,
+      conector: await qrRuntime.statusPublico({ incluirQr: true }),
+    });
+  }
+});
+router.post('/qr/desconectar', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.superAdmin) return res.status(403).json({ message: 'Só o super-admin desconecta o número de suporte.' });
+  const apagarSessao = req.body?.apagar_sessao !== false;
+  try { return res.json({ conector: await qrRuntime.desconectar({ apagarSessao }) }); }
+  catch (e) { return res.status(e.codigo === 'outra_instancia' ? 409 : 503).json({ message: 'Não foi possível desconectar agora.', codigo: e.codigo || 'erro_conector' }); }
+});
+router.put('/qr/habilitado', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.superAdmin) return res.status(403).json({ message: 'Só o super-admin altera o kill-switch.' });
+  try {
+    return res.json({ conector: await qrRuntime.definirHabilitado(req.body?.habilitado === true, c.uid) });
+  } catch {
+    return res.status(503).json({ message: 'Kill-switch indisponível. Confira a migration 117.' });
+  }
+});
+router.get('/qr/quarentena', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.superAdmin) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  const { data, error } = await supabase.from('conversa_quarentena')
+    .select('id,empresa_id,contato_usuario_id,telefone_mascarado,corpo,tipo,status,motivo,recebido_em')
+    .eq('status', 'quarentena').order('recebido_em', { ascending: false }).limit(100);
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: 'Quarentena indisponível.' });
+  return res.json({ quarentena: data || [] });
 });
 router.put('/admin/servico/:empresaId', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req); if (!c.superAdmin) return res.status(403).json({ message: 'Só o super-admin ativa o serviço.' });
+  if (String(req.body?.status || '') !== 'nao_contratado') return res.status(409).json({ message: 'Conversas de empresa entram na VPS futura.', codigo: 'cliente_futuro_vps' });
   const status = String(req.body?.status || '');
   if (!['nao_contratado', 'teste', 'ativo', 'suspenso'].includes(status)) return res.status(422).json({ message: 'Status inválido.' });
   const payload = { empresa_id: req.params.empresaId, status, limite_usuarios: Math.max(0, Number(req.body?.limite_usuarios) || 0),
@@ -122,6 +181,7 @@ router.get('/admin/campanhas', verifyToken, verificarEmpresa, async (req, res) =
 });
 router.post('/admin/campanhas', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req); if (!c.campanhas) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  return res.status(409).json({ message: 'Campanhas entram na VPS futura.', codigo: 'campanha_futura_vps' });
   const nome = String(req.body?.nome || '').trim(); const corpo = String(req.body?.corpo || '').trim();
   if (!nome || !corpo) return res.status(422).json({ message: 'Informe nome e texto da campanha.' });
   const { data, error } = await supabase.from('conversa_campanhas').insert({ nome, titulo: String(req.body?.titulo || '').slice(0, 160) || null, corpo,
@@ -133,6 +193,7 @@ router.post('/admin/campanhas', verifyToken, verificarEmpresa, async (req, res) 
 });
 router.post('/admin/campanhas/:id/:acao', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req); if (!c.campanhas) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  if (req.params.acao !== 'cancelar') return res.status(409).json({ message: 'Campanhas entram na VPS futura.', codigo: 'campanha_futura_vps' });
   const mapa = { aprovar: 'aprovada', agendar: 'agendada', pausar: 'pausada', cancelar: 'cancelada' };
   const status = mapa[req.params.acao]; if (!status) return res.status(422).json({ message: 'Ação inválida.' });
   const patch = { status, atualizado_em: new Date().toISOString() };
@@ -142,8 +203,8 @@ router.post('/admin/campanhas/:id/:acao', verifyToken, verificarEmpresa, async (
   if (error) return res.status(500).json({ message: 'Erro ao atualizar campanha.' });
   return res.json({ campanha: data, aviso: 'Estado atualizado. Disparo real exige conector conectado e fila aprovada.' });
 });
-// Webhook do conector isolado: HMAC obrigatorio, fail-closed. Desconhecido
-// entra em quarentena; SAIR registra opt-out. Nunca cria ticket sozinho.
+// Webhook externo legado/futuro (VPS): HMAC obrigatorio, fail-closed.
+// No piloto embutido, recebimento entra direto pelo runtime Baileys.
 router.post('/connector/webhook', async (req, res) => {
   const segredo = process.env.CONVERSAS_CONNECTOR_SECRET || '';
   const assinatura = String(req.headers['x-conversas-signature'] || '');

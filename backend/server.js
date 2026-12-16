@@ -179,7 +179,7 @@ app.use('/dashboard', dashboardRoutes);
 app.use('/relatorios', relatoriosRoutes);
 app.use('/torre', require('./routes/torre')); // Lote 6: motor de alertas (ciência/regras)
 app.use('/tickets', require('./routes/tickets')); // Lote 7: tickets/SLA
-app.use('/conversas', require('./routes/conversas')); // Conversas fechado por padrao
+app.use('/conversas', require('./routes/conversas')); // Conversas: QR somente suporte no piloto
 app.use('/configuracoes', configRoutes);
 app.use('/operacional', require('./routes/operacional'));
 app.use('/impressoras', require('./routes/impressoras'));
@@ -318,7 +318,24 @@ if (fs.existsSync(distIndex)) {
 }
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+const servidor = app.listen(PORT, () => {
   console.log('[auth] config', authConfig.summary());
   console.log(`🚀 Servidor Matopiba Log rodando na porta ${PORT}`);
+  // QR de suporte: so reconecta se ja houver sessao registrada. Nunca gera
+  // QR nem conecta numero novo no boot; cliente/campanha seguem bloqueados.
+  require('./services/conversasQr').runtime.iniciarSeSessaoExistente()
+    .catch((e) => console.error('[conversas-qr] boot', e && e.message));
 });
+
+let encerrando = false;
+for (const sinal of ['SIGTERM', 'SIGINT']) {
+  process.on(sinal, () => {
+    if (encerrando) return;
+    encerrando = true;
+    const limite = setTimeout(() => process.exit(0), 10000);
+    limite.unref?.();
+    require('./services/conversasQr').runtime.desconectar({ apagarSessao: false })
+      .catch(() => {})
+      .finally(() => servidor.close(() => process.exit(0)));
+  });
+}

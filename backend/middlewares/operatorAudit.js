@@ -20,7 +20,7 @@ const EXCLUDED_PREFIXES = ['/auth', '/health', '/realtime'];
 // Inclui também as chaves reais dos payloads: `pass` (SMTP em Integrações),
 // `codigo_convite`, `chave` genérica e credenciais — auditoria é evidência
 // operacional, não cofre de segredo nem cópia de documento (LGPD).
-const SENSITIVE_KEY = /(senha|password|passwd|^pass$|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao|codigo_convite|chave|credential|credencial|private|certificado|assinatura_eletronica|cpf|cnpj|documento|pix|dados[_-]?bancarios|conta[_-]?bancaria|agencia|iban|cartao|card[_-]?number|cvv)/i;
+const SENSITIVE_KEY = /(senha|password|passwd|^pass$|token|secret|authorization|cookie|api[_-]?key|refresh|otp|codigo_verificacao|codigo_convite|chave|credential|credencial|private|certificado|assinatura_eletronica|cpf|cnpj|documento|pix|dados[_-]?bancarios|conta[_-]?bancaria|agencia|iban|cartao|card[_-]?number|cvv|qr|pairing|corpo|whatsapp|jid|telefone|links)/i;
 const MAX_JSON_CHARS = 20000;
 const MAX_DEPTH = 6;
 
@@ -37,7 +37,10 @@ function sanitize(value, depth = 0) {
     }
     return out;
   }
-  if (typeof value === 'string' && value.length > 2000) return `${value.slice(0, 2000)}…[truncado]`;
+  if (typeof value === 'string') {
+    if (/^data:image\//i.test(value) || /wa\.me\//i.test(value)) return '[redigido]';
+    if (value.length > 2000) return `${value.slice(0, 2000)}…[truncado]`;
+  }
   return value;
 }
 
