@@ -174,6 +174,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (encerrandoRef.current) return;
       encerrandoRef.current = true;
       try { localStorage.removeItem('auth_token'); } catch (e) { /* ignore */ }
+      setAvisoExpiracao(false);
       setUser(null);
       setSessionValidationUnavailable(false);
     };
@@ -186,7 +187,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // silenciosamente antes de expirar. Sem atividade, avisa antes do logout.
   // O idle absoluto de segurança continua no backend (sem atividade, expira).
   useEffect(() => {
-    if (!user) return;
+    // Aviso é da sessão atual: sem usuário (logout/expiração) ele morre aqui,
+    // para não reaparecer logo após o próximo login (regressão 2026-12-15).
+    if (!user) { setAvisoExpiracao(false); return; }
     let ultimaAtividade = Date.now();
     let ultimoRegistro = 0;
     const registrar = () => {
@@ -209,6 +212,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (r.kind === 'success' || r.kind === 'collision') setAvisoExpiracao(false);
       } else if (decisao === 'avisar') {
         setAvisoExpiracao(true);
+      } else {
+        // 'aguardar'/'expirada': fora da janela de aviso, nada de aviso velho.
+        setAvisoExpiracao(false);
       }
     }, 15000);
     return () => {
@@ -223,6 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // campos autoritativos não tiverem sido hidratados com sucesso por /auth/me.
   const login = async (_userParam?: User): Promise<User | null> => {
     encerrandoRef.current = false;
+    setAvisoExpiracao(false);
     // Sem setLoading(true): a tela de login permanece montada com o spinner do
     // botão até navegar. loadingRef só protege o handler de unauthorized.
     loadingRef.current = true;
@@ -272,6 +279,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // motivo: por que a sessão terminou.
   const logout = async (motivo: MotivoSessao = 'manual') => {
+    setAvisoExpiracao(false);
     definirMotivoSessao(motivo);
     try {
       await api.post('/auth/logout');
