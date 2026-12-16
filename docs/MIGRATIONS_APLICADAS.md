@@ -57,12 +57,11 @@ região `sa-east-1`.
 | 112 `auth_monitoramento` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Tabela/índices/RLS/policy conferidos |
 | 113 `ai_custos_quotas` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Pós-checagem: 3 tabelas, 2 RPCs SECURITY DEFINER, RLS/policies, índices, privilégios, linha única desligada; painel Controle de IA sem aviso. **Não reaplicar** |
 | 114 `dashboard_layout_sem_empresa` | **Não aplicada** | — | Aguarda SQL Editor logado; layout pessoal do super-admin sem empresa segue no aparelho |
-| 115 `ai_reserva_incerta_reconciliacao` | **Não aplicada** (criada em 2026-12-16) | SQL Editor manual, uma vez | Pré-checagem exigida: objetos da 113 íntegros e objetos da 115 ausentes (`status='incerta'`, colunas de reconciliação/componentes, preços de voz por componente, teto por empresa/`ai_empresa_controle`, RPCs `ai_marcar_reserva_incerta`/`ai_reconciliar_reserva`); pós-checagem a registrar aqui. Provedor de IA segue desligado até aplicar e conferir |
+| 115 `ai_reserva_incerta_reconciliacao` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem aprovada: objetos da 113 íntegros, objetos da 115 ausentes e controle de IA desligado, com teto/preços zero e piloto vazio. Execução única retornou `Success`. Pós-checagem: objetos presentes, 14 colunas conferidas, CHECK aceitando `status='incerta'`, RLS ativa e 4 RPCs `SECURITY DEFINER`. Painel Controle de IA validado desligado e com consumo zero. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
-## Ao aplicar a 115 (ou qualquer próxima)
+## Ao aplicar qualquer próxima migration
 
 Atualizar a linha correspondente com data, quem aplicou, resultado da
-pré-checagem (113 íntegra/115 ausente), da aplicação única e da
-pós-checagem (CHECK com `incerta`, colunas, 4 RPCs, revokes, reserva
-expirada/incerta contando no teto). Sem essa evidência, a migration
-continua "não aplicada" neste livro, mesmo com o código em produção.
+pré-checagem, da aplicação única e da pós-checagem. Sem essa evidência,
+a migration continua "não aplicada" neste livro, mesmo com o código em
+produção.
