@@ -572,9 +572,11 @@ exports.login = async (req, res) => {
     // FK explícita (usuarios.empresa_id → empresas.id): a migration 024 criou
     // empresas.suspended_by → usuarios.id, tornando o embed genérico empresas()
     // ambíguo (PGRST201). Sem o hint, o login inteiro quebra.
+    // Só as colunas que o login usa (incidente de lentidão 2026-12-16):
+    // select('*') arrastava a linha inteira à toa em toda entrada.
     const { data: userData, error: userError } = await supabase
       .from('usuarios')
-      .select('*, empresas!usuarios_empresa_id_fkey(nome, tipo)')
+      .select('id, nome, email, tipo, status, foto_url, is_super_admin, senha_temporaria, empresa_id, permissoes, empresas!usuarios_empresa_id_fkey(nome, tipo)')
       .eq('id', uid)
       .single();
 
@@ -605,10 +607,16 @@ exports.login = async (req, res) => {
       });
     }
 
+    // Independentes entre si: em paralelo, não em série (motorista pagava
+    // 2 round-trips sequenciais a mais no login).
+    const [tipoRemuneracao, tipoConta] = await Promise.all([
+      tipoRemuneracaoDoMotorista(userData),
+      tipoContaDoMotorista(supabase, userData),
+    ]);
     const userResponse = {
       uid: userData.id,
-      tipo_remuneracao: await tipoRemuneracaoDoMotorista(userData),
-      tipo_conta: await tipoContaDoMotorista(supabase, userData),
+      tipo_remuneracao: tipoRemuneracao,
+      tipo_conta: tipoConta,
       nome: userData.nome,
       email: userData.email,
       role: userData.tipo,
@@ -890,10 +898,14 @@ exports.getMe = async (req, res) => {
     const motoristaRowMe = Array.isArray(data.motoristas)
       ? (data.motoristas[0] || null)
       : (data.motoristas || null);
+    const [tipoRemuneracaoMe, tipoContaMe] = await Promise.all([
+      tipoRemuneracaoDoMotorista(data, motoristaRowMe),
+      tipoContaDoMotorista(dbClient, data),
+    ]);
     res.status(200).json({
       ...data,
-      tipo_remuneracao: await tipoRemuneracaoDoMotorista(data, motoristaRowMe),
-      tipo_conta: await tipoContaDoMotorista(dbClient, data),
+      tipo_remuneracao: tipoRemuneracaoMe,
+      tipo_conta: tipoContaMe,
       termos_pendentes,
       termos_pendentes_count,
       trial_v2,
