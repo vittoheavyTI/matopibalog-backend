@@ -263,6 +263,25 @@ describe('Histórico volta ao menu do super-admin; Acerto segue fora (2026-12-14
   });
 });
 
+describe('Saúde da Operação abaixo da Fila de tickets (2026-12-15)', () => {
+  test('super-admin vê Saúde imediatamente depois da Fila; cliente não vê', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    const { unmount } = renderSidebar('/');
+    const links = Array.from(document.querySelectorAll('a'))
+      .filter((a) => !(a.getAttribute('href') || '').includes('modo=trabalho'));
+    const fila = links.findIndex((a) => a.getAttribute('href') === '/tickets');
+    const saude = links.findIndex((a) => a.getAttribute('href') === '/saude-operacao');
+    expect(fila).toBeGreaterThanOrEqual(0);
+    expect(saude).toBe(fila + 1);
+    expect(screen.getByRole('link', { name: /saúde da operação/i })).toBeInTheDocument();
+    unmount();
+
+    authState.user = adminComFinanceiro();
+    renderSidebar('/');
+    expect(screen.queryByRole('link', { name: /saúde da operação/i })).toBeNull();
+  });
+});
+
 describe('Integrações dentro de Configurações (2026-12-14)', () => {
   test('super-admin não vê Integrações na sidebar; Configurações segue', () => {
     authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
