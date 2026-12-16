@@ -1505,3 +1505,18 @@ sem empresa seguir a conta.
   imediatamente abaixo de **Fila de tickets**, no grupo Empresas &
   Operação. Rota, ícone, exclusividade do super-admin e demais itens,
   grupos e ordem preservados; cliente continua sem ver o item.
+
+## 73. Aviso de sessão não vaza para o login seguinte (2026-12-15)
+
+- Relato do dono: sessão expirou por inatividade, ele logou novamente e o
+  aviso de que a sessão seria deslogada apareceu logo após o login, no
+  momento errado. Causa: `avisoExpiracao` no `AuthContext` nunca era limpo
+  no logout/login — ficava `true` da sessão anterior, escondido só pelo
+  gate `user` na renderização, e reaparecia assim que o novo login
+  hidratava o usuário (até o próximo movimento do mouse).
+- Correção: o aviso morre no logout, no `auth:unauthorized`, ao iniciar o
+  login, quando não há usuário e em todo ciclo do timer fora da janela de
+  aviso (`aguardar`/`expirada`). Aviso só antes de expirar, nunca logo
+  após login válido. Segurança/idle, login visual/comandos e Enter
+  preservados. Regressão em `avisoSessaoRelogin.test.tsx` (aviso na
+  sessão antiga → logout → login novo sem aviso).
