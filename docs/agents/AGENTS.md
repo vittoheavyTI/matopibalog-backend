@@ -1570,3 +1570,22 @@ sem empresa seguir a conta.
   liberar provedor/voz: decidir preços reais por componente (ou custo
   zero confirmado), teto global, teto padrão/overrides por empresa e
   piloto; nada disso foi configurado nem gasto nesta frente.
+
+## 75. Conversas WhatsApp/Teams, servico extra e campanhas (2026-12-16)
+
+- Previa aprovada por Jordao e implantacao autorizada na plataforma por
+  macrofrentes, preservando desenho: Conversas abaixo da Fila de tickets e
+  acima da Saude da Operacao; analista inicia pelo ticket; conversa vinculada
+  sem virar chamado; painel Quem chamou; Teams externo oficial; cliente como
+  servico extra desligado por padrao com ativacao por empresa/entitlement.
+- Fundacao fechada: migration 116, permissoes conversations.*, API
+  /conversas recortada suporte x empresa, campanhas internas rascunho/
+  aprovacao/agendamento sem disparo real, opt-in/opt-out e quarentena.
+- QR sem API oficial: conector isolado futuro (Baileys atras de interface
+  propria e a recomendacao), sessao/segredo fora do painel e das tabelas,
+  numeros separados suporte/empresa/campanha, sem conectar numero real ate
+  Jordao ler o QR. Promocao em massa por QR tem risco de restricao; escala
+  recorrente pede API oficial/templates.
+- Botoes existentes preservados: WhatsApp do ticket agora abre Conversas e
+  mantem fallback externo; Teams continua externo; WhatsApp de Motoristas
+  nao foi removido.

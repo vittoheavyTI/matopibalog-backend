@@ -179,6 +179,7 @@ app.use('/dashboard', dashboardRoutes);
 app.use('/relatorios', relatoriosRoutes);
 app.use('/torre', require('./routes/torre')); // Lote 6: motor de alertas (ciência/regras)
 app.use('/tickets', require('./routes/tickets')); // Lote 7: tickets/SLA
+app.use('/conversas', require('./routes/conversas')); // Conversas fechado por padrao
 app.use('/configuracoes', configRoutes);
 app.use('/operacional', require('./routes/operacional'));
 app.use('/impressoras', require('./routes/impressoras'));
@@ -292,7 +293,7 @@ const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dis
   '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
   '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',
   '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence',
-  '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health', '/tickets'];
+  '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health', '/tickets', '/conversas'];
 app.use((req, res, next) => {
   const caminho = req.path || '';
   const ehApi = PREFIXOS_API.some((p) => caminho === p || caminho.startsWith(`${p}/`));

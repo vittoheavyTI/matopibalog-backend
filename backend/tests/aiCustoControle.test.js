@@ -186,7 +186,7 @@ test('migration 115: incerta compromete teto/quotas e reconciliação é auditá
   assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
   const livro = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'MIGRATIONS_APLICADAS.md'), 'utf8');
   assert.match(livro, /113 `ai_custos_quotas` \| Aplicada, fora do histórico padrão/);
-  assert.match(livro, /115 `ai_reserva_incerta_reconciliacao` \| \*\*Não aplicada\*\*/);
+  assert.match(livro, /115 `ai_reserva_incerta_reconciliacao` \| Aplicada, fora do histórico padrão/);
 });
 
 test('voz por componente: soma modelo/STT/TTS/telefonia/infra e zero exige confirmação', () => {

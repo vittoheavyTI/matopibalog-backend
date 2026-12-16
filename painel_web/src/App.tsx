@@ -51,6 +51,7 @@ const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
 const Tickets = lazyComRecarga(() => import('./pages/Tickets').then(m => ({ default: m.Tickets })));
+const Conversas = lazyComRecarga(() => import('./pages/Conversas').then(m => ({ default: m.Conversas })));
 const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
 const TrocarSenhaObrigatoria = lazyComRecarga(() => import('./pages/TrocarSenhaObrigatoria').then(m => ({ default: m.TrocarSenhaObrigatoria })));
 const PaginaNaoEncontrada = lazyComRecarga(() => import('./pages/PaginaNaoEncontrada').then(m => ({ default: m.PaginaNaoEncontrada })));
@@ -179,6 +180,7 @@ const AppRoutes = () => {
             abre em outra aba sem sidebar, mesmas permissões. */}
         <Route path="tickets" element={<Tickets />} />
         <Route path="tickets/:id" element={<Tickets />} />
+        <Route path="conversas" element={<Conversas />} />
         <Route path="configuracoes" element={<PermissionRoute permission="company.settings.view"><Configuracoes /></PermissionRoute>} />
         {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
             cliente não vê a aba em Configurações nem acessa a rota direta. */}

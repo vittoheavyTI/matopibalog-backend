@@ -19,7 +19,8 @@ test('gestor: todas as chaves do tenant, exceto a resposta do motorista', () => 
   // super-admin — gestor da empresa não as recebe.
   assert.deepEqual(faltam, [
     'campaign.dispatch_respond',
-    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited',
+    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla',
+    'conversations.campaigns.manage', 'conversations.support', 'support.impersonate_audited',
   ]);
   // Mesmo conjunto do Administrador; a diferença é a autoridade de
   // plataforma, que nenhum dos dois templates concede.
@@ -45,10 +46,14 @@ test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {
   // audit.view nasceu depois, seedada pela migration 106.
   const sql106 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '106_audit_view_financeiro_drivers.sql'), 'utf8');
+  // conversations.* nasceu depois, seedada pela migration 116.
+  const sql116 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '116_conversas_whatsapp_fundacao.sql'), 'utf8');
   for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR]) {
     const fonte = chave.startsWith('finance.tax.') ? sql096
       : chave.startsWith('shipper_portal.') ? sql097
-      : chave === 'audit.view' ? sql106 : sql;
+      : chave === 'audit.view' ? sql106
+      : chave.startsWith('conversations.') ? sql116 : sql;
     assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });

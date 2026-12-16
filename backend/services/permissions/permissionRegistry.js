@@ -33,6 +33,7 @@ const CATEGORIES = Object.freeze({
   partner_network: 'partner_network', // E3.6: rede privada de parceiros
   shipper_portal: 'shipper_portal', // Portal do Embarcador (identidade externa)
   support: 'support', // Tickets/SLA + analista (Lote 7)
+  conversations: 'conversations',
 });
 
 /**
@@ -137,6 +138,10 @@ const PERMISSIONS = Object.freeze([
   { key: 'tickets.view_all', category: CATEGORIES.support, platformOnly: true, label: 'Ver fila de tickets de todas as empresas', scoped: false },
   { key: 'tickets.assign', category: CATEGORIES.support, platformOnly: true, label: 'Assumir/transferir/escalar tickets', scoped: false },
   { key: 'tickets.pause_sla', category: CATEGORIES.support, platformOnly: true, label: 'Pausar SLA aguardando cliente (com motivo)', scoped: false },
+  { key: 'conversations.view', category: CATEGORIES.conversations, label: 'Ver conversas da empresa', scoped: true, entitlementCodigo: 'conversas_whatsapp' },
+  { key: 'conversations.manage', category: CATEGORIES.conversations, label: 'Responder e organizar conversas da empresa', scoped: true, entitlementCodigo: 'conversas_whatsapp' },
+  { key: 'conversations.campaigns.manage', category: CATEGORIES.conversations, label: 'Gerenciar campanhas internas de conversas', scoped: false, platformOnly: true },
+  { key: 'conversations.support', category: CATEGORIES.conversations, label: 'Conversas de suporte vinculadas a tickets', scoped: false, platformOnly: true },
   { key: 'support.impersonate_audited', category: CATEGORIES.support, platformOnly: true, label: 'Entrar na empresa em modo suporte auditado', scoped: false },
 ]);
 
@@ -234,6 +239,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
+    'conversations.view', 'conversations.manage',
   ),
   [TEMPLATE_KEYS.GESTOR]: _A(
     'company.settings.view', 'company.settings.manage',
@@ -252,6 +258,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
+    'conversations.view', 'conversations.manage',
   ),
   [TEMPLATE_KEYS.OPERADOR]: _A(
     'company.settings.view',
@@ -343,7 +350,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.ANALISTA_SUPORTE]: _A(
-    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited',
+    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited', 'conversations.support',
     'company.settings.view', 'users.view',
     'freight.view', 'documents.view', 'drivers.view',
     'reports.operational.view', 'audit.view',
