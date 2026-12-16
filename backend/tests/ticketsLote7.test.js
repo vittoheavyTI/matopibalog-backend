@@ -175,7 +175,7 @@ test('simulação suporte: token redigido, plataforma só super, aguardando gest
   assert.doesNotMatch(redigido, /abc123/);
   assert.match(redigido, /\[redigido\]/);
   assert.deepEqual([...registry.PLATFORM_ONLY_KEYS].sort(),
-    ['support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla', 'tickets.view_all']);
+    ['conversations.campaigns.manage', 'conversations.support', 'support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla', 'tickets.view_all']);
   const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
   // Solicitante nunca copiado no e-mail com links; recebe cópia sem links.
   assert.doesNotMatch(rota, /copia: copiaGestor/);

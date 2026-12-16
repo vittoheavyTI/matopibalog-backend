@@ -1,0 +1,154 @@
+'use strict';
+// Conversas (2026-12-16): suporte vinculado a ticket + servico extra por
+// empresa + campanhas internas. Nasce fechado: sem migration/canal conectado
+// nada envia. Conector QR e servico isolado futuro; segredo/sessao nao vem
+// para o painel nem para estas tabelas.
+const crypto = require('crypto');
+const express = require('express');
+const router = express.Router();
+const supabase = require('../config/supabase');
+const { verifyToken } = require('../middlewares/auth');
+const { verificarEmpresa } = require('../middlewares/tenant');
+const { ensureEffective } = require('../middlewares/requirePermission');
+const d = require('../services/conversasDomain');
+
+const ausente = (e) => e && (e.code === 'PGRST205' || e.code === '42P01' || e.code === '42703' || /conversa|canal_preferido|schema cache/i.test(e.message || ''));
+async function contexto(req) {
+  const superAdmin = req.user?.is_super_admin === true;
+  let p = {};
+  if (!superAdmin) { try { p = (await ensureEffective(req))?.permissions || {}; } catch { p = {}; } }
+  return { superAdmin, suporte: superAdmin || p['conversations.support'] === true || p['tickets.view_all'] === true,
+    empresa: superAdmin || p['conversations.view'] === true, gerenciar: superAdmin || p['conversations.manage'] === true,
+    campanhas: superAdmin || p['conversations.campaigns.manage'] === true, empresaId: req.user?.empresa_id || null, uid: req.user?.uid || req.user?.id };
+}
+async function servico(empresaId) {
+  if (!empresaId) return null;
+  const { data, error } = await supabase.from('conversa_servico_empresa').select('*').eq('empresa_id', empresaId).maybeSingle();
+  if (error) throw error; return data;
+}
+router.get('/capabilities', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  try {
+    const [{ data: canais, error }, srv] = await Promise.all([
+      supabase.from('conversa_canais').select('id,escopo,empresa_id,nome,status,numero_mascarado,conectado_em').order('criado_em'),
+      c.empresaId ? servico(c.empresaId) : Promise.resolve(null),
+    ]);
+    if (error) throw error;
+    const visiveis = (canais || []).filter((x) => c.suporte ? x.escopo !== 'empresa' || x.empresa_id === c.empresaId : x.empresa_id === c.empresaId);
+    return res.json({ disponivel: true, suporte: c.suporte, empresa: c.empresa, gerenciar: c.gerenciar, campanhas: c.campanhas,
+      super_admin: c.superAdmin, servico_empresa: srv ? { status: srv.status, limite_usuarios: srv.limite_usuarios, limite_numeros: srv.limite_numeros } : { status: 'nao_contratado' },
+      canais: visiveis, conector: { configurado: !!process.env.CONVERSAS_CONNECTOR_URL, conectado: visiveis.some((x) => x.status === 'conectado') } });
+  } catch (e) {
+    if (ausente(e)) return res.json({ disponivel: false, codigo: 'migration_pendente', suporte: c.suporte, empresa: c.empresa, campanhas: c.campanhas, super_admin: c.superAdmin, canais: [], servico_empresa: { status: 'nao_contratado' }, conector: { configurado: false, conectado: false } });
+    console.error('[conversas/capabilities]', e.message || e); return res.status(500).json({ message: 'Erro ao carregar Conversas.' });
+  }
+});
+router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.suporte && !c.empresa) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  let q = supabase.from('conversas').select('*').order('atualizado_em', { ascending: false }).limit(100);
+  if (!c.suporte) q = q.eq('empresa_id', c.empresaId).eq('escopo', 'empresa');
+  else if (req.query.escopo === 'empresa') q = q.eq('empresa_id', c.empresaId).eq('escopo', 'empresa');
+  else q = q.eq('escopo', 'suporte');
+  const { data, error } = await q;
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: ausente(error) ? 'Conversas aguardando migration 116.' : 'Erro ao listar conversas.' });
+  return res.json({ conversas: data || [] });
+});
+router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.suporte) return res.status(403).json({ message: 'Só a equipe de suporte inicia conversa pelo ticket.' });
+  const { data: ticket, error: te } = await supabase.from('support_tickets').select('id,empresa_id,solicitante_id,numero').eq('id', req.params.ticketId).maybeSingle();
+  if (te || !ticket) return res.status(404).json({ message: 'Chamado não encontrado.' });
+  const { data: existente } = await supabase.from('conversas').select('*').eq('ticket_id', ticket.id).eq('escopo', 'suporte').maybeSingle();
+  if (existente) return res.json({ conversa: existente, criada: false });
+  const [{ data: usuario }, { data: empresa }] = await Promise.all([
+    supabase.from('usuarios').select('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn').eq('id', ticket.solicitante_id).maybeSingle(),
+    supabase.from('empresas').select('id,nome,canal_preferido').eq('id', ticket.empresa_id).maybeSingle(),
+  ]);
+  const canal = d.canalPreferido({ usuario, empresa });
+  const { data, error } = await supabase.from('conversas').insert({ escopo: 'suporte', empresa_id: ticket.empresa_id, contato_usuario_id: ticket.solicitante_id,
+    contato_nome: usuario?.nome || null, telefone_mascarado: d.mascararTelefone(usuario?.telefone), telefone_hash: d.hashTelefone(usuario?.telefone),
+    ticket_id: ticket.id, responsavel_id: c.uid, canal_preferido: canal }).select('*').single();
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: ausente(error) ? 'Conversas aguardando migration 116.' : 'Erro ao abrir conversa.' });
+  await supabase.from('conversa_eventos').insert({ empresa_id: ticket.empresa_id, conversa_id: data.id, tipo: 'aberta_pelo_ticket', ator_id: c.uid, detalhe: { ticket_numero: ticket.numero, canal } }).then(() => {}, () => {});
+  return res.status(201).json({ conversa: data, criada: true, contato: { canal_preferido: canal, whatsapp_confirmado: usuario?.whatsapp_confirmado === true,
+    links: d.linksContatoConversas({ telefone: usuario?.telefone, email: usuario?.email, teamsUpn: usuario?.teams_upn, assunto: `ML-${ticket.numero}` }) } });
+});
+router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  const { data: conversa, error } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
+  if (error || !conversa) return res.status(404).json({ message: 'Conversa não encontrada.' });
+  if (conversa.escopo === 'suporte' ? !c.suporte : (!c.empresa || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem acesso a esta conversa.' });
+  const { data: mensagens } = await supabase.from('conversa_mensagens').select('*').eq('conversa_id', conversa.id).order('criado_em').limit(300);
+  return res.json({ conversa, mensagens: mensagens || [] });
+});
+router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); const corpo = String(req.body?.corpo || '').trim();
+  if (!corpo) return res.status(422).json({ message: 'Escreva a mensagem.' });
+  const { data: conversa } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
+  if (!conversa) return res.status(404).json({ message: 'Conversa não encontrada.' });
+  if (conversa.escopo === 'suporte' ? !c.suporte : (!c.gerenciar || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem permissão para responder.' });
+  const interna = req.body?.interna === true;
+  if (!interna) {
+    const [{ data: canal }, srv] = await Promise.all([
+      conversa.canal_id ? supabase.from('conversa_canais').select('*').eq('id', conversa.canal_id).maybeSingle() : Promise.resolve({ data: null }),
+      conversa.escopo === 'empresa' ? servico(conversa.empresa_id).catch(() => null) : Promise.resolve(null),
+    ]);
+    const gate = d.podeEnviar({ escopo: conversa.escopo, servico: srv, canal });
+    if (!gate.ok) return res.status(409).json({ message: 'Canal WhatsApp desconectado. Nenhuma mensagem foi enviada.', codigo: gate.codigo });
+  }
+  const { data, error } = await supabase.from('conversa_mensagens').insert({ conversa_id: conversa.id, empresa_id: conversa.empresa_id,
+    direcao: interna ? 'interna' : 'saida', tipo: interna ? 'nota' : 'texto', corpo, status: interna ? 'registrada' : 'enfileirada', autor_id: c.uid,
+    idempotency_key: String(req.body?.idempotency_key || '').slice(0, 120) || null }).select('*').single();
+  if (error) return res.status(500).json({ message: 'Erro ao registrar mensagem.' });
+  await supabase.from('conversas').update({ atualizado_em: new Date().toISOString(), ultima_mensagem_em: new Date().toISOString() }).eq('id', conversa.id);
+  return res.status(201).json({ mensagem: data });
+});
+router.put('/admin/servico/:empresaId', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.superAdmin) return res.status(403).json({ message: 'Só o super-admin ativa o serviço.' });
+  const status = String(req.body?.status || '');
+  if (!['nao_contratado', 'teste', 'ativo', 'suspenso'].includes(status)) return res.status(422).json({ message: 'Status inválido.' });
+  const payload = { empresa_id: req.params.empresaId, status, limite_usuarios: Math.max(0, Number(req.body?.limite_usuarios) || 0),
+    limite_numeros: Math.max(0, Number(req.body?.limite_numeros) || 0), limite_mensagens_dia: Math.max(0, Number(req.body?.limite_mensagens_dia) || 0),
+    motivo: String(req.body?.motivo || '').slice(0, 500) || null, ativado_por: c.uid, atualizado_em: new Date().toISOString() };
+  const { data, error } = await supabase.from('conversa_servico_empresa').upsert(payload, { onConflict: 'empresa_id' }).select('*').single();
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: ausente(error) ? 'Conversas aguardando migration 116.' : 'Erro ao atualizar serviço.' });
+  await supabase.from('conversa_eventos').insert({ empresa_id: req.params.empresaId, tipo: 'servico_atualizado', ator_id: c.uid, detalhe: { status, motivo: payload.motivo } }).then(() => {}, () => {});
+  return res.json({ servico: data });
+});
+router.get('/admin/campanhas', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.campanhas) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  const { data, error } = await supabase.from('conversa_campanhas').select('*').order('criado_em', { ascending: false }).limit(100);
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: 'Campanhas indisponíveis.' });
+  return res.json({ campanhas: data || [] });
+});
+router.post('/admin/campanhas', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.campanhas) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  const nome = String(req.body?.nome || '').trim(); const corpo = String(req.body?.corpo || '').trim();
+  if (!nome || !corpo) return res.status(422).json({ message: 'Informe nome e texto da campanha.' });
+  const { data, error } = await supabase.from('conversa_campanhas').insert({ nome, titulo: String(req.body?.titulo || '').slice(0, 160) || null, corpo,
+    card: req.body?.card || {}, segmento: req.body?.segmento || {}, status: 'rascunho',
+    limite_dia: Math.min(500, Math.max(0, Number(req.body?.limite_dia) || 0)), intervalo_segundos: Math.max(10, Number(req.body?.intervalo_segundos) || 60),
+    agendada_para: req.body?.agendada_para || null, criada_por: c.uid }).select('*').single();
+  if (error) return res.status(ausente(error) ? 503 : 500).json({ message: 'Erro ao criar campanha.' });
+  return res.status(201).json({ campanha: data, aviso: 'Rascunho criado. Nenhum disparo foi feito.' });
+});
+router.post('/admin/campanhas/:id/:acao', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req); if (!c.campanhas) return res.status(403).json({ message: 'Permissão insuficiente.' });
+  const mapa = { aprovar: 'aprovada', agendar: 'agendada', pausar: 'pausada', cancelar: 'cancelada' };
+  const status = mapa[req.params.acao]; if (!status) return res.status(422).json({ message: 'Ação inválida.' });
+  const patch = { status, atualizado_em: new Date().toISOString() };
+  if (status === 'aprovada') { patch.aprovada_por = c.uid; patch.aprovada_em = new Date().toISOString(); }
+  if (status === 'agendada' && req.body?.agendada_para) patch.agendada_para = req.body.agendada_para;
+  const { data, error } = await supabase.from('conversa_campanhas').update(patch).eq('id', req.params.id).select('*').single();
+  if (error) return res.status(500).json({ message: 'Erro ao atualizar campanha.' });
+  return res.json({ campanha: data, aviso: 'Estado atualizado. Disparo real exige conector conectado e fila aprovada.' });
+});
+// Webhook do conector isolado: HMAC obrigatorio, fail-closed. Desconhecido
+// entra em quarentena; SAIR registra opt-out. Nunca cria ticket sozinho.
+router.post('/connector/webhook', async (req, res) => {
+  const segredo = process.env.CONVERSAS_CONNECTOR_SECRET || '';
+  const assinatura = String(req.headers['x-conversas-signature'] || '');
+  const esperado = segredo ? crypto.createHmac('sha256', segredo).update(JSON.stringify(req.body || {})).digest('hex') : '';
+  if (!segredo || assinatura.length !== esperado.length || !crypto.timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperado))) return res.status(401).json({ message: 'Assinatura inválida.' });
+  return res.status(202).json({ recebido: true, processado: false, codigo: 'conector_em_preparacao' });
+});
+module.exports = router;

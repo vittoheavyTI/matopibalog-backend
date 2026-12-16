@@ -220,12 +220,13 @@ function hashToken(token) {
 }
 
 // WhatsApp/Teams do solicitante (analista abre direto, sem adivinhar).
-function linksContato({ telefone, email, assunto } = {}) {
+function linksContato({ telefone, email, teamsUpn, canalPreferido, assunto } = {}) {
   const digitos = String(telefone || '').replace(/\D/g, '');
   const numero = digitos.length >= 10 ? (digitos.startsWith('55') ? digitos : `55${digitos}`) : null;
   return {
     whatsapp: numero ? `https://wa.me/${numero}?text=${encodeURIComponent(`Olá! Sou do suporte Matopiba Log sobre o chamado ${assunto || ''}.`)}` : null,
-    teams: email ? `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(email)}` : null,
+    teams: (teamsUpn || email) ? `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(teamsUpn || email)}` : null,
+    canal_preferido: ['whatsapp','teams','email'].includes(canalPreferido) ? canalPreferido : 'whatsapp',
   };
 }
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, LifeBuoy, ExternalLink, Plus } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Truck, Pin, PinOff, ChevronDown, Upload, X, Check, Trash2, Settings, UserCircle, Receipt, History, Building2, DollarSign, Bell, ClipboardList, Ticket, TrendingUp, TowerControl, Boxes, FileSignature, CreditCard, Network, ShieldCheck, Inbox, Landmark, Route as RouteIcon, Activity, LifeBuoy, ExternalLink, Plus, MessageSquare } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContratacaoStatus } from '../hooks/useContratacaoStatus';
 import { useAreaAuthority } from '../hooks/useAreaAuthority';
@@ -291,9 +291,11 @@ export const Sidebar: React.FC = () => {
     ...(can('tickets.view_all')
       ? [{ titulo: 'Suporte', itens: [
           { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
+          { to: '/conversas', icon: MessageSquare, label: 'Conversas' },
           { to: '/tickets?abrir=1', icon: Plus, label: 'Abrir chamado', acao: 'abrir-chamado' as const },
         ] }]
       : [{ titulo: '', itens: [
+          ...(can('conversations.view') ? [{ to: '/conversas', icon: MessageSquare, label: 'Conversas' }] : []),
           { to: '/tickets', icon: LifeBuoy, label: 'Suporte Técnico' },
         ] }]),
     { titulo: 'Configurações', itens: [
@@ -323,6 +325,7 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
+      { to: '/conversas', icon: MessageSquare, label: 'Conversas' },
       // Saúde da Operação logo abaixo da Fila de tickets (decisão de
       // Jordão, 2026-12-15): continua exclusiva do super-admin.
       { to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' },

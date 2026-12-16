@@ -59,6 +59,8 @@ região `sa-east-1`.
 | 114 `dashboard_layout_sem_empresa` | **Não aplicada** | — | Aguarda SQL Editor logado; layout pessoal do super-admin sem empresa segue no aparelho |
 | 115 `ai_reserva_incerta_reconciliacao` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem aprovada: objetos da 113 íntegros, objetos da 115 ausentes e controle de IA desligado, com teto/preços zero e piloto vazio. Execução única retornou `Success`. Pós-checagem: objetos presentes, 14 colunas conferidas, CHECK aceitando `status='incerta'`, RLS ativa e 4 RPCs `SECURITY DEFINER`. Painel Controle de IA validado desligado e com consumo zero. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
+| 116 `conversas_whatsapp_fundacao` | **Não aplicada** | — | Fundação Conversas fechada; aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado |
+
 ## Ao aplicar qualquer próxima migration
 
 Atualizar a linha correspondente com data, quem aplicou, resultado da

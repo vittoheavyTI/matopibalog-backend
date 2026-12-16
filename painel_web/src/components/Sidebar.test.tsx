@@ -263,8 +263,8 @@ describe('Histórico volta ao menu do super-admin; Acerto segue fora (2026-12-14
   });
 });
 
-describe('Saúde da Operação abaixo da Fila de tickets (2026-12-15)', () => {
-  test('super-admin vê Saúde imediatamente depois da Fila; cliente não vê', () => {
+describe('Conversas entre Fila de tickets e Saúde da Operação (2026-12-16)', () => {
+  test('super-admin vê Conversas depois da Fila e Saúde logo depois; cliente sem servico nao ve', () => {
     authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
     const { unmount } = renderSidebar('/');
     const links = Array.from(document.querySelectorAll('a'))
@@ -272,7 +272,9 @@ describe('Saúde da Operação abaixo da Fila de tickets (2026-12-15)', () => {
     const fila = links.findIndex((a) => a.getAttribute('href') === '/tickets');
     const saude = links.findIndex((a) => a.getAttribute('href') === '/saude-operacao');
     expect(fila).toBeGreaterThanOrEqual(0);
-    expect(saude).toBe(fila + 1);
+    const conversas = links.findIndex((a) => a.getAttribute('href') === '/conversas');
+    expect(conversas).toBe(fila + 1);
+    expect(saude).toBe(conversas + 1);
     expect(screen.getByRole('link', { name: /saúde da operação/i })).toBeInTheDocument();
     unmount();
 
