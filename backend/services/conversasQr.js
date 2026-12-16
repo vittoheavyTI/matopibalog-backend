@@ -10,7 +10,7 @@
 // - logs: somente codigos/status, nunca QR, telefone, corpo ou sessao.
 const crypto = require('crypto');
 const QRCode = require('qrcode');
-const supabasePadrao = require('../config/supabase');
+const supabasePadrao = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? require('../config/supabase') : null;
 const d = require('./conversasDomain');
 
 const OWNER = `${process.pid}-${crypto.randomUUID()}`;
@@ -112,7 +112,7 @@ function inicioDiaSaoPaulo(agora = new Date()) {
 
 class ConversasQrRuntime {
   constructor({ supabase = supabasePadrao, importarBaileys = null, logger = console } = {}) {
-    this.supabase = supabase;
+    this.supabase = supabase || { from() { throw new Error('supabase_nao_configurado'); }, rpc() { throw new Error('supabase_nao_configurado'); } };
     this.importarBaileys = importarBaileys || (() => import('@whiskeysockets/baileys'));
     this.logger = logger;
     this.owner = OWNER;
