@@ -1,6 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
-import React from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 
 // Regressão (2026-12-15): sessão expirava por inatividade, o dono logava de
