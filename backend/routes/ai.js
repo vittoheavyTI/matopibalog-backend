@@ -84,6 +84,9 @@ async function gateComCusto(req, superficie) {
   if (!controleDisponivel) {
     return { gate: { ...gate, permitido: false, codigo: custo.CODIGOS.CONTROLE_INDISPONIVEL, motivo: custo.MENSAGENS[custo.CODIGOS.CONTROLE_INDISPONIVEL] }, cfg };
   }
+  if (superficie === 'voz' && !custo.precosVozConfigurados(cfg)) {
+    return { gate: { ...gate, permitido: false, codigo: custo.CODIGOS.PRECOS, motivo: custo.MENSAGENS[custo.CODIGOS.PRECOS] }, cfg };
+  }
   if (superficie === 'chat' && mode === 'openai' && !custo.precosChatConfigurados(cfg)) {
     return { gate: { ...gate, permitido: false, codigo: custo.CODIGOS.PRECOS, motivo: custo.MENSAGENS[custo.CODIGOS.PRECOS] }, cfg };
   }
@@ -229,6 +232,8 @@ router.post('/voice/session', async (req, res) => {
     correlationId: req.correlation?.correlation_id || null, cfg,
   });
   if (!reserva.ok) return responderCustoNegado(res, reserva.codigo);
+  await custo.registrarComponentes(supabase, reserva.reserva_id, 'componentes_estimados',
+    custo.custoVozComponentesUsd(cfg, minutos));
 
   return res.status(201).json({
     session_id: reserva.reserva_id,
@@ -298,6 +303,8 @@ router.post('/voice/session/:id/end', async (req, res) => {
       reserva_incerta: true, encerrada_em: new Date().toISOString(),
     });
   }
+  await custo.registrarComponentes(supabase, sessao.id, 'componentes_finais',
+    custo.custoVozComponentesUsd(cfg, minutosReais));
   return res.json({
     session_id: req.params.id,
     encerrada: true,
@@ -328,11 +335,15 @@ async function resumoControleIA() {
     aviso: controleDisponivel ? null : 'Controle de custos indisponível: aplique a migration 113 no Supabase. A IA permanece fechada.',
     config: {
       habilitada: cfg.habilitada, teto_mensal_usd: cfg.tetoMensalUsd,
+      teto_mensal_empresa_usd: cfg.tetoMensalEmpresaUsd || 0,
+      voz_custo_zero_confirmado: cfg.vozCustoZeroConfirmado === true,
       voz_habilitada: cfg.vozHabilitada, voz_ws_url: cfg.vozWsUrl,
       empresas_piloto: cfg.empresasPiloto, quotas: cfg.quotas,
       precos: {
         entrada_usd_1m: cfg.precos.entradaUsd1m, saida_usd_1m: cfg.precos.saidaUsd1m,
         voz_usd_minuto: cfg.precos.vozUsdMinuto,
+        voz_legado_usd_minuto: cfg.precos.vozLegadoUsdMinuto || 0,
+        voz_componentes: cfg.precos.vozComponentes || { modelo: 0, stt: 0, tts: 0, telefonia: 0, infraestrutura: 0 },
       },
       max_tokens_saida: cfg.maxTokensSaida,
       atualizado_em: linha?.atualizado_em || null,
@@ -340,12 +351,23 @@ async function resumoControleIA() {
     mes: null, por_empresa: [], recentes: [], reconciliar: [],
   };
   if (!controleDisponivel) return base;
-  const { data: linhas } = await supabase
+  const colunasBase = 'id, empresa_id, superficie, tipo, status, custo_estimado_usd, custo_final_usd, tokens_entrada, tokens_saida, modelo, voz_minutos_reservados, voz_minutos_reais, criada_em, expira_em, finalizada_em';
+  let consulta = await supabase
     .from('ai_usage_reservations')
-    .select('id, empresa_id, superficie, tipo, status, custo_estimado_usd, custo_final_usd, tokens_entrada, tokens_saida, modelo, voz_minutos_reservados, voz_minutos_reais, criada_em, expira_em, finalizada_em')
+    .select(`${colunasBase}, componentes_estimados, componentes_finais`)
     .gte('criada_em', inicioMesSaoPaulo())
     .order('criada_em', { ascending: false })
     .limit(5000);
+  if (consulta.error) {
+    // Antes da migration 115 as colunas de componentes não existem.
+    consulta = await supabase
+      .from('ai_usage_reservations')
+      .select(colunasBase)
+      .gte('criada_em', inicioMesSaoPaulo())
+      .order('criada_em', { ascending: false })
+      .limit(5000);
+  }
+  const linhas = consulta.data;
   const { mes, porEmpresa } = custo.resumirLinhasIA(linhas || [], { tetoMensalUsd: cfg.tetoMensalUsd });
   const ids = porEmpresa.map((a) => a.empresa_id).filter(Boolean);
   const nomes = {};
@@ -374,6 +396,18 @@ async function resumoControleIA() {
     .filter((l) => l.status === 'incerta' || new Date(l.expira_em).getTime() <= agoraMs)
     .slice(0, 100)
     .map((l) => ({ ...l, empresa_nome: l.empresa_id ? (nomes[l.empresa_id] || l.empresa_id) : 'Plataforma (super-admin)' }));
+  const { data: tetosEmpresa } = await supabase
+    .from('ai_empresa_controle').select('empresa_id, teto_mensal_usd');
+  const overridePorEmpresa = new Map((tetosEmpresa || []).map((t) => [t.empresa_id, t.teto_mensal_usd]));
+  for (const agg of base.por_empresa) {
+    const override = agg.empresa_id ? overridePorEmpresa.get(agg.empresa_id) : undefined;
+    agg.teto_mensal_usd = agg.empresa_id
+      ? Number(override ?? cfg.tetoMensalEmpresaUsd ?? 0) || 0
+      : 0;
+    agg.teto_override_usd = override === undefined || override === null ? null : Number(override);
+    agg.comprometido_usd = agg.consumido_usd + agg.reservado_usd + agg.incerto_usd;
+    agg.restante_usd = agg.teto_mensal_usd > 0 ? Math.max(0, agg.teto_mensal_usd - agg.comprometido_usd) : null;
+  }
   base.recentes = (linhas || []).slice(0, 30);
   return base;
 }
@@ -397,6 +431,13 @@ const controleSchema = z.object({
   preco_entrada_usd_1m: z.number().min(0).max(10000),
   preco_saida_usd_1m: z.number().min(0).max(10000),
   preco_voz_usd_minuto: z.number().min(0).max(100),
+  teto_mensal_empresa_usd: z.number().min(0).max(100000).optional(),
+  preco_voz_modelo_usd_minuto: z.number().min(0).max(100).optional(),
+  preco_voz_stt_usd_minuto: z.number().min(0).max(100).optional(),
+  preco_voz_tts_usd_minuto: z.number().min(0).max(100).optional(),
+  preco_voz_telefonia_usd_minuto: z.number().min(0).max(100).optional(),
+  preco_voz_infraestrutura_usd_minuto: z.number().min(0).max(100).optional(),
+  voz_custo_zero_confirmado: z.boolean().optional(),
   max_tokens_saida: z.number().int().min(1).max(32000),
 }).strict();
 
@@ -412,10 +453,52 @@ router.put('/admin/controle', async (req, res) => {
     } catch { return res.status(400).json({ message: 'URL de voz inválida: use ws:// ou wss:// sem credenciais.' }); }
   }
   const { data: antes } = await supabase.from('ai_controle').select('*').eq('id', 1).maybeSingle();
-  const linha = { id: 1, ...d, voz_ws_url: d.voz_ws_url || null, atualizado_por: req.user?.id ?? null, atualizado_em: new Date().toISOString() };
+  const linha = {
+    id: 1, ...d, voz_ws_url: d.voz_ws_url || null,
+    teto_mensal_empresa_usd: d.teto_mensal_empresa_usd ?? antes?.teto_mensal_empresa_usd ?? 0,
+    preco_voz_modelo_usd_minuto: d.preco_voz_modelo_usd_minuto ?? antes?.preco_voz_modelo_usd_minuto ?? 0,
+    preco_voz_stt_usd_minuto: d.preco_voz_stt_usd_minuto ?? antes?.preco_voz_stt_usd_minuto ?? 0,
+    preco_voz_tts_usd_minuto: d.preco_voz_tts_usd_minuto ?? antes?.preco_voz_tts_usd_minuto ?? 0,
+    preco_voz_telefonia_usd_minuto: d.preco_voz_telefonia_usd_minuto ?? antes?.preco_voz_telefonia_usd_minuto ?? 0,
+    preco_voz_infraestrutura_usd_minuto: d.preco_voz_infraestrutura_usd_minuto ?? antes?.preco_voz_infraestrutura_usd_minuto ?? 0,
+    voz_custo_zero_confirmado: d.voz_custo_zero_confirmado ?? antes?.voz_custo_zero_confirmado ?? false,
+    atualizado_por: req.user?.id ?? null, atualizado_em: new Date().toISOString(),
+  };
   const { error } = await supabase.from('ai_controle').upsert(linha, { onConflict: 'id' });
-  if (error) return res.status(503).json({ message: 'Controle indisponível: aplique a migration 113 no Supabase.' });
+  if (error) return res.status(503).json({ message: 'Controle indisponível: aplique as migrations 113 e 115 no Supabase.' });
   await supabase.from('ai_controle_auditoria').insert({ usuario_id: req.user?.id ?? null, antes: antes || null, depois: linha });
+  return res.json(await resumoControleIA());
+});
+
+const tetoEmpresaSchema = z.object({
+  teto_mensal_usd: z.number().min(0).max(100000).nullable(),
+}).strict();
+
+router.put('/admin/controle/empresas/:id', async (req, res) => {
+  if (!exigirSuperAdmin(req, res)) return;
+  const parsed = tetoEmpresaSchema.safeParse(req.body || {});
+  if (!parsed.success) return res.status(400).json({ message: 'Teto da empresa inválido.' });
+  const { data: antes } = await supabase.from('ai_empresa_controle')
+    .select('*').eq('empresa_id', req.params.id).maybeSingle();
+  let error;
+  if (parsed.data.teto_mensal_usd === null) {
+    ({ error } = await supabase.from('ai_empresa_controle').delete().eq('empresa_id', req.params.id));
+  } else {
+    ({ error } = await supabase.from('ai_empresa_controle').upsert({
+      empresa_id: req.params.id,
+      teto_mensal_usd: parsed.data.teto_mensal_usd,
+      atualizado_por: req.user?.id ?? null,
+      atualizado_em: new Date().toISOString(),
+    }, { onConflict: 'empresa_id' }));
+  }
+  if (error) {
+    return res.status(503).json({ message: 'Teto por empresa indisponível: aplique a migration 115 no Supabase.' });
+  }
+  await supabase.from('ai_controle_auditoria').insert({
+    usuario_id: req.user?.id ?? null,
+    antes: { teto_empresa: antes || null },
+    depois: { teto_empresa: { empresa_id: req.params.id, teto_mensal_usd: parsed.data.teto_mensal_usd } },
+  });
   return res.json(await resumoControleIA());
 });
 

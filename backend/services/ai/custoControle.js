@@ -19,6 +19,7 @@ const { lerConfigEstruturaIA, configDeLinhaControle } = require('./estruturaConf
 
 const CODIGOS = Object.freeze({
   TETO: 'teto_mensal_atingido',
+  TETO_EMPRESA: 'teto_empresa_atingido',
   QUOTA_CHAT: 'quota_chat_atingida',
   QUOTA_SESSOES: 'quota_sessoes_atingida',
   QUOTA_VOZ_MINUTOS: 'quota_voz_minutos_atingida',
@@ -28,6 +29,7 @@ const CODIGOS = Object.freeze({
 
 const MENSAGENS = Object.freeze({
   [CODIGOS.TETO]: 'O limite mensal do assistente foi atingido. As demais funções do sistema seguem normais.',
+  [CODIGOS.TETO_EMPRESA]: 'O limite mensal do assistente para a sua empresa foi atingido. As demais funções do sistema seguem normais.',
   [CODIGOS.QUOTA_CHAT]: 'O limite de mensagens do assistente de hoje foi atingido. Tente novamente amanhã.',
   [CODIGOS.QUOTA_SESSOES]: 'O limite de conversas por voz de hoje foi atingido. Tente novamente amanhã ou fale com o suporte.',
   [CODIGOS.QUOTA_VOZ_MINUTOS]: 'O limite mensal de minutos de voz foi atingido.',
@@ -64,6 +66,46 @@ function estimarCustoChamadaUsd({ system, messages, tools, cfg } = {}) {
 
 function precosChatConfigurados(cfg) {
   return (cfg?.precos?.entradaUsd1m || 0) > 0 && (cfg?.precos?.saidaUsd1m || 0) > 0;
+}
+
+const COMPONENTES_CUSTO = Object.freeze(['modelo', 'stt', 'tts', 'telefonia', 'infraestrutura']);
+
+// Voz só abre com custo total configurado por componente (ou legado) ou
+// com confirmação explícita de custo zero — modelo local/gratuito ainda
+// tem VPS/processamento/armazenamento/tráfego em infraestrutura.
+function precosVozConfigurados(cfg) {
+  return (cfg?.precos?.vozUsdMinuto || 0) > 0 || cfg?.vozCustoZeroConfirmado === true;
+}
+
+// Breakdown estimado/final de uma sessão de voz por componente. Com preço
+// legado (sem componentes), o total fica em infraestrutura? Não: fica como
+// não discriminado no painel — aqui devolve null para não inventar rateio.
+function custoVozComponentesUsd(cfg, minutos) {
+  const componentes = cfg?.precos?.vozComponentes || {};
+  const soma = COMPONENTES_CUSTO.reduce((a, c) => a + (Number(componentes[c]) || 0), 0);
+  if (!(soma > 0)) return null;
+  const m = Math.max(0, Number(minutos) || 0);
+  return Object.fromEntries(COMPONENTES_CUSTO.map((c) => [c, (Number(componentes[c]) || 0) * m]));
+}
+
+function componentesModeloUsd(valorUsd) {
+  return { modelo: Math.max(0, Number(valorUsd) || 0), stt: 0, tts: 0, telefonia: 0, infraestrutura: 0 };
+}
+
+// Grava o breakdown no ledger (migration 115). O total reservado/final é a
+// garantia financeira; o breakdown é o detalhe contábil. Falha aqui é
+// registrada e aparece como não discriminado no painel, sem liberar nada.
+async function registrarComponentes(supabase, reservaId, campo, componentes) {
+  if (!reservaId || !componentes || typeof supabase?.from !== 'function') return { ok: false };
+  try {
+    const { error } = await supabase.from('ai_usage_reservations')
+      .update({ [campo]: componentes }).eq('id', reservaId);
+    if (error) throw error;
+    return { ok: true };
+  } catch {
+    console.error('[ai:custo] breakdown por componente nao gravado', { reserva_id: reservaId, campo });
+    return { ok: false };
+  }
 }
 
 // Config efetiva: linha ai_controle (painel) quando existe; env como
@@ -162,7 +204,7 @@ function erroPreCobrancaComprovado(err) {
 // Resumo puro do painel: incerta e reservada expirada contam como
 // comprometido (incerto), nunca somem do teto/restante.
 function resumirLinhasIA(linhas, { tetoMensalUsd = 0, agora = Date.now() } = {}) {
-  const mes = { consumido_usd: 0, reservado_usd: 0, incerto_usd: 0, incertas: 0, chamadas: 0, mensagens_hoje: 0, sessoes_voz_hoje: 0, minutos_voz_mes: 0, tokens_entrada: 0, tokens_saida: 0 };
+  const mes = { consumido_usd: 0, reservado_usd: 0, incerto_usd: 0, incertas: 0, componentes: { modelo: 0, stt: 0, tts: 0, telefonia: 0, infraestrutura: 0, nao_discriminado: 0 }, chamadas: 0, mensagens_hoje: 0, sessoes_voz_hoje: 0, minutos_voz_mes: 0, tokens_entrada: 0, tokens_saida: 0 };
   const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agora));
   const porEmpresa = new Map();
   for (const l of linhas || []) {
@@ -175,6 +217,19 @@ function resumirLinhasIA(linhas, { tetoMensalUsd = 0, agora = Date.now() } = {})
     if (l.status === 'consumida') mes.consumido_usd += valor;
     else if (incerta) { mes.incerto_usd += valor; mes.incertas += 1; }
     else mes.reservado_usd += valor;
+    const breakdown = l.componentes_finais || l.componentes_estimados;
+    if (breakdown && typeof breakdown === 'object') {
+      let somaBreakdown = 0;
+      for (const c of COMPONENTES_CUSTO) {
+        const v = Number(breakdown[c]) || 0;
+        mes.componentes[c] += v;
+        somaBreakdown += v;
+      }
+      // Diferença entre total e breakdown nunca some: não discriminado.
+      mes.componentes.nao_discriminado += Math.max(0, valor - somaBreakdown);
+    } else {
+      mes.componentes.nao_discriminado += valor;
+    }
     if (l.tipo === 'chat_chamada') mes.chamadas += 1;
     const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(l.criada_em));
     if (l.tipo === 'chat_mensagem' && dia === hojeSP) mes.mensagens_hoje += 1;
@@ -210,6 +265,7 @@ function criarGuardaUso({ supabase, cfg, empresaId, usuarioId, correlationId = n
         custoEstimadoUsd: estimado, expiraMinutos: 10, correlationId, cfg,
       });
       if (!r.ok) return { ok: false, codigo: r.codigo || CODIGOS.CONTROLE_INDISPONIVEL };
+      await registrarComponentes(supabase, r.reserva_id, 'componentes_estimados', componentesModeloUsd(estimado));
       return { ok: true, reservaId: r.reserva_id, estimadoUsd: estimado };
     },
     async depoisDaChamada(reserva, usage) {
@@ -229,7 +285,10 @@ function criarGuardaUso({ supabase, cfg, empresaId, usuarioId, correlationId = n
         };
       }
       const fim = await finalizarComRetry(supabase, reserva.reservaId, args, { atrasoMs: atrasoRetryMs });
-      if (fim.ok) return { ok: true, status: fim.status };
+      if (fim.ok) {
+        await registrarComponentes(supabase, reserva.reservaId, 'componentes_finais', componentesModeloUsd(args.custoFinalUsd));
+        return { ok: true, status: fim.status };
+      }
       // Resposta já recebida/cobrança possível: nunca liberar nem sumir.
       console.error('[ai:custo] finalizacao falhou apos resposta do provedor; reserva incerta', {
         reserva_id: reserva.reservaId, codigo: fim.codigo || null,
@@ -254,4 +313,5 @@ module.exports = {
   estimarTokensEntrada, custoTokensUsd, estimarCustoChamadaUsd, precosChatConfigurados,
   carregarConfigEfetiva, reservar, finalizar, finalizarComRetry, marcarIncerta,
   erroPreCobrancaComprovado, resumirLinhasIA, criarGuardaUso,
+  COMPONENTES_CUSTO, precosVozConfigurados, custoVozComponentesUsd, registrarComponentes,
 };

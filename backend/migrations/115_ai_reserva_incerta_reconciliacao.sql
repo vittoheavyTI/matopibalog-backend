@@ -32,6 +32,39 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE public.ai_usage_reservations
+  ADD COLUMN IF NOT EXISTS componentes_estimados JSONB NULL,
+  ADD COLUMN IF NOT EXISTS componentes_finais JSONB NULL;
+
+ALTER TABLE public.ai_controle
+  ADD COLUMN IF NOT EXISTS teto_mensal_empresa_usd NUMERIC(12,4) NOT NULL DEFAULT 0
+    CHECK (teto_mensal_empresa_usd >= 0),
+  ADD COLUMN IF NOT EXISTS preco_voz_modelo_usd_minuto NUMERIC(12,6) NOT NULL DEFAULT 0
+    CHECK (preco_voz_modelo_usd_minuto >= 0),
+  ADD COLUMN IF NOT EXISTS preco_voz_stt_usd_minuto NUMERIC(12,6) NOT NULL DEFAULT 0
+    CHECK (preco_voz_stt_usd_minuto >= 0),
+  ADD COLUMN IF NOT EXISTS preco_voz_tts_usd_minuto NUMERIC(12,6) NOT NULL DEFAULT 0
+    CHECK (preco_voz_tts_usd_minuto >= 0),
+  ADD COLUMN IF NOT EXISTS preco_voz_telefonia_usd_minuto NUMERIC(12,6) NOT NULL DEFAULT 0
+    CHECK (preco_voz_telefonia_usd_minuto >= 0),
+  ADD COLUMN IF NOT EXISTS preco_voz_infraestrutura_usd_minuto NUMERIC(12,6) NOT NULL DEFAULT 0
+    CHECK (preco_voz_infraestrutura_usd_minuto >= 0),
+  ADD COLUMN IF NOT EXISTS voz_custo_zero_confirmado BOOLEAN NOT NULL DEFAULT false;
+
+-- Override do teto financeiro por empresa; NULL/ausente usa o padrao de
+-- ai_controle.teto_mensal_empresa_usd. 0 no override = sem teto individual
+-- para aquela empresa (decisao explicita do super-admin, auditada).
+CREATE TABLE IF NOT EXISTS public.ai_empresa_controle (
+  empresa_id UUID PRIMARY KEY REFERENCES public.empresas(id) ON DELETE CASCADE,
+  teto_mensal_usd NUMERIC(12,4) NULL CHECK (teto_mensal_usd IS NULL OR teto_mensal_usd >= 0),
+  atualizado_por UUID NULL,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.ai_empresa_controle ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ai_empresa_controle_super_admin ON public.ai_empresa_controle;
+CREATE POLICY ai_empresa_controle_super_admin ON public.ai_empresa_controle
+  FOR SELECT TO authenticated USING (rls_is_super_admin());
+
 CREATE INDEX IF NOT EXISTS idx_ai_usage_incertas
   ON public.ai_usage_reservations (status, criada_em DESC)
   WHERE status IN ('reservada', 'incerta');
@@ -61,6 +94,8 @@ DECLARE
   v_mes TEXT := to_char(v_agora AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM');
   v_dia DATE := (v_agora AT TIME ZONE 'America/Sao_Paulo')::date;
   v_comprometido NUMERIC;
+  v_comprometido_empresa NUMERIC;
+  v_teto_empresa NUMERIC;
   v_chat_hoje INT;
   v_voz_sessoes_hoje INT;
   v_voz_minutos_mes NUMERIC;
@@ -79,6 +114,29 @@ BEGIN
   IF v_comprometido + greatest(coalesce(p_custo_estimado_usd, 0), 0) > coalesce(p_teto_global_usd, 0) THEN
     RETURN jsonb_build_object('ok', false, 'codigo', 'teto_mensal_atingido',
       'comprometido_usd', v_comprometido, 'teto_usd', coalesce(p_teto_global_usd, 0));
+  END IF;
+
+  -- Teto financeiro individual da empresa (override > padrao; 0 = sem
+  -- teto individual). Conta o mesmo comprometido incerto do teto global.
+  IF p_empresa_id IS NOT NULL THEN
+    SELECT coalesce(
+      (SELECT teto_mensal_usd FROM public.ai_empresa_controle WHERE empresa_id = p_empresa_id),
+      (SELECT teto_mensal_empresa_usd FROM public.ai_controle WHERE id = 1),
+      0)
+      INTO v_teto_empresa;
+    IF coalesce(v_teto_empresa, 0) > 0 THEN
+      SELECT coalesce(sum(CASE WHEN status = 'consumida' THEN coalesce(custo_final_usd, custo_estimado_usd)
+                               ELSE custo_estimado_usd END), 0)
+        INTO v_comprometido_empresa
+        FROM public.ai_usage_reservations
+       WHERE empresa_id = p_empresa_id
+         AND to_char(criada_em AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = v_mes
+         AND status IN ('consumida', 'reservada', 'incerta');
+      IF v_comprometido_empresa + greatest(coalesce(p_custo_estimado_usd, 0), 0) > v_teto_empresa THEN
+        RETURN jsonb_build_object('ok', false, 'codigo', 'teto_empresa_atingido',
+          'comprometido_empresa_usd', v_comprometido_empresa, 'teto_empresa_usd', v_teto_empresa);
+      END IF;
+    END IF;
   END IF;
 
   IF p_tipo = 'chat_mensagem' THEN

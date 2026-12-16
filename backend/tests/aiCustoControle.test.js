@@ -188,3 +188,54 @@ test('migration 115: incerta compromete teto/quotas e reconciliação é auditá
   assert.match(livro, /113 `ai_custos_quotas` \| Aplicada, fora do histórico padrão/);
   assert.match(livro, /115 `ai_reserva_incerta_reconciliacao` \| \*\*Não aplicada\*\*/);
 });
+
+test('voz por componente: soma modelo/STT/TTS/telefonia/infra e zero exige confirmação', () => {
+  const comComponentes = configDeLinhaControle({
+    habilitada: true, teto_mensal_usd: 50, teto_mensal_empresa_usd: 10,
+    preco_voz_usd_minuto: 9,
+    preco_voz_modelo_usd_minuto: 0.01, preco_voz_stt_usd_minuto: 0.02,
+    preco_voz_tts_usd_minuto: 0.03, preco_voz_telefonia_usd_minuto: 0.04,
+    preco_voz_infraestrutura_usd_minuto: 0.05,
+  });
+  assert.equal(comComponentes.tetoMensalEmpresaUsd, 10);
+  assert.ok(Math.abs(comComponentes.precos.vozUsdMinuto - 0.15) < 1e-9);
+  assert.equal(custo.precosVozConfigurados(comComponentes), true);
+  const breakdown = custo.custoVozComponentesUsd(comComponentes, 10);
+  assert.ok(Math.abs(breakdown.infraestrutura - 0.5) < 1e-9);
+  assert.ok(Math.abs(Object.values(breakdown).reduce((a, b) => a + b, 0) - 1.5) < 1e-9);
+
+  const semPreco = configDeLinhaControle({ habilitada: true, teto_mensal_usd: 50 });
+  assert.equal(custo.precosVozConfigurados(semPreco), false);
+  const zeroConfirmado = configDeLinhaControle({
+    habilitada: true, teto_mensal_usd: 50, voz_custo_zero_confirmado: true,
+  });
+  assert.equal(custo.precosVozConfigurados(zeroConfirmado), true);
+  // Legado sem componentes não inventa rateio.
+  assert.equal(custo.custoVozComponentesUsd(cfg, 10), null);
+});
+
+test('resumo por componente separa discriminado de não discriminado', () => {
+  const agora = Date.parse('2026-12-16T15:00:00Z');
+  const { mes } = custo.resumirLinhasIA([
+    { empresa_id: 'e1', tipo: 'voz_sessao', status: 'consumida', custo_estimado_usd: 2, custo_final_usd: 1.5, voz_minutos_reservados: 10, voz_minutos_reais: 10, componentes_finais: { modelo: 0.5, stt: 0.4, tts: 0.3, telefonia: 0, infraestrutura: 0.3 }, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+    { empresa_id: 'e1', tipo: 'chat_chamada', status: 'incerta', custo_estimado_usd: 1, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+  ], { tetoMensalUsd: 20, agora });
+  assert.equal(mes.componentes.modelo, 0.5);
+  assert.equal(mes.componentes.infraestrutura, 0.3);
+  assert.equal(mes.componentes.nao_discriminado, 1);
+});
+
+test('migration 115: teto por empresa e preços de voz por componente', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '115_ai_reserva_incerta_reconciliacao.sql'), 'utf8');
+  assert.match(sql, /teto_empresa_atingido/);
+  assert.match(sql, /ai_empresa_controle/);
+  assert.match(sql, /teto_mensal_empresa_usd/);
+  assert.match(sql, /preco_voz_modelo_usd_minuto/);
+  assert.match(sql, /preco_voz_stt_usd_minuto/);
+  assert.match(sql, /preco_voz_tts_usd_minuto/);
+  assert.match(sql, /preco_voz_telefonia_usd_minuto/);
+  assert.match(sql, /preco_voz_infraestrutura_usd_minuto/);
+  assert.match(sql, /voz_custo_zero_confirmado/);
+  assert.match(sql, /componentes_estimados/);
+  assert.match(sql, /componentes_finais/);
+});

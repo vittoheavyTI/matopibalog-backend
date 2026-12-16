@@ -1553,3 +1553,20 @@ sem empresa seguir a conta.
   reaplicar a 113. A 114 segue não aplicada; a 115 só conta como
   aplicada com pré-checagem (113 íntegra/115 ausente), aplicação única e
   pós-checagem registradas no livro. Provedor continua desligado.
+- Custo de voz por componente e teto por empresa (acréscimo do dono em
+  2026-12-16, mesma macrofrente, estrutura fechada sem inventar preços):
+  o preço único por minuto era simplificação. A 115 prepara preços
+  separados de modelo, STT, TTS, telefonia e infraestrutura/tráfego
+  (modelo local/gratuito não zera VPS/processamento/armazenamento), com
+  breakdown estimado/final no ledger e painel por componente (diferença
+  sem rateio aparece como não discriminado; preço legado não inventa
+  rateio). Voz sem custo total configurado só abre com confirmação
+  explícita de custo zero inclusive infraestrutura. Teto financeiro por
+  empresa: padrão em `ai_controle.teto_mensal_empresa_usd` + override
+  auditável em `ai_empresa_controle`; 0/ausente = sem teto individual
+  (só global), > 0 é enforced atomicamente na mesma reserva contando
+  consumida + reservada expirada + incerta, com painel por empresa
+  (teto/comprometido/restante e edição do override). Gates antes de
+  liberar provedor/voz: decidir preços reais por componente (ou custo
+  zero confirmado), teto global, teto padrão/overrides por empresa e
+  piloto; nada disso foi configurado nem gasto nesta frente.
