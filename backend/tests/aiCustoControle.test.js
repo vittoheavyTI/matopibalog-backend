@@ -103,3 +103,88 @@ test('migration 113: lock atômico, quotas no ledger e RLS super-admin', () => {
   assert.match(sql, /INSERT INTO public\.ai_controle \(id\) VALUES \(1\)/);
   assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
 });
+
+test('falha de finalização após usage: retry, marca incerta e nunca libera', async () => {
+  const sb = supabaseFake({
+    ai_reservar_uso: { data: { ok: true, reserva_id: 'r-incerta' }, error: null },
+    ai_finalizar_uso: { data: null, error: new Error('falha de gravação') },
+    ai_marcar_reserva_incerta: { data: { ok: true, status: 'incerta' }, error: null },
+  });
+  const guarda = custo.criarGuardaUso({ supabase: sb, cfg, empresaId: 'e1', pago: true, atrasoRetryMs: 0 });
+  const reserva = await guarda.antesDaChamada({ system: 's', messages: [], tools: [] });
+  const resultado = await guarda.depoisDaChamada(reserva, { prompt_tokens: 100, completion_tokens: 50 });
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.incerta, true);
+  assert.equal(resultado.marcada, true);
+  const finalizacoes = sb.chamadas.filter((c) => c.nome === 'ai_finalizar_uso');
+  assert.equal(finalizacoes.length, 3);
+  assert.ok(finalizacoes.every((c) => c.args.p_status === 'consumida'));
+  const marcacao = sb.chamadas.find((c) => c.nome === 'ai_marcar_reserva_incerta');
+  assert.equal(marcacao.args.p_reserva_id, 'r-incerta');
+});
+
+test('finalização que falha uma vez e depois grava não vira incerta', async () => {
+  let tentativas = 0;
+  const sb = {
+    chamadas: [],
+    async rpc(nome, args) {
+      this.chamadas.push({ nome, args });
+      if (nome === 'ai_reservar_uso') return { data: { ok: true, reserva_id: 'r2' }, error: null };
+      if (nome === 'ai_finalizar_uso') {
+        tentativas += 1;
+        return tentativas === 1
+          ? { data: null, error: new Error('transitório') }
+          : { data: { ok: true, status: 'consumida' }, error: null };
+      }
+      return { data: { ok: true }, error: null };
+    },
+  };
+  const guarda = custo.criarGuardaUso({ supabase: sb, cfg, empresaId: 'e1', pago: true, atrasoRetryMs: 0 });
+  const reserva = await guarda.antesDaChamada({ system: 's', messages: [], tools: [] });
+  const resultado = await guarda.depoisDaChamada(reserva, { prompt_tokens: 10, completion_tokens: 5 });
+  assert.equal(resultado.ok, true);
+  assert.equal(sb.chamadas.some((c) => c.nome === 'ai_marcar_reserva_incerta'), false);
+});
+
+test('erro ambíguo do provedor não é pré-cobrança; rate limit é', () => {
+  assert.equal(custo.erroPreCobrancaComprovado({ code: 'TIMEOUT' }), false);
+  assert.equal(custo.erroPreCobrancaComprovado({ code: 'UPSTREAM_ERROR' }), false);
+  assert.equal(custo.erroPreCobrancaComprovado({ code: 'INVALID_RESPONSE' }), false);
+  assert.equal(custo.erroPreCobrancaComprovado({ code: 'RATE_LIMIT' }), true);
+  assert.equal(custo.erroPreCobrancaComprovado({ code: 'NOT_CONFIGURED' }), true);
+});
+
+test('painel soma incerta e reservada expirada no comprometido e no restante', () => {
+  const agora = Date.parse('2026-12-16T15:00:00Z');
+  const { mes, porEmpresa } = custo.resumirLinhasIA([
+    { empresa_id: 'e1', tipo: 'chat_chamada', status: 'consumida', custo_estimado_usd: 2, custo_final_usd: 1.5, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+    { empresa_id: 'e1', tipo: 'chat_chamada', status: 'incerta', custo_estimado_usd: 3, custo_final_usd: null, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+    { empresa_id: 'e1', tipo: 'voz_sessao', status: 'reservada', custo_estimado_usd: 4, voz_minutos_reservados: 10, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+    { empresa_id: 'e1', tipo: 'chat_chamada', status: 'reservada', custo_estimado_usd: 1, criada_em: '2026-12-16T14:55:00Z', expira_em: '2026-12-16T15:05:00Z' },
+    { empresa_id: 'e1', tipo: 'chat_chamada', status: 'liberada', custo_estimado_usd: 99, criada_em: '2026-12-16T12:00:00Z', expira_em: '2026-12-16T12:10:00Z' },
+  ], { tetoMensalUsd: 20, agora });
+  assert.equal(mes.consumido_usd, 1.5);
+  assert.equal(mes.reservado_usd, 1);
+  assert.equal(mes.incerto_usd, 7);
+  assert.equal(mes.incertas, 2);
+  assert.equal(mes.comprometido_usd, 9.5);
+  assert.equal(mes.restante_usd, 10.5);
+  assert.equal(mes.minutos_voz_mes, 10);
+  assert.equal(porEmpresa[0].incerto_usd, 7);
+});
+
+test('migration 115: incerta compromete teto/quotas e reconciliação é auditável', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '115_ai_reserva_incerta_reconciliacao.sql'), 'utf8');
+  assert.match(sql, /'incerta'/);
+  assert.match(sql, /status IN \('consumida', 'reservada', 'incerta'\)/);
+  assert.doesNotMatch(sql, /status = 'reservada' AND expira_em > v_agora/);
+  assert.match(sql, /ai_marcar_reserva_incerta/);
+  assert.match(sql, /ai_reconciliar_reserva/);
+  assert.match(sql, /reserva_incerta_requer_reconciliacao/);
+  assert.match(sql, /reconciliada_por/);
+  assert.match(sql, /ai_controle_auditoria/);
+  assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
+  const livro = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'MIGRATIONS_APLICADAS.md'), 'utf8');
+  assert.match(livro, /113 `ai_custos_quotas` \| Aplicada, fora do histórico padrão/);
+  assert.match(livro, /115 `ai_reserva_incerta_reconciliacao` \| \*\*Não aplicada\*\*/);
+});

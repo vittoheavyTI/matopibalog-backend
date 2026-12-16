@@ -103,3 +103,39 @@ test('erro de provider → mensagem segura', async () => {
   assert.equal(r.error_class, 'UPSTREAM_ERROR');
   assert.match(r.answer, /indisponível/i);
 });
+
+test('erro ambíguo do provedor marca reserva incerta, nunca libera', async () => {
+  const { runChat } = loadOrchestrator('fake');
+  registry.clear();
+  fakeProvider.reset();
+  fakeProvider.setScript([{ type: 'timeout' }]);
+  const chamadas = [];
+  const c = ctx();
+  c.usageGuard = {
+    async antesDaChamada() { return { ok: true, reservaId: 'r1', estimadoUsd: 1 }; },
+    async depoisDaChamada() { chamadas.push('depois'); },
+    async liberar() { chamadas.push('liberar'); },
+    async marcarIncerta(reserva, motivo) { chamadas.push(`incerta:${motivo}`); },
+  };
+  const r = await runChat({ message: 'oi' }, c);
+  assert.equal(r.error_class, 'TIMEOUT');
+  assert.deepEqual(chamadas, ['incerta:erro_ambiguo_provedor:TIMEOUT']);
+});
+
+test('resposta recebida com falha de ledger não libera nem descarta a resposta', async () => {
+  const { runChat } = loadOrchestrator('fake');
+  registry.clear();
+  fakeProvider.reset();
+  fakeProvider.setScript([{ type: 'text', content: 'Resposta do modelo.' }]);
+  const chamadas = [];
+  const c = ctx();
+  c.usageGuard = {
+    async antesDaChamada() { return { ok: true, reservaId: 'r1', estimadoUsd: 1 }; },
+    async depoisDaChamada() { chamadas.push('depois'); throw new Error('ledger falhou'); },
+    async liberar() { chamadas.push('liberar'); },
+    async marcarIncerta() { chamadas.push('incerta'); },
+  };
+  const r = await runChat({ message: 'oi' }, c);
+  assert.equal(r.answer, 'Resposta do modelo.');
+  assert.deepEqual(chamadas, ['depois', 'incerta']);
+});

@@ -93,6 +93,7 @@ export const SaudeOperacao: React.FC = () => {
   const [ia, setIa] = useState<any>(null);
   const [iaForm, setIaForm] = useState<any>(null);
   const [iaSalvando, setIaSalvando] = useState(false);
+  const [reconciliando, setReconciliando] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -223,6 +224,21 @@ export const SaudeOperacao: React.FC = () => {
     } finally { setIaSalvando(false); }
   };
 
+  const reconciliarReserva = async (reserva: any, acao: 'consumida' | 'liberada') => {
+    const motivo = window.prompt(acao === 'consumida'
+      ? 'Motivo para confirmar o consumo pela estimativa reservada:'
+      : 'Motivo e prova de que não houve cobrança do provedor:');
+    if (!motivo || motivo.trim().length < 3) return;
+    setReconciliando(reserva.id);
+    try {
+      const { data } = await api.post(`/ai/admin/controle/reservas/${reserva.id}/reconciliar`, { acao, motivo: motivo.trim() });
+      setIa(data);
+      setFeedback(acao === 'consumida' ? 'Reserva reconciliada como consumida.' : 'Reserva reconciliada como liberada sem cobrança.');
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível reconciliar a reserva.');
+    } finally { setReconciliando(null); }
+  };
+
   const servicos: Servico[] = resumo?.servicos || [];
   const ultimas = resumo?.ultimas24h || { total: 0, abertos: 0, porSeveridade: {}, alertasEnviados: 0 };
 
@@ -298,6 +314,7 @@ export const SaudeOperacao: React.FC = () => {
               {[
                 ['Consumido no mês', `US$ ${Number(ia.mes.consumido_usd).toFixed(2)}`],
                 ['Reservado agora', `US$ ${Number(ia.mes.reservado_usd).toFixed(2)}`],
+                ['Incerto a reconciliar', `US$ ${Number(ia.mes.incerto_usd || 0).toFixed(2)} (${ia.mes.incertas || 0})`],
                 ['Restante do teto', `US$ ${Number(ia.mes.restante_usd).toFixed(2)}`],
                 ['Chamadas no mês', ia.mes.chamadas],
                 ['Mensagens hoje', ia.mes.mensagens_hoje],
@@ -317,7 +334,7 @@ export const SaudeOperacao: React.FC = () => {
               <table className="w-full text-left text-sm">
                 <thead><tr className="text-xs uppercase tracking-wide text-gray-500">
                   <th className="py-2 pr-3">Empresa</th><th className="py-2 pr-3">Consumido</th>
-                  <th className="py-2 pr-3">Reservado</th><th className="py-2 pr-3">Chamadas</th><th className="py-2">Min. voz</th>
+                  <th className="py-2 pr-3">Reservado</th><th className="py-2 pr-3">Incerto</th><th className="py-2 pr-3">Chamadas</th><th className="py-2">Min. voz</th>
                 </tr></thead>
                 <tbody>
                   {ia.por_empresa.map((e: any) => (
@@ -325,12 +342,45 @@ export const SaudeOperacao: React.FC = () => {
                       <td className="py-2 pr-3 font-semibold text-gray-800">{e.empresa_nome}</td>
                       <td className="py-2 pr-3 tabular-nums">US$ {Number(e.consumido_usd).toFixed(2)}</td>
                       <td className="py-2 pr-3 tabular-nums">US$ {Number(e.reservado_usd).toFixed(2)}</td>
+                      <td className="py-2 pr-3 tabular-nums">US$ {Number(e.incerto_usd || 0).toFixed(2)}</td>
                       <td className="py-2 pr-3 tabular-nums">{e.chamadas}</td>
                       <td className="py-2 tabular-nums">{Number(e.minutos_voz).toFixed(1)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {ia.reconciliar?.length > 0 && (
+            <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <h3 className="text-sm font-bold text-amber-950">Reservas incertas a reconciliar ({ia.reconciliar.length})</h3>
+              <p className="mt-1 text-sm text-amber-900">
+                Estas reservas seguem comprometendo o teto e as quotas pela estimativa. Confirme o consumo ou libere somente com prova de que o provedor não cobrou.
+              </p>
+              <ul className="mt-3 divide-y divide-amber-100">
+                {ia.reconciliar.map((r: any) => (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 text-sm text-amber-950">
+                      <strong>{r.empresa_nome || 'Plataforma (super-admin)'}</strong>
+                      {' · '}{r.tipo === 'voz_sessao' ? 'Sessão de voz' : r.tipo === 'chat_mensagem' ? 'Mensagem' : 'Chamada de chat'}
+                      {' · estimativa US$ '}{Number(r.custo_estimado_usd || 0).toFixed(4)}
+                      <span className="block text-xs text-amber-800">
+                        {new Date(r.criada_em).toLocaleString('pt-BR')} · {r.status === 'incerta' ? 'incerta' : 'reservada expirada'}{r.detalhe ? ` · ${r.detalhe}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button type="button" disabled={reconciliando === r.id} onClick={() => reconciliarReserva(r, 'consumida')}
+                        className="min-h-11 rounded-xl bg-amber-900 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-950 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-amber-700/60">
+                        Consumida pela estimativa
+                      </button>
+                      <button type="button" disabled={reconciliando === r.id} onClick={() => reconciliarReserva(r, 'liberada')}
+                        className="min-h-11 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-amber-700/60">
+                        Liberada sem cobrança
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {iaForm && (

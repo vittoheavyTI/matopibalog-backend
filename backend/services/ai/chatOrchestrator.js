@@ -12,6 +12,7 @@ const gateway = require('./providerGateway');
 const registry = require('./toolRegistry');
 const { SYSTEM_PROMPT } = require('./systemPrompt');
 const { AIProviderError, PROVIDER_ERROR } = require('./providers/errors');
+const { erroPreCobrancaComprovado } = require('./custoControle');
 
 function boundHistory(history) {
   const arr = Array.isArray(history) ? history : [];
@@ -41,14 +42,27 @@ async function gerarComGuarda(ctx, input, mode) {
   if (!reserva.ok) {
     throw new AIProviderError(PROVIDER_ERROR.BUDGET_EXCEEDED, reserva.codigo || 'reserva_negada');
   }
+  let res;
   try {
-    const res = await gateway.generate(input, { mode });
-    await guarda.depoisDaChamada(reserva, res.usage);
-    return res;
+    res = await gateway.generate(input, { mode });
   } catch (err) {
-    await guarda.liberar(reserva).catch(() => {});
+    // Liberar só com prova pré-cobrança; erro ambíguo (timeout/rede/5xx/
+    // resposta inválida) pode ter cobrado: marca incerta, nunca zera.
+    if (erroPreCobrancaComprovado(err)) {
+      await guarda.liberar(reserva).catch(() => {});
+    } else {
+      await guarda.marcarIncerta(reserva, `erro_ambiguo_provedor:${err?.code || 'desconhecido'}`).catch(() => {});
+    }
     throw err;
   }
+  // Resposta recebida fora do try do provedor: falha de ledger não descarta
+  // a resposta nem libera a reserva (depoisDaChamada marca incerta).
+  try {
+    await guarda.depoisDaChamada(reserva, res.usage);
+  } catch {
+    await guarda.marcarIncerta(reserva, 'finalizacao_lancou_apos_resposta').catch(() => {});
+  }
+  return res;
 }
 
 // Executa a conversa. ctx traz autoridade do servidor (empresaId, user, scope...).
