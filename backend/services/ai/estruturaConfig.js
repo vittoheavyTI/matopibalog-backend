@@ -21,7 +21,17 @@
 //   AI_VOICE_SESSION_MAX_MINUTES  duração máxima de uma sessão (padrão 10)
 //   AI_PRICE_INPUT_USD_PER_1M     preço de entrada do modelo (USD/1M tokens)
 //   AI_PRICE_OUTPUT_USD_PER_1M    preço de saída do modelo (USD/1M tokens)
-//   AI_VOICE_PRICE_USD_PER_MINUTE preço da voz (USD/minuto)
+//   AI_VOICE_PRICE_USD_PER_MINUTE preço legado da voz (USD/minuto); só vale
+//                                 se nenhum componente abaixo estiver > 0
+//   AI_VOICE_PRICE_MODEL_USD_PER_MINUTE        modelo de linguagem na voz
+//   AI_VOICE_PRICE_STT_USD_PER_MINUTE          transcrição (speech-to-text)
+//   AI_VOICE_PRICE_TTS_USD_PER_MINUTE          síntese de voz (text-to-speech)
+//   AI_VOICE_PRICE_TELEPHONY_USD_PER_MINUTE    telefonia (0 se só internet)
+//   AI_VOICE_PRICE_INFRA_USD_PER_MINUTE        VPS/processamento/armazenamento/tráfego
+//   AI_VOICE_ZERO_COST_CONFIRMED  'true' só se o custo total for realmente 0
+//                                 (inclusive infraestrutura alocada em outro lugar)
+//   AI_MONTHLY_BUDGET_COMPANY_USD teto mensal padrão por empresa; 0 = sem
+//                                 teto individual (vale só o global)
 //   AI_MAX_OUTPUT_TOKENS          teto de tokens de saída por chamada (1000)
 //
 // A linha ai_controle (migration 113), editável no painel super-admin, é a
@@ -72,11 +82,35 @@ function urlWsValida(valor) {
   }
 }
 
+// Custo de voz por componente: modelo, STT, TTS, telefonia e
+// infraestrutura/tráfego. Modelo local/gratuito não zera a conta: VPS,
+// processamento, armazenamento e tráfego entram em infraestrutura.
+// O preço único legado só vale quando nenhum componente foi configurado.
+function precosComComponentesVoz(precos) {
+  const componentes = {
+    modelo: Math.max(0, Number(precos?.vozComponentes?.modelo) || 0),
+    stt: Math.max(0, Number(precos?.vozComponentes?.stt) || 0),
+    tts: Math.max(0, Number(precos?.vozComponentes?.tts) || 0),
+    telefonia: Math.max(0, Number(precos?.vozComponentes?.telefonia) || 0),
+    infraestrutura: Math.max(0, Number(precos?.vozComponentes?.infraestrutura) || 0),
+  };
+  const soma = Object.values(componentes).reduce((a, b) => a + b, 0);
+  return {
+    entradaUsd1m: Math.max(0, Number(precos?.entradaUsd1m) || 0),
+    saidaUsd1m: Math.max(0, Number(precos?.saidaUsd1m) || 0),
+    vozComponentes: componentes,
+    vozLegadoUsdMinuto: Math.max(0, Number(precos?.vozLegadoUsdMinuto) || 0),
+    vozUsdMinuto: soma > 0 ? soma : Math.max(0, Number(precos?.vozLegadoUsdMinuto) || 0),
+  };
+}
+
 function lerConfigEstruturaIA(env = process.env) {
   const e = env || {};
   return {
     habilitada: lerBooleano(e.AI_ENABLED),
     tetoMensalUsd: lerNumero(e.AI_MONTHLY_BUDGET_USD, 0),
+    tetoMensalEmpresaUsd: lerNumero(e.AI_MONTHLY_BUDGET_COMPANY_USD, 0),
+    vozCustoZeroConfirmado: lerBooleano(e.AI_VOICE_ZERO_COST_CONFIRMED),
     vozHabilitada: lerBooleano(e.AI_VOICE_ENABLED),
     vozWsUrl: urlWsValida(e.AI_VOICE_WS_URL),
     empresasPiloto: lerAllowlist(e.AI_PILOT_COMPANY_IDS),
@@ -86,11 +120,18 @@ function lerConfigEstruturaIA(env = process.env) {
       voz_sessoes_dia: lerInteiro(e.AI_VOICE_QUOTA_SESSIONS_DAY, QUOTAS_PADRAO.voz_sessoes_dia),
       voz_duracao_max_minutos: lerInteiro(e.AI_VOICE_SESSION_MAX_MINUTES, QUOTAS_PADRAO.voz_duracao_max_minutos),
     },
-    precos: {
+    precos: precosComComponentesVoz({
       entradaUsd1m: lerNumero(e.AI_PRICE_INPUT_USD_PER_1M, 0),
       saidaUsd1m: lerNumero(e.AI_PRICE_OUTPUT_USD_PER_1M, 0),
-      vozUsdMinuto: lerNumero(e.AI_VOICE_PRICE_USD_PER_MINUTE, 0),
-    },
+      vozLegadoUsdMinuto: lerNumero(e.AI_VOICE_PRICE_USD_PER_MINUTE, 0),
+      vozComponentes: {
+        modelo: lerNumero(e.AI_VOICE_PRICE_MODEL_USD_PER_MINUTE, 0),
+        stt: lerNumero(e.AI_VOICE_PRICE_STT_USD_PER_MINUTE, 0),
+        tts: lerNumero(e.AI_VOICE_PRICE_TTS_USD_PER_MINUTE, 0),
+        telefonia: lerNumero(e.AI_VOICE_PRICE_TELEPHONY_USD_PER_MINUTE, 0),
+        infraestrutura: lerNumero(e.AI_VOICE_PRICE_INFRA_USD_PER_MINUTE, 0),
+      },
+    }),
     maxTokensSaida: Math.max(1, lerInteiro(e.AI_MAX_OUTPUT_TOKENS, 1000)),
   };
 }
@@ -177,6 +218,8 @@ function configDeLinhaControle(row) {
   return {
     habilitada: row.habilitada === true,
     tetoMensalUsd: num(row.teto_mensal_usd),
+    tetoMensalEmpresaUsd: num(row.teto_mensal_empresa_usd),
+    vozCustoZeroConfirmado: row.voz_custo_zero_confirmado === true,
     vozHabilitada: row.voz_habilitada === true,
     vozWsUrl: urlWsValida(row.voz_ws_url),
     empresasPiloto: Array.isArray(row.empresas_piloto)
@@ -187,17 +230,25 @@ function configDeLinhaControle(row) {
       voz_sessoes_dia: inteiro(row.voz_sessoes_dia, QUOTAS_PADRAO.voz_sessoes_dia),
       voz_duracao_max_minutos: inteiro(row.voz_duracao_max_minutos, QUOTAS_PADRAO.voz_duracao_max_minutos),
     },
-    precos: {
+    precos: precosComComponentesVoz({
       entradaUsd1m: num(row.preco_entrada_usd_1m),
       saidaUsd1m: num(row.preco_saida_usd_1m),
-      vozUsdMinuto: num(row.preco_voz_usd_minuto),
-    },
+      vozLegadoUsdMinuto: num(row.preco_voz_usd_minuto),
+      vozComponentes: {
+        modelo: num(row.preco_voz_modelo_usd_minuto),
+        stt: num(row.preco_voz_stt_usd_minuto),
+        tts: num(row.preco_voz_tts_usd_minuto),
+        telefonia: num(row.preco_voz_telefonia_usd_minuto),
+        infraestrutura: num(row.preco_voz_infraestrutura_usd_minuto),
+      },
+    }),
     maxTokensSaida: Math.max(1, inteiro(row.max_tokens_saida, 1000)),
   };
 }
 
 module.exports = {
   configDeLinhaControle,
+  precosComComponentesVoz,
   QUOTAS_PADRAO,
   lerConfigEstruturaIA,
   avaliarGateIA,

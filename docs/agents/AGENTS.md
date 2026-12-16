@@ -1520,3 +1520,53 @@ sem empresa seguir a conta.
   após login válido. Segurança/idle, login visual/comandos e Enter
   preservados. Regressão em `avisoSessaoRelogin.test.tsx` (aviso na
   sessão antiga → logout → login novo sem aviso).
+
+## 74. Reserva incerta da IA e livro-razão de migrations (2026-12-16)
+
+- Auditoria pedida pelo dono confirmou: falha ao finalizar a reserva após
+  resposta do provedor era ignorada, o `catch` do orquestrador liberava a
+  reserva com custo 0 e reserva expirada saía do teto/quotas/painel —
+  subcontabilização e teto furável se um provedor fosse liberado assim.
+  Impacto financeiro zero na época (provedor desligado, teto/preços 0).
+- Princípio permanente: **expiração nunca apaga compromisso financeiro
+  incerto**. Migration 115 (aditiva/idempotente): status `incerta`,
+  colunas de incerteza/reconciliação, `ai_reservar_uso` contando
+  consumida + reservada (expirada ou não) + incerta no teto e nas quotas,
+  RPCs `ai_marcar_reserva_incerta` e `ai_reconciliar_reserva` (auditável,
+  motivo obrigatório) e `ai_finalizar_uso` aceitando finalizar de
+  `incerta`, mas recusando liberar incerta/expirada sem reconciliação.
+- Código: finalização com retry curto; persistindo a falha, marca
+  incerta e registra incidente — nunca silêncio. Liberar só em erro
+  comprovadamente pré-cobrança (desabilitado/sem configuração/rate
+  limit/teto); timeout, rede, 5xx e resposta inválida marcam incerta.
+  Resposta do modelo não é descartada por falha de ledger. Fim de voz só
+  afirma encerramento com finalização confirmada ou reserva marcada
+  incerta (e diz isso); se nem marcar, responde 503 sem afirmar.
+- Painel Saúde da Operação → Controle de IA: `incerto_usd`/incertas no
+  mês e por empresa, comprometido/restante incluindo incerto e lista de
+  reservas a reconciliar (consumida pela estimativa ou liberada sem
+  cobrança, sempre com motivo), exclusiva do super-admin.
+- Rastreabilidade: aplicação manual pelo SQL Editor não registra no
+  histórico padrão `supabase_migrations` (parado em 092 com objetos da
+  113 existindo é o sintoma esperado). Livro-razão vivo em
+  `docs/MIGRATIONS_APLICADAS.md`; não forjar histórico retroativo nem
+  reaplicar a 113. A 114 segue não aplicada; a 115 só conta como
+  aplicada com pré-checagem (113 íntegra/115 ausente), aplicação única e
+  pós-checagem registradas no livro. Provedor continua desligado.
+- Custo de voz por componente e teto por empresa (acréscimo do dono em
+  2026-12-16, mesma macrofrente, estrutura fechada sem inventar preços):
+  o preço único por minuto era simplificação. A 115 prepara preços
+  separados de modelo, STT, TTS, telefonia e infraestrutura/tráfego
+  (modelo local/gratuito não zera VPS/processamento/armazenamento), com
+  breakdown estimado/final no ledger e painel por componente (diferença
+  sem rateio aparece como não discriminado; preço legado não inventa
+  rateio). Voz sem custo total configurado só abre com confirmação
+  explícita de custo zero inclusive infraestrutura. Teto financeiro por
+  empresa: padrão em `ai_controle.teto_mensal_empresa_usd` + override
+  auditável em `ai_empresa_controle`; 0/ausente = sem teto individual
+  (só global), > 0 é enforced atomicamente na mesma reserva contando
+  consumida + reservada expirada + incerta, com painel por empresa
+  (teto/comprometido/restante e edição do override). Gates antes de
+  liberar provedor/voz: decidir preços reais por componente (ou custo
+  zero confirmado), teto global, teto padrão/overrides por empresa e
+  piloto; nada disso foi configurado nem gasto nesta frente.

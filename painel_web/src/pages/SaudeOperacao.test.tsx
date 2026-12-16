@@ -34,12 +34,13 @@ const getMock = vi.fn(async (url: string) => {
     return { data: {
       disponivel: true, fonte: 'painel', aviso: null,
       config: {
-        habilitada: false, teto_mensal_usd: 50, voz_habilitada: false, voz_ws_url: null,
+        habilitada: false, teto_mensal_usd: 50, teto_mensal_empresa_usd: 10, voz_custo_zero_confirmado: false, voz_habilitada: false, voz_ws_url: null,
         empresas_piloto: [], quotas: { chat_mensagens_dia: 200, voz_minutos_mes: 120, voz_sessoes_dia: 30, voz_duracao_max_minutos: 10 },
         precos: { entrada_usd_1m: 3, saida_usd_1m: 15, voz_usd_minuto: 0.05 }, max_tokens_saida: 1000,
       },
-      mes: { consumido_usd: 1.5, reservado_usd: 0.2, restante_usd: 48.3, chamadas: 4, mensagens_hoje: 2, sessoes_voz_hoje: 0, minutos_voz_mes: 0, tokens_entrada: 1000, tokens_saida: 500 },
-      por_empresa: [{ empresa_id: 'e1', empresa_nome: 'Empresa Teste', consumido_usd: 1.5, reservado_usd: 0.2, chamadas: 4, minutos_voz: 0 }],
+      mes: { consumido_usd: 1.5, reservado_usd: 0.2, incerto_usd: 0.7, incertas: 1, restante_usd: 47.6, componentes: { modelo: 1.5, stt: 0.2, tts: 0.1, telefonia: 0, infraestrutura: 0.3, nao_discriminado: 0.3 }, chamadas: 4, mensagens_hoje: 2, sessoes_voz_hoje: 0, minutos_voz_mes: 0, tokens_entrada: 1000, tokens_saida: 500 },
+      por_empresa: [{ empresa_id: 'e1', empresa_nome: 'Empresa Teste', consumido_usd: 1.5, reservado_usd: 0.2, incerto_usd: 0.7, teto_mensal_usd: 10, teto_override_usd: null, comprometido_usd: 2.4, restante_usd: 7.6, chamadas: 4, minutos_voz: 0 }],
+      reconciliar: [{ id: 'reserva-incerta-1', empresa_id: 'e1', empresa_nome: 'Empresa Teste', tipo: 'chat_chamada', status: 'incerta', custo_estimado_usd: 0.7, detalhe: 'finalizacao_falhou_apos_resposta', criada_em: '2026-12-16T03:00:00Z', expira_em: '2026-12-16T03:10:00Z' }],
       recentes: [],
     } };
   }
@@ -89,7 +90,7 @@ describe('Saúde da Operação', () => {
     expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
     expect(await screen.findByText(/3 ocorrências agrupadas/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Erro ao listar fretes/));
-    expect(await screen.findByText(/Empresa Teste/)).toBeTruthy();
+    expect((await screen.findAllByText(/Empresa Teste/)).length).toBeGreaterThan(0);
     expect(await screen.findByText(/Sugestão:/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Resolver grupo (3)' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalled());
@@ -109,10 +110,26 @@ describe('Saúde da Operação', () => {
   it('mostra controle de IA com consumo e salva pelo painel', async () => {
     render(<SaudeOperacao />);
     expect(await screen.findByText(/Controle de IA/)).toBeTruthy();
-    expect(await screen.findByText('US$ 48.30')).toBeTruthy();
+    expect(await screen.findByText('US$ 47.60')).toBeTruthy();
+    expect(await screen.findByText(/Incerto a reconciliar/)).toBeTruthy();
+    expect(await screen.findByText(/Reservas incertas a reconciliar \(1\)/)).toBeTruthy();
+    expect(await screen.findByText(/Custo do mês por componente/)).toBeTruthy();
+    expect(await screen.findByText(/Infraestrutura\/tráfego/)).toBeTruthy();
+    expect(await screen.findByText('US$ 7.60')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Salvar controle de IA' }));
     await waitFor(() => expect(putMock).toHaveBeenCalled());
     expect(await screen.findByText(/Controle de IA atualizado/)).toBeTruthy();
+  });
+
+  it('reconcilia reserva incerta com motivo', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('Conferido no provedor: cobrança confirmada.');
+    render(<SaudeOperacao />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Consumida pela estimativa' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      '/ai/admin/controle/reservas/reserva-incerta-1/reconciliar',
+      { acao: 'consumida', motivo: 'Conferido no provedor: cobrança confirmada.' },
+    ));
+    expect(await screen.findByText(/Reserva reconciliada como consumida/)).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {

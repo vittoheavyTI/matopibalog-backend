@@ -93,6 +93,8 @@ export const SaudeOperacao: React.FC = () => {
   const [ia, setIa] = useState<any>(null);
   const [iaForm, setIaForm] = useState<any>(null);
   const [iaSalvando, setIaSalvando] = useState(false);
+  const [reconciliando, setReconciliando] = useState<string | null>(null);
+  const [tetosEmpresa, setTetosEmpresa] = useState<Record<string, string>>({});
 
   const carregar = useCallback(async () => {
     try {
@@ -116,6 +118,13 @@ export const SaudeOperacao: React.FC = () => {
             preco_entrada_usd_1m: data.config.precos.entrada_usd_1m,
             preco_saida_usd_1m: data.config.precos.saida_usd_1m,
             preco_voz_usd_minuto: data.config.precos.voz_usd_minuto,
+            teto_mensal_empresa_usd: data.config.teto_mensal_empresa_usd || 0,
+            voz_custo_zero_confirmado: data.config.voz_custo_zero_confirmado === true,
+            preco_voz_modelo_usd_minuto: data.config.precos.voz_componentes?.modelo || 0,
+            preco_voz_stt_usd_minuto: data.config.precos.voz_componentes?.stt || 0,
+            preco_voz_tts_usd_minuto: data.config.precos.voz_componentes?.tts || 0,
+            preco_voz_telefonia_usd_minuto: data.config.precos.voz_componentes?.telefonia || 0,
+            preco_voz_infraestrutura_usd_minuto: data.config.precos.voz_componentes?.infraestrutura || 0,
             max_tokens_saida: data.config.max_tokens_saida,
           });
         }).catch(() => setIa(null));
@@ -214,6 +223,13 @@ export const SaudeOperacao: React.FC = () => {
         preco_entrada_usd_1m: Number(iaForm.preco_entrada_usd_1m) || 0,
         preco_saida_usd_1m: Number(iaForm.preco_saida_usd_1m) || 0,
         preco_voz_usd_minuto: Number(iaForm.preco_voz_usd_minuto) || 0,
+        teto_mensal_empresa_usd: Number(iaForm.teto_mensal_empresa_usd) || 0,
+        voz_custo_zero_confirmado: iaForm.voz_custo_zero_confirmado === true,
+        preco_voz_modelo_usd_minuto: Number(iaForm.preco_voz_modelo_usd_minuto) || 0,
+        preco_voz_stt_usd_minuto: Number(iaForm.preco_voz_stt_usd_minuto) || 0,
+        preco_voz_tts_usd_minuto: Number(iaForm.preco_voz_tts_usd_minuto) || 0,
+        preco_voz_telefonia_usd_minuto: Number(iaForm.preco_voz_telefonia_usd_minuto) || 0,
+        preco_voz_infraestrutura_usd_minuto: Number(iaForm.preco_voz_infraestrutura_usd_minuto) || 0,
         max_tokens_saida: Number(iaForm.max_tokens_saida) || 1000,
       });
       setIa(data); setIaForm(null);
@@ -221,6 +237,37 @@ export const SaudeOperacao: React.FC = () => {
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível salvar o controle de IA.');
     } finally { setIaSalvando(false); }
+  };
+
+  const reconciliarReserva = async (reserva: any, acao: 'consumida' | 'liberada') => {
+    const motivo = window.prompt(acao === 'consumida'
+      ? 'Motivo para confirmar o consumo pela estimativa reservada:'
+      : 'Motivo e prova de que não houve cobrança do provedor:');
+    if (!motivo || motivo.trim().length < 3) return;
+    setReconciliando(reserva.id);
+    try {
+      const { data } = await api.post(`/ai/admin/controle/reservas/${reserva.id}/reconciliar`, { acao, motivo: motivo.trim() });
+      setIa(data);
+      setFeedback(acao === 'consumida' ? 'Reserva reconciliada como consumida.' : 'Reserva reconciliada como liberada sem cobrança.');
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível reconciliar a reserva.');
+    } finally { setReconciliando(null); }
+  };
+
+  const salvarTetoEmpresa = async (empresa: any) => {
+    const bruto = tetosEmpresa[empresa.empresa_id];
+    const valor = bruto === undefined || bruto.trim() === '' ? null : Number(bruto);
+    if (valor !== null && (!Number.isFinite(valor) || valor < 0)) {
+      setErro('Teto da empresa inválido: informe um valor maior ou igual a zero, ou deixe vazio para usar o padrão.');
+      return;
+    }
+    try {
+      const { data } = await api.put(`/ai/admin/controle/empresas/${empresa.empresa_id}`, { teto_mensal_usd: valor });
+      setIa(data);
+      setFeedback(valor === null ? 'Empresa voltou ao teto padrão.' : 'Teto mensal da empresa atualizado.');
+    } catch (e: any) {
+      setErro(e?.response?.data?.message || 'Não foi possível salvar o teto da empresa.');
+    }
   };
 
   const servicos: Servico[] = resumo?.servicos || [];
@@ -298,6 +345,7 @@ export const SaudeOperacao: React.FC = () => {
               {[
                 ['Consumido no mês', `US$ ${Number(ia.mes.consumido_usd).toFixed(2)}`],
                 ['Reservado agora', `US$ ${Number(ia.mes.reservado_usd).toFixed(2)}`],
+                ['Incerto a reconciliar', `US$ ${Number(ia.mes.incerto_usd || 0).toFixed(2)} (${ia.mes.incertas || 0})`],
                 ['Restante do teto', `US$ ${Number(ia.mes.restante_usd).toFixed(2)}`],
                 ['Chamadas no mês', ia.mes.chamadas],
                 ['Mensagens hoje', ia.mes.mensagens_hoje],
@@ -312,12 +360,26 @@ export const SaudeOperacao: React.FC = () => {
               ))}
             </div>
           )}
+          {ia.mes?.componentes && (
+            <div className="mb-4 rounded-xl border border-gray-100 bg-gray-50 p-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Custo do mês por componente</h3>
+              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-gray-800">
+                {([
+                  ['modelo', 'Modelo'], ['stt', 'STT (transcrição)'], ['tts', 'TTS (síntese)'],
+                  ['telefonia', 'Telefonia'], ['infraestrutura', 'Infraestrutura/tráfego'],
+                  ['nao_discriminado', 'Não discriminado'],
+                ] as const).map(([chave, rotulo]) => (
+                  <span key={chave}>{rotulo}: <strong className="tabular-nums">US$ {Number(ia.mes.componentes[chave] || 0).toFixed(2)}</strong></span>
+                ))}
+              </div>
+            </div>
+          )}
           {ia.por_empresa?.length > 0 && (
             <div className="mb-4 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead><tr className="text-xs uppercase tracking-wide text-gray-500">
                   <th className="py-2 pr-3">Empresa</th><th className="py-2 pr-3">Consumido</th>
-                  <th className="py-2 pr-3">Reservado</th><th className="py-2 pr-3">Chamadas</th><th className="py-2">Min. voz</th>
+                  <th className="py-2 pr-3">Reservado</th><th className="py-2 pr-3">Incerto</th><th className="py-2 pr-3">Teto empresa</th><th className="py-2 pr-3">Restante</th><th className="py-2 pr-3">Chamadas</th><th className="py-2 pr-3">Min. voz</th><th className="py-2">Teto individual (US$)</th>
                 </tr></thead>
                 <tbody>
                   {ia.por_empresa.map((e: any) => (
@@ -325,12 +387,62 @@ export const SaudeOperacao: React.FC = () => {
                       <td className="py-2 pr-3 font-semibold text-gray-800">{e.empresa_nome}</td>
                       <td className="py-2 pr-3 tabular-nums">US$ {Number(e.consumido_usd).toFixed(2)}</td>
                       <td className="py-2 pr-3 tabular-nums">US$ {Number(e.reservado_usd).toFixed(2)}</td>
+                      <td className="py-2 pr-3 tabular-nums">US$ {Number(e.incerto_usd || 0).toFixed(2)}</td>
+                      <td className="py-2 pr-3 tabular-nums">{e.teto_mensal_usd > 0 ? `US$ ${Number(e.teto_mensal_usd).toFixed(2)}` : 'Sem teto individual'}</td>
+                      <td className="py-2 pr-3 tabular-nums">{e.restante_usd === null || e.restante_usd === undefined ? '—' : `US$ ${Number(e.restante_usd).toFixed(2)}`}</td>
                       <td className="py-2 pr-3 tabular-nums">{e.chamadas}</td>
-                      <td className="py-2 tabular-nums">{Number(e.minutos_voz).toFixed(1)}</td>
+                      <td className="py-2 pr-3 tabular-nums">{Number(e.minutos_voz).toFixed(1)}</td>
+                      <td className="py-2">
+                        {e.empresa_id ? (
+                          <span className="flex items-center gap-2">
+                            <input type="number" min="0" step="any" aria-label={`Teto individual de ${e.empresa_nome}`}
+                              placeholder={e.teto_override_usd === null || e.teto_override_usd === undefined ? 'Padrão' : String(e.teto_override_usd)}
+                              value={tetosEmpresa[e.empresa_id] ?? ''}
+                              onChange={(ev) => setTetosEmpresa({ ...tetosEmpresa, [e.empresa_id]: ev.target.value })}
+                              className="min-h-11 w-28 rounded-xl border border-gray-300 px-3 py-2 tabular-nums focus-visible:ring-2 focus-visible:ring-green-600/60" />
+                            <button type="button" onClick={() => salvarTetoEmpresa(e)}
+                              className="min-h-11 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
+                              Salvar teto
+                            </button>
+                          </span>
+                        ) : '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {ia.reconciliar?.length > 0 && (
+            <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <h3 className="text-sm font-bold text-amber-950">Reservas incertas a reconciliar ({ia.reconciliar.length})</h3>
+              <p className="mt-1 text-sm text-amber-900">
+                Estas reservas seguem comprometendo o teto e as quotas pela estimativa. Confirme o consumo ou libere somente com prova de que o provedor não cobrou.
+              </p>
+              <ul className="mt-3 divide-y divide-amber-100">
+                {ia.reconciliar.map((r: any) => (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 text-sm text-amber-950">
+                      <strong>{r.empresa_nome || 'Plataforma (super-admin)'}</strong>
+                      {' · '}{r.tipo === 'voz_sessao' ? 'Sessão de voz' : r.tipo === 'chat_mensagem' ? 'Mensagem' : 'Chamada de chat'}
+                      {' · estimativa US$ '}{Number(r.custo_estimado_usd || 0).toFixed(4)}
+                      <span className="block text-xs text-amber-800">
+                        {new Date(r.criada_em).toLocaleString('pt-BR')} · {r.status === 'incerta' ? 'incerta' : 'reservada expirada'}{r.detalhe ? ` · ${r.detalhe}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button type="button" disabled={reconciliando === r.id} onClick={() => reconciliarReserva(r, 'consumida')}
+                        className="min-h-11 rounded-xl bg-amber-900 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-950 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-amber-700/60">
+                        Consumida pela estimativa
+                      </button>
+                      <button type="button" disabled={reconciliando === r.id} onClick={() => reconciliarReserva(r, 'liberada')}
+                        className="min-h-11 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-amber-700/60">
+                        Liberada sem cobrança
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {iaForm && (
@@ -343,15 +455,24 @@ export const SaudeOperacao: React.FC = () => {
                 <input type="checkbox" checked={iaForm.voz_habilitada} onChange={(e) => setIaForm({ ...iaForm, voz_habilitada: e.target.checked })} />
                 Voz ligada
               </label>
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-800">
+                <input type="checkbox" checked={iaForm.voz_custo_zero_confirmado === true} onChange={(e) => setIaForm({ ...iaForm, voz_custo_zero_confirmado: e.target.checked })} />
+                Custo de voz realmente zero (inclusive infraestrutura)
+              </label>
               {([
-                ['teto_mensal_usd', 'Teto mensal (US$)'],
+                ['teto_mensal_usd', 'Teto mensal global (US$)'],
+                ['teto_mensal_empresa_usd', 'Teto mensal padrão por empresa (US$; 0 = sem teto individual)'],
                 ['chat_mensagens_dia', 'Mensagens/dia por empresa'],
                 ['voz_minutos_mes', 'Minutos de voz/mês por empresa'],
                 ['voz_sessoes_dia', 'Sessões de voz/dia por empresa'],
                 ['voz_duracao_max_minutos', 'Duração máxima da sessão (min)'],
                 ['preco_entrada_usd_1m', 'Preço entrada (US$/1M tokens)'],
                 ['preco_saida_usd_1m', 'Preço saída (US$/1M tokens)'],
-                ['preco_voz_usd_minuto', 'Preço voz (US$/minuto)'],
+                ['preco_voz_modelo_usd_minuto', 'Voz: modelo (US$/minuto)'],
+                ['preco_voz_stt_usd_minuto', 'Voz: STT/transcrição (US$/minuto)'],
+                ['preco_voz_tts_usd_minuto', 'Voz: TTS/síntese (US$/minuto)'],
+                ['preco_voz_telefonia_usd_minuto', 'Voz: telefonia (US$/minuto)'],
+                ['preco_voz_infraestrutura_usd_minuto', 'Voz: infraestrutura/tráfego (US$/minuto)'],
                 ['max_tokens_saida', 'Máx. tokens de saída/chamada'],
               ] as const).map(([campo, rotulo]) => (
                 <label key={campo} className="text-sm font-semibold text-gray-700">
@@ -378,7 +499,7 @@ export const SaudeOperacao: React.FC = () => {
                   className="min-h-11 rounded-xl bg-green-800 px-5 py-2 text-sm font-semibold text-white hover:bg-green-900 disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-green-600/60">
                   {iaSalvando ? 'Salvando…' : 'Salvar controle de IA'}
                 </button>
-                <p className="mt-2 text-xs text-gray-500">Sem preços configurados, provedor pago não é liberado. Desligar aqui corta novas chamadas na hora; sessões de voz abertas podem encerrar.</p>
+                <p className="mt-2 text-xs text-gray-500">Sem preços por componente configurados (ou confirmação de custo zero), a voz não é liberada; modelo local ainda tem infraestrutura. Sem preços do modelo, provedor pago de chat não é liberado. Desligar aqui corta novas chamadas na hora; sessões de voz abertas podem encerrar.</p>
               </div>
             </div>
           )}

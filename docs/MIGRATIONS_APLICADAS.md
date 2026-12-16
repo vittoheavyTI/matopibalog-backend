@@ -1,0 +1,68 @@
+# Livro-razão de migrations aplicadas — Matopiba Log
+
+Fonte viva de rastreabilidade das migrations em `backend/migrations/`.
+
+## Por que este livro existe
+
+As migrations do repo são SQLs de aplicação manual no SQL Editor do
+Supabase. Aplicação manual **não** registra linha no histórico padrão
+`supabase_migrations.schema_migrations` (alimentado pela CLI/API de
+migrations). Por isso objetos podem existir no banco com o histórico
+padrão parado em `092_operator_audit_global` — isso é o sintoma esperado
+do procedimento, **não** prova de que uma migration posterior não foi
+aplicada, nem autorização para reaplicá-la às cegas.
+
+Regras:
+
+1. Antes de aplicar qualquer migration, pré-checar os objetos que ela
+   cria/altera e os da migration anterior da qual ela depende.
+2. Aplicar uma única vez, com o SQL exato da `main`, e pós-checar objetos,
+   RLS/policies, índices, privilégios e comportamento.
+3. Registrar aqui número, método, data e evidência no mesmo ciclo.
+4. **Não** inserir linhas retroativas em `supabase_migrations` sem decisão
+   explícita e baseline consciente (SQL exato + verificação objeto a
+   objeto, com backup): forjar histórico cria falsa prova e pode quebrar
+   `db diff`/`db push` futuros.
+5. Linha "evidência não registrada aqui" significa: conferir os objetos no
+   banco antes de qualquer reaplicação; nunca reaplicar só pelo histórico.
+
+Projeto Supabase: `rjahjogidyndphdxevom` (`vittoheavyTI's Project`),
+região `sa-east-1`.
+
+## Estado conhecido (2026-12-16)
+
+| Migration | Estado | Método | Evidência |
+|---|---|---|---|
+| 084–091 | Aplicadas (histórico padrão alcança a 092) | Anterior a este livro | Objetos em produção; 090 registrada em `supabase_migrations` em 2026-12-11 com pós-checagem de RLS/policies/índices |
+| 092 `operator_audit_global` | Aplicada; última no histórico padrão | Anterior a este livro | Histórico padrão consultado em 2026-12-16 termina nela |
+| 093 `perfil_gestor_empresa` | Aplicada, fora do histórico padrão | SQL Editor manual | Perfil Gestor em produção (2026-12-12) |
+| 094 `perfil_comercial_mesa_frete` | Aplicada, fora do histórico padrão | SQL Editor manual | Perfil Comercial/Mesa em produção (2026-12-12) |
+| 095 `dashboard_layouts` | Aplicada, fora do histórico padrão | SQL Editor manual | Layouts do Dashboard em produção |
+| 096 `reforma_tributaria_preparo` | Aplicada/reparada pela 099, fora do histórico padrão | SQL Editor manual | Reparo de baselines conferido em 2026-12-12 |
+| 097 `portal_embarcador_permissoes_provisionamento` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-12) | Funções ensure e tabelas fiscais com RLS conferidas |
+| 098 | **Não existe arquivo** | — | Absorvida/substituída pela 099; não procurar nem reaplicar |
+| 099 `reparo_096_baselines` | Aplicada, fora do histórico padrão | SQL Editor manual em blocos (2026-12-12) | Baselines reparados e conferidos |
+| 100 `motoristas_cpf_opcional` | Aplicada, fora do histórico padrão | SQL Editor manual | Evidência detalhada não registrada aqui; conferir objetos antes de reaplicar |
+| 101 `estrutura_operacional_filial_centro_custo` | Aplicada, fora do histórico padrão | SQL Editor manual | Estrutura Operacional validada em produção |
+| 102 `observabilidade_incidentes` | Aplicada, fora do histórico padrão | SQL Editor manual | Saúde da Operação/incidentes em produção |
+| 103 `fretes_rota_estimativa` | Aplicada, fora do histórico padrão | SQL Editor manual | Evidência detalhada não registrada aqui; conferir objetos antes de reaplicar |
+| 104 `motoristas_paga_comissao` | Aplicada, fora do histórico padrão | SQL Editor manual | Coluna conferida (31 true, 0 false, 0 null) |
+| 105 `gerentes_paridade_operacional` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14, sequência 105→109) | Pré/pós-checagem; paridade gerencial em produção |
+| 106 `audit_view_financeiro_drivers` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem na sequência 105→109 |
+| 107 `conversao_tipo_conta` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; segunda FK `empresas→planos` é dela |
+| 108 `torre_alertas` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; Torre em produção |
+| 109 `tickets_sla` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; tickets/SLA em produção |
+| 110 `tickets_email_corpo_copia` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | `support_ticket_email_log` conferida |
+| 111 `fretes_modalidades_por_km_por_tonelada` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Colunas/modalidades conferidas; 64 fretes preservados |
+| 112 `auth_monitoramento` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Tabela/índices/RLS/policy conferidos |
+| 113 `ai_custos_quotas` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-15) | Pós-checagem: 3 tabelas, 2 RPCs SECURITY DEFINER, RLS/policies, índices, privilégios, linha única desligada; painel Controle de IA sem aviso. **Não reaplicar** |
+| 114 `dashboard_layout_sem_empresa` | **Não aplicada** | — | Aguarda SQL Editor logado; layout pessoal do super-admin sem empresa segue no aparelho |
+| 115 `ai_reserva_incerta_reconciliacao` | **Não aplicada** (criada em 2026-12-16) | SQL Editor manual, uma vez | Pré-checagem exigida: objetos da 113 íntegros e objetos da 115 ausentes (`status='incerta'`, colunas de reconciliação/componentes, preços de voz por componente, teto por empresa/`ai_empresa_controle`, RPCs `ai_marcar_reserva_incerta`/`ai_reconciliar_reserva`); pós-checagem a registrar aqui. Provedor de IA segue desligado até aplicar e conferir |
+
+## Ao aplicar a 115 (ou qualquer próxima)
+
+Atualizar a linha correspondente com data, quem aplicou, resultado da
+pré-checagem (113 íntegra/115 ausente), da aplicação única e da
+pós-checagem (CHECK com `incerta`, colunas, 4 RPCs, revokes, reserva
+expirada/incerta contando no teto). Sem essa evidência, a migration
+continua "não aplicada" neste livro, mesmo com o código em produção.
