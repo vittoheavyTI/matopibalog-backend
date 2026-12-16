@@ -1581,11 +1581,16 @@ sem empresa seguir a conta.
 - Fundacao fechada: migration 116, permissoes conversations.*, API
   /conversas recortada suporte x empresa, campanhas internas rascunho/
   aprovacao/agendamento sem disparo real, opt-in/opt-out e quarentena.
-- QR sem API oficial: conector isolado futuro (Baileys atras de interface
-  propria e a recomendacao), sessao/segredo fora do painel e das tabelas,
-  numeros separados suporte/empresa/campanha, sem conectar numero real ate
-  Jordao ler o QR. Promocao em massa por QR tem risco de restricao; escala
-  recorrente pede API oficial/templates.
+- QR sem API oficial: decisao de Jordao em 2026-12-16 de rodar Baileys
+  dentro do backend atual por agora, somente suporte; cliente/campanha
+  bloqueados e so entram separados quando houver VPS. Migration 117:
+  sessao por registro AES-256-GCM no Supabase, lease de instancia unica,
+  reconexao apos restart apenas com sessao registrada, fila lenta/limite
+  diario, quarentena, kill-switch e QR somente super-admin. Sem conectar
+  numero real ate Jordao ler o QR. Riscos: deploy/restart reconecta,
+  protocolo Baileys pode mudar e numero pode sofrer restricao Meta;
+  promocao em massa por QR e proibida no suporte e escala recorrente pede
+  API oficial/templates.
 - Botoes existentes preservados: WhatsApp do ticket agora abre Conversas e
   mantem fallback externo; Teams continua externo; WhatsApp de Motoristas
   nao foi removido.
