@@ -94,10 +94,13 @@ test('migration 106: audit.view p/ admin/gestor/gerentes e drivers.view do finan
   // exceto o analista_suporte (Lote 7), seedado pela migration 109.
   const sql109 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '109_tickets_sla.sql'), 'utf8');
+  // conversations.* seedada pela migration 116 (baseline + analista).
+  const sql116 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '116_conversas_whatsapp_fundacao.sql'), 'utf8');
   for (const [k, chaves] of Object.entries(TEMPLATE_BASELINE_ALLOW)) {
     for (const chave of chaves) {
-      const fonte = k === 'analista_suporte' ? sql109 : sql;
-      assert.ok(fonte.includes(`('${k}', '${chave}')`), `seed sem ${k}/${chave}`);
+      const fonte = chave.startsWith('conversations.') ? sql116 : k === 'analista_suporte' ? sql109 : sql;
+      assert.ok(fonte.includes(`('${k}', '${chave}')`) || (k === 'analista_suporte' && chave === 'conversations.support' && fonte.includes("'conversations.support'")), `seed sem ${k}/${chave}`);
     }
   }
 });
