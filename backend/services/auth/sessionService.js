@@ -32,12 +32,16 @@ function menorDataIso(a, b) {
 const STATUS_USUARIO_AUTENTICAVEL = new Set(['ativo']);
 
 // Timeout fail-fast das leituras de autoridade: sem ele, um Supabase
-// pendurado segura a requisição por minutos. 3s ≈ 4–10× o RTT típico
-// (centenas de ms); o desfecho é o mesmo 503 fail-closed de hoje, só antes.
+// pendurado segura a requisição por minutos. 2s ≈ várias vezes o RTT típico
+// (centenas de ms); o desfecho é o mesmo 503 fail-closed, só antes.
 // AUTH_DB_TIMEOUT_MS permite ajustar (clamp 1–10s) sem deploy de código.
+// Incidente 2026-12-15 22:51: um soluço único do Supabase estourou o timeout
+// de 3s e virou 503 em /notificacoes/nao-lidas/count. A validação de sessão
+// é leitura idempotente: um retry curto após falha de dependência absorve o
+// soluço transitório sem afrouxar o fail-closed (persistindo, continua 503).
 function timeoutAuthMs() {
   const bruto = Number(process.env.AUTH_DB_TIMEOUT_MS);
-  if (!Number.isFinite(bruto) || bruto <= 0) return 3000;
+  if (!Number.isFinite(bruto) || bruto <= 0) return 2000;
   return Math.min(10000, Math.max(1000, bruto));
 }
 function comTimeoutAuth(query) {
@@ -261,15 +265,29 @@ function criarSessionService({ supabase, cfg, auditar = async () => {}, authorit
    * revogação feita neste processo invalida na hora, e qualquer escrita
    * HTTP bem-sucedida derruba o cache (server.js). Erro nunca é cacheado.
    */
+  // Um retry curto só para falha de dependência (leitura idempotente):
+  // soluço transitório do Supabase não vira 503 para o usuário; falha
+  // persistente continua fail-closed no segundo erro. Erros de domínio
+  // (revogada, expirada, inválida) nunca são repetidos.
+  async function validarComRetry({ sid, uid }) {
+    try {
+      return await validarSessaoParaAcessoSemCache({ sid, uid });
+    } catch (e) {
+      if (!(e instanceof E.SessionDependencyUnavailable)) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return validarSessaoParaAcessoSemCache({ sid, uid });
+    }
+  }
+
   async function validarSessaoParaAcesso({ sid, uid }) {
     if (!authorityCache || !sid) {
-      const direto = await validarSessaoParaAcessoSemCache({ sid, uid });
+      const direto = await validarComRetry({ sid, uid });
       delete direto._prazos_sessao;
       return direto;
     }
     const chave = `sessao:${sid}:${uid || ''}`;
     const pacote = await comCacheAutoridade(chave, async () => {
-      const resultado = await validarSessaoParaAcessoSemCache({ sid, uid });
+      const resultado = await validarComRetry({ sid, uid });
       return { resultado, prazos: resultado._prazos_sessao || null };
     });
     const agora = Date.now();

@@ -97,8 +97,9 @@ test('validarSessaoParaAcesso: revogada / idle / not-found / usuário não auten
   }
 });
 
-test('validarSessaoParaAcesso: falha de infra → 503 fail-closed (nunca "válido")', async () => {
-  const supabase = fakeSupabase({ tables: { auth_sessions: [{ data: null, error: { message: 'timeout' } }] } });
+test('validarSessaoParaAcesso: falha de infra persistente → 503 fail-closed (nunca "válido")', async () => {
+  // Duas leituras com erro: a original e o retry único.
+  const supabase = fakeSupabase({ tables: { auth_sessions: [{ data: null, error: { message: 'timeout' } }, { data: null, error: { message: 'timeout' } }] } });
   const svc = criarSessionService({ supabase, cfg });
   await assert.rejects(() => svc.validarSessaoParaAcesso({ sid: 's', uid: 'u' }), (e) => e instanceof E.SessionDependencyUnavailable && e.httpStatus === 503);
 });
@@ -379,4 +380,23 @@ test('validarSessaoParaAcesso não aguarda update de atividade pendurado (latên
   ]);
   assert.equal(rq.uid, 'u-1');
   assert.equal(updateDisparado, true, 'update best-effort foi disparado');
+});
+
+test('validarSessaoParaAcesso: soluço transitório de infra é absorvido por 1 retry', async () => {
+  const sessOk = { data: { id: 's', usuario_id: 'u', empresa_id: null, client_type: 'web', revoked_at: null, idle_expires_at: new Date(Date.now() + 3600e3).toISOString(), absolute_expires_at: new Date(Date.now() + 3600e3).toISOString(), last_activity_at: new Date().toISOString() }, error: null };
+  const userOk = { data: { id: 'u', tipo: 'admin', status: 'ativo', is_super_admin: false, empresa_id: null }, error: null };
+  // 1ª leitura da sessão falha (timeout), retry encontra a sessão.
+  const supabase = fakeSupabase({ tables: { auth_sessions: [{ data: null, error: { message: 'timeout' } }, sessOk], usuarios: [userOk, userOk] } });
+  const svc = criarSessionService({ supabase, cfg });
+  const rq = await svc.validarSessaoParaAcesso({ sid: 's', uid: 'u' });
+  assert.equal(rq.uid, 'u');
+});
+
+test('validarSessaoParaAcesso: erro de domínio NÃO é repetido', async () => {
+  let leiturasSessao = 0;
+  const base = fakeSupabase({ tables: { auth_sessions: [{ data: { id: 's', usuario_id: 'u', empresa_id: null, client_type: 'web', revoked_at: new Date().toISOString(), idle_expires_at: new Date(Date.now() + 3600e3).toISOString(), absolute_expires_at: new Date(Date.now() + 3600e3).toISOString(), last_activity_at: new Date().toISOString() }, error: null }], usuarios: [{ data: { id: 'u', tipo: 'admin', status: 'ativo', is_super_admin: false, empresa_id: null }, error: null }] } });
+  const supabase = { rpc: base.rpc, from(t) { if (t === 'auth_sessions') leiturasSessao += 1; return base.from(t); } };
+  const svc = criarSessionService({ supabase, cfg });
+  await assert.rejects(() => svc.validarSessaoParaAcesso({ sid: 's', uid: 'u' }), (e) => e instanceof E.SessionRevoked);
+  assert.equal(leiturasSessao, 1);
 });

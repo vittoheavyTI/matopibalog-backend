@@ -1594,3 +1594,18 @@ sem empresa seguir a conta.
 - Botoes existentes preservados: WhatsApp do ticket agora abre Conversas e
   mantem fallback externo; Teams continua externo; WhatsApp de Motoristas
   nao foi removido.
+
+## 76. Incidentes server-time/login/503 (2026-12-16)
+
+- `/auth/server-time` lento repetido (3-4,8s): a resolucao de fuso fazia ate
+  6 consultas sequenciais ao Supabase sem cache a cada sync do cabecalho.
+  Correcao: ondas paralelas preservando precedencia e isolamento por
+  empresa + cache do fuso por usuario/unidade por 5 min com dedupe em voo;
+  o instante devolvido continua fresco.
+- `/auth/login` lento pontual: select estreitado as colunas usadas e
+  tipo_remuneracao/tipo_conta em paralelo (login e /auth/me).
+- 503 unico em `/notificacoes/nao-lidas/count` (15/12 22:51): soluco do
+  Supabase estourou o timeout de autoridade de 3s. Timeout padrao 2s e um
+  retry curto apenas para falha de dependencia na validacao de sessao
+  (leitura idempotente); erro de dominio nao repete e falha persistente
+  continua 503 fail-closed.
