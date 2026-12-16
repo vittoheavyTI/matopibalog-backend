@@ -323,6 +323,9 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
+      // Saúde da Operação logo abaixo da Fila de tickets (decisão de
+      // Jordão, 2026-12-15): continua exclusiva do super-admin.
+      { to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' },
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
       // Decisão de Jordão (2026-12-14 18:17, revoga em parte o Lote 3):
@@ -351,7 +354,6 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/usuarios', icon: UserCircle, label: 'Usuários' },
       { to: '/painel-administrativo/termos-lgpd', icon: FileText, label: 'Termos LGPD' },
       { to: '/painel-administrativo/notificacoes', icon: Bell, label: 'Notificações' },
-      { to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' },
       // Integrações saiu da sidebar (decisão de Jordão, 2026-12-14):
       // vive como aba dentro de Configurações, só super-admin, rota viva.
     ] },

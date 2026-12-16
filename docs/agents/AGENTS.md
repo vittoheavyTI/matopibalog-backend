@@ -1497,3 +1497,11 @@ sem empresa seguir a conta.
   renderização real em viewport equivalente ao print (sidebar aberta),
   sem sidebar e com sidebar recolhida — classe presente não é layout
   provado.
+
+## 72. Saúde da Operação abaixo da Fila de tickets (2026-12-15)
+
+- Decisão de Jordão, somente isso: na sidebar do super-admin, o item
+  **Saúde da Operação** sai do grupo Pessoas & Sistema e fica
+  imediatamente abaixo de **Fila de tickets**, no grupo Empresas &
+  Operação. Rota, ícone, exclusividade do super-admin e demais itens,
+  grupos e ordem preservados; cliente continua sem ver o item.
