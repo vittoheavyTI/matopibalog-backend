@@ -1609,3 +1609,11 @@ sem empresa seguir a conta.
   retry curto apenas para falha de dependencia na validacao de sessao
   (leitura idempotente); erro de dominio nao repete e falha persistente
   continua 503 fail-closed.
+- Estado QR entre instancias (correcao 2026-12-16 apos pareamento do
+  suporte): conectado vale pelo canal com lease vigente no banco, nao so
+  pelo socket local de quem responde capabilities/status; QR atual fica
+  criptografado no cofre de auth existente (tipo qr-atual, sem migration
+  nova) para polling em outra instancia nao apagar o codigo da tela nem
+  exigir segundo clique. Frontend usa uma unica fonte de estado do
+  conector (polling vence capabilities inicial) tambem na aba Conversas,
+  para o composer liberar quando o canal esta conectado.
