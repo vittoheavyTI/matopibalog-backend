@@ -7,3 +7,5 @@ de Jordão. Este esqueleto continua sem dependência real, sessão ou número.
 Regras: uma sessão por canal (suporte/empresa/campanha), segredo fora do
 painel, webhook HMAC para o backend, fila com ritmo humano, pausa em
 restrição/denúncia, quarentena de desconhecido e auditoria sem corpo em log.
+
+<!-- CI: reexecutar SEC-1 apos flake -->
