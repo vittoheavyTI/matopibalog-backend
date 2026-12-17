@@ -1696,7 +1696,19 @@ sem empresa seguir a conta.
 - Fechar (X, fundo ou Escape) limpa o parâmetro e volta à fila como
   estava. Sidebar, cabeçalho, botões e funções preservados.
 
-## 82. Configurações de e-mail editáveis do super-admin (2026-12-17)
+## 82. Nota interna sem recarregar e Enter envia (2026-12-17)
+
+- Enviar mensagem/nota interna no ticket aberto atualiza a linha do
+  tempo no lugar: sem recarregar a página, sem fechar o ticket, com a
+  rolagem ancorada no campo e o foco de volta. Causa do comportamento
+  anterior: `carregarDetalhe()` sem id zerava o detalhe no modo
+  `?ticket=` e a fila recarregava piscando atrás do modal. Anexos idem.
+- Campos de mensagem do ticket e de Conversas: Enter envia,
+  Ctrl+Enter (e Shift+Enter) quebra a linha sem enviar; botão/ícone
+  Enviar preservado. Em Conversas, Enter respeita canal desconectado
+  (nota interna continua permitida).
+
+## 83. Configurações de e-mail editáveis do super-admin (2026-12-17)
 
 - "Configurações de e-mail" na Fila de tickets deixou de ser só auditoria:
   super-admin edita assunto/texto de todos os e-mails automáticos do
