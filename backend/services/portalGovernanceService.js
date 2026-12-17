@@ -1,6 +1,7 @@
 const { resolverEntitlement } = require('./entitlementDomainService');
 
 const CODIGOS_PORTAL = Object.freeze({
+  painel_administrador: 'painel_administrador',
   estrutura_operacional: 'estrutura_operacional',
   integracoes_erp: 'integracoes_erp',
   acesso_corporativo_sso: 'acesso_corporativo_sso',
@@ -181,7 +182,7 @@ async function carregarPortalGovernanca(supabase, { empresaId, usuarioId, user }
 
     for (const [chave, codigo] of Object.entries(CODIGOS_PORTAL)) {
       const funcionalidade = porCodigo.get(codigo) || null;
-      const papelPermitido = chave === 'fleet' || chave === 'operation_campaign' || chave === 'partner_network'
+      const papelPermitido = chave === 'painel_administrador' || chave === 'fleet' || chave === 'operation_campaign' || chave === 'partner_network'
         ? true
         : permissaoUsuario(usuario, PERMISSOES_PORTAL[chave]);
       const planoFunc = funcionalidade ? pfPorFunc.get(funcionalidade.id) : null;

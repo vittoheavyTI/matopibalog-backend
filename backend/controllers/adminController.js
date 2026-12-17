@@ -665,7 +665,37 @@ exports.getUsuarios = async (req, res) => {
         : Promise.resolve({ data: null }),
     ]);
     const perfilPorId = new Map();
-    for (const t of tplsRes.data || []) perfilPorId.set(t.id, t.display_name || t.stable_key);
+    const stablePorId = new Map();
+    for (const t of tplsRes.data || []) {
+      perfilPorId.set(t.id, t.display_name || t.stable_key);
+      stablePorId.set(t.id, t.stable_key || null);
+    }
+
+    // Selo honesto de escopo (matriz plano/estrutura): empresa inteira,
+    // Filial X, Região Y, Nacional — e impacto de downgrade quando o
+    // isolamento ficou congelado sem apagar/rebaixar ninguém.
+    const membershipsPorUsuario = new Map();
+    const contextoPorEmpresa = new Map();
+    let rotuloEscopo = null;
+    try {
+      const { carregarContextoMatriz, rotuloEscopoUsuario } = require('../services/permissions/perfilPlanoEstrutura');
+      if (idsUsuarios.length) {
+        const { data: memberships } = await supabase
+          .from('usuario_operacional_memberships')
+          .select('usuario_id, empresa_id, scope_level, unidade_operacional_id, regiao_operacional_id, grupo_id, status')
+          .in('usuario_id', idsUsuarios).eq('status', 'ativo');
+        for (const m of memberships || []) {
+          if (!membershipsPorUsuario.has(m.usuario_id)) membershipsPorUsuario.set(m.usuario_id, []);
+          membershipsPorUsuario.get(m.usuario_id).push(m);
+        }
+      }
+      const empresasDistintas = [...new Set((usuariosDb || []).map((u) => u.empresa_id).filter(Boolean))];
+      await Promise.all(empresasDistintas.map(async (empresaId) => {
+        try { contextoPorEmpresa.set(empresaId, await carregarContextoMatriz(supabase, empresaId)); }
+        catch (_) { contextoPorEmpresa.set(empresaId, null); }
+      }));
+      rotuloEscopo = rotuloEscopoUsuario;
+    } catch (_) { /* selo é apresentação; lista não cai por ele */ }
 
     // TEAM-UX-001: a lista informa QUANTOS ajustes individuais a pessoa tem, nunca
     // QUAIS. Saber que existe exceção é gestão de equipe; saber qual chave foi
@@ -689,6 +719,12 @@ exports.getUsuarios = async (req, res) => {
         : u.empresas?.tipo || null,
       is_super_admin: u.is_super_admin === true,
       perfil_acesso_nome: perfilPorId.get(u.permission_template_id) || null,
+      perfil_acesso_stable_key: stablePorId.get(u.permission_template_id) || null,
+      escopo_rotulo: rotuloEscopo
+        ? rotuloEscopo(contextoPorEmpresa.get(u.empresa_id) || null,
+          stablePorId.get(u.permission_template_id) || null,
+          (membershipsPorUsuario.get(u.id) || []).filter((m) => m.empresa_id === u.empresa_id))
+        : 'Escopo: empresa inteira',
       ajustes_de_acesso: ajustesPorUsuario.get(u.id) || 0,
     }));
 
@@ -738,7 +774,7 @@ exports.getUsuarios = async (req, res) => {
 // que serializa a mudança e recusa deixar a empresa sem administrador válido.
 exports.alterarPerfilDeAcesso = async (req, res) => {
   const { id } = req.params;
-  const { perfil_acesso_id } = req.body || {};
+  const { perfil_acesso_id, escopo } = req.body || {};
   try {
     const { autorizarAtribuicao } = require('../services/permissions/assignableTemplates');
 
@@ -761,6 +797,8 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
       actor: { ...req.user, empresa_id: req.empresa_id },
       empresaId: req.empresa_id,
       templateId: perfil_acesso_id,
+      escopo: escopo || {},
+      usuarioId: id,
     });
     if (!autorizacao.ok) return res.status(autorizacao.status).json({ message: autorizacao.message });
 
@@ -784,11 +822,33 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
       throw error;
     }
 
+    // Vínculo de escopo na MESMA operação: gerente hierárquico não nasce sem
+    // filial/região em modo enforced. Se o vínculo falhar, volta o perfil
+    // anterior — nunca fica perfil novo sem escopo nem escopo sem perfil.
+    if (autorizacao.membership) {
+      try {
+        const { aplicarMembershipEscopo } = require('../services/permissions/perfilPlanoEstrutura');
+        await aplicarMembershipEscopo(supabase, {
+          empresaId: req.empresa_id, usuarioId: id,
+          actorId: req.user?.uid || null, membership: autorizacao.membership,
+        });
+      } catch (membershipError) {
+        console.error('[adminController:alterarPerfilDeAcesso] vínculo de escopo falhou:', membershipError?.message || membershipError);
+        if (alvo.permission_template_id) {
+          await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
+            p_usuario_id: id, p_empresa_id: req.empresa_id,
+            p_template_id: alvo.permission_template_id, p_actor_user_id: req.user?.uid || null,
+          }).catch(() => {});
+        }
+        return res.status(500).json({ message: 'Não foi possível vincular o escopo. O perfil anterior foi mantido.' });
+      }
+    }
+
     // Mudar de perfil muda o que a pessoa pode fazer: a sessão aberta precisa
     // refletir isso, como já ocorre em qualquer alteração de autoridade.
     await revogarSessoesDoUsuarioSeSec1(id, 'role_alterada');
 
-    res.status(200).json({ ok: true });
+    res.status(200).json({ ok: true, escopo_rotulo: autorizacao.escopo_rotulo || null });
   } catch (err) {
     console.error('[adminController:alterarPerfilDeAcesso]', err?.message || err);
     res.status(500).json({ message: 'Não foi possível alterar o perfil de acesso.' });
@@ -800,11 +860,11 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
 exports.getPerfisAtribuiveis = async (req, res) => {
   try {
     const { listarPerfisAtribuiveis } = require('../services/permissions/assignableTemplates');
-    const { itens } = await listarPerfisAtribuiveis(supabase, {
+    const { itens, matriz } = await listarPerfisAtribuiveis(supabase, {
       actor: { ...req.user, empresa_id: req.empresa_id },
       empresaId: req.empresa_id,
     });
-    res.status(200).json({ itens });
+    res.status(200).json({ itens, matriz });
   } catch (err) {
     console.error('[adminController:getPerfisAtribuiveis]', err?.message || err);
     res.status(500).json({ message: 'Não foi possível carregar os perfis de acesso.' });
@@ -814,7 +874,7 @@ exports.getPerfisAtribuiveis = async (req, res) => {
 exports.createUsuario = async (req, res) => {
   const {
     email, senha, nome, telefone, cep, endereco, bairro, cidade, foto_url, permissoes, tipo,
-    perfil_acesso_id, client_request_id,
+    perfil_acesso_id, client_request_id, escopo,
   } = req.body;
   console.log('[adminController:createUsuario] Criando usuário:', { perfil_acesso_id });
 
@@ -865,16 +925,21 @@ exports.createUsuario = async (req, res) => {
   // do template e a contenção contra o efetivo do ator (§17/§82).
   const { autorizarAtribuicao } = require('../services/permissions/assignableTemplates');
   let perfilEscolhido = null;
+  let membershipEscopo = null;
+  let escopoRotulo = null;
   try {
     const autorizacao = await autorizarAtribuicao(supabase, {
       actor: { ...req.user, empresa_id: req.empresa_id },
       empresaId: req.empresa_id,
       templateId: perfil_acesso_id,
+      escopo: escopo || {},
     });
     if (!autorizacao.ok) {
       return res.status(autorizacao.status).json({ message: autorizacao.message });
     }
     perfilEscolhido = autorizacao.template;
+    membershipEscopo = autorizacao.membership || null;
+    escopoRotulo = autorizacao.escopo_rotulo || null;
   } catch (e) {
     console.error('[adminController:createUsuario] falha ao validar perfil de acesso:', e?.message || e);
     return res.status(500).json({ message: 'Não foi possível validar o perfil de acesso.' });
@@ -1004,8 +1069,26 @@ exports.createUsuario = async (req, res) => {
       });
     }
 
+    // Vínculo de escopo na mesma operação (matriz plano/estrutura).
+    if (membershipEscopo) {
+      try {
+        const { aplicarMembershipEscopo } = require('../services/permissions/perfilPlanoEstrutura');
+        await aplicarMembershipEscopo(supabase, {
+          empresaId: req.empresa_id, usuarioId: uid,
+          actorId: req.user?.uid || null, membership: membershipEscopo,
+        });
+      } catch (membershipError) {
+        console.error('[adminController:createUsuario] vínculo de escopo falhou — desfazendo:', membershipError?.message || membershipError);
+        await supabase.from('usuarios').delete().eq('id', uid).catch(() => {});
+        await supabase.auth.admin.deleteUser(uid).catch(() => {});
+        return res.status(500).json({
+          message: 'Não foi possível concluir a criação com o vínculo de escopo. Nenhum acesso foi criado.',
+        });
+      }
+    }
+
     console.log(`[adminController:createUsuario] Usuário criado com sucesso (uid ${uid}).`);
-    const resposta = { message: 'Usuário criado com sucesso.', uid };
+    const resposta = { message: 'Usuário criado com sucesso.', uid, escopo_rotulo: escopoRotulo };
     // Só retorna a senha quando foi o backend que a gerou (admin não informou).
     if (!senhaInformada) resposta.senha_temporaria_gerada = senhaFinal;
     res.status(201).json(resposta);

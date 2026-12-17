@@ -1852,3 +1852,45 @@ sem empresa seguir a conta.
 - Sênior mantém somente o escopo do §87 (listar/criar/desativar e trocar
   Júnior/Pleno); super-admin mantém visão e gestão completas.
   Administrador continua perfil do tenant, sem privilégio de plataforma.
+
+## 90. Matriz de perfis por plano e estrutura (2026-12-17)
+
+- Plano controla capacidade, perfil controla função, vínculo controla
+  escopo. **Autônomo Solo**: nenhum perfil de painel (só Motorista no
+  app). **Autônomo + Admin**: somente Administrador no painel.
+  **Empresa** (Start/Essencial/Growth/Scale/Enterprise): Administrador,
+  Gestor, Operador, Gerente de Frota, Financeiro, Comercial/Mesa de
+  Frete, Gerente de Filial, Gerente Regional, Gerente Nacional e
+  perfis personalizados (contenção do ator; permissão de funcionalidade
+  não contratada fica inativa). Motorista (cadastro próprio), Embarcador
+  (identidade externa) e suporte Júnior/Pleno/Sênior (plataforma) nunca
+  são equipe do cliente.
+- Isolamento por filial/região só com entitlement efetivo
+  `estrutura_operacional` (plano, add-on, cortesia ou negociação).
+  Sem ele, Gerente de Filial/Regional/Nacional é hierarquia interna com
+  selo honesto "Escopo: empresa inteira" e oferta da Estrutura
+  Operacional. Com ele, Filial exige unidade (LOCAL), Regional exige
+  região (REGIONAL) e Nacional recebe GLOBAL da empresa; grupo de
+  empresas só com capacidade/contrato próprio. Usuário e vínculo de
+  escopo nascem na mesma operação (falha desfaz/reverte), para ninguém
+  nascer regional sem região nem bloqueado em modo enforced. Delegar
+  vínculo exige gerenciar a estrutura e só dentro do próprio escopo.
+- Backend é a autoridade em listar perfis, listar atribuíveis,
+  autorizar atribuição (criar, trocar e rota de templates) e editar
+  template — inclusive para o super-admin, porque a capacidade é da
+  empresa-alvo. Frontend só apresenta: grupos Essenciais / Gestão e
+  hierarquia / Especialistas / Personalizados, selo de escopo no
+  seletor, na lista de usuários e em Perfis e Permissões.
+- Downgrade/perda de add-on não apaga nem rebaixa usuário existente:
+  perfil fora da matriz com gente dentro aparece como legado congelado,
+  novas atribuições isoladas ficam congeladas, o selo mostra o impacto
+  ("isolamento congelado, acesso legado mantido") e o acesso segue até
+  o administrador ajustar escopo/plano. Upgrade/add-on não muda escopo
+  sozinho: vincular unidade/região antes de ativar enforcement.
+- Migration 121 cria a funcionalidade `painel_administrador` (Solo
+  indisponível; +Admin e empresas incluída) para a matriz ler o
+  entitlement efetivo em vez do nome do plano; antes dela, o backend
+  usa fallback por tipo/nome. Aplicar uma vez no SQL Editor com
+  pré/pós-checagem e registrar no livro-razão. Administrador e Gestor
+  seguem com o mesmo baseline; a tela avisa a equivalência (diferenciar
+  é decisão separada).

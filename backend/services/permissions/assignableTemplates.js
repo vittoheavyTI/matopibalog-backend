@@ -31,6 +31,11 @@
 
 const { loadEffectivePermissions, carregarEntitlements } = require('./permissionResolver');
 const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE, PLATFORM_ONLY_KEYS } = require('./permissionRegistry');
+const {
+  GRUPO_POR_PERFIL, carregarContextoMatriz, contextoPublico,
+  perfilPermitidoNaMatriz, mensagemForaDaMatriz, escopoDoPerfil,
+  validarEscopoAtribuicao,
+} = require('./perfilPlanoEstrutura');
 
 // Perfis que descrevem gente de FORA da operação interna da transportadora. Não
 // aparecem como opção ao montar a equipe: motorista tem fluxo próprio (exige linha
@@ -166,7 +171,8 @@ function contido(permissoesDoAlvo, efetivoDoAtor) {
  * @returns {{itens: Array<{id,stable_key,nome,descricao,resumo:string[],editavel:boolean}>}}
  */
 async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
-  if (!empresaId) return { itens: [] };
+  if (!empresaId) return { itens: [], matriz: null };
+  const contexto = await carregarContextoMatriz(supabase, empresaId);
 
   const { data: templates, error } = await supabase
     .from('permission_templates')
@@ -194,6 +200,12 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
       && !UI_ENABLED_TEMPLATE_KEYS.includes(t.stable_key);
     if (baselineOculto) continue;
 
+    // Matriz plano/estrutura: perfil de equipe fora do plano não é oferecido
+    // nem ao super-admin (capacidade é da empresa-alvo). Suporte é plataforma,
+    // não equipe do cliente, e segue a regra própria abaixo.
+    if (!SUPPORT_TEMPLATE_KEYS.includes(t.stable_key)
+      && !perfilPermitidoNaMatriz(contexto, t)) continue;
+
     const permissoes = await permissoesDoTemplate(supabase, t.id);
     // Fila de suporte é da plataforma: cliente/gestor não atribui analista.
     // Exceção estreita: Sênior (support.team.manage) só lista Júnior/Pleno.
@@ -219,10 +231,12 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
       // prometer uma capacidade não contratada seria mentir na tela.
       resumo: resumirCapacidades(isSuperAdmin ? permissoes : efetivasDoPerfil),
       editavel: t.editable !== false,
+      grupo: GRUPO_POR_PERFIL[t.stable_key] || 'Personalizados',
+      escopo: escopoDoPerfil(contexto, t.stable_key),
     });
   }
 
-  return { itens };
+  return { itens, matriz: contextoPublico(contexto) };
 }
 
 /**
@@ -234,14 +248,14 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
  *
  * @returns {{ok:true, template:object} | {ok:false, status:number, message:string}}
  */
-async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
+async function autorizarAtribuicao(supabase, { actor, empresaId, templateId, escopo = {}, usuarioId = null }) {
   if (!templateId) {
     return { ok: false, status: 400, message: 'Escolha o perfil de acesso do usuário.' };
   }
 
   const { data: template, error } = await supabase
     .from('permission_templates')
-    .select('id, stable_key, display_name, empresa_id')
+    .select('id, stable_key, display_name, empresa_id, is_system_baseline')
     .eq('id', templateId)
     .eq('empresa_id', empresaId)
     .maybeSingle();
@@ -260,7 +274,58 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
     };
   }
 
-  if (actor?.is_super_admin === true) return { ok: true, template };
+  // Matriz plano/estrutura + vínculo de escopo, reconferidos na gravação.
+  // Suporte (plataforma) não é equipe do cliente e não passa pela matriz.
+  let contexto = null;
+  let escopoValidado = { ok: true, membership: null, rotulo: null };
+  if (!SUPPORT_TEMPLATE_KEYS.includes(template.stable_key)) {
+    contexto = await carregarContextoMatriz(supabase, empresaId);
+    if (!perfilPermitidoNaMatriz(contexto, template)) {
+      return { ok: false, status: 403, message: mensagemForaDaMatriz(contexto) };
+    }
+    let membershipsExistentes = [];
+    if (usuarioId) {
+      const { data } = await supabase
+        .from('usuario_operacional_memberships')
+        .select('id, scope_level, unidade_operacional_id, regiao_operacional_id, grupo_id, status')
+        .eq('usuario_id', usuarioId).eq('empresa_id', empresaId).eq('status', 'ativo');
+      membershipsExistentes = data || [];
+    }
+    escopoValidado = validarEscopoAtribuicao(contexto, template, escopo || {}, membershipsExistentes);
+    if (!escopoValidado.ok) return escopoValidado;
+    if (escopoValidado.membership && actor?.is_super_admin !== true) {
+      // Criar vínculo isolado é delegação de escopo: exige gerenciar a
+      // estrutura e delegar só dentro do próprio escopo.
+      const efetivo = (await loadEffectivePermissions(supabase, actor))?.permissions || {};
+      if (efetivo['estrutura_operacional.gerenciar'] !== true) {
+        return {
+          ok: false, status: 403,
+          message: 'Vincular filial/região exige permissão para gerenciar a Estrutura Operacional. Peça a um administrador.',
+        };
+      }
+      const { resolverEscopoOperacional, canDelegateScope } = require('../operationalScopeService');
+      const actorScope = await resolverEscopoOperacional(
+        { user: actor, empresa_id: empresaId, query: {}, body: {} },
+        { supabase, empresaId, cache: false },
+      );
+      let regionRows = [];
+      if (escopoValidado.membership.scope_level === 'REGIONAL') {
+        const { data } = await supabase
+          .from('regiao_operacional_unidades')
+          .select('regiao_id, unidade_operacional_id, status')
+          .eq('regiao_id', escopoValidado.membership.regiao_operacional_id);
+        regionRows = data || [];
+      }
+      const delegacao = canDelegateScope(actorScope, escopoValidado.membership, regionRows);
+      if (!delegacao.ok) {
+        return { ok: false, status: 403, message: 'Você só pode vincular filial/região dentro do seu próprio escopo.' };
+      }
+    }
+  }
+
+  if (actor?.is_super_admin === true) {
+    return { ok: true, template, contexto, membership: escopoValidado.membership, escopo_rotulo: escopoValidado.rotulo };
+  }
   // Sênior só concede Júnior/Pleno; Sênior e legado só super-admin.
   const efetivoPrevio = (await loadEffectivePermissions(supabase, actor))?.permissions || {};
   const ehSeniorSuporte = efetivoPrevio['support.team.manage'] === true
@@ -300,7 +365,7 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
     };
   }
 
-  return { ok: true, template };
+  return { ok: true, template, contexto, membership: escopoValidado.membership, escopo_rotulo: escopoValidado.rotulo };
 }
 
 // Resumo curto e humano do que o perfil permite (§51). Não é a matriz de

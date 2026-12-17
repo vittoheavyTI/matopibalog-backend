@@ -108,6 +108,10 @@ function carregarController(templatesExistentes) {
     from(tabela) {
       const b = {
         select() { return b; }, eq() { return b; }, in() { return b; }, order() { return b; },
+        async maybeSingle() {
+          if (tabela === 'empresas') return { data: { id: 'emp-1', tipo: 'transportadora', plano_id: 'plano-1', operational_scope_mode: 'legacy', planos: { nome: 'Growth', categoria: 'empresa' } }, error: null };
+          return { data: null, error: null };
+        },
         upsert() { writes.push(`upsert:${tabela}`); return b; },
         insert() { writes.push(`insert:${tabela}`); return b; },
         update() { writes.push(`update:${tabela}`); return b; },
