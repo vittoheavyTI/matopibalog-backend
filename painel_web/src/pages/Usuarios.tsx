@@ -48,6 +48,7 @@ export const Usuarios: React.FC = () => {
       // lista chamaria de 'Administrador' até quem é Operador.
       perfilAcessoNome: u.perfil_acesso_nome || null,
       perfilAcessoId: u.permission_template_id || null,
+      escopoRotulo: u.escopo_rotulo || null,
       ajustesDeAcesso: Number(u.ajustes_de_acesso) || 0,
       empresaTipo: Array.isArray(u.empresas) ? u.empresas[0]?.tipo || null : u.empresas?.tipo || null,
       is_super_admin: !!u.is_super_admin,
@@ -74,6 +75,8 @@ export const Usuarios: React.FC = () => {
   // Perfil de acesso escolhido no modal. É o que decide o que a pessoa poderá
   // fazer — o antigo campo 'Nível' só sabia dizer 'Administrador'.
   const [perfilAcessoId, setPerfilAcessoId] = useState<string | null>(null);
+  const [escopoUnidadeId, setEscopoUnidadeId] = useState('');
+  const [escopoRegiaoId, setEscopoRegiaoId] = useState('');
   const [erroValidacao, setErroValidacao] = useState<Record<string, string>>({});
   // Gerado uma vez por abertura do modal: um duplo clique ou retry de rede
   // converge para o mesmo usuário em vez de criar dois.
@@ -130,10 +133,16 @@ export const Usuarios: React.FC = () => {
   const empresaAlvoPerfis = editingUser
     ? (currentUser?.is_super_admin ? editingUser.empresaId : null)
     : (currentUser?.is_super_admin ? (selectedEmpresaId || null) : null);
-  const { perfis, carregando: perfisCarregando, erro: perfisErro } = useePerfisAcesso(
+  const { perfis, matriz, carregando: perfisCarregando, erro: perfisErro } = useePerfisAcesso(
     showModal && !somenteLeitura && (!currentUser?.is_super_admin || !!editingUser || !!selectedEmpresaId),
     empresaAlvoPerfis,
   );
+  const perfilEscolhido = perfis.find((p) => p.id === perfilAcessoId) || null;
+  const escopoPayload = () => ({
+    unidade_operacional_id: perfilEscolhido?.escopo?.nivel === 'LOCAL' ? (escopoUnidadeId || null) : null,
+    regiao_operacional_id: perfilEscolhido?.escopo?.nivel === 'REGIONAL' ? (escopoRegiaoId || null) : null,
+  });
+
   // Fluxo "criar administrador da conta" (deep-link vindo de Empresas): a conta
   // chega pré-selecionada e TRAVADA (read-only) para não ser trocada por acidente.
   const [contaTravada, setContaTravada] = useState(false);
@@ -258,10 +267,10 @@ export const Usuarios: React.FC = () => {
         // TEAM-FUNC-01: troca de perfil é OUTRA autoridade e outro endpoint — o
         // canônico, que carrega a contenção, o invariante de último administrador
         // e a revogação de sessão. Nunca gravar o ponteiro direto daqui (§35).
-        if (perfilAcessoId && perfilAcessoId !== editingUser.perfilAcessoId) {
+        if (perfilAcessoId && (perfilAcessoId !== editingUser.perfilAcessoId || escopoUnidadeId || escopoRegiaoId)) {
           try {
             await api.put('/admin/usuarios/' + editingUser.uid + '/perfil-acesso',
-              { perfil_acesso_id: perfilAcessoId }, { params: paramsEdicao });
+              { perfil_acesso_id: perfilAcessoId, escopo: escopoPayload() }, { params: paramsEdicao });
           } catch (e: any) {
             // 409 = último administrador. A mensagem do servidor já diz o caminho;
             // mostrá-la junto do campo é melhor que um erro genérico de salvamento.
@@ -280,6 +289,8 @@ export const Usuarios: React.FC = () => {
         if (!newUser.email.trim()) erros.email = 'Informe o e-mail de acesso.';
         if (currentUser?.is_super_admin && !selectedEmpresaId) erros.conta = 'Selecione a conta do usuário.';
         if (!perfilAcessoId) erros.perfil = 'Escolha o perfil de acesso.';
+        if (perfilEscolhido?.escopo?.requer_vinculo && perfilEscolhido.escopo.nivel === 'LOCAL' && !escopoUnidadeId) erros.escopo = 'Escolha a filial (unidade).';
+        if (perfilEscolhido?.escopo?.requer_vinculo && perfilEscolhido.escopo.nivel === 'REGIONAL' && !escopoRegiaoId) erros.escopo = 'Escolha a região.';
         if (Object.keys(erros).length) { setErroValidacao(erros); setIsSubmitting(false); return; }
         setErroValidacao({});
 
@@ -298,6 +309,7 @@ export const Usuarios: React.FC = () => {
           permissoes: newUser.permissoes,
           // O perfil canônico é a autoridade; `tipo` deixou de ser enviado daqui.
           perfil_acesso_id: perfilAcessoId,
+          escopo: escopoPayload(),
           client_request_id: clientRequestIdRef.current,
         };
         // Só envia senha se o admin digitou; vazio → backend gera senha aleatória.
@@ -315,6 +327,7 @@ export const Usuarios: React.FC = () => {
         setContaTravada(false);
       setBannerConta(null);
       setPerfilAcessoId(null);
+      setEscopoUnidadeId(''); setEscopoRegiaoId('');
       setErroValidacao({});
           clientRequestIdRef.current = null;
       setNewUser({
@@ -595,6 +608,9 @@ export const Usuarios: React.FC = () => {
                           QUAL chave foi ajustada não é — isso vive na tela de permissões,
                           que tem outra autoridade. Qualifica o perfil, então fica junto
                           dele em vez de virar coluna própria. */}
+                      {user.escopoRotulo && (
+                        <p className="mt-1 text-[10px] font-semibold text-gray-500">{user.escopoRotulo}</p>
+                      )}
                       {user.ajustesDeAcesso > 0 && (
                         <p className="mt-1 text-[10px] font-medium text-amber-700">
                           {user.ajustesDeAcesso === 1 ? '1 ajuste de acesso' : `${user.ajustesDeAcesso} ajustes de acesso`}
@@ -817,13 +833,14 @@ export const Usuarios: React.FC = () => {
             <Campo rotulo="Perfil de acesso" obrigatorio erro={erroValidacao.perfil}>
               <SeletorPerfilAcesso
                 perfis={perfis}
+                matriz={matriz}
                 carregando={perfisCarregando}
                 erro={perfisErro}
                 valor={perfilAcessoId}
                 podeEditarPermissoes={podeVerPermissoes}
                 empresaId={currentUser?.is_super_admin ? selectedEmpresaId : null}
                 aguardandoConta={!!currentUser?.is_super_admin && !selectedEmpresaId}
-                aoEscolher={(id) => { setPerfilAcessoId(id); setErroValidacao(({ perfil, ...r }) => r); }}
+                aoEscolher={(id) => { setPerfilAcessoId(id); setEscopoUnidadeId(''); setEscopoRegiaoId(''); setErroValidacao(({ perfil, escopo, ...r }) => r); }}
               />
             </Campo>
           ) : (
@@ -836,12 +853,13 @@ export const Usuarios: React.FC = () => {
                   sessão); faltava a UI chamá-lo. */}
               <SeletorPerfilAcesso
                 perfis={perfis}
+                matriz={matriz}
                 carregando={perfisCarregando}
                 erro={perfisErro}
                 valor={perfilAcessoId}
                 podeEditarPermissoes={podeVerPermissoes}
                 empresaId={editingUser.empresaId}
-                aoEscolher={(id) => { setPerfilAcessoId(id); setErroValidacao(({ perfil, ...r }) => r); }}
+                aoEscolher={(id) => { setPerfilAcessoId(id); setEscopoUnidadeId(''); setEscopoRegiaoId(''); setErroValidacao(({ perfil, escopo, ...r }) => r); }}
               />
               {perfilAcessoId && perfilAcessoId !== editingUser.perfilAcessoId && (
                 <p className="mt-1.5 text-xs text-amber-700">
@@ -865,6 +883,33 @@ export const Usuarios: React.FC = () => {
                     </Link>
                   )}
                 </p>
+              )}
+            </Campo>
+          )}
+
+          {perfilEscolhido?.escopo?.requer_vinculo && perfilEscolhido.escopo.nivel === 'LOCAL' && (
+            <Campo rotulo="Filial (unidade)" obrigatorio erro={erroValidacao.escopo}
+              ajuda="O vínculo de escopo é criado junto do usuário.">
+              <select className={CLASSE_INPUT} value={escopoUnidadeId}
+                onChange={(e) => { setEscopoUnidadeId(e.target.value); setErroValidacao(({ escopo, ...r }) => r); }}>
+                <option value="">Selecionar filial</option>
+                {(matriz?.unidades || []).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+              </select>
+              {(matriz?.unidades || []).length === 0 && (
+                <p className="mt-1 text-xs text-amber-700">Nenhuma filial cadastrada. Cadastre a unidade em Estrutura Operacional antes.</p>
+              )}
+            </Campo>
+          )}
+          {perfilEscolhido?.escopo?.requer_vinculo && perfilEscolhido.escopo.nivel === 'REGIONAL' && (
+            <Campo rotulo="Região" obrigatorio erro={erroValidacao.escopo}
+              ajuda="O vínculo de escopo é criado junto do usuário.">
+              <select className={CLASSE_INPUT} value={escopoRegiaoId}
+                onChange={(e) => { setEscopoRegiaoId(e.target.value); setErroValidacao(({ escopo, ...r }) => r); }}>
+                <option value="">Selecionar região</option>
+                {(matriz?.regioes || []).map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
+              </select>
+              {(matriz?.regioes || []).length === 0 && (
+                <p className="mt-1 text-xs text-amber-700">Nenhuma região cadastrada. Cadastre a região em Estrutura Operacional antes.</p>
               )}
             </Campo>
           )}

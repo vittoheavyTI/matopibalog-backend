@@ -330,6 +330,7 @@ async function carregarEntitlements(supabase, { empresaId, user, portalGovernanc
       .carregarPortalGovernanca(supabase, { empresaId, usuarioId: user?.id, user });
     const ent = portal?.entitlements || {};
     return {
+      painel_administrador: ent.painel_administrador?.permitido === true,
       estrutura_operacional: ent.estrutura_operacional?.permitido === true,
       integracoes_erp: ent.integracoes_erp?.permitido === true,
       acesso_corporativo_sso: ent.acesso_corporativo_sso?.permitido === true,

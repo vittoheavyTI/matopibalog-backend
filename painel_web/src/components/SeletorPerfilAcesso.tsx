@@ -21,6 +21,25 @@ import { CLASSE_INPUT } from './ModalFormulario';
 // em uma linha — não despeja a matriz de permissões, que é outra tela e outra
 // autoridade (§44/§52).
 
+export type EscopoPerfil = {
+  nivel: 'LOCAL' | 'REGIONAL' | 'GLOBAL' | null;
+  isolamento: boolean;
+  requer_vinculo: boolean;
+  rotulo: string;
+  oferta_estrutura?: boolean;
+};
+
+export type MatrizPerfis = {
+  conta: 'autonomo_solo' | 'autonomo_admin' | 'empresa';
+  plano_nome: string | null;
+  painel_administrador: boolean;
+  estrutura_operacional: boolean;
+  operational_scope_mode: string;
+  estrutura_aplicada: boolean;
+  unidades: { id: string; nome: string }[];
+  regioes: { id: string; nome: string }[];
+} | null;
+
 export type PerfilAcesso = {
   id: string;
   stable_key: string;
@@ -28,10 +47,13 @@ export type PerfilAcesso = {
   descricao: string | null;
   resumo: string[];
   editavel: boolean;
+  grupo?: string;
+  escopo?: EscopoPerfil;
 };
 
 export function useePerfisAcesso(ativo: boolean, empresaId?: string | null) {
   const [perfis, setPerfis] = useState<PerfilAcesso[]>([]);
+  const [matriz, setMatriz] = useState<MatrizPerfis>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -44,7 +66,7 @@ export function useePerfisAcesso(ativo: boolean, empresaId?: string | null) {
     // vir da conta ALVO, não da dele.
     const params = empresaId ? { empresa_id: empresaId } : undefined;
     api.get('/admin/perfis-acesso', { params })
-      .then((r) => { if (vivo) setPerfis(r.data?.itens || []); })
+      .then((r) => { if (vivo) { setPerfis(r.data?.itens || []); setMatriz(r.data?.matriz || null); } })
       .catch((e) => {
         if (!vivo) return;
         setPerfis([]);
@@ -57,7 +79,7 @@ export function useePerfisAcesso(ativo: boolean, empresaId?: string | null) {
     return () => { vivo = false; };
   }, [ativo, empresaId]);
 
-  return { perfis, carregando, erro };
+  return { perfis, matriz, carregando, erro };
 }
 
 // Resumo em linguagem de negócio + atalho para quem pode editar o que o perfil
@@ -91,6 +113,14 @@ function ResumoDoPerfil({
           ações diferentes, com autoridades diferentes. Este link não edita nada:
           leva à tela canônica, já apontando para o perfil e a conta certos, e só
           aparece para quem tem `permissions.manage`. */}
+      {perfil.escopo?.rotulo && (
+        <p className="mt-2 text-xs font-semibold text-gray-700">{perfil.escopo.rotulo}</p>
+      )}
+      {perfil.escopo?.oferta_estrutura && (
+        <p className="mt-1 text-xs text-gray-500">
+          Para isolar por filial/região, contrate a Estrutura Operacional.
+        </p>
+      )}
       {podeEditarPermissoes && perfil.editavel && (
         <Link
           to={destino}
@@ -105,10 +135,11 @@ function ResumoDoPerfil({
 }
 
 export function SeletorPerfilAcesso({
-  perfis, carregando, erro, valor, aoEscolher, erroValidacao,
+  perfis, matriz = null, carregando, erro, valor, aoEscolher, erroValidacao,
   podeEditarPermissoes = false, empresaId = null, aguardandoConta = false,
 }: {
   perfis: PerfilAcesso[];
+  matriz?: MatrizPerfis;
   carregando: boolean;
   erro: string | null;
   valor: string | null;
@@ -159,7 +190,9 @@ export function SeletorPerfilAcesso({
   if (!perfis.length) {
     return (
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        Nenhum perfil de acesso disponível para você atribuir. Peça a um administrador da empresa.
+{matriz?.conta === 'autonomo_solo'
+          ? 'O plano Autônomo Solo não inclui usuários do painel — somente o Motorista no app. Faça upgrade para Autônomo + Admin ou um plano de empresa.'
+          : 'Nenhum perfil de acesso disponível para você atribuir. Peça a um administrador da empresa.'}
       </p>
     );
   }
@@ -211,11 +244,16 @@ export function SeletorPerfilAcesso({
           )}
 
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1" role="radiogroup" aria-label="Perfil de acesso">
-            {filtrados.map((p) => {
+            {filtrados.map((p, indice) => {
               const selecionado = p.id === valor;
+              const grupo = p.grupo || 'Personalizados';
+              const mostrarGrupo = indice === 0 || (filtrados[indice - 1].grupo || 'Personalizados') !== grupo;
               return (
+                <div key={p.id}>
+                  {mostrarGrupo && (
+                    <p className="px-1 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">{grupo}</p>
+                  )}
                 <button
-                  key={p.id}
                   type="button"
                   role="radio"
                   aria-checked={selecionado}
@@ -226,7 +264,9 @@ export function SeletorPerfilAcesso({
                 >
                   <span className="block text-sm font-bold text-gray-800">{p.nome}</span>
                   {p.descricao && <span className="mt-0.5 block text-xs text-gray-500">{p.descricao}</span>}
+                  {p.escopo?.rotulo && <span className="mt-1 block text-xs font-semibold text-gray-600">{p.escopo.rotulo}</span>}
                 </button>
+                </div>
               );
             })}
             {filtrados.length === 0 && (
