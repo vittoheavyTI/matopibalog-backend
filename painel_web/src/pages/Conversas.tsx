@@ -4,7 +4,26 @@ import { MessageSquare, QrCode, Search, Send, ShieldAlert, Users } from 'lucide-
 import api from '../api';
 
 type Conversa = { id: string; contato_nome?: string; telefone_mascarado?: string; status: string; canal_preferido?: string; ticket_id?: string; nao_lidas?: number; atualizado_em?: string };
-type Mensagem = { id: string; direcao: string; corpo?: string; status: string; criado_em: string };
+type Mensagem = { id: string; direcao: string; corpo?: string; status: string; erro?: string; criado_em: string };
+const ROTULO_STATUS: Record<string, string> = {
+  enfileirada: 'Na fila — aguardando envio',
+  enviando: 'Enviando…',
+  enviada: 'Enviada ao WhatsApp — aguardando entrega',
+  entregue: 'Entregue',
+  lida: 'Lida',
+  falhou: 'Não entregue',
+  bloqueada: 'Bloqueada',
+  registrada: 'Registrada',
+};
+const ROTULO_ERRO: Record<string, string> = {
+  sem_whatsapp: 'número sem WhatsApp',
+  telefone_invalido: 'telefone inválido no cadastro',
+  optout: 'contato pediu para sair',
+  ack_erro: 'WhatsApp recusou a entrega',
+  timeout_envio: 'tempo esgotado no envio',
+  sem_confirmacao: 'sem confirmação do WhatsApp',
+  verificacao_destino: 'não foi possível verificar o número',
+};
 const btn = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#d8cfb8] bg-[#fffcf4] px-3 py-2 text-sm font-semibold text-[#24352a] disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#175c3a] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
 export const Conversas: React.FC = () => {
@@ -42,14 +61,33 @@ export const Conversas: React.FC = () => {
     } catch { setErro('Não foi possível carregar Conversas.'); }
   }, [ticketId]);
   useEffect(() => { void carregar(); }, [carregar]);
-  useEffect(() => { if (sel) api.get(`/conversas/${sel.id}`).then(({ data }) => setMsgs(data.mensagens || [])).catch(() => setMsgs([])); }, [sel?.id]);
+  useEffect(() => {
+    if (!sel) return;
+    let ativo = true;
+    const buscar = () => api.get(`/conversas/${sel.id}`)
+      .then(({ data }) => { if (ativo) setMsgs(data.mensagens || []); })
+      .catch(() => { if (ativo) setMsgs((m) => m); });
+    void buscar();
+    // Status real da fila/ack sem recarregar a pagina: enfileirada ->
+    // enviada -> entregue/lida/falhou aparece sozinho.
+    const timer = window.setInterval(() => { void buscar(); }, 3000);
+    return () => { ativo = false; window.clearInterval(timer); };
+  }, [sel?.id]);
   const filtrada = useMemo(() => lista.filter((c) => `${c.contato_nome || ''} ${c.telefone_mascarado || ''}`.toLowerCase().includes(busca.toLowerCase())), [lista, busca]);
   const enviar = async () => {
     if (!sel || !texto.trim() || enviando) return;
     setEnviando(true);
-    try { const { data } = await api.post(`/conversas/${sel.id}/mensagens`, { corpo: texto, interna, idempotency_key: crypto.randomUUID() }); setMsgs((m) => m.some((x) => x.id === data.mensagem.id) ? m : [...m, data.mensagem]); setTexto(''); }
+    try { const { data } = await api.post(`/conversas/${sel.id}/mensagens`, { corpo: texto, interna, idempotency_key: crypto.randomUUID() }); setMsgs((m) => m.some((x) => x.id === data.mensagem.id) ? m : [...m, data.mensagem]); setTexto(''); setAviso(interna ? (sel.ticket_id ? 'Nota interna registrada na conversa e no ticket.' : 'Nota interna registrada na conversa.') : 'Mensagem na fila. O status abaixo mostra quando o WhatsApp confirmar a entrega.'); }
     catch (e: any) { setAviso(e?.response?.data?.message || 'Mensagem não enviada.'); }
     finally { setEnviando(false); }
+  };
+  const reenviar = async (mensagem: Mensagem) => {
+    if (!sel) return;
+    try {
+      const { data } = await api.post(`/conversas/${sel.id}/mensagens/${mensagem.id}/reenfileirar`);
+      setMsgs((m) => m.map((x) => x.id === data.mensagem.id ? data.mensagem : x));
+      setAviso('Mensagem reenfileirada. Acompanhe o status abaixo.');
+    } catch (e: any) { setAviso(e?.response?.data?.message || 'Não foi possível reenviar.'); }
   };
   const carregarQr = useCallback(async () => {
     try {
@@ -129,7 +167,7 @@ export const Conversas: React.FC = () => {
           {!!c.nao_lidas && <span className="ml-2 rounded-full bg-[#175c3a] px-2 text-xs text-white">{c.nao_lidas}</span>}</button>)}
           {!filtrada.length && <p className="p-3 text-sm">Nenhuma conversa ainda. Abra pelo botão WhatsApp dentro de um ticket.</p>}</div></aside>
       <section className="flex min-w-0 flex-col"><div className="border-b border-[#e3dac4] p-3"><b>{sel?.contato_nome || 'Selecione uma conversa'}</b><p className="text-xs">{sel ? `${sel.status} · canal ${sel.canal_preferido || 'whatsapp'}` : ''}</p></div>
-        <div className="flex-1 space-y-2 overflow-auto bg-[#f7f1df] p-3">{msgs.map((m) => <article key={m.id} className={`max-w-[78%] rounded-xl p-3 text-sm ${m.direcao === 'saida' ? 'ml-auto bg-[#dce8dc]' : m.direcao === 'interna' ? 'bg-amber-100' : 'bg-white'}`}><p>{m.corpo}</p><small>{m.direcao === 'interna' ? 'Nota interna · ' : ''}{m.status}</small></article>)}
+        <div className="flex-1 space-y-2 overflow-auto bg-[#f7f1df] p-3">{msgs.map((m) => <article key={m.id} className={`max-w-[78%] rounded-xl p-3 text-sm ${m.direcao === 'saida' ? 'ml-auto bg-[#dce8dc]' : m.direcao === 'interna' ? 'bg-amber-100' : 'bg-white'}`}><p>{m.corpo}</p><small>{m.direcao === 'interna' ? 'Nota interna · ' : ''}{ROTULO_STATUS[m.status] || m.status}{m.status === 'falhou' && m.erro ? ` · ${ROTULO_ERRO[m.erro] || m.erro}` : ''}</small>{m.direcao === 'saida' && (m.status === 'falhou' || m.status === 'bloqueada') && <button className={`${btn} ml-2 min-h-8 px-2 py-1 text-xs`} onClick={() => reenviar(m)}>Reenviar</button>}</article>)}
         {!msgs.length && <p className="text-sm">Sem mensagens registradas.</p>}</div>
         {aviso && <p role="alert" className="m-3 rounded-lg bg-amber-50 p-2 text-sm">{aviso}</p>}
         <div className="border-t border-[#e3dac4] p-3"><label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> Nota interna</label>
