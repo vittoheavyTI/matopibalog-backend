@@ -6,6 +6,7 @@
 // classificação da plataforma e a presença das guardas nas superfícies de
 // gestão. Não implementa hierarquia nova de suporte.
 
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,7 +21,7 @@ const { PLATFORM_ONLY_KEYS } = require('../services/permissions/permissionRegist
 
 const ler = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 
-async function main() {
+test('usuários da plataforma invisíveis e intocáveis para cliente', async () => {
   assert.ok(PLATFORM_ONLY_KEYS.includes('tickets.view_all'));
   assert.ok(PLATFORM_ONLY_KEYS.includes('conversations.support'));
 
@@ -93,9 +94,9 @@ async function main() {
         select() { return query; },
         in(coluna, valores) { filtros.push((row) => valores.includes(row[coluna])); return query; },
         eq(coluna, valor) { filtros.push((row) => row[coluna] === valor); return query; },
-        then(resolve) {
+        then(resolve, reject) {
           const data = (tabelas[tabela] || []).filter((row) => filtros.every((f) => f(row)));
-          resolve({ data, error: null });
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
         },
       };
       return query;
@@ -153,10 +154,4 @@ async function main() {
     assert.ok(!/analista_(junior|pleno|senior)/.test(fonte), 'hierarquia nova não deve ser criada aqui');
   }
 
-  console.log('usuariosPlataformaInvisiveis.test.js: OK');
-}
-
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
 });
