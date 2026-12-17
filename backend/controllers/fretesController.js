@@ -727,8 +727,7 @@ exports.getEnvelopeDigital = async (req, res) => {
         .from('motoristas')
         .select('placa_veiculo, usuarios(nome)')
         .eq('id', acesso.frete.motorista_id)
-        .maybeSingle()
-        .catch(() => ({ data: null }));
+        .maybeSingle();
       motoristaNome = mot?.usuarios?.nome || null;
       motoristaPlaca = mot?.placa_veiculo || null;
     }
@@ -828,16 +827,14 @@ exports.getRelatorioFechamento = async (req, res) => {
       .from('frete_epod')
       .select('id, status, entregue_em, recebedor_nome, documento_recebedor, created_at')
       .eq('frete_id', freteId)
-      .maybeSingle()
-      .catch(() => ({ data: null }));
+      .maybeSingle();
 
     const { data: envelopeRaw } = await supabase
       .from('frete_envelopes_digitais')
       .select('id, envelope_type, schema_version, status, sealed_at, envelope_hash, reason')
       .eq('frete_id', freteId)
       .eq('envelope_type', 'formal_freight_closure')
-      .maybeSingle()
-      .catch(() => ({ data: null }));
+      .maybeSingle();
 
     const motInfo = freteData.motoristas;
     const motEmpresaTipo = Array.isArray(motInfo?.empresas) ? motInfo.empresas[0]?.tipo : motInfo?.empresas?.tipo;

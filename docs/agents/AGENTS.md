@@ -1945,3 +1945,14 @@ sem empresa seguir a conta.
 - Migration 122 aditiva/idempotente: aplicar uma vez no SQL Editor
   com pré/pós-checagem e registrar no livro-razão; sem ela, confirmar
   responde 503 honesto `migration_122_pendente`.
+
+## §93 Incidentes 2026-12-17 — envelope digital e /tickets/meus (500)
+- `GET /fretes/:id/envelope-digital` (e o relatório de fechamento)
+  encadeava `.catch()` no builder do PostgREST, que é thenable mas não
+  tem `.catch`: frete com motorista derrubava com TypeError → 500.
+  Builder do Supabase nunca recebe `.catch` encadeado; erro vem em
+  `{ data, error }`.
+- `GET /tickets/meus` não existia e caía em `GET /tickets/:id` com
+  id='meus', recusado como uuid pelo Postgres → 500. Alias explícito
+  `/meus` (só chamados do próprio solicitante, empresa do token) antes
+  de `/:id`, e id que não é número nem uuid responde 404.
