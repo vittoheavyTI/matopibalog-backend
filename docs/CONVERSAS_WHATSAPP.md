@@ -37,3 +37,6 @@ restrição/denúncia e auditoria sem corpo em logs.
   A tela faz polling do status e oferece Reenviar para falhou/bloqueada.
 - A dona do lease varre a fila no heartbeat: POST que cai em outra
   instancia nao deixa mensagem presa esperando timer local.
+- Nota interna em conversa vinculada grava tambem no ticket
+  (support_ticket_messages visibilidade interna + evento nota_interna);
+  cliente nao ve a nota nem o evento na timeline.
