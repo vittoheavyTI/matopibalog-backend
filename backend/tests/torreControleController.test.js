@@ -42,6 +42,15 @@ class QueryBuilder {
     return this;
   }
 
+  is(column, value) {
+    this.filters.push({ column, value });
+    return this;
+  }
+
+  or() {
+    return this;
+  }
+
   order() {
     return this;
   }
@@ -303,4 +312,49 @@ test('torre endpoint: resumo filtrado por prioridade bate com os itens retornado
   assert.equal(res.body.itens.every((item) => item.nivel === 'informativo'), true);
   assert.equal(res.body.resumo.fretes_total, res.body.itens.length);
   assert.equal(res.body.resumo.sem_comprovacao, res.body.itens.filter((item) => item.epod.sem_comprovacao).length);
+});
+
+test('torre endpoint: todas as empresas no periodo nao zera por filtro de unidade', async () => {
+  // Divergencia de validacao 2026-12-17: periodo dezembro + todas as
+  // empresas retornava 0 viagens mesmo com frete finalizado em 17/12.
+  // Causa: modo SUPER_ALL caia no filtro unidade_operacional_id = zero.
+  const rows = baseRows();
+  rows.empresas = [
+    { id: 'emp-1', arquivada_em: null },
+    { id: 'emp-2', arquivada_em: null },
+  ];
+  rows.fretes = [
+    {
+      id: 'f-e2e', empresa_id: 'emp-2', motorista_id: 'mot-2',
+      data: '2026-12-17', origem: 'LEM', destino: 'Barreiras',
+      placa: 'E2E484A7', status: 'finalizado', valor_frete: 5000,
+      unidade_operacional_id: null,
+    },
+    {
+      id: 'f-fora', empresa_id: 'emp-1', motorista_id: 'mot-1',
+      data: '2026-11-20', origem: 'A', destino: 'B',
+      placa: 'AAA1A11', status: 'finalizado', valor_frete: 1000,
+      unidade_operacional_id: null,
+    },
+  ];
+  const { res, supabase } = await callTorre({
+    rows,
+    req: {
+      user: { is_super_admin: true },
+      empresa_id: 'emp-1',
+      query: { todas_empresas: '1', modo: 'periodo', inicio: '2026-12-01', fim: '2026-12-31' },
+    },
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.todas_empresas, true);
+  assert.equal(res.body.itens.length, 1);
+  assert.equal(res.body.itens[0].frete_id || res.body.itens[0].id, 'f-e2e');
+  const fretesCalls = supabase.calls.filter((call) => call.table === 'fretes');
+  for (const call of fretesCalls) {
+    assert.equal(
+      call.inFilters.some((f) => f.column === 'unidade_operacional_id'),
+      false,
+      'SUPER_ALL nao pode filtrar por unidade impossivel',
+    );
+  }
 });
