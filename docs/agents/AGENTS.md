@@ -1707,3 +1707,23 @@ sem empresa seguir a conta.
   Ctrl+Enter (e Shift+Enter) quebra a linha sem enviar; botão/ícone
   Enviar preservado. Em Conversas, Enter respeita canal desconectado
   (nota interna continua permitida).
+
+## 83. Configurações de e-mail editáveis do super-admin (2026-12-17)
+
+- "Configurações de e-mail" na Fila de tickets deixou de ser só auditoria:
+  super-admin edita assunto/texto de todos os e-mails automáticos do
+  chamado (abertura, nova mensagem, cada ação da fila, assumido pela
+  administração, autorização ao gestor, cópia ao solicitante sem links,
+  decisão do gestor) e dos modelos que o analista escolhe ao enviar
+  e-mail pelo chamado. Prévia com valores de exemplo (sem enviar),
+  restaurar padrão por tipo e ativar/desativar por tipo onde seguro.
+- Guardado em `support_sla_definitions.definicoes.email_templates`
+  (jsonb, sem migration), com auditoria de antes/depois. Variáveis por
+  whitelist de cada tipo (`{{numero}}`, `{{titulo}}` etc.); variável
+  desconhecida não salva. Template salvo inválido cai no padrão do código.
+- Segurança: links de decisão só existem como variáveis obrigatórias do
+  e-mail ao gestor, que não pode ser desativado; token real nunca aparece
+  em configuração/prévia (prévia usa exemplo sem token) e a cópia ao
+  solicitante nunca recebe os links. Modelos do analista usam
+  `{codigo}`/`{titulo}`/`{solicitante}` e são servidos à fila por
+  `GET /tickets/email/modelos`, com fallback local na tela.

@@ -17,6 +17,7 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { criarParaUsuario, criarParaEmpresa } = require('../services/notificacaoService');
 const { enviarEmail } = require('../services/emailService');
+const emailTemplates = require('../services/ticketEmailTemplates');
 const {
   SLA_PADRAO, severidadeDe, calcularPrazos, relogioSla, validarAnexo,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, validarAbertura, transicaoValida,
@@ -130,6 +131,26 @@ async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = nu
     });
   }));
   return destinos.length;
+}
+
+// Templates de e-mail editáveis pelo super-admin (jsonb em
+// support_sla_definitions.definicoes.email_templates, sem migration).
+async function configEmailSalva() {
+  const definicoes = await definicoesSla();
+  return definicoes?.email_templates || null;
+}
+function valoresEmail(ticket, extras = {}) {
+  return {
+    numero: ticket.numero, titulo: ticket.assunto, severidade: ticket.severidade,
+    status: ticket.status, ...extras,
+  };
+}
+// E-mail automático por template: desativado não envia; inválido cai no
+// padrão (ticketEmailTemplates). Evento do log segue o nome histórico.
+async function emailTemplatePartes(ticket, chave, evento, valores, excluirUsuarioId = null) {
+  const renderizado = emailTemplates.renderizarEmail(await configEmailSalva(), chave, valoresEmail(ticket, valores));
+  if (!renderizado) return 0;
+  return emailPartes(ticket, evento, renderizado.assunto, renderizado.corpo, excluirUsuarioId);
 }
 
 async function notificarPartes(ticket, { titulo, mensagem, excluirUsuarioId = null }) {
@@ -337,9 +358,8 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       registrarEvento(ticket, 'criado', req.user.uid, { severidade }),
       notificarFila(ticket, req.user.uid),
       // Marco de abertura confirma ao solicitante (e-mail às duas partes).
-      emailPartes(ticket, 'criado',
-        `[Matopiba Log] Chamado ML-${ticket.numero} aberto — ${ticket.assunto}`,
-        `Seu chamado ML-${ticket.numero} foi aberto (${severidade}). Primeira resposta em até ${prazos.primeira_resposta_min} min. Acompanhe em Meus chamados.`),
+      emailTemplatePartes(ticket, 'criado', 'criado',
+        { primeira_resposta_min: prazos.primeira_resposta_min }),
     ];
     if (anexosFalharam > 0) {
       efeitos.push(registrarEvento(ticket, 'anexo_falhou', req.user.uid, { quantidade: anexosFalharam }));
@@ -351,17 +371,25 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
         qs.set('token', token.token);
         return `${base}/tickets/${ticket.id}?${qs.toString()}`;
       };
-      const corpoGestor = `${solicitanteNome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}" no chamado ML-${ticket.numero} (${ticket.assunto}). Justificativa: ${body.justificativa}\n\nAutorizar: ${linkDecisao('autorizada')}\nRecusar: ${linkDecisao('recusada')}\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias e é só seu: o solicitante recebe aviso sem os links e tudo fica registrado no chamado.`;
+      // Template editável, mas os links de decisão são variáveis
+      // obrigatórias e o tipo não pode ser desativado (validação no
+      // serviço); o token real só entra aqui, nunca na prévia/config.
       // NUNCA copiar o solicitante neste e-mail: os links decidem a elevação.
       efeitos.push((async () => {
+        const renderizado = emailTemplates.renderizarEmail(
+          await configEmailSalva(), 'autorizacao_gestor',
+          valoresEmail(ticket, {
+            solicitante: solicitanteNome || 'Um usuário',
+            permissao: body.permissao_solicitada, justificativa: body.justificativa,
+            link_autorizar: linkDecisao('autorizada'), link_recusar: linkDecisao('recusada'),
+          }));
+        if (!renderizado) return;
         const r = await enviarEmail({
-          para: gestor.email,
-          assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
-          texto: corpoGestor,
+          para: gestor.email, assunto: renderizado.assunto, texto: renderizado.corpo,
         });
         await registrarEmailLog({
           ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
-          assunto: 'Autorização de acesso solicitada', corpo: corpoGestor,
+          assunto: renderizado.assunto, corpo: renderizado.corpo,
           copia: solicitanteEmail || null,
           enviado: r.enviado === true, motivo: r.motivo || null,
         });
@@ -369,16 +397,20 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       // Cópia ao solicitante SEM os links de decisão (contexto do banco:
       // JWT pode vir sem nome/e-mail).
       if (solicitanteEmail && solicitanteEmail !== gestor.email) {
-        const corpoCopia = `Cópia do pedido enviado ao seu gestor: ${solicitanteNome || 'você'} solicitou a permissão "${body.permissao_solicitada}" no chamado ML-${ticket.numero} (${ticket.assunto}). Justificativa: ${body.justificativa}\n\nOs links de decisão vão só para o gestor. Você será avisado aqui e por e-mail quando ele decidir; o SLA fica pausado aguardando.`;
         efeitos.push((async () => {
+          const renderizado = emailTemplates.renderizarEmail(
+            await configEmailSalva(), 'autorizacao_gestor_copia',
+            valoresEmail(ticket, {
+              solicitante: solicitanteNome || 'você',
+              permissao: body.permissao_solicitada, justificativa: body.justificativa,
+            }));
+          if (!renderizado) return;
           const rc = await enviarEmail({
-            para: solicitanteEmail,
-            assunto: `[Matopiba Log] Cópia: autorização solicitada ao gestor — chamado ML-${ticket.numero}`,
-            texto: corpoCopia,
+            para: solicitanteEmail, assunto: renderizado.assunto, texto: renderizado.corpo,
           });
           await registrarEmailLog({
             ticket_id: ticket.id, para: solicitanteEmail, evento: 'autorizacao_gestor_copia',
-            assunto: 'Cópia: autorização solicitada ao gestor', corpo: corpoCopia,
+            assunto: renderizado.assunto, corpo: renderizado.corpo,
             copia: null, enviado: rc.enviado === true, motivo: rc.motivo || null,
           });
         })());
@@ -603,10 +635,7 @@ router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) =>
         mensagem: 'Nova mensagem no chamado. Abra para acompanhar.',
         excluirUsuarioId: req.user.uid,
       });
-      await emailPartes(ticket, 'mensagem',
-        `[Matopiba Log] Chamado ML-${ticket.numero} — nova mensagem`,
-        'Há uma nova mensagem no seu chamado. Abra o painel para acompanhar e responder.',
-        req.user.uid);
+      await emailTemplatePartes(ticket, 'mensagem', 'mensagem', {}, req.user.uid);
     }
     return res.status(201).json(data);
   } catch (err) {
@@ -854,10 +883,10 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       mensagem: `O chamado mudou para ${data.status}. Abra para acompanhar.`,
       excluirUsuarioId: req.user.uid,
     });
-    await emailPartes(data, acao,
-      `[Matopiba Log] Chamado ML-${ticket.numero} — ${acao}`,
-      `O chamado ML-${ticket.numero} agora está: ${data.status}. Abra o painel para acompanhar.`,
-      req.user.uid);
+    await emailTemplatePartes(data, `acao_${acao}`, acao, {
+      acao, motivo: motivo || req.body?.observacao || '',
+      resolucao: data.resolucao || '',
+    }, req.user.uid);
     if (acao === 'transferir' && ticket.responsavel_id && ticket.responsavel_id !== req.user.uid) {
       await notificarPartes({ ...data, solicitante_id: null, responsavel_id: ticket.responsavel_id }, {
         titulo: `Chamado ML-${ticket.numero} transferido`,
@@ -1003,10 +1032,7 @@ router.post('/:id/assumir-super', verifyToken, isSuperAdmin, async (req, res) =>
       metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma' },
       dedupe_key: `ticket-super:${ticket.id}:${Date.now()}`,
     }, { permissao: 'company.settings.manage', excluir_usuario_id: req.user.uid }).catch(() => {});
-    await emailPartes(data, 'assumido_super_admin',
-      `[Matopiba Log] Chamado ML-${ticket.numero} assumido pela administração`,
-      'A administração da plataforma assumiu o chamado. SLA, histórico e anexos preservados.',
-      req.user.uid);
+    await emailTemplatePartes(data, 'assumido_super_admin', 'assumido_super_admin', {}, req.user.uid);
     return res.json(comRelogio(data));
   } catch (err) {
     console.error('[tickets/assumir-super]', err.message || err);
@@ -1069,11 +1095,7 @@ router.post('/:id/autorizar', async (req, res) => {
         ? 'O gestor autorizou a elevação. A equipe de suporte vai aplicar.'
         : 'O gestor recusou a elevação. Nenhuma permissão foi alterada.',
     });
-    await emailPartes(data, `autorizacao_${decisao}`,
-      `[Matopiba Log] Chamado ML-${ticket.numero} — autorização ${decisao}`,
-      decisao === 'autorizada'
-        ? 'O gestor autorizou a elevação de permissão solicitada.'
-        : 'O gestor recusou a elevação de permissão solicitada. Nada foi alterado.');
+    await emailTemplatePartes(data, `autorizacao_${decisao}`, `autorizacao_${decisao}`, { decisao });
     return res.json({ ok: true, autorizacao_status: decisao, numero: ticket.numero });
   } catch (err) {
     console.error('[tickets/autorizar]', err.message || err);
@@ -1102,21 +1124,91 @@ router.get('/:id/anexos/:anexoId/url', verifyToken, verificarEmpresa, async (req
   }
 });
 
-// Configurações de e-mail: só super-admin audita o gate (sem segredos).
-// O envio é automático no sistema; aqui só o estado honesto da configuração.
+// Configurações de e-mail: só super-admin. Gate honesto (sem segredos) +
+// templates editáveis de todos os e-mails automáticos do chamado e dos
+// modelos do analista. Salvar/restaurar fica auditado; prévia usa valores
+// de exemplo, nunca token real nem envio de verdade.
 router.get('/email/configuracao', verifyToken, isSuperAdmin, async (req, res) => {
+  const efetiva = emailTemplates.configEfetiva(await configEmailSalva());
   return res.json({
     envio_habilitado: process.env.EMAIL_ENVIO_HABILITADO === 'true',
     provedor_configurado: Boolean(String(process.env.RESEND_API_KEY || '').trim()),
     remetente: process.env.EMAIL_REMETENTE || null,
+    templates: efetiva.templates,
+    modelos: efetiva.modelos,
     automatico: [
       'E-mail de registro ao solicitante na abertura',
-      'E-mail ao gestor somente em solicitação de permissão, com solicitante em cópia',
+      'E-mail ao gestor somente em solicitação de permissão, com solicitante em cópia sem links',
       'Registro de cada e-mail dentro do chamado, com corpo e cópias',
       'Analista em cópia nos e-mails que envia pelo chamado',
       'Resposta do gestor registrada no chamado e avisada às partes',
     ],
   });
+});
+
+router.put('/email/configuracao', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    const entradaTemplates = req.body?.templates || {};
+    const entradaModelos = req.body?.modelos || {};
+    if (typeof entradaTemplates !== 'object' || typeof entradaModelos !== 'object') {
+      return res.status(422).json({ message: 'Informe templates/modelos para salvar.' });
+    }
+    const antesDefinicoes = await definicoesSla();
+    const antes = antesDefinicoes?.email_templates || { templates: {}, modelos: {} };
+    const depois = {
+      templates: { ...(antes.templates || {}) },
+      modelos: { ...(antes.modelos || {}) },
+    };
+    // null restaura o padrão do código (remove a personalização).
+    for (const [chave, tpl] of Object.entries(entradaTemplates)) {
+      if (tpl === null) { delete depois.templates[chave]; continue; }
+      const v = emailTemplates.validarTemplate(chave, tpl);
+      if (!v.ok) return res.status(422).json({ message: v.erro });
+      depois.templates[chave] = v.template;
+    }
+    for (const [chave, modelo] of Object.entries(entradaModelos)) {
+      if (modelo === null) { delete depois.modelos[chave]; continue; }
+      const v = emailTemplates.validarModelo(chave, modelo);
+      if (!v.ok) return res.status(422).json({ message: v.erro });
+      depois.modelos[chave] = v.modelo;
+    }
+    const { error } = await supabase.from('support_sla_definitions').upsert({
+      id: 1, definicoes: { ...antesDefinicoes, email_templates: depois },
+      atualizado_por: req.user.uid, atualizado_em: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'Configuração ainda não provisionada (migration 109 pendente).' });
+      throw error;
+    }
+    req.auditContext = {
+      entityType: 'ticket_email_templates', entityId: '1', action: 'update',
+      before: antes, after: depois,
+    };
+    const efetiva = emailTemplates.configEfetiva(depois);
+    return res.json({ ok: true, templates: efetiva.templates, modelos: efetiva.modelos });
+  } catch (err) {
+    console.error('[tickets/email-config/put]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao salvar configurações de e-mail.' });
+  }
+});
+
+router.post('/email/previa', verifyToken, isSuperAdmin, async (req, res) => {
+  const v = emailTemplates.previa(String(req.body?.chave || ''), req.body || {});
+  if (!v.ok) return res.status(422).json({ message: v.erro });
+  return res.json({ assunto: v.assunto, corpo: v.corpo, aviso: 'Prévia com valores de exemplo. Nada foi enviado.' });
+});
+
+// Modelos do analista para a fila (super-admin edita em Configurações de
+// e-mail; analista só usa). Sem modelo salvo, vale o padrão do código.
+router.get('/email/modelos', verifyToken, verificarEmpresa, async (req, res) => {
+  const perm = await permissoes(req);
+  if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Modelos de e-mail são da equipe de suporte.' });
+  const efetiva = emailTemplates.configEfetiva(await configEmailSalva());
+  const modelos = {};
+  for (const [chave, modelo] of Object.entries(efetiva.modelos)) {
+    modelos[chave] = { rotulo: modelo.rotulo.replace('Modelo do analista: ', ''), ...modelo.atual };
+  }
+  return res.json({ modelos });
 });
 
 // ── Definições SLA: só super-admin; valem para tickets novos ───────────────

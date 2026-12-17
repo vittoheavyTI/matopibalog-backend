@@ -281,6 +281,6 @@ test('abertura sem cadeia sequencial: leituras e efeitos em paralelo, sem fire-a
   // Auditoria/notificação/e-mail continuam existindo no caminho.
   assert.match(rota, /registrarEvento\(ticket, 'criado'/);
   assert.match(rota, /notificarFila\(ticket, req\.user\.uid\)/);
-  assert.match(rota, /emailPartes\(ticket, 'criado'/);
+  assert.match(rota, /emailTemplatePartes\(ticket, 'criado', 'criado'/);
   assert.match(rota, /autorizacao_gestor_copia/);
 });
