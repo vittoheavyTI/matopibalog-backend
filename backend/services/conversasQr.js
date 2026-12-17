@@ -180,20 +180,72 @@ class ConversasQrRuntime {
         .test(e.message || '');
       if (!migrationPendente) this.ultimoErro = codigoErro(e);
     }
-    const conectado = this.status === 'conectado' && !!this.sock;
+    // O socket vive numa unica instancia (lease), mas qualquer instancia do
+    // backend pode responder status/capabilities. Conectado e o estado do
+    // canal com lease vigente no banco, nao apenas o socket local: sem isso
+    // a aba Conexao mostrava Conectado e o composer, via capabilities de
+    // outra instancia, dizia canal desconectado.
+    const leaseVigente = !!canal?.lease_owner && !!canal?.lease_expires_at
+      && new Date(canal.lease_expires_at).getTime() > Date.now();
+    const conectadoLocal = this.status === 'conectado' && !!this.sock;
+    const conectado = conectadoLocal || (canal?.status === 'conectado' && leaseVigente);
+    let qrDataUrl = this.qrDataUrl && this.qrExpiraEm > Date.now() ? this.qrDataUrl : null;
+    let qrExpiraEm = qrDataUrl ? this.qrExpiraEm : null;
+    if (incluirQr && !conectado && !qrDataUrl && canal?.id && leaseVigente) {
+      const persistido = await this.qrPersistido(canal.id).catch(() => null);
+      if (persistido) { qrDataUrl = persistido.qr_data_url; qrExpiraEm = persistido.expira_em; }
+    }
+    const status = conectado ? 'conectado'
+      : leaseVigente && canal?.status === 'conectando' ? 'conectando'
+      : this.status;
     return {
       configurado: habilitado && !migrationPendente,
       habilitado,
       migration_pendente: migrationPendente,
-      status: conectado ? 'conectado' : this.status,
+      status,
       conectado,
       numero_mascarado: canal?.numero_mascarado || null,
       ultimo_erro: this.ultimoErro || canal?.ultimo_erro || null,
-      qr_data_url: incluirQr && this.qrDataUrl && this.qrExpiraEm > Date.now() ? this.qrDataUrl : null,
-      qr_expira_em: incluirQr && this.qrExpiraEm ? new Date(this.qrExpiraEm).toISOString() : null,
+      qr_data_url: incluirQr && !conectado ? qrDataUrl : null,
+      qr_expira_em: incluirQr && !conectado && qrExpiraEm ? new Date(qrExpiraEm).toISOString() : null,
       escopo: 'suporte',
       cliente_campanha_bloqueados: true,
     };
+  }
+
+  // QR atual criptografado no mesmo cofre da sessao (sem migration nova):
+  // quem gera e a dona do lease; qualquer instancia responde o status sem
+  // apagar o QR da tela no polling. Expira junto com o codigo.
+  async salvarQrPersistido() {
+    if (!this.canal?.id || !this.qrDataUrl || !this.qrExpiraEm) return;
+    const cifrado = criptografar(this.canal.id, JSON.stringify({
+      qr_data_url: this.qrDataUrl, expira_em: this.qrExpiraEm,
+    }), 'qr-atual:current');
+    const { data: ok, error } = await this.supabase.rpc('conversa_qr_upsert_auth', {
+      p_canal_id: this.canal.id, p_owner: this.owner, p_generation: this.leaseGeneration,
+      p_tipo: 'qr-atual', p_registro_id: 'current',
+      p_ciphertext: cifrado.ciphertext, p_iv: cifrado.iv,
+      p_auth_tag: cifrado.auth_tag, p_key_version: cifrado.key_version,
+    });
+    if (error || ok !== true) throw Object.assign(new Error('lease'), { codigo: 'lease_perdido' });
+  }
+
+  async qrPersistido(canalId) {
+    const { data, error } = await this.supabase.from('conversa_auth_registros')
+      .select('ciphertext,iv,auth_tag,key_version')
+      .eq('canal_id', canalId).eq('tipo', 'qr-atual').eq('registro_id', 'current').maybeSingle();
+    if (error || !data) return null;
+    const valor = JSON.parse(descriptografar(canalId, data, 'qr-atual:current'));
+    if (!valor?.qr_data_url || !(valor.expira_em > Date.now())) return null;
+    return valor;
+  }
+
+  async limparQrPersistido() {
+    if (!this.canal?.id) return;
+    await this.supabase.rpc('conversa_qr_delete_auth', {
+      p_canal_id: this.canal.id, p_owner: this.owner, p_generation: this.leaseGeneration,
+      p_tipo: 'qr-atual', p_registro_id: 'current',
+    }).then(() => {}, () => {});
   }
 
   async carregarAuth(canalId) {
@@ -394,6 +446,10 @@ class ConversasQrRuntime {
       this.qrDataUrl = await QRCode.toDataURL(update.qr, { width: 320, margin: 2, errorCorrectionLevel: 'M' });
       this.qrExpiraEm = Date.now() + 55000;
       this.status = 'conectando';
+      await this.salvarQrPersistido().catch((e) => {
+        this.ultimoErro = codigoErro(e);
+        this.logger.error('[conversas-qr] persistir qr', this.ultimoErro);
+      });
       return;
     }
     if (update.connection === 'open') {
@@ -402,6 +458,7 @@ class ConversasQrRuntime {
       this.qrExpiraEm = null;
       this.tentativasConexao = 0;
       this.ultimoErro = null;
+      await this.limparQrPersistido();
       const telefone = telefoneDoJid(this.sock?.user?.id);
       await this.atualizarCanal({
         status: 'conectado',
@@ -421,6 +478,7 @@ class ConversasQrRuntime {
       this.ultimoErro = codigo ? `fechamento_${codigo}` : 'fechamento';
       this.qrDataUrl = null;
       this.qrExpiraEm = null;
+      await this.limparQrPersistido();
       await this.fecharSocket(this.ultimoErro, { liberar: true, manterDesejado: classe.acao === 'reconectar' });
       if (classe.acao === 'logout') {
         await this.limparSessao();

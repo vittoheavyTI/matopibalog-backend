@@ -14,6 +14,18 @@ export const Conversas: React.FC = () => {
   const [busca, setBusca] = useState(''); const [texto, setTexto] = useState(''); const [interna, setInterna] = useState(false);
   const [aba, setAba] = useState<'conversas' | 'campanhas' | 'conexao' | 'ativacao'>('conversas');
   const [erro, setErro] = useState(''); const [aviso, setAviso] = useState(''); const [qr, setQr] = useState<any>(null); const [qrOcupado, setQrOcupado] = useState(false); const [quarentena, setQuarentena] = useState<any[]>([]); const [enviando, setEnviando] = useState(false);
+  // Uma unica fonte de estado do conector: status do QR (polling) vence o
+  // capabilities inicial, e polling sem QR nao apaga um QR ainda valido.
+  const aplicarQr = useCallback((novo: any) => {
+    if (!novo) return;
+    setQr((anterior: any) => {
+      if (!novo.qr_data_url && anterior?.qr_data_url && novo.status === 'conectando'
+        && anterior.qr_expira_em && new Date(anterior.qr_expira_em).getTime() > Date.now()) {
+        return { ...novo, qr_data_url: anterior.qr_data_url, qr_expira_em: anterior.qr_expira_em };
+      }
+      return novo;
+    });
+  }, []);
   const carregar = useCallback(async () => {
     try {
       const { data } = await api.get('/conversas/capabilities'); setCap(data);
@@ -37,15 +49,15 @@ export const Conversas: React.FC = () => {
   };
   const carregarQr = useCallback(async () => {
     try {
-      const { data } = await api.get('/conversas/qr/status'); setQr(data.conector);
-      if (cap?.super_admin) {
+      const { data } = await api.get('/conversas/qr/status'); aplicarQr(data.conector);
+      if (cap?.super_admin && aba === 'conexao') {
         const q = await api.get('/conversas/qr/quarentena').catch(() => ({ data: { quarentena: [] } }));
         setQuarentena(q.data.quarentena || []);
       }
     } catch { /* status principal ja mostra indisponibilidade */ }
-  }, [cap?.super_admin]);
+  }, [cap?.super_admin, aplicarQr, aba]);
   useEffect(() => {
-    if (aba !== 'conexao') return;
+    if (aba !== 'conexao' && aba !== 'conversas') return;
     void carregarQr();
     const timer = window.setInterval(() => { void carregarQr(); }, 3000);
     return () => window.clearInterval(timer);
@@ -60,15 +72,16 @@ export const Conversas: React.FC = () => {
           : acao === 'desconectar'
             ? await api.post('/conversas/qr/desconectar', { apagar_sessao: true })
             : await api.put('/conversas/qr/habilitado', { habilitado: acao === 'habilitar' });
-      setQr(data.conector);
+      aplicarQr(data.conector);
       await carregar();
       if (acao === 'conectar') window.setTimeout(() => { void carregarQr(); }, 1200);
     } catch (e: any) {
       setAviso(e?.response?.data?.message || 'Ação QR não concluída.');
-      if (e?.response?.data?.conector) setQr(e.response.data.conector);
+      if (e?.response?.data?.conector) aplicarQr(e.response.data.conector);
     } finally { setQrOcupado(false); }
   };
   if (!cap) return <div className="p-6 text-sm">Carregando Conversas…</div>;
+  const conector = qr || cap.conector;
   return <div className="min-h-full bg-[#e9e1cf] p-3 text-[#24352a]">
     <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div><h1 className="text-xl font-bold">Conversas</h1><p className="text-sm text-[#5b6b5f]">O analista inicia pelo ticket. A conversa fica vinculada, sem virar chamado.</p></div>
@@ -82,16 +95,16 @@ export const Conversas: React.FC = () => {
     {cap.disponivel && aba === 'conexao' && <section className="grid gap-3 lg:grid-cols-2">
       <div className="rounded-xl border border-[#d8cfb8] bg-[#fffcf4] p-4"><QrCode aria-hidden /><h2 className="mt-2 font-bold">WhatsApp de suporte por QR Code</h2>
       <p className="text-sm">Piloto dentro do backend atual, somente para suporte. Empresa e campanhas continuam bloqueadas até a VPS.</p>
-      <p className="mt-3 text-sm"><b>Status:</b> {(qr || cap.conector)?.conectado ? 'Conectado' : (qr || cap.conector)?.status === 'conectando' ? 'Conectando' : 'Desconectado'}{(qr || cap.conector)?.numero_mascarado ? ` · ${(qr || cap.conector).numero_mascarado}` : ''}</p>
-      {(qr || cap.conector)?.migration_pendente && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Migration 117 ainda não aplicada.</p>}
-      {!(qr || cap.conector)?.habilitado && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Kill-switch desligado.</p>}
+      <p className="mt-3 text-sm"><b>Status:</b> {conector?.conectado ? 'Conectado' : conector?.status === 'conectando' ? 'Conectando' : 'Desconectado'}{conector?.numero_mascarado ? ` · ${conector.numero_mascarado}` : ''}</p>
+      {conector?.migration_pendente && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Migration 117 ainda não aplicada.</p>}
+      {!conector?.habilitado && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Kill-switch desligado.</p>}
       {qr?.qr_data_url && <div className="mt-3"><img src={qr.qr_data_url} alt="QR Code para conectar o WhatsApp de suporte" className="h-64 w-64 rounded-lg border border-[#d8cfb8] bg-white p-2" />
         <p className="mt-2 text-xs">No celular do número de suporte: WhatsApp → Aparelhos conectados → Conectar um aparelho. O código renova sozinho.</p></div>}
       {cap.super_admin ? <div className="mt-3 flex flex-wrap gap-2">
-        <button className={primary} disabled={qrOcupado || (qr || cap.conector)?.conectado || !(qr || cap.conector)?.habilitado || (qr || cap.conector)?.migration_pendente} onClick={() => acaoQr('conectar')}>Conectar por QR</button>
-        {(qr || cap.conector)?.conectado && <button className={btn} disabled={qrOcupado} onClick={() => acaoQr('pausar')}>Pausar conexão</button>}
+        <button className={primary} disabled={qrOcupado || conector?.conectado || !conector?.habilitado || conector?.migration_pendente} onClick={() => acaoQr('conectar')}>Conectar por QR</button>
+        {conector?.conectado && <button className={btn} disabled={qrOcupado} onClick={() => acaoQr('pausar')}>Pausar conexão</button>}
         <button className={btn} disabled={qrOcupado} onClick={() => acaoQr('desconectar')}>Desconectar e apagar sessão</button>
-        <button className={btn} disabled={qrOcupado} onClick={() => acaoQr((qr || cap.conector)?.habilitado ? 'desabilitar' : 'habilitar')}>{(qr || cap.conector)?.habilitado ? 'Desligar kill-switch' : 'Ligar kill-switch'}</button>
+        <button className={btn} disabled={qrOcupado} onClick={() => acaoQr(conector?.habilitado ? 'desabilitar' : 'habilitar')}>{conector?.habilitado ? 'Desligar kill-switch' : 'Ligar kill-switch'}</button>
       </div> : <p className="mt-2 text-xs">Somente o super-admin conecta ou desconecta o número de suporte.</p>}
       {aviso && aba === 'conexao' && <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-2 text-sm">{aviso}</p>}</div>
       <div className="rounded-xl border border-[#d8cfb8] bg-[#fffcf4] p-4"><ShieldAlert aria-hidden /><h2 className="mt-2 font-bold">Proteções e quarentena</h2><ul className="list-disc pl-5 text-sm"><li>Analista inicia pelo ticket; desconhecido não cria chamado.</li><li>Sem disparo em massa pelo número de suporte; fila lenta e limite diário.</li><li>QR não oficial pode sofrer restrição da Meta. Use número dedicado de suporte.</li><li>Desconectar apaga a sessão, mas preserva histórico auditável.</li></ul>
@@ -116,8 +129,8 @@ export const Conversas: React.FC = () => {
         {!msgs.length && <p className="text-sm">Sem mensagens registradas.</p>}</div>
         {aviso && <p role="alert" className="m-3 rounded-lg bg-amber-50 p-2 text-sm">{aviso}</p>}
         <div className="border-t border-[#e3dac4] p-3"><label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> Nota interna</label>
-        <div className="flex gap-2"><textarea aria-label="Mensagem" className="min-h-11 flex-1 rounded-lg border border-[#d8cfb8] p-2 text-sm" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={interna ? 'Nota só da equipe' : cap.conector?.conectado ? 'Escreva a mensagem' : 'Canal desconectado — envio bloqueado'} />
-        <button className={primary} disabled={!sel || !texto.trim() || enviando || (!interna && !(qr || cap.conector)?.conectado)} onClick={enviar}><Send size={16} /> Enviar</button></div></div></section>
+        <div className="flex gap-2"><textarea aria-label="Mensagem" className="min-h-11 flex-1 rounded-lg border border-[#d8cfb8] p-2 text-sm" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={interna ? 'Nota só da equipe' : conector?.conectado ? 'Escreva a mensagem' : 'Canal desconectado — envio bloqueado'} />
+        <button className={primary} disabled={!sel || !texto.trim() || enviando || (!interna && !conector?.conectado)} onClick={enviar}><Send size={16} /> Enviar</button></div></div></section>
       <aside className="border-l border-[#e3dac4] p-3"><h2 className="font-bold">Quem chamou</h2>{sel ? <dl className="mt-3 space-y-2 text-sm">
         <div><dt className="text-xs">Contato</dt><dd>{sel.contato_nome || '—'}</dd></div><div><dt className="text-xs">Telefone</dt><dd>{sel.telefone_mascarado || '—'}</dd></div>
         <div><dt className="text-xs">Canal preferido</dt><dd>{sel.canal_preferido || 'whatsapp'}</dd></div></dl> : <p className="text-sm">Selecione uma conversa.</p>}

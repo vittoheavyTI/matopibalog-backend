@@ -44,3 +44,54 @@ test('rotas QR sao super-admin e cliente/campanha seguem bloqueados', () => {
   assert.match(servico, /conversa_qr_heartbeat_lease/);
   assert.doesNotMatch(servico, /console\.log\([^\n]*(qr|telefone|corpo)/i);
 });
+
+function supabaseFake({ canal, registroQr = null, rpcs = [] }) {
+  return {
+    from(tabela) {
+      const builder = {
+        select() { return builder; },
+        eq() { return builder; },
+        async maybeSingle() {
+          if (tabela === 'conversa_controle_qr') return { data: { habilitado: true }, error: null };
+          if (tabela === 'conversa_canais') return { data: canal, error: null };
+          if (tabela === 'conversa_auth_registros') return { data: registroQr, error: null };
+          return { data: null, error: null };
+        },
+      };
+      return builder;
+    },
+    async rpc(nome, args) { rpcs.push({ nome, args }); return { data: true, error: null }; },
+  };
+}
+
+test('status de outra instancia reconhece conectado pelo canal com lease vigente', async () => {
+  const canal = {
+    id: '00000000-0000-4000-8000-000000000002', escopo: 'suporte', status: 'conectado',
+    numero_mascarado: '+55 (77) *****-9572', lease_owner: 'outra-instancia',
+    lease_expires_at: new Date(Date.now() + 40000).toISOString(),
+  };
+  const runtime = new qr.ConversasQrRuntime({ supabase: supabaseFake({ canal }), logger: { error() {} } });
+  const status = await runtime.statusPublico({ incluirQr: true });
+  assert.equal(status.conectado, true);
+  assert.equal(status.status, 'conectado');
+  assert.equal(status.numero_mascarado, canal.numero_mascarado);
+});
+
+test('QR persistido criptografado e servido por outra instancia sem apagar no polling', async () => {
+  const canal = {
+    id: '00000000-0000-4000-8000-000000000003', escopo: 'suporte', status: 'conectando',
+    lease_owner: 'dona-do-lease', lease_expires_at: new Date(Date.now() + 40000).toISOString(),
+  };
+  const expira = Date.now() + 55000;
+  const registroQr = qr.criptografar(canal.id, JSON.stringify({
+    qr_data_url: 'data:image/png;base64,QRTESTE', expira_em: expira,
+  }), 'qr-atual:current');
+  assert.equal(JSON.stringify(registroQr).includes('QRTESTE'), false);
+  const runtime = new qr.ConversasQrRuntime({
+    supabase: supabaseFake({ canal, registroQr }), logger: { error() {} },
+  });
+  const status = await runtime.statusPublico({ incluirQr: true });
+  assert.equal(status.status, 'conectando');
+  assert.equal(status.qr_data_url, 'data:image/png;base64,QRTESTE');
+  assert.equal(status.qr_expira_em, new Date(expira).toISOString());
+});
