@@ -19,10 +19,11 @@ const detalhe = {
   solicitante: { id: 'u1', nome: 'Patrícia Almeida', email: 'patricia@vale.example', tipo: 'admin' },
   empresa: { id: 'e1', nome: 'Transportes Vale' },
   responsavel: null,
-  contato: { whatsapp: 'https://wa.me/5577999990000', teams: 'https://teams.microsoft.com/l/chat/0/0?users=patricia%40vale.example' },
+  contato: { whatsapp: 'https://wa.me/5577999990000', whatsapp_disponivel: true, whatsapp_motivo: null, teams: 'https://teams.microsoft.com/l/chat/0/0?users=patricia%40vale.example' },
   permissoes: { super: true, fila: true, assign: true, pause: true },
 };
 
+let detalheAtual: any = detalhe;
 vi.mock('../api', () => ({
   default: {
     get: vi.fn((url: string) => {
@@ -37,7 +38,7 @@ vi.mock('../api', () => ({
       if (url === '/tickets/fila/responsaveis') {
         return Promise.resolve({ data: { responsaveis: [{ id: 'me', nome: 'Jordão Vittor', email: 'jordao@matopibalog.example' }] } });
       }
-      if (url === '/tickets/t1') return Promise.resolve({ data: detalhe });
+      if (url === '/tickets/t1') return Promise.resolve({ data: detalheAtual });
       if (url === '/tickets/gestores') return Promise.resolve({ data: { gestores: [{ id: 'g1', nome: 'Carlos Mendes', email: 'carlos@vale.example' }] } });
       return Promise.resolve({ data: {} });
     }),
@@ -55,7 +56,7 @@ vi.mock('../contexts/AuthContext', () => ({
 }));
 
 describe('Fila de tickets (evolução aprovada)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); detalheAtual = detalhe; });
 
   test('balões de SLA, setores, colunas e chamado centralizado com e-mail dentro', async () => {
     render(<MemoryRouter><Tickets /></MemoryRouter>);
@@ -89,12 +90,25 @@ describe('Fila de tickets (evolução aprovada)', () => {
     expect(screen.getByText(/Conversa e linha do tempo/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Adicionar imagens/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Adicionar documentos/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^WhatsApp$/ })).toHaveAttribute('href', '/conversas?ticket=t1');
+    expect(screen.getByRole('link', { name: /Teams/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Enviar e-mail/ }));
     expect(await screen.findByText(/De \(analista — já configurado\)/)).toBeInTheDocument();
     expect(screen.getByText(/Para \(usuário cliente — já configurado\)/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Anexar imagens/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Anexar documentos/)).toBeInTheDocument();
+  });
+
+  test('WhatsApp nao some sem telefone valido e Teams permanece', async () => {
+    detalheAtual = { ...detalhe, contato: { whatsapp: null, whatsapp_disponivel: false, whatsapp_motivo: 'sem_telefone', teams: detalhe.contato.teams } };
+    render(<MemoryRouter><Tickets /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Boleto duplicado'));
+    const botao = await screen.findByRole('button', { name: /WhatsApp indisponível/ });
+    expect(botao).toBeDisabled();
+    expect(botao).toHaveTextContent('WhatsApp (sem telefone)');
+    expect(screen.getByRole('link', { name: /Teams/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Enviar e-mail/ })).toBeInTheDocument();
   });
 
   test('menu dos três pontinhos e arrastar pede observação', async () => {

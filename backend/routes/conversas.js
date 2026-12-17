@@ -64,6 +64,9 @@ router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req
     supabase.from('usuarios').select('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn').eq('id', ticket.solicitante_id).maybeSingle(),
     supabase.from('empresas').select('id,nome,canal_preferido').eq('id', ticket.empresa_id).maybeSingle(),
   ]);
+  if (!d.normalizarTelefoneBR(usuario?.telefone)) {
+    return res.status(422).json({ message: 'Solicitante sem telefone válido para WhatsApp. Atualize o cadastro antes de abrir a conversa.', codigo: 'telefone_invalido' });
+  }
   const canal = d.canalPreferido({ usuario, empresa });
   const { data, error } = await supabase.from('conversas').insert({ escopo: 'suporte', empresa_id: ticket.empresa_id, contato_usuario_id: ticket.solicitante_id,
     contato_nome: usuario?.nome || null, telefone_mascarado: d.mascararTelefone(usuario?.telefone), telefone_hash: d.hashTelefone(usuario?.telefone),

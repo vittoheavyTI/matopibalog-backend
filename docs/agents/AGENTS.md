@@ -1624,3 +1624,16 @@ sem empresa seguir a conta.
   se ainda for dona do lease (heartbeat restaura conectado da dona atual)
   e fechamento 440 de deploy reconecta com backoff limitado, sem apagar
   sessao nem exigir novo QR quando a auth esta preservada.
+
+
+## 77. Botao WhatsApp sempre visivel no ticket (2026-12-16)
+
+- Detalhe do ticket na fila (super-admin/analista com tickets.view_all)
+  sempre mostra WhatsApp ao lado de Teams/e-mail. Telefone valido abre
+  Conversas vinculada ao ticket/usuario/empresa pelo canal de suporte,
+  sem enviar automaticamente, preservando fallback externo.
+- Solicitante sem telefone ou com telefone invalido nao faz o botao
+  sumir: ele fica desabilitado como "WhatsApp (sem telefone)", com
+  orientacao para pedir/atualizar o cadastro. Backend expoe
+  whatsapp_disponivel/whatsapp_motivo e abrir-ticket recusa telefone
+  invalido com 422 antes de criar conversa inutil.

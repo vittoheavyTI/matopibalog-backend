@@ -12,7 +12,7 @@ import { Conversas } from './Conversas';
 const mockApi = api as unknown as { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
 const conversa = { id: 'c1', contato_nome: 'Cliente Teste', telefone_mascarado: '+55 (77) *****-0000', status: 'aberta', canal_preferido: 'whatsapp' };
 
-function montar(statusQr: any) {
+function montar(statusQr: any, entrada = '/conversas') {
   mockApi.get.mockImplementation((url: string) => {
     if (url === '/conversas/capabilities') return Promise.resolve({ data: {
       disponivel: true, suporte: true, super_admin: true,
@@ -24,7 +24,7 @@ function montar(statusQr: any) {
     if (url === '/conversas/c1') return Promise.resolve({ data: { mensagens: [] } });
     return Promise.resolve({ data: {} });
   });
-  return render(<MemoryRouter><Conversas /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[entrada]}><Conversas /></MemoryRouter>);
 }
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -47,5 +47,19 @@ describe('Conversas QR estado (2026-12-16)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Conectar por QR' }));
     await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith('/conversas/qr/conectar'));
     await waitFor(() => expect(screen.getByAltText(/QR Code para conectar/i)).toBeInTheDocument());
+  });
+  test('ticket abre conversa vinculada sem enviar mensagem', async () => {
+    mockApi.post.mockResolvedValue({ data: { conversa } });
+    montar({ conectado: true, status: 'conectado', habilitado: true }, '/conversas?ticket=t1');
+    expect(await screen.findByText('Cliente Teste')).toBeInTheDocument();
+    await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith('/conversas/abrir-ticket/t1'));
+    expect(mockApi.post).not.toHaveBeenCalledWith(expect.stringContaining('/mensagens'), expect.anything());
+  });
+
+  test('ticket sem telefone mostra motivo e nao envia', async () => {
+    mockApi.post.mockRejectedValue({ response: { data: { message: 'Solicitante sem telefone válido para WhatsApp.' } } });
+    montar({ conectado: true, status: 'conectado', habilitado: true }, '/conversas?ticket=t1');
+    expect(await screen.findByRole('alert')).toHaveTextContent('sem telefone válido');
+    expect(mockApi.post).toHaveBeenCalledTimes(1);
   });
 });
