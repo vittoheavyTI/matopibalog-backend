@@ -292,3 +292,17 @@ describe('Integrações dentro de Configurações (2026-12-14)', () => {
     expect(screen.getByRole('link', { name: /^configurações$/i })).toBeInTheDocument();
   });
 });
+
+describe('Sidebar super-admin sem título Visão (2026-12-16)', () => {
+  test('sem espaço/nome Visão nem item Visão Geral; Dashboard segue no topo', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/');
+    expect(screen.queryByText(/^vis[aã]o$/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /submenu vis[aã]o/i })).toBeNull();
+    const dashboard = screen.getByRole('link', { name: /^dashboard$/i });
+    expect(screen.queryByRole('link', { name: /^vis[aã]o geral$/i })).toBeNull();
+    const empresas = screen.getByRole('link', { name: /empresas e autônomos/i });
+    expect(dashboard.compareDocumentPosition(empresas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/empresas & operação/i)).toBeInTheDocument();
+  });
+});

@@ -311,13 +311,14 @@ export const Sidebar: React.FC = () => {
     ] },
   ];
 
-  // Super-admin: mesmas páginas de antes, agora em seções claras (Visão, Empresas
+  // Super-admin: mesmas páginas de antes, agora em seções claras (Empresas
   // & Operação, Comercial, Financeiro, Pessoas & Sistema, Configurações). Sem
-  // duplicidade e sem remover acesso a nada.
+  // duplicidade e sem remover acesso a nada. Dashboard abre o menu sem
+  // título de seção; Visão Geral saiu por redundante (Jordão, 2026-12-16) e
+  // a rota antiga redireciona para o Dashboard.
   const gruposSuper: GrupoNav[] = [
-    { titulo: 'Visão', itens: [
+    { titulo: '', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-      { to: '/painel-administrativo/visao-geral', icon: LayoutDashboard, label: 'Visão Geral' },
     ] },
     { titulo: 'Empresas & Operação', itens: [
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },
@@ -472,7 +473,8 @@ export const Sidebar: React.FC = () => {
         >
           <nav className="space-y-3" style={{ fontFamily: 'var(--tema-sidebar-fonte, inherit)', fontSize: 'var(--tema-sidebar-fonte-tamanho, 14px)' }}>
             {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => {
-              const expansivel = !compact && tema.sidebarSubmenus === 'expansivel';
+              // Grupo sem título não tem cabeçalho para alternar: sempre aberto.
+              const expansivel = !compact && !!grupo.titulo && tema.sidebarSubmenus === 'expansivel';
               const grupoAtivo = grupo.itens.some((i) => location.pathname === i.to || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`)));
               const aberto = !expansivel || (!gruposFechados.includes(grupo.titulo)
                 && (gruposAbertos.includes(grupo.titulo)
