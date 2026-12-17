@@ -228,6 +228,9 @@ export const Tickets: React.FC = () => {
   const [setorFiltro, setSetorFiltro] = useState('');
   const [prioridadeFiltro, setPrioridadeFiltro] = useState('');
   const [responsavelFiltro, setResponsavelFiltro] = useState('');
+  const [responsavelTexto, setResponsavelTexto] = useState('');
+  const [responsavelAberto, setResponsavelAberto] = useState(false);
+  const [responsavelIndice, setResponsavelIndice] = useState(0);
   const [busca, setBusca] = useState('');
   const [area, setArea] = useState<AreaTickets>(searchParams.get('abrir') === '1' ? 'novo' : 'fila');
   const [carregandoArea, setCarregandoArea] = useState<AreaTickets | null>(null);
@@ -339,6 +342,15 @@ export const Tickets: React.FC = () => {
     if (form.tipo !== 'acesso' || gestores.length > 0) return;
     api.get('/tickets/gestores').then((r) => setGestores(r.data?.gestores || [])).catch(() => setGestores([]));
   }, [form.tipo, gestores.length]);
+  // Rótulo do combobox de responsável acompanha o filtro aplicado
+  // (seleção, limpar e "Ver todos os tickets"); digitar não muda o
+  // filtro até selecionar uma opção.
+  useEffect(() => {
+    if (!responsavelFiltro) { setResponsavelTexto(''); return; }
+    if (responsavelFiltro === '__none') { setResponsavelTexto('Sem responsável'); return; }
+    const r = responsaveis.find((x) => x.id === responsavelFiltro);
+    if (r) setResponsavelTexto(`${r.nome}${r.id === meuId ? ' (você)' : ''}`);
+  }, [responsavelFiltro, responsaveis, meuId]);
   useEffect(() => {
     if (!ehFila || responsaveis.length > 0) return;
     api.get('/tickets/fila/responsaveis').then((r) => setResponsaveis(r.data?.responsaveis || [])).catch(() => setResponsaveis([]));
@@ -1176,22 +1188,91 @@ export const Tickets: React.FC = () => {
           ))}
         </div>
         <div className={`${classeCartao} mb-1.5 flex flex-wrap items-center gap-1.5 !p-1.5`} role="search">
-          <label className="flex min-h-10 flex-[1_1_220px] items-center gap-2 rounded-md border border-gray-200 bg-white px-3">
-            <Search size={16} className="text-gray-400" aria-hidden="true" />
+          <label className="relative flex-[1_1_220px]">
+            <Search size={16} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
               placeholder="Buscar ticket…" aria-label="Buscar tickets"
-              className="min-h-9 flex-1 bg-transparent text-sm text-gray-800 outline-none" />
+              className={`${classeCampo} !pl-9`} />
           </label>
           <select aria-label="Filtrar por prioridade" className={`${classeCampo} !w-auto`} value={prioridadeFiltro}
             onChange={(e) => setPrioridadeFiltro(e.target.value)}>
             <option value="">Todas as prioridades</option><option>Alta</option><option>Média</option><option>Baixa</option>
           </select>
-          <select aria-label="Filtrar por responsável" className={`${classeCampo} !w-auto`} value={responsavelFiltro}
-            onChange={(e) => { setResponsavelFiltro(e.target.value); setBalao(''); }}>
-            <option value="">Todos os responsáveis</option>
-            <option value="__none">Sem responsável</option>
-            {responsaveis.map((r) => <option key={r.id} value={r.id}>{r.nome}{r.id === meuId ? ' (você)' : ''}</option>)}
-          </select>
+          {(() => {
+            const opcoesResp = [
+              { id: '', nome: 'Todos os responsáveis' },
+              { id: '__none', nome: 'Sem responsável' },
+              ...responsaveis.map((r) => ({ id: r.id, nome: `${r.nome}${r.id === meuId ? ' (você)' : ''}` })),
+            ];
+            const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            const termo = normalizar(responsavelTexto.trim());
+            const filtradas = termo && !opcoesResp.some((o) => normalizar(o.nome) === termo)
+              ? opcoesResp.filter((o) => normalizar(o.nome).includes(termo))
+              : opcoesResp;
+            const selecionarResp = (opcao: { id: string; nome: string }) => {
+              setResponsavelFiltro(opcao.id);
+              setResponsavelTexto(opcao.id ? opcao.nome : '');
+              setBalao('');
+              setResponsavelAberto(false);
+            };
+            return (
+              <div className="relative">
+                <input type="text" role="combobox" aria-expanded={responsavelAberto}
+                  aria-controls="lista-responsaveis" aria-autocomplete="list"
+                  aria-activedescendant={responsavelAberto && filtradas[responsavelIndice]
+                    ? `responsavel-opcao-${responsavelIndice}` : undefined}
+                  aria-label="Filtrar por responsável" placeholder="Todos os responsáveis"
+                  className={`${classeCampo} !w-56 !pr-8`} value={responsavelTexto}
+                  onFocus={(e) => { setResponsavelAberto(true); setResponsavelIndice(0); e.target.select(); }}
+                  onChange={(e) => { setResponsavelTexto(e.target.value); setResponsavelAberto(true); setResponsavelIndice(0); }}
+                  onBlur={() => {
+                    setResponsavelAberto(false);
+                    const atual = opcoesResp.find((o) => o.id === responsavelFiltro);
+                    setResponsavelTexto(responsavelFiltro && atual ? atual.nome : '');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setResponsavelAberto(true);
+                      setResponsavelIndice((i) => {
+                        const total = filtradas.length;
+                        if (!total) return 0;
+                        return e.key === 'ArrowDown' ? (i + 1) % total : (i - 1 + total) % total;
+                      });
+                    } else if (e.key === 'Enter' && responsavelAberto && filtradas[responsavelIndice]) {
+                      e.preventDefault();
+                      selecionarResp(filtradas[responsavelIndice]);
+                    } else if (e.key === 'Escape') {
+                      setResponsavelAberto(false);
+                    }
+                  }} />
+                {(responsavelFiltro || responsavelTexto) && (
+                  <button type="button" aria-label="Limpar filtro de responsável"
+                    className="absolute right-1 top-1/2 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded text-gray-400 outline-none hover:text-gray-700 focus-visible:ring-2 focus-visible:ring-green-600"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => { setResponsavelFiltro(''); setResponsavelTexto(''); setBalao(''); setResponsavelAberto(false); }}>
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                )}
+                {responsavelAberto && (
+                  <ul id="lista-responsaveis" role="listbox" aria-label="Responsáveis"
+                    className="absolute left-0 top-full z-40 mt-1 max-h-64 w-64 overflow-y-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+                    {filtradas.length ? filtradas.map((opcao, i) => (
+                      <li key={opcao.id || 'todos'} id={`responsavel-opcao-${i}`} role="option"
+                        aria-selected={responsavelFiltro === opcao.id}
+                        className={`cursor-pointer px-3 py-2 text-sm text-gray-800 ${i === responsavelIndice ? 'bg-green-50' : ''} ${responsavelFiltro === opcao.id ? 'font-bold' : ''}`}
+                        onMouseDown={(e) => { e.preventDefault(); selecionarResp(opcao); }}
+                        onMouseEnter={() => setResponsavelIndice(i)}>
+                        {opcao.nome}
+                      </li>
+                    )) : (
+                      <li className="px-3 py-2 text-sm text-gray-500">Nenhum responsável com esse nome.</li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
           <div className="inline-flex overflow-hidden rounded-md border border-gray-200 bg-white" role="group" aria-label="Modo de visualização">
             <button type="button" aria-pressed={visao === 'baloes'} onClick={() => setVisao('baloes')}
               className={`inline-flex min-h-10 items-center gap-1.5 px-3.5 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-green-600 ${visao === 'baloes' ? 'bg-green-700 text-white' : 'text-gray-500'}`}>

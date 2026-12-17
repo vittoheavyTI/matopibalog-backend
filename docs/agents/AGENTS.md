@@ -1741,3 +1741,7 @@ sem empresa seguir a conta.
 - Latência Ranking/Validar: backend em uma onda só ao Supabase, com
   nomes/ticket embutidos pelas FKs e select estreito em feedbacks
   (antes `select *` + segunda onda só para nomes).
+- Filtros da fila: Buscar ticket no mesmo modelo visual do select de
+  prioridades (fundo/borda/altura, sem setinha); Responsável é
+  combobox digitável (filtra pelo nome sem acento, teclado
+  setas/Enter/Escape, limpar com X), preservando Todos/Sem responsável.

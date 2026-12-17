@@ -160,6 +160,24 @@ describe('Fila de tickets (evolução aprovada)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Fila de tickets$/ }));
     expect(await screen.findByText('Boleto duplicado')).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: /Abrir chamado/ })).not.toBeInTheDocument();
+
+    // Buscar ticket no mesmo modelo visual do select de prioridades.
+    const busca = screen.getByLabelText('Buscar tickets');
+    expect(busca.className).toContain('min-h-10');
+    expect(busca.className).toContain('bg-white');
+    expect(busca.className).toContain('border-gray-200');
+
+    // Responsável digitável: filtra pelo nome, seleciona no teclado e limpa.
+    const resp = screen.getByRole('combobox', { name: /Filtrar por responsável/ });
+    fireEvent.focus(resp);
+    fireEvent.change(resp, { target: { value: 'jordao' } });
+    expect(await screen.findByRole('option', { name: /Jordão Vittor/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Sem responsável/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(resp, { key: 'Enter' });
+    expect(resp).toHaveValue('Jordão Vittor (você)');
+    fireEvent.click(screen.getByRole('button', { name: /Limpar filtro de responsável/ }));
+    expect(resp).toHaveValue('');
+    expect(await screen.findByText('Boleto duplicado')).toBeInTheDocument();
   });
 
   test('menu dos três pontinhos e arrastar pede observação', async () => {
