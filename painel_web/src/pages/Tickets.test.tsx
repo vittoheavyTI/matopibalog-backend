@@ -39,6 +39,19 @@ vi.mock('../api', () => ({
         return Promise.resolve({ data: { responsaveis: [{ id: 'me', nome: 'Jordão Vittor', email: 'jordao@matopibalog.example' }] } });
       }
       if (url === '/tickets/t1') return Promise.resolve({ data: detalheAtual });
+      if (url === '/tickets/ranking/analistas') {
+        return Promise.resolve({ data: { disponivel: true, regra: 'Só aprovado.', ranking: [{ analista_id: 'a1', nome: 'Ana', media_analista: 5, media_sistema: 4, avaliacoes: 1, resolveu_pct: 100, resolvidos: 1, reabertura_pct: 0, sla_pct: 100 }] } });
+      }
+      if (url === '/tickets/feedback/fila') {
+        return Promise.resolve({ data: { disponivel: true, feedbacks: [{ id: 'f1', ticket_codigo: 'ML-1042', ticket_assunto: 'Boleto', solicitante_nome: 'Patrícia', analista_nome: 'Ana', nota_analista: 5, nota_sistema: 4, resolveu: true, status: 'pendente', comentario: 'Ótimo' }] } });
+      }
+      if (url === '/tickets/sla/definicoes') {
+        const sev = { primeira_resposta_min: 15, resolucao_min: 240 };
+        return Promise.resolve({ data: { definicoes: { S1: sev, S2: sev, S3: sev, S4: sev, reabertura_prazo_dias: 7, avaliacao_prazo_dias: 30, reabertura_destino: 'mesmo_analista' } } });
+      }
+      if (url === '/tickets/email/configuracao') {
+        return Promise.resolve({ data: { envio_habilitado: true, provedor_configurado: true, remetente: 'Matopiba Log', automatico: [], templates: {}, modelos: {} } });
+      }
       if (url === '/tickets/gestores') return Promise.resolve({ data: { gestores: [{ id: 'g1', nome: 'Carlos Mendes', email: 'carlos@vale.example' }] } });
       return Promise.resolve({ data: {} });
     }),
@@ -109,6 +122,62 @@ describe('Fila de tickets (evolução aprovada)', () => {
     expect(botao).toHaveTextContent('WhatsApp (sem telefone)');
     expect(screen.getByRole('link', { name: /Teams/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Enviar e-mail/ })).toBeInTheDocument();
+  });
+
+  test('uma área por vez: botões trocam a página sem empilhar, fila volta pelo botão', async () => {
+    render(<MemoryRouter><Tickets /></MemoryRouter>);
+    await screen.findByText('Boleto duplicado');
+    // Ordem pedida: Novo, Fila de tickets, Definições SLA, Ranking, Validar, E-mail.
+    const botoes = within(screen.getByRole('group', { name: /Áreas da fila/ })).getAllByRole('button')
+      .map((b) => b.textContent?.trim());
+    expect(botoes).toEqual([
+      'Novo ticket', 'Fila de tickets', 'Definições SLA (super-admin)',
+      'Ranking de atendimentos', 'Validar feedbacks', 'Configurações de e-mail',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Ranking de atendimentos/ }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Ranking de atendimentos' })).toBeInTheDocument());
+    expect(screen.queryByText('Boleto duplicado')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Validar feedbacks/ }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Validação de feedbacks' })).toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: 'Ranking de atendimentos' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Boleto duplicado')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Definições SLA/ }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Definições de SLA' })).toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: 'Validação de feedbacks' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Configurações de e-mail/ }));
+    await waitFor(() => expect(screen.getByRole('region', { name: /Configurações de e-mail/ })).toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: 'Definições de SLA' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Novo ticket/ }));
+    expect(await screen.findByRole('form', { name: /Abrir chamado/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /Configurações de e-mail/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Boleto duplicado')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Fila de tickets$/ }));
+    expect(await screen.findByText('Boleto duplicado')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /Abrir chamado/ })).not.toBeInTheDocument();
+
+    // Buscar ticket no mesmo modelo visual do select de prioridades.
+    const busca = screen.getByLabelText('Buscar tickets');
+    expect(busca.className).toContain('min-h-10');
+    expect(busca.className).toContain('bg-white');
+    expect(busca.className).toContain('border-gray-200');
+
+    // Responsável digitável: filtra pelo nome, seleciona no teclado e limpa.
+    const resp = screen.getByRole('combobox', { name: /Filtrar por responsável/ });
+    fireEvent.focus(resp);
+    fireEvent.change(resp, { target: { value: 'jordao' } });
+    expect(await screen.findByRole('option', { name: /Jordão Vittor/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Sem responsável/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(resp, { key: 'Enter' });
+    expect(resp).toHaveValue('Jordão Vittor (você)');
+    fireEvent.click(screen.getByRole('button', { name: /Limpar filtro de responsável/ }));
+    expect(resp).toHaveValue('');
+    expect(await screen.findByText('Boleto duplicado')).toBeInTheDocument();
   });
 
   test('menu dos três pontinhos e arrastar pede observação', async () => {

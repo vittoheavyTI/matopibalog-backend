@@ -1727,3 +1727,21 @@ sem empresa seguir a conta.
   solicitante nunca recebe os links. Modelos do analista usam
   `{codigo}`/`{titulo}`/`{solicitante}` e são servidos à fila por
   `GET /tickets/email/modelos`, com fallback local na tela.
+
+## 84. Fila de tickets: uma área por vez e Ranking/Validar rápidos (2026-12-17)
+
+- Botões da Fila de tickets na ordem: Novo ticket, Fila de tickets,
+  Definições SLA, Ranking de atendimentos, Validar feedbacks,
+  Configurações de e-mail. Só uma área fica na página por vez,
+  inclusive a fila e o formulário de novo ticket — nada empilha.
+  Ticket aberto continua sobreposto e deep link `?ticket=` preservado.
+- Área já carregada reaparece na hora (cache de 30s na tela, atualiza
+  em segundo plano vencido); hover/foco pré-carrega Ranking/Validar/
+  SLA/E-mail. Validar feedback invalida o cache do ranking.
+- Latência Ranking/Validar: backend em uma onda só ao Supabase, com
+  nomes/ticket embutidos pelas FKs e select estreito em feedbacks
+  (antes `select *` + segunda onda só para nomes).
+- Filtros da fila: Buscar ticket no mesmo modelo visual do select de
+  prioridades (fundo/borda/altura, sem setinha); Responsável é
+  combobox digitável (filtra pelo nome sem acento, teclado
+  setas/Enter/Escape, limpar com X), preservando Todos/Sem responsável.
