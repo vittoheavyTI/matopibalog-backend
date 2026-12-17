@@ -7,6 +7,7 @@ const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { requirePermission } = require('../middlewares/requirePermission');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { resolveAsaasApiKey } = require('../utils/asaasConfig');
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 const { classificarResponsavelRegularizacao } = require('../utils/billingProfile');
 const { garantirAssinatura, conciliarAssinatura, atualizarValorAssinatura } = require('../services/asaasSubscriptionService');
 const asaasSync = require('../services/asaasSyncDomainService');
@@ -67,11 +68,16 @@ const MSG_SANDBOX_OBRIGATORIO = 'Cobranças reais estão desabilitadas neste amb
 // Lê SOMENTE o ambiente configurado do Asaas (sem resolver a apiKey), para a
 // trava poder bloquear ANTES de qualquer chamada externa ou leitura de segredo.
 async function ambienteAsaas() {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('configuracoes')
     .select('dados')
     .eq('id', 1)
     .single();
+  // Fail-closed em erro de leitura: sem confirmar a configuração, a trava
+  // bloqueia em vez de presumir sandbox. Configuração presente sem
+  // `environment` mantém o default histórico 'sandbox' (a baseURL legada
+  // também é sandbox nesse caso, sem risco de cobrança real).
+  if (error || !data) return null;
   return data?.dados?.['integracao_asaas']?.environment || 'sandbox';
 }
 
@@ -87,10 +93,7 @@ async function bloquearSeNaoSandbox(res) {
 }
 
 function asaasHeaders(apiKey) {
-  return {
-    'access_token': apiKey,
-    'Content-Type': 'application/json',
-  };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 // Remove tudo que não é dígito (tira máscara de CPF/CNPJ/telefone).

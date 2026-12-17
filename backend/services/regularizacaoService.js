@@ -22,8 +22,9 @@ const { buscarPaymentPorReferencia } = require('./faturaRecorrenteService');
 const { normalizarStatusAsaas } = require('./paymentDomainService');
 const { podeCriarCobranca, MOTIVO_CADASTRO_INCOMPLETO } = require('../utils/cadastroAsaas');
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headersAsaas(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 function erroServico(motivo, recuperavel = false) {

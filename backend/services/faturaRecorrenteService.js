@@ -38,8 +38,9 @@ const { podeCriarCobranca, MOTIVO_CADASTRO_INCOMPLETO } = require('../utils/cada
 
 const TIPO_PAGAMENTO = 'PIX';
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headersAsaas(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 // Erro recuperável (o caller/endpoint reporta; o retry re-executa e reconcilia).
