@@ -34,8 +34,9 @@ function erroHttp(httpStatus, body) {
   return e;
 }
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headersAsaas(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 // PIX copia-e-cola (best-effort, igual POST /cobrancas): o Asaas não devolve o

@@ -3,6 +3,7 @@ const router = express.Router();
 const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const cryptoHelper = require('../utils/integrationsCrypto');
 const { resolveAsaasApiKey } = require('../utils/asaasConfig');
+const { headersAsaas } = require('../utils/asaasHeaders');
 const { z } = require('zod');
 
 // Validação simples do corpo de /salvar (servico obrigatório + config objeto).
@@ -157,7 +158,7 @@ router.post('/testar/asaas', verifyToken, isSuperAdmin, async (req, res) => {
       : 'https://sandbox.asaas.com/api/v3';
 
     await axios.get(`${baseURL}/customers`, {
-      headers: { 'access_token': apiKey },
+      headers: headersAsaas(apiKey, environment),
       params: { limit: 1 }
     });
 

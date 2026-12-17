@@ -41,8 +41,9 @@ function calcularPrimeiroVencimento(trialEndsAt, referencia = new Date()) {
   return new Date(referencia.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headers(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 // Erro amigável a partir de falha do Asaas — sem vazar segredo/payload.

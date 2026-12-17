@@ -9,8 +9,9 @@ const { normalizarStatusAsaas } = require('./paymentDomainService');
 
 const MSG_SANDBOX_OBRIGATORIO = 'Cobrancas reais estao desabilitadas neste ambiente. Use Asaas sandbox.';
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headersAsaas(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 function erroServico(motivo, status = 500, recuperavel = false) {

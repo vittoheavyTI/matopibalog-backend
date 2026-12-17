@@ -22,8 +22,9 @@ function normalizarStatus(raw) {
   return normalizarStatusAsaas(raw).status;
 }
 
+const { headersAsaas: headersAsaasCanonico } = require('../utils/asaasHeaders');
 function headers(apiKey) {
-  return { access_token: apiKey, 'Content-Type': 'application/json' };
+  return headersAsaasCanonico(apiKey, 'sandbox');
 }
 
 function erroAsaas(err) {
