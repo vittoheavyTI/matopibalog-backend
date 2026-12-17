@@ -1835,3 +1835,21 @@ sem empresa seguir a conta.
   vez após 600 ms; colisão entre abas espera até ~1 s pelo access
   publicado pela aba vencedora. Reuse/revogação/expiração continuam
   definitivos, sem repetição e sem afrouxar a segurança.
+## 89. Meu painel: números da fila/operação e contador proporcional (2026-12-17)
+
+- Relato do dono com print: contadores grandes/largos demais e números
+  sem relação com a fila de tickets. Causa: cards de pendências/SLA
+  liam `/fleet/pendencias` da empresa vinculada (super-admin via zeros
+  ou a frota de uma empresa só), bloqueados só contava quem estava em
+  viagem e empresas contava frete pendente como ativo.
+- Fonte única `GET /dashboard/metricas-painel` (super-admin/analistas):
+  chamados abertos, SLA vencido, vencem em até 7 dias e agendados ou
+  adiados da fila no escopo de quem olha (super plataforma, Júnior dele,
+  Pleno dele+novos, Sênior todos); motoristas em viagem e empresas com
+  fretes ativos são fretes `ativo` distintos (empresa do frete);
+  bloqueados é o total no escopo. Layout pessoal salvo preservado
+  (ids/títulos não mudam; só o padrão novo diz "Chamados").
+- Clique no card de chamado abre a fila já filtrada pelo mesmo recorte
+  (`/tickets?filtro=abertos|vencido|vencem-7-dias|agendadas-adiadas`).
+- Número do contador em padrão único proporcional: 32px (26px em
+  anel/medidor/ponteiro), encolhendo conforme os dígitos.
