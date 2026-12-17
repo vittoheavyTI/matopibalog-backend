@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const adminController = require('../controllers/adminController');
+const importacaoMotoristasController = require('../controllers/importacaoMotoristasController');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { verificarPlano } = require('../middlewares/verificarPlano');
@@ -19,6 +20,8 @@ router.get('/motoristas/pendentes', verificarEmpresa, requirePermission('drivers
 router.patch('/motoristas/:id/approve', verificarEmpresa, verificarPlano, requirePermission('drivers.manage'), adminController.approveMotorista);
 router.get('/motoristas', verificarEmpresa, requirePermission('drivers.view'), adminController.getAllMotoristas);
 router.post('/motoristas', verificarEmpresa, verificarPlano, requirePermission('drivers.manage'), adminController.createMotorista);
+router.post('/motoristas/importacao/previa', verificarEmpresa, requirePermission('drivers.manage'), importacaoMotoristasController.previa);
+router.post('/motoristas/importacao/confirmar', verificarEmpresa, verificarPlano, requirePermission('drivers.manage'), importacaoMotoristasController.confirmar);
 router.put('/motoristas/:id/comissao', verificarEmpresa, verificarPlano, requirePermission('drivers.manage'), adminController.updateComissao);
 router.patch('/motoristas/:id/block', verificarEmpresa, verificarPlano, requirePermission('drivers.manage'), adminController.blockMotorista);
 router.get('/motoristas/em-viagem', verificarEmpresa, requirePermission('drivers.view'), adminController.getEmViagem);
