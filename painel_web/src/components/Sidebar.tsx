@@ -284,6 +284,10 @@ export const Sidebar: React.FC = () => {
         to: '/financeiro/reforma-tributaria',
         icon: Landmark,
         label: 'Tributação',
+      }, {
+        to: '/financeiro/fiscal',
+        icon: FileText,
+        label: 'Fiscal operacional',
       }] : []),
     ] }] : []),
     // Cliente (decisão de Jordão, 2026-12-15): sem setor "Suporte" e sem

@@ -1615,6 +1615,20 @@ class ApiService {
     }
   }
 
+  static Future<bool> confirmarCienciaPacoteFiscal(String pacoteId) async {
+    try {
+      final response = await _postJsonAutenticado(
+        Uri.parse('$_baseUrl/fiscal/motorista/pacotes/$pacoteId/ciencia'),
+        body: const {},
+        timeout: _timeoutGet,
+        retryAfterAuthResponse: true,
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // DISPATCH V1 (ofertas de despacho recebidas pelo motorista)
   /// Extrai a mensagem de erro do corpo (message/error), com fallback específico da ação.
   static String _mensagemErroDispatch(http.Response response, String fallback) {

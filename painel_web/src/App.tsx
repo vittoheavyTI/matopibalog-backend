@@ -48,6 +48,7 @@ const CadastroPublico = lazyComRecarga(() => import('./pages/CadastroPublico').t
 const EmailConfirmado = lazyComRecarga(() => import('./pages/EmailConfirmado').then(m => ({ default: m.EmailConfirmado })));
 const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
+const FiscalOperacional = lazyComRecarga(() => import('./pages/FiscalOperacional').then(m => ({ default: m.FiscalOperacional })));
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
 const Assinaturas = lazyComRecarga(() => import('./pages/Assinaturas').then(m => ({ default: m.Assinaturas })));
 const AssinarDocumento = lazyComRecarga(() => import('./pages/Assinaturas').then(m => ({ default: m.AssinarDocumento })));
@@ -178,6 +179,7 @@ const AppRoutes = () => {
         {/* Preparo da reforma tributária (jan/2027): permissão própria
             finance.tax.view, com fallback de leitura do financeiro
             operacional enquanto a migration 096 não é aplicada. */}
+        <Route path="financeiro/fiscal" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><FiscalOperacional /></PermissionRoute>} />
         <Route path="financeiro/reforma-tributaria" element={<PermissionRoute permissions={['finance.tax.view', 'finance.operational.view']}><ReformaTributaria /></PermissionRoute>} />
         <Route path="saude-operacao" element={<SuperAdminRoute><SaudeOperacao /></SuperAdminRoute>} />
         {/* Tickets/SLA (Lote 7): cliente abre/acompanha no próprio escopo;
