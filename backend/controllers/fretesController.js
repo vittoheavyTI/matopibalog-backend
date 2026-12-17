@@ -794,26 +794,26 @@ exports.getRelatorioFechamento = async (req, res) => {
 
     const { data: freteData, error: freteErr } = await supabase
       .from('fretes')
-      .select('*, motoristas(placa_veiculo, percentual_comissao, usuarios(nome), empresas(tipo))')
+      .select('*, motoristas(placa_veiculo, percentual_comissao, usuarios(nome), empresas!left(tipo))')
       .eq('id', freteId)
       .single();
     if (freteErr || !freteData) return res.status(404).json({ message: 'Frete não encontrado.' });
 
     const { data: despesasRaw, error: despErr } = await supabase
       .from('despesas')
-      .select('id, descricao, tipo, valor, status, quem_pagou, created_at')
+      .select('id, descricao, tipo, valor, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (despErr) throw despErr;
 
     const { data: abastecimentosRaw, error: abastErr } = await supabase
       .from('abastecimentos')
-      .select('id, posto, litros, arla_litros, arla_valor, valor_total, status, quem_pagou, created_at')
+      .select('id, posto, litros, arla_litros, arla_valor, valor_total, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (abastErr) throw abastErr;
 
     const { data: valesRaw, error: valesErr } = await supabase
       .from('vales')
-      .select('id, descricao, valor, status, quem_pagou, created_at')
+      .select('id, descricao, valor, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (valesErr) throw valesErr;
 
@@ -825,7 +825,7 @@ exports.getRelatorioFechamento = async (req, res) => {
 
     const { data: epodRaw } = await supabase
       .from('frete_epod')
-      .select('id, status, entregue_em, recebedor_nome, documento_recebedor, created_at')
+      .select('id, status, comprovado_em, recebido_por, created_at')
       .eq('frete_id', freteId)
       .maybeSingle();
 
@@ -1072,8 +1072,8 @@ exports.getRelatorioFechamento = async (req, res) => {
       epod: epodRaw ? {
         id: epodRaw.id,
         status: epodRaw.status,
-        entregue_em: epodRaw.entregue_em,
-        recebedor_nome: epodRaw.recebedor_nome,
+        entregue_em: epodRaw.comprovado_em,
+        recebedor_nome: epodRaw.recebido_por,
       } : null,
       envelope: {
         status: envelopeStatus,
