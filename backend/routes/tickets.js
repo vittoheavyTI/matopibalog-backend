@@ -250,7 +250,11 @@ async function carregarTicket(req, res, { somenteFila = false } = {}) {
   // (sempre empresa do token). Analista/super: fila completa.
   const clientePode = !perm.fila && !perm.super && data.empresa_id === req.empresa_id
     && (data.solicitante_id === req.user.uid || perm.gestorEmpresa);
-  if (!perm.super && !perm.fila && !clientePode) {
+  // Analista só acessa a própria fila: sem responsável (para assumir)
+  // ou atribuído a ele. Ticket de outro analista não vaza por API.
+  const analistaPode = perm.fila && !perm.super
+    && (!data.responsavel_id || data.responsavel_id === req.user.uid);
+  if (!perm.super && !analistaPode && !clientePode) {
     res.status(403).json({ message: 'Chamado fora do seu escopo.' });
     return null;
   }
@@ -453,6 +457,10 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
       query = query.eq('empresa_id', req.empresa_id);
       const todosDaEmpresa = String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
       if (!todosDaEmpresa) query = query.eq('solicitante_id', req.user.uid);
+    } else if (!perm.super) {
+      // Analista: somente sua fila (sem responsável + os dele), mesmo
+      // pedindo outro responsável/empresa pela API.
+      query = query.or(`responsavel_id.is.null,responsavel_id.eq.${req.user.uid}`);
     } else if (req.query.empresa_id) {
       query = query.eq('empresa_id', req.query.empresa_id);
     }

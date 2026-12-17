@@ -1237,7 +1237,7 @@ export const Tickets: React.FC = () => {
             onChange={(e) => setPrioridadeFiltro(e.target.value)}>
             <option value="">Todas as prioridades</option><option>Alta</option><option>Média</option><option>Baixa</option>
           </select>
-          {(() => {
+          {isSuperAdmin && (() => {
             const opcoesResp = [
               { id: '', nome: 'Todos os responsáveis' },
               { id: '__none', nome: 'Sem responsável' },

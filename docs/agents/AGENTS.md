@@ -1779,3 +1779,7 @@ sem empresa seguir a conta.
   carregamento desmontando a página, preservando rolagem, filtros e
   chamado aberto. Atribuir pelo menu só desloca o ticket; não abre o
   detalhe sozinho.
+- Escopo da fila: "Todos os responsáveis" é só do super-admin. Analista
+  vê somente a própria fila (sem responsável para assumir + atribuídos
+  a ele) na tela e na API (lista e detalhe/ações de ticket de outro
+  analista retornam fora de escopo); super-admin mantém todos.

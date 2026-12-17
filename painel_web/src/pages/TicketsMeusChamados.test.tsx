@@ -63,3 +63,16 @@ describe('Meus chamados e movimentação sem recarregar', () => {
     expect(screen.getByText('Teste real whatsapp')).toBeInTheDocument();
   });
 });
+
+describe('escopo do analista', () => {
+  test('analista não vê Todos os responsáveis; super-admin vê', async () => {
+    usuario = { uid: 'me', nome: 'Ana Analista', effective_permissions: { 'tickets.view_all': true } };
+    const { unmount } = render(<MemoryRouter><Tickets /></MemoryRouter>);
+    expect(await screen.findByText('Teste real whatsapp')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Filtrar por responsável')).not.toBeInTheDocument();
+    unmount();
+    usuario = { uid: 'me', nome: 'Jordão Vittor', is_super_admin: true, effective_permissions: { 'tickets.view_all': true } };
+    render(<MemoryRouter><Tickets /></MemoryRouter>);
+    expect(await screen.findByLabelText('Filtrar por responsável')).toBeInTheDocument();
+  });
+});
