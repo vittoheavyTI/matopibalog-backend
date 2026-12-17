@@ -98,6 +98,11 @@ async function resolverJidDestino(sock, telefone) {
   if (!achado) throw Object.assign(new Error('sem_whatsapp'), { codigo: 'sem_whatsapp' });
   return achado.jid;
 }
+function ehAutoEnvio(numeroDestino, sock, canal) {
+  const proprio = telefoneDoJid(sock?.user?.id);
+  if (proprio && d.normalizarTelefoneBR(numeroDestino) === proprio) return true;
+  return !!canal?.numero_hash && d.hashTelefone(numeroDestino) === canal.numero_hash;
+}
 function statusDoAck(statusNumero) {
   // proto.WebMessageInfo.Status: ERROR=0 PENDING=1 SERVER_ACK=2
   // DELIVERY_ACK=3 READ=4 PLAYED=5. Sem ack do servidor nao e "enviada".
@@ -740,6 +745,12 @@ class ConversasQrRuntime {
         // enquanto a conversa mostrava o celular recem-cadastrado.
         const numero = require('../utils/perfilContato').telefoneWhatsApp(usuario || {});
         if (!numero) throw Object.assign(new Error('telefone'), { codigo: 'telefone_invalido' });
+        // Trava anti-autoenvio: destino igual ao numero conectado do
+        // suporte vira conversa consigo mesmo e o contato nunca recebe
+        // (evidencia ML-1004). Falha visivel, nunca "enviada".
+        if (ehAutoEnvio(numero, this.sock, this.canal)) {
+          throw Object.assign(new Error('autoenvio'), { codigo: 'autoenvio_bloqueado' });
+        }
         const jid = await resolverJidDestino(this.sock, numero);
         const resultado = await Promise.race([
           this.sock.sendMessage(jid, { text: mensagem.corpo }, { messageId: externalId }),
@@ -768,7 +779,7 @@ class ConversasQrRuntime {
         }).eq('id', conversa.id);
       } catch (e) {
         const tentativas = (mensagem.tentativas || 0) + 1;
-        const definitivo = tentativas >= 3 || ['escopo_bloqueado', 'optout', 'telefone_invalido', 'sem_whatsapp'].includes(e.codigo);
+        const definitivo = tentativas >= 3 || ['escopo_bloqueado', 'optout', 'telefone_invalido', 'sem_whatsapp', 'autoenvio_bloqueado'].includes(e.codigo);
         await this.supabase.from('conversa_mensagens').update({
           status: definitivo ? 'falhou' : 'enfileirada',
           processando_por: null,
@@ -922,6 +933,7 @@ module.exports = {
   jidDoTelefone,
   candidatosJid,
   resolverJidDestino,
+  ehAutoEnvio,
   statusDoAck,
   extrairTexto,
   classificarFechamento,
