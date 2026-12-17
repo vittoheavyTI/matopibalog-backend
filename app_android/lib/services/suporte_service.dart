@@ -41,15 +41,26 @@ abstract final class SuporteRotulos {
   static String statusDe(Object? valor) =>
       status[valor] ?? '${valor ?? 'Novo'}';
 
-  /// SLA sempre em dias (§47), fração quando menor que um dia.
+  /// SLA em números fechados conforme a magnitude (42 min, 12 h,
+  /// 2 dias e 21 h), nunca fração de dia. O prazo real segue exato
+  /// em restante_min no servidor.
   static String prazoDias(Object? restanteMin) {
-    final min = restanteMin is num ? restanteMin.toDouble() : null;
-    if (min == null) return '';
-    final dias = min.abs() / 1440;
-    final texto = dias >= 1
-        ? '${dias.toStringAsFixed(dias % 1 == 0 ? 0 : 1).replaceAll('.', ',')} dias'
-        : '${dias.toStringAsFixed(2).replaceAll('.', ',')} dias';
-    return min < 0 ? 'vencido há $texto' : 'vence em $texto';
+    final bruto = restanteMin is num ? restanteMin.round() : null;
+    if (bruto == null) return '';
+    final total = bruto.abs();
+    final dias = total ~/ 1440;
+    final horas = (total % 1440) ~/ 60;
+    final min = total % 60;
+    final partes = <String>[
+      if (dias > 0) '$dias ${dias == 1 ? 'dia' : 'dias'}',
+      if (horas > 0) '$horas h',
+      if (min > 0 && (dias == 0 || horas == 0)) '$min min',
+      if (total == 0) '0 min',
+    ];
+    final texto = partes.length == 1
+        ? partes.first
+        : '${partes.sublist(0, partes.length - 1).join(', ')} e ${partes.last}';
+    return bruto < 0 ? 'vencido há $texto' : 'vence em $texto';
   }
 }
 

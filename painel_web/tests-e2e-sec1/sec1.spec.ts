@@ -584,14 +584,27 @@ test('SEC-1 browser same-site: cookie web, refresh, duas abas, logout, CSRF, COR
     expect(await page.evaluate(() => (window as any).sec1.events())).toEqual({ unauthorized: 0, rateLimited: 0 });
     expect(await secondPage.evaluate(() => (window as any).sec1.events())).toEqual({ unauthorized: 0, rateLimited: 0 });
 
-    expect(refreshes.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(refreshes.some((r) => r.body?.error === 'RefreshAlreadyRotated')).toBe(true);
+    // As duas abas compartilham o mesmo cookie jar: se a segunda
+    // requisição sai depois que a primeira rotacionou o cookie, ela usa
+    // o refresh NOVO e também recebe 200 (rotação legítima, sem
+    // colisão). Se as duas saem com o refresh antigo, uma recebe 200 e
+    // a outra 409 RefreshAlreadyRotated e recupera pelo token
+    // publicado. Os dois timings são corretos; o que não pode é
+    // encerrar a sessão. A colisão com o MESMO refresh é provada de
+    // forma determinística no passo seguinte, com cookie explícito.
+    const statuses = refreshes.map((r) => r.status).sort();
+    expect([[200, 200], [200, 409]]).toContainEqual(statuses);
+    if (statuses.includes(409)) {
+      expect(refreshes.some((r) => r.body?.error === 'RefreshAlreadyRotated')).toBe(true);
+    }
 
     const session = await latestSession();
     expect(session.revoked_at).toBeNull();
     expect(await activeRefreshCount(session.id)).toBe(1);
-    const events = await auditEvents(session.id);
-    expect(events.some((e: any) => e.event === 'refresh_colisao' && e.resultado === 'refresh_already_rotated')).toBe(true);
+    if (statuses.includes(409)) {
+      const events = await auditEvents(session.id);
+      expect(events.some((e: any) => e.event === 'refresh_colisao' && e.resultado === 'refresh_already_rotated')).toBe(true);
+    }
 
     expect((await page.evaluate(() => (window as any).sec1.me())).ok).toBe(true);
     expect((await secondPage.evaluate(() => (window as any).sec1.me())).ok).toBe(true);
@@ -631,6 +644,26 @@ test('SEC-1 browser same-site: cookie web, refresh, duas abas, logout, CSRF, COR
     const noOrigin = await postRefreshWithCookie(request, noOriginCookie);
     expect(noOrigin.status()).toBe(403);
     expect((await noOrigin.json()).error).toBe('CsrfRejected');
+  });
+
+  await test.step('colisao deterministica: mesmo refresh explicito em paralelo = 200 + 409 auditado, sessao intacta', async () => {
+    // Cookie explícito (sem jar compartilhado): as duas requisições
+    // carregam o MESMO refresh antigo, então a segunda é colisão
+    // dentro da grace — 409 RefreshAlreadyRotated, nunca reuse/401.
+    const loginCookie = await loginViaApi(request);
+    const [r1, r2] = await Promise.all([
+      postRefreshWithCookie(request, loginCookie, appOrigin),
+      postRefreshWithCookie(request, loginCookie, appOrigin),
+    ]);
+    const respostas = [r1, r2];
+    expect(respostas.map((r) => r.status()).sort()).toEqual([200, 409]);
+    const colisao = respostas.find((r) => r.status() === 409)!;
+    expect((await colisao.json()).error).toBe('RefreshAlreadyRotated');
+    const session = await latestSession();
+    expect(session.revoked_at).toBeNull();
+    expect(await activeRefreshCount(session.id)).toBe(1);
+    const events = await auditEvents(session.id);
+    expect(events.some((e: any) => e.event === 'refresh_colisao' && e.resultado === 'refresh_already_rotated')).toBe(true);
   });
 
   await test.step('reuse real fora da grace revoga familia/sessao e audita RefreshReuseDetected', async () => {
