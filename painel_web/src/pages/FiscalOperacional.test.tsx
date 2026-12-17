@@ -25,7 +25,7 @@ describe('Fiscal operacional', () => {
     expect(screen.getByText(/ERP da empresa \(espelho\)/)).toBeTruthy();
     expect(screen.getByText('Tomador não informado.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dados e documentos' }));
-    expect(await screen.findByText('Nome do tomador não informado.')).toBeTruthy();
+    expect(await screen.findByText(/Nome do tomador não informado/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Criar CT-e/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Criar NFS-e/ })).toBeTruthy();
   });

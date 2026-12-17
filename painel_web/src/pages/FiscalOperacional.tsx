@@ -71,7 +71,6 @@ export const FiscalOperacional: React.FC = () => {
     try {
       const r = await api.put(`/fiscal/operacional/fretes/${freteSel.id}/dados`, form);
       setForm(r.data?.dados || form); setPendencias(r.data?.pendencias_por_tipo || {});
-      const rp = await api.get('/fiscal/operacional/pacotes', { params: { frete_id: f.id } }); setPacotes(rp.data?.pacotes || []);
       setMensagem('Dados fiscais salvos. Confira as pendências por documento abaixo.');
     } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao salvar dados fiscais.'); }
     setSalvando(false);
@@ -214,7 +213,7 @@ export const FiscalOperacional: React.FC = () => {
               <button onClick={enviarPacote} className="rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white">Enviar pacote ao motorista</button>
             </div>
             <ul className="mt-3 space-y-1 text-sm text-gray-600">
-              {pacotes.map((pac: any) => <li key={pac.id} className="flex flex-wrap items-center gap-2">
+              {pacotes.map((pac: any) => (<li key={pac.id} className="flex flex-wrap items-center gap-2">
                 <span>{new Date(pac.criado_em).toLocaleString('pt-BR')} — {pac.status}
                   {pac.ciencia_em ? ` · ciência ${new Date(pac.ciencia_em).toLocaleString('pt-BR')}` : ''}
                   {' · '}{Object.entries(pac.status_entrega || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}</span>
