@@ -65,7 +65,7 @@ região `sa-east-1`.
 | 118 `tickets_satisfacao_reabertura` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem sem parcial e pós-checagem validadas: tabela `support_ticket_feedback` presente com RLS ativa e colunas de encerramento/reabertura em `support_tickets` presentes. Fluxo de histórico, reabertura com prazo, satisfação, validação de feedback e ranking validado em produção. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 | 119 `usuarios_celular` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem sem parcial e pós-checagem validadas: coluna `usuarios.celular` presente, com backfill de telefone móvel válido. Salvar Meu perfil e uso do celular válido no WhatsApp do ticket validados em produção. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
-| 120 `hierarquia_suporte_ti` | **Não aplicada** | — | Templates Júnior/Pleno/Sênior, RPC de provisionamento e migração do legado `analista_suporte` para Pleno. Aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado; sem ela os perfis novos não existem no banco |
+| 120 `hierarquia_suporte_ti` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré-checagem e pós-checagem no navegador logado: templates Analista Júnior/Pleno/Sênior — Suporte TI e RPC de provisionamento presentes, permissões baseline conferidas e usuários do legado `analista_suporte` migrados para Pleno sem exclusão. Perfis de suporte validados e cliente sem visibilidade de usuários/templates internos. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
 ## Ao aplicar qualquer próxima migration
 
