@@ -236,6 +236,10 @@ export const Tickets: React.FC = () => {
   const [slaAberto, setSlaAberto] = useState(false);
   const [unidadesResposta, setUnidadesResposta] = useState<Record<string, string>>({});
   const [emailConfig, setEmailConfig] = useState<any>(null);
+  const [emailTipo, setEmailTipo] = useState('criado');
+  const [emailDraft, setEmailDraft] = useState<any>(null);
+  const [emailPrevia, setEmailPrevia] = useState<any>(null);
+  const [emailMsg, setEmailMsg] = useState('');
   const [ranking, setRanking] = useState<any>(null);
   const [feedbacks, setFeedbacks] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
@@ -1705,6 +1709,50 @@ export const Tickets: React.FC = () => {
     );
   }
 
+  function selecionarEmailTipo(chave: string, config: any) {
+    setEmailTipo(chave); setEmailPrevia(null); setEmailMsg('');
+    if (!config) { setEmailDraft(null); return; }
+    if (chave.startsWith('modelo:')) {
+      const modelo = config.modelos?.[chave.slice(7)];
+      setEmailDraft(modelo ? { ...modelo.atual } : null);
+    } else {
+      const tpl = config.templates?.[chave];
+      setEmailDraft(tpl ? { ...tpl.atual } : null);
+    }
+  }
+  async function salvarEmailTemplate(restaurar = false) {
+    const ehModelo = emailTipo.startsWith('modelo:');
+    const chave = ehModelo ? emailTipo.slice(7) : emailTipo;
+    const corpo = ehModelo
+      ? { modelos: { [chave]: restaurar ? null : { assunto: emailDraft?.assunto, corpo: emailDraft?.corpo } } }
+      : { templates: { [chave]: restaurar ? null : emailDraft } };
+    try {
+      const { data } = await api.put('/tickets/email/configuracao', corpo);
+      const nova = { ...emailConfig, templates: data.templates, modelos: data.modelos };
+      setEmailConfig(nova);
+      selecionarEmailTipo(emailTipo, nova);
+      setEmailMsg(restaurar ? 'Texto padrão restaurado.' : 'Salvo! Vale para os próximos e-mails deste tipo.');
+    } catch (e: any) {
+      setEmailMsg(e?.response?.data?.message || 'Não foi possível salvar.');
+    }
+  }
+  async function preverEmailTemplate() {
+    if (emailTipo.startsWith('modelo:')) {
+      const preencher = (txt: string) => String(txt || '')
+        .replace(/\{codigo\}/g, 'ML-1004').replace(/\{titulo\}/g, 'Teste real whatsapp')
+        .replace(/\{solicitante\}/g, 'Maria');
+      setEmailPrevia({ assunto: preencher(emailDraft?.assunto), corpo: preencher(emailDraft?.corpo) });
+      return;
+    }
+    try {
+      const { data } = await api.post('/tickets/email/previa', { chave: emailTipo, ...emailDraft });
+      setEmailPrevia(data); setEmailMsg('');
+    } catch (e: any) {
+      setEmailPrevia(null);
+      setEmailMsg(e?.response?.data?.message || 'Não foi possível gerar a prévia.');
+    }
+  }
+
   function renderSobre() {
     if (!sobre) return null;
     const t = sobre.tipo === 'mover' || sobre.tipo === 'assumir-super' ? sobre.ticket : detalhe;
@@ -1723,6 +1771,13 @@ export const Tickets: React.FC = () => {
 
   function FormularioEmail({ ticket }: { ticket: any }) {
     const [modelo, setModelo] = useState('');
+    const [modelosServidor, setModelosServidor] = useState<any>(null);
+    useEffect(() => {
+      api.get('/tickets/email/modelos')
+        .then((r) => setModelosServidor(r.data.modelos))
+        .catch(() => setModelosServidor(null));
+    }, []);
+    const modelosEmail = modelosServidor || MODELOS_EMAIL;
     const [assunto, setAssunto] = useState(`Re: [${ticket.codigo}] ${ticket.assunto}`);
     const [corpo, setCorpo] = useState('');
     const [arquivos, setArquivos] = useState<File[]>([]);
@@ -1774,11 +1829,11 @@ export const Tickets: React.FC = () => {
           <CampoParametro label="Modelo de e-mail">
             <select className={classeCampo} value={modelo} onChange={(e) => {
               setModelo(e.target.value);
-              const m = MODELOS_EMAIL[e.target.value];
+              const m = modelosEmail[e.target.value];
               if (m) { setAssunto(preencher(m.assunto)); setCorpo(preencher(m.corpo)); }
             }}>
               <option value="">Sem modelo (escrever do zero)</option>
-              {Object.entries(MODELOS_EMAIL).map(([chave, m]) => <option key={chave} value={chave}>{m.rotulo}</option>)}
+              {Object.entries(modelosEmail).map(([chave, m]: any) => <option key={chave} value={chave}>{m.rotulo}</option>)}
             </select>
           </CampoParametro>
           <CampoParametro label="Assunto">
@@ -2265,7 +2320,7 @@ export const Tickets: React.FC = () => {
             <button type="button" className={classeBotao} aria-expanded={Boolean(emailConfig)}
               onClick={() => {
                 if (emailConfig) { setEmailConfig(null); return; }
-                api.get('/tickets/email/configuracao').then((r) => setEmailConfig(r.data)).catch(() => setEmailConfig({ erro: true }));
+                api.get('/tickets/email/configuracao').then((r) => { setEmailConfig(r.data); selecionarEmailTipo('criado', r.data); }).catch(() => setEmailConfig({ erro: true }));
               }}>
               <Mail size={15} aria-hidden="true" /> Configurações de e-mail
             </button>
@@ -2347,7 +2402,7 @@ export const Tickets: React.FC = () => {
       {isSuperAdmin && emailConfig && (
         <section className={`${classeCartao} mb-3`} aria-label="Configurações de e-mail dos chamados">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">
-            E-mail dos chamados — auditoria do super-admin
+            E-mail dos chamados — configurações do super-admin
           </h2>
           {emailConfig.erro ? (
             <p className="text-sm text-red-700">Não foi possível carregar a configuração agora.</p>
@@ -2358,10 +2413,86 @@ export const Tickets: React.FC = () => {
                   ? <b className="text-green-800">habilitado</b>
                   : <b className="text-amber-700">desligado no gate</b>}
                 {emailConfig.remetente ? <> · remetente <b>{emailConfig.remetente}</b></> : ' · remetente não configurado'}.
-                O envio é automático no sistema; cada e-mail fica registrado dentro do chamado
-                (destinatário, cópias, corpo e status) para esta auditoria.
+                Edite assunto e texto de cada e-mail do chamado. Variáveis entre chaves duplas são
+                preenchidas no envio; texto inválido não salva e o padrão do sistema continua valendo.
+                Cada e-mail enviado fica registrado dentro do chamado para auditoria.
               </p>
-              <ul className="m-0 list-disc space-y-0.5 pl-5 text-sm text-gray-600">
+              <div className="grid gap-2">
+                <CampoParametro label="Tipo de e-mail">
+                  <select className={classeCampo} value={emailTipo}
+                    onChange={(e) => selecionarEmailTipo(e.target.value, emailConfig)}>
+                    <optgroup label="E-mails automáticos do chamado">
+                      {Object.entries(emailConfig.templates || {}).map(([chave, tpl]: any) => (
+                        <option key={chave} value={chave}>
+                          {tpl.rotulo}{tpl.personalizado ? ' (personalizado)' : ''}{tpl.atual?.ativo === false ? ' — desativado' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Modelos do analista (Enviar e-mail no chamado)">
+                      {Object.entries(emailConfig.modelos || {}).map(([chave, modelo]: any) => (
+                        <option key={chave} value={`modelo:${chave}`}>
+                          {modelo.rotulo}{modelo.personalizado ? ' (personalizado)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </CampoParametro>
+                {emailDraft && (
+                  <>
+                    {!emailTipo.startsWith('modelo:') && (
+                      <p className="m-0 text-[13px] text-gray-500">
+                        Variáveis permitidas: {(emailConfig.templates?.[emailTipo]?.variaveis || [])
+                          .map((v: string) => `{{${v}}}`).join(' ')}
+                        {emailConfig.templates?.[emailTipo]?.obrigatorio
+                          ? ' Este e-mail não pode ser desativado e precisa manter os links de decisão do gestor.'
+                          : ''}
+                      </p>
+                    )}
+                    {emailTipo.startsWith('modelo:') && (
+                      <p className="m-0 text-[13px] text-gray-500">
+                        Variáveis permitidas: {'{codigo} {titulo} {solicitante}'}. O analista pode ajustar o texto antes de enviar.
+                      </p>
+                    )}
+                    <CampoParametro label="Assunto">
+                      <input className={classeCampo} value={emailDraft.assunto || ''}
+                        onChange={(e) => setEmailDraft({ ...emailDraft, assunto: e.target.value })} />
+                    </CampoParametro>
+                    <CampoParametro label="Texto do e-mail">
+                      <textarea className={classeCampo} rows={7} value={emailDraft.corpo || ''}
+                        onChange={(e) => setEmailDraft({ ...emailDraft, corpo: e.target.value })} />
+                    </CampoParametro>
+                    {!emailTipo.startsWith('modelo:') && (
+                      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-gray-700">
+                        <input type="checkbox" className="h-4 w-4"
+                          checked={emailDraft.ativo !== false}
+                          disabled={Boolean(emailConfig.templates?.[emailTipo]?.obrigatorio)}
+                          onChange={(e) => setEmailDraft({ ...emailDraft, ativo: e.target.checked })} />
+                        Enviar este e-mail automaticamente
+                      </label>
+                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" className={classeBotaoPrimario} onClick={() => void salvarEmailTemplate(false)}>
+                        Salvar texto
+                      </button>
+                      <button type="button" className={classeBotao} onClick={() => void preverEmailTemplate()}>
+                        Prévia (sem enviar)
+                      </button>
+                      <button type="button" className={classeBotao} onClick={() => void salvarEmailTemplate(true)}>
+                        Restaurar padrão
+                      </button>
+                    </div>
+                    {emailMsg && <p className="m-0 text-sm font-semibold text-gray-700" role="status">{emailMsg}</p>}
+                    {emailPrevia && (
+                      <div className="rounded-md border border-gray-200 bg-white p-3">
+                        <p className="m-0 text-xs font-bold uppercase tracking-wide text-gray-500">Prévia com valores de exemplo — nada foi enviado</p>
+                        <p className="mb-1 mt-2 font-bold text-gray-800">{emailPrevia.assunto}</p>
+                        <p className="m-0 whitespace-pre-wrap text-sm text-gray-700">{emailPrevia.corpo}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              <ul className="mb-0 mt-3 list-disc space-y-0.5 pl-5 text-sm text-gray-600">
                 {(emailConfig.automatico || []).map((item: string) => <li key={item}>{item}</li>)}
               </ul>
             </>
