@@ -120,13 +120,15 @@ async function emailPartes(ticket, evento, assunto, texto, excluirUsuarioId = nu
   const { data: usuarios } = await supabase.from('usuarios')
     .select('id, email').in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
   const destinos = (usuarios || []).filter((u) => u.email && u.id !== excluirUsuarioId);
-  for (const destino of destinos) {
+  // Destinos independentes em paralelo: envio + log de cada um não espera o
+  // outro (latência POST /tickets 2026-12-16); log/auditoria preservados.
+  await Promise.all(destinos.map(async (destino) => {
     const r = await enviarEmail({ para: destino.email, assunto, texto });
     await registrarEmailLog({
       ticket_id: ticket.id, para: destino.email, assunto, evento, corpo: texto,
       enviado: r.enviado === true, motivo: r.motivo || null,
     });
-  }
+  }));
   return destinos.length;
 }
 
@@ -142,9 +144,8 @@ async function notificarPartes(ticket, { titulo, mensagem, excluirUsuarioId = nu
   };
   const ids = [...new Set([ticket.solicitante_id, ticket.responsavel_id].filter(Boolean))]
     .filter((id) => id !== excluirUsuarioId);
-  for (const id of ids) {
-    await criarParaUsuario(id, { ...dados, empresa_id: ticket.empresa_id }).catch(() => {});
-  }
+  await Promise.all(ids.map((id) =>
+    criarParaUsuario(id, { ...dados, empresa_id: ticket.empresa_id }).catch(() => {})));
 }
 
 // Quem trabalha a fila: super-admins + analista (template/override view_all).
@@ -166,16 +167,16 @@ async function idsFila() {
 
 async function notificarFila(ticket, excluirUsuarioId = null) {
   const ids = (await idsFila().catch(() => [])).filter((id) => id !== excluirUsuarioId);
-  for (const id of ids) {
-    await criarParaUsuario(id, {
-      empresa_id: ticket.empresa_id, tipo: 'ticket_novo',
-      titulo: `Novo chamado ML-${ticket.numero} na fila`,
-      mensagem: `${ticket.assunto} (${ticket.severidade}) aguarda a fila de suporte.`,
-      entidade_tipo: 'ticket', entidade_id: ticket.id, severity: ticket.severidade,
-      metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma', severidade: ticket.severidade },
-      dedupe_key: `ticket-novo:${ticket.id}:${id}`,
-    }).catch(() => {});
-  }
+  // Fan-out em paralelo: cada notificação é dedupe+insert; em série, o
+  // POST /tickets pagava 2 round-trips por analista/super-admin da fila.
+  await Promise.all(ids.map((id) => criarParaUsuario(id, {
+    empresa_id: ticket.empresa_id, tipo: 'ticket_novo',
+    titulo: `Novo chamado ML-${ticket.numero} na fila`,
+    mensagem: `${ticket.assunto} (${ticket.severidade}) aguarda a fila de suporte.`,
+    entidade_tipo: 'ticket', entidade_id: ticket.id, severity: ticket.severidade,
+    metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma', severidade: ticket.severidade },
+    dedupe_key: `ticket-novo:${ticket.id}:${id}`,
+  }).catch(() => {})));
   return ids.length;
 }
 
@@ -187,22 +188,22 @@ function comRelogio(ticket) {
 }
 
 async function salvarAnexos(ticket, empresaId, autorId, arquivos) {
-  let falhas = 0;
-  const salvos = [];
-  for (const arquivo of arquivos || []) {
-    const caminho = `${empresaId}/${ticket.id}/${Date.now()}-${arquivo.originalname.replace(/[^\w.\- ]/g, '_')}`;
+  // Arquivos independentes em paralelo (upload+registro de cada um);
+  // ordem dos salvos e contagem de falhas preservadas.
+  const resultados = await Promise.all((arquivos || []).map(async (arquivo, indice) => {
+    const caminho = `${empresaId}/${ticket.id}/${Date.now()}-${indice}-${arquivo.originalname.replace(/[^\w.\- ]/g, '_')}`;
     const { error: upErr } = await supabase.storage.from('support-tickets')
       .upload(caminho, arquivo.buffer, { contentType: arquivo.mimetype });
-    if (upErr) { falhas += 1; continue; }
+    if (upErr) return null;
     const { data: reg, error: regErr } = await supabase.from('support_ticket_attachments').insert({
       ticket_id: ticket.id, empresa_id: empresaId, autor_id: autorId,
       nome: arquivo.originalname, mimetype: arquivo.mimetype,
       tamanho: arquivo.size, storage_path: caminho,
     }).select('id, nome, mimetype, tamanho, criado_em, autor_id').single();
-    if (regErr) { falhas += 1; continue; }
-    salvos.push(reg);
-  }
-  return { salvos, falhas };
+    return regErr ? null : reg;
+  }));
+  const salvos = resultados.filter(Boolean);
+  return { salvos, falhas: resultados.length - salvos.length };
 }
 
 function validarArquivos(arquivos) {
@@ -253,10 +254,24 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
     const empresaId = req.user.is_super_admin === true && body.empresa_id ? body.empresa_id : req.empresa_id;
     if (!empresaId) return res.status(400).json({ message: 'Empresa não identificada.' });
 
+    // Leituras independentes numa onda só (gestor, solicitante, SLA e
+    // empresa/plano): em série eram 3–4 round-trips Railway↔Supabase antes
+    // do insert (POST /tickets 3,4–3,7 s em 2026-12-16). Validações e
+    // fallbacks idênticos; só a espera muda.
+    const [gestorR, solicitanteR, definicoes, empresaR] = await Promise.all([
+      body.tipo === 'acesso'
+        ? supabase.from('usuarios')
+          .select('id, nome, email, empresa_id').eq('id', body.gestor_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      supabase.from('usuarios')
+        .select('id, nome, email').eq('id', req.user.uid).maybeSingle(),
+      definicoesSla(),
+      supabase.from('empresas')
+        .select('id, nome, planos!empresas_plano_id_fkey(nome)').eq('id', empresaId).maybeSingle(),
+    ]);
     let gestor = null;
     if (body.tipo === 'acesso') {
-      const { data } = await supabase.from('usuarios')
-        .select('id, nome, email, empresa_id').eq('id', body.gestor_id).maybeSingle();
+      const data = gestorR.data;
       if (!data || data.empresa_id !== empresaId) {
         return res.status(422).json({ message: 'Gestor autorizador precisa ser da mesma empresa.' });
       }
@@ -266,14 +281,11 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       gestor = data;
     }
 
-    const { data: solicitanteDb } = await supabase.from('usuarios')
-      .select('id, nome, email').eq('id', req.user.uid).maybeSingle();
+    const solicitanteDb = solicitanteR.data;
     const solicitanteNome = solicitanteDb?.nome || req.user.nome || null;
     const solicitanteEmail = solicitanteDb?.email || req.user.email || null;
     const severidade = severidadeDe(body);
-    const definicoes = await definicoesSla();
-    const { data: empresa } = await supabase.from('empresas')
-      .select('id, nome, planos!empresas_plano_id_fkey(nome)').eq('id', empresaId).maybeSingle();
+    const empresa = empresaR.data;
     const planoNome = Array.isArray(empresa?.planos) ? empresa.planos[0]?.nome : empresa?.planos?.nome;
     const prazos = calcularPrazos({ severidade, definicoes, planoNome });
 
@@ -313,17 +325,25 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
     }
 
     const { falhas: anexosFalharam } = await salvarAnexos(ticket, empresaId, req.user.uid, arquivos);
-    if (anexosFalharam > 0) {
-      await registrarEvento(ticket, 'anexo_falhou', req.user.uid, { quantidade: anexosFalharam });
-    }
-
-    await registrarEvento(ticket, 'criado', req.user.uid, { severidade });
-    await notificarFila(ticket, req.user.uid);
     req.auditContext = { entityType: 'ticket', entityId: ticket.id, empresaId, action: 'create_or_action', after: { numero: ticket.numero, severidade, tipo: ticket.tipo } };
-    // Marco de abertura confirma ao solicitante (e-mail às duas partes).
-    await emailPartes(ticket, 'criado',
-      `[Matopiba Log] Chamado ML-${ticket.numero} aberto — ${ticket.assunto}`,
-      `Seu chamado ML-${ticket.numero} foi aberto (${severidade}). Primeira resposta em até ${prazos.primeira_resposta_min} min. Acompanhe em Meus chamados.`);
+
+    // Efeitos pós-criação sobrepostos, nunca fire-and-forget: evento de
+    // auditoria, notificação da fila e e-mails (com log) continuam
+    // aguardados antes do 201 — só deixam de esperar um ao outro em série
+    // (era a maior fatia dos 3,4–3,7 s). allSettled: falha de um efeito não
+    // vira 500 com o ticket já criado (retry do cliente duplicaria o
+    // chamado); a falha é logada com o ticket para reconciliação.
+    const efeitos = [
+      registrarEvento(ticket, 'criado', req.user.uid, { severidade }),
+      notificarFila(ticket, req.user.uid),
+      // Marco de abertura confirma ao solicitante (e-mail às duas partes).
+      emailPartes(ticket, 'criado',
+        `[Matopiba Log] Chamado ML-${ticket.numero} aberto — ${ticket.assunto}`,
+        `Seu chamado ML-${ticket.numero} foi aberto (${severidade}). Primeira resposta em até ${prazos.primeira_resposta_min} min. Acompanhe em Meus chamados.`),
+    ];
+    if (anexosFalharam > 0) {
+      efeitos.push(registrarEvento(ticket, 'anexo_falhou', req.user.uid, { quantidade: anexosFalharam }));
+    }
     if (gestor && token) {
       const base = process.env.FRONTEND_URL || 'https://matopibalog.com.br';
       const linkDecisao = (decisao) => {
@@ -333,40 +353,53 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
       };
       const corpoGestor = `${solicitanteNome || 'Um usuário'} solicitou a permissão "${body.permissao_solicitada}" no chamado ML-${ticket.numero} (${ticket.assunto}). Justificativa: ${body.justificativa}\n\nAutorizar: ${linkDecisao('autorizada')}\nRecusar: ${linkDecisao('recusada')}\n\nSem a sua autorização, a permissão não é elevada. O link expira em 7 dias e é só seu: o solicitante recebe aviso sem os links e tudo fica registrado no chamado.`;
       // NUNCA copiar o solicitante neste e-mail: os links decidem a elevação.
-      const r = await enviarEmail({
-        para: gestor.email,
-        assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
-        texto: corpoGestor,
-      });
-      await registrarEmailLog({
-        ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
-        assunto: 'Autorização de acesso solicitada', corpo: corpoGestor,
-        copia: solicitanteEmail || null,
-        enviado: r.enviado === true, motivo: r.motivo || null,
-      });
+      efeitos.push((async () => {
+        const r = await enviarEmail({
+          para: gestor.email,
+          assunto: `[Matopiba Log] Autorização de acesso solicitada — chamado ML-${ticket.numero}`,
+          texto: corpoGestor,
+        });
+        await registrarEmailLog({
+          ticket_id: ticket.id, para: gestor.email, evento: 'autorizacao_gestor',
+          assunto: 'Autorização de acesso solicitada', corpo: corpoGestor,
+          copia: solicitanteEmail || null,
+          enviado: r.enviado === true, motivo: r.motivo || null,
+        });
+      })());
       // Cópia ao solicitante SEM os links de decisão (contexto do banco:
       // JWT pode vir sem nome/e-mail).
       if (solicitanteEmail && solicitanteEmail !== gestor.email) {
         const corpoCopia = `Cópia do pedido enviado ao seu gestor: ${solicitanteNome || 'você'} solicitou a permissão "${body.permissao_solicitada}" no chamado ML-${ticket.numero} (${ticket.assunto}). Justificativa: ${body.justificativa}\n\nOs links de decisão vão só para o gestor. Você será avisado aqui e por e-mail quando ele decidir; o SLA fica pausado aguardando.`;
-        const rc = await enviarEmail({
-          para: solicitanteEmail,
-          assunto: `[Matopiba Log] Cópia: autorização solicitada ao gestor — chamado ML-${ticket.numero}`,
-          texto: corpoCopia,
-        });
-        await registrarEmailLog({
-          ticket_id: ticket.id, para: solicitanteEmail, evento: 'autorizacao_gestor_copia',
-          assunto: 'Cópia: autorização solicitada ao gestor', corpo: corpoCopia,
-          copia: null, enviado: rc.enviado === true, motivo: rc.motivo || null,
-        });
+        efeitos.push((async () => {
+          const rc = await enviarEmail({
+            para: solicitanteEmail,
+            assunto: `[Matopiba Log] Cópia: autorização solicitada ao gestor — chamado ML-${ticket.numero}`,
+            texto: corpoCopia,
+          });
+          await registrarEmailLog({
+            ticket_id: ticket.id, para: solicitanteEmail, evento: 'autorizacao_gestor_copia',
+            assunto: 'Cópia: autorização solicitada ao gestor', corpo: corpoCopia,
+            copia: null, enviado: rc.enviado === true, motivo: rc.motivo || null,
+          });
+        })());
       }
-      await criarParaUsuario(gestor.id, {
+      efeitos.push(criarParaUsuario(gestor.id, {
         empresa_id: empresaId, tipo: 'ticket_autorizacao',
         titulo: 'Autorização de acesso aguardando você',
         mensagem: `Chamado ML-${ticket.numero}: permissão "${body.permissao_solicitada}" aguarda sua decisão.`,
         entidade_tipo: 'ticket', entidade_id: ticket.id,
         metadata: { link: `/tickets/${ticket.id}`, modulo: 'tickets', escopo: 'plataforma' },
         dedupe_key: `ticket-autorizacao:${ticket.id}`,
-      }).catch(() => {});
+      }));
+    }
+    const resultadosEfeitos = await Promise.allSettled(efeitos);
+    for (const resultado of resultadosEfeitos) {
+      if (resultado.status === 'rejected') {
+        console.error('[tickets/criar] efeito pós-criação falhou', {
+          ticket_id: ticket.id, numero: ticket.numero,
+          erro: resultado.reason?.message || String(resultado.reason),
+        });
+      }
     }
     return res.status(201).json({ ...comRelogio(ticket), anexos_falharam: anexosFalharam });
   } catch (err) {

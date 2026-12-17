@@ -98,3 +98,23 @@
   Dashboard sem baixar a lista completa de motoristas (só `em-viagem`
   enriquecida) e cards ligados às rotas por perfil. Detalhe e matriz em
   `docs/agents/AGENTS.md` §69. Depois registrado no relatório da frente.
+
+## POST /tickets 3,4–3,7 s (2026-12-16)
+
+- Incidente do sino: `POST /tickets` 201 lento 4× entre 21:46 e 22:54
+  (3407 ms, máx. 3698 ms, limiar 3000 ms). Cadeia medida no código:
+  auth com cache de autoridade; depois, em série, gestor (se acesso),
+  solicitante, definições de SLA e empresa/plano (3–4 round-trips
+  Railway↔Supabase), insert, anexos um a um, evento `criado`,
+  `notificarFila` (ids da fila em 2 ondas + dedupe/insert por
+  destinatário em série) e `emailPartes` (consulta + Resend + log por
+  destino em série); chamado de acesso somava e-mail do gestor, cópia
+  e notificação, também em série. Auditoria de operador já roda no
+  `finish`, fora da resposta.
+- Correção sem fire-and-forget (notificação/e-mail/auditoria não podem
+  sumir num restart): leituras pré-insert numa onda `Promise.all`;
+  efeitos pós-criação (evento, fila, e-mails com log, gestor/cópia/
+  notificação) sobrepostos com `Promise.allSettled` aguardado antes do
+  201 — falha de um efeito é logada com o ticket e não vira 500 com o
+  chamado já criado; fan-out por destinatário e anexos em paralelo.
+  Medição depois registrada no relatório da frente.

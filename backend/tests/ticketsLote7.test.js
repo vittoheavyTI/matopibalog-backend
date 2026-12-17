@@ -264,3 +264,23 @@ test('resolver sem assumir: plano avisa e assumir_e_resolver preserva a trava', 
   assert.match(rota, /precisa_assumir/);
   assert.match(rota, /Assumir e resolver/);
 });
+
+test('abertura sem cadeia sequencial: leituras e efeitos em paralelo, sem fire-and-forget', () => {
+  const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  // Pré-insert: gestor/solicitante/SLA/empresa numa onda só.
+  assert.match(rota, /const \[gestorR, solicitanteR, definicoes, empresaR\] = await Promise\.all\(\[/);
+  // Pós-criação: evento + fila + e-mails sobrepostos e aguardados
+  // (allSettled), nunca soltos sem await nem em série um atrás do outro.
+  assert.match(rota, /const resultadosEfeitos = await Promise\.allSettled\(efeitos\)/);
+  assert.doesNotMatch(rota, /await registrarEvento\(ticket, 'criado'[\s\S]{0,200}await notificarFila/);
+  assert.doesNotMatch(rota, /await notificarFila\(ticket, req\.user\.uid\);\s*\n\s*req\.auditContext/);
+  // Fan-outs por destinatário/arquivo em paralelo.
+  assert.match(rota, /await Promise\.all\(ids\.map\(\(id\) => criarParaUsuario/);
+  assert.match(rota, /await Promise\.all\(destinos\.map\(async \(destino\)/);
+  assert.match(rota, /const resultados = await Promise\.all\(\(arquivos \|\| \[\]\)\.map\(async \(arquivo, indice\)/);
+  // Auditoria/notificação/e-mail continuam existindo no caminho.
+  assert.match(rota, /registrarEvento\(ticket, 'criado'/);
+  assert.match(rota, /notificarFila\(ticket, req\.user\.uid\)/);
+  assert.match(rota, /emailPartes\(ticket, 'criado'/);
+  assert.match(rota, /autorizacao_gestor_copia/);
+});
