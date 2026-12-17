@@ -13,7 +13,6 @@ function comTimeout(promessa, ms, etapa) {
       err.etapa = etapa;
       reject(err);
     }, ms);
-    if (typeof timer.unref === 'function') timer.unref();
   });
   return Promise.race([Promise.resolve(promessa), limite])
     .finally(() => clearTimeout(timer));
