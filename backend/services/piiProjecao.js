@@ -51,7 +51,7 @@ function projetarMotorista(motorista, { completo = false, financeiro = false } =
 
 const USUARIO_BASE = [
   'id', 'nome', 'tipo', 'status', 'empresa_id', 'empresa_tipo', 'foto_url',
-  'is_super_admin', 'perfil_acesso_nome', 'ajustes_de_acesso',
+  'is_super_admin', 'perfil_acesso_nome', 'perfil_acesso_stable_key', 'escopo_rotulo', 'ajustes_de_acesso',
   'permission_template_id', '_orphan',
 ];
 const USUARIO_COMPLETO = ['email', 'telefone', 'cep', 'endereco', 'bairro', 'cidade', 'permissoes'];
