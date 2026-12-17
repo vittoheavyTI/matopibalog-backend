@@ -38,3 +38,29 @@ Uso possível: referência ou componente isolado **somente para NFS-e**, preserv
 ## Migration
 
 `backend/migrations/123_integracoes_api_empresa.sql` cria configuração e auditoria por empresa com RLS sem policies públicas e RPC transacional restrita a `service_role`. Aplicar uma única vez com pré/pós-checagem e registrar no livro-razão. Sem ela, a API responde `503 migration_123_pendente`.
+
+## Fundação implantada — fila, adaptadores e espelho (migration 124)
+
+Fluxo: solicitação idempotente → conferência do responsável fiscal → fila → adaptador → retorno/webhook → espelho com eventos. O registro oficial permanece no ERP da empresa quando ela tem ERP; sem ERP, fica no emissor contratado ou, futuramente, na integração direta autorizada. O Matopiba guarda payload sanitizado, hash, pendências, status, número/série/chave/protocolo, URLs ou caminho de XML/PDF e trilha append-only de eventos.
+
+Estados: `rascunho`, `aguardando_responsavel`, `na_fila`, `enviando`, `aguardando_retorno`, `autorizado`, `rejeitado`, `cancelamento_solicitado`, `cancelado`, `contingencia`, `erro_temporario`, `erro_definitivo` e `bloqueado`. Erro temporário agenda nova tentativa com backoff; timeout deve reconciliar/consultar antes de reenviar, nunca reemitir às cegas.
+
+Adaptadores desta etapa:
+
+- **REST genérico ERP/emissor:** POST HTTPS configurável em Integrações de API, `Idempotency-Key`, Bearer/chave/Basic, caminhos de emissão/cancelamento/consulta e webhook HMAC SHA-256 (`x-matopiba-signature`) com segredo da empresa.
+- **Simulador Matopiba:** somente homologação, não chama ERP nem órgão; serve para validar fila, estados e tela.
+- **Manual/contingência:** responsável registra retorno, número, chave, protocolo e XML/PDF emitidos fora.
+- **Direto com órgãos:** bloqueado nesta etapa. Exige certificado A1/A3 ou procuração sob custódia segura, credenciamento por UF/município, assinatura XML, contingência e homologação com contador.
+
+Gates de produção: `FISCAL_EMISSAO_REAL_ENABLED=true` na plataforma **e** `emissao_real_liberada=sim` na empresa após homologação. Sem os dois, documento de produção fica bloqueado. Nenhum certificado `.pfx` ou senha é recebido nesta fundação.
+
+Pendências de dados são explícitas: o frete atual ainda não estrutura tomador, carga, UF origem/destino, itens NF-e e código de serviço NFS-e. Documento com pendência não enfileira. Permissões: leitura `finance.tax.view`; criar/enfileirar/processar/cancelar `finance.tax.manage` ou `company.settings.manage`; gestão tributária nas Integrações só alcança serviços fiscais.
+
+Migration `124_fiscal_documentos_fila_eventos.sql`: aplicar uma única vez com pré/pós-checagem e registrar no livro-razão. Sem ela, rotas respondem `503 migration_124_pendente`.
+
+## Possibilidades pesquisadas — ERP/TMS e emissores
+
+- **Empresa já emite no ERP/TMS:** não emitir de novo. Sincronizar XML autorizado, eventos e PDF, começando por adaptador genérico XML/EDI/webhook e só depois APIs específicas. Senior, TOTVS Protheus/TSS e Sankhya têm APIs documentadas, mas emissão fiscal de transporte por API pública pronta não é o produto central deles; Benner, Praxio e ESL são TMS fortes, porém sem documentação pública de API localizada — adaptador tende a ser projeto comercial. Bsoft tem API fiscal programável, mas sem homologação pública localizada. TruckPad é CIOT/pagamento, não emissor fiscal.
+- **Empresa sem ERP:** emissor fiscal via API atrás da porta fiscal do Matopiba. Focus NFe é a primeira candidata a prova de conceito por documentar NF-e, CT-e, MDF-e e NFS-e municipal/Nacional, sandbox, webhooks e cancelamento/encerramento. PlugNotas não emite CT-e na API, NFE.io não emite CT-e/MDF-e e eNotas não cobre transporte — não servem como emissor único. Nada foi contratado.
+- **Direto com órgãos:** NF-e/CT-e/MDF-e exigem XML assinado, mTLS com certificado ICP-Brasil do emitente, credenciamento, contingência SVC/offline e polling disciplinado (consumo indevido 656 na distribuição). NFS-e Nacional usa DPS assinada e SEFIN/ADN; município pode ter caminho próprio. Procuração e-CAC não substitui e-CNPJ para assinar NF-e/CT-e/MDF-e. A1 viabiliza nuvem com custódia séria; A3 exige agente local de assinatura.
+- **Regra de ouro:** um dono da emissão por empresa/filial/série. XML autorizado é o documento; PDF é derivado regenerável. Eventos — cancelamento, carta de correção, encerramento/inclusão no MDF-e, desacordo/comprovante no CT-e — são cidadãos de primeira classe, com prazo parametrizado por documento/UF/município.

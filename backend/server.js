@@ -134,7 +134,7 @@ app.use(cors({
 
 // Uploads (foto/comprovante) usam multer/multipart e NÃO passam por aqui,
 // então um limite conservador para JSON/urlencoded é seguro e mitiga DoS por payload.
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/fiscal/webhooks/')) req.rawBody = buf; } }));
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 app.use(cookieParser());
 app.use(attachCorrelationContext);
