@@ -84,6 +84,10 @@ function isTransientFailure(err: any): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
+const ESPERAS_REVALIDACAO_MS = [400, 900, 1800];
+const MAX_AUTO_REVALIDACOES = 24;
+const ESPERA_AUTO_REVALIDACAO_MS = 5000;
+
 function isRecoverableFailure(err: any): boolean {
   if (err?._sec1RefreshRecoverable === true) return true;
   if (err?.config?._sec1RefreshRecoverable === true) return true;
@@ -101,10 +105,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Guarda contra reentrância: processa o encerramento por 'auth:unauthorized'
   // uma única vez. Rearmado a cada login para novos ciclos de sessão.
   const encerrandoRef = useRef(false);
+  const autoRevalidacoesRef = useRef(0);
+  const [autoRevalidacaoTick, setAutoRevalidacaoTick] = useState(0);
 
   // R1A: Invariante PROTECTED_UI_REQUIRES_SUCCESSFUL_AUTHORITATIVE_/auth/me
   // Valida e hidrata a sessão autoritativa com o backend.
-  const revalidarSessao = async () => {
+  const revalidarSessaoInterna = async (tentativas = ESPERAS_REVALIDACAO_MS.length + 1) => {
     const token = localStorage.getItem('auth_token');
     if (!token) {
       loadingRef.current = false;
@@ -115,7 +121,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    setLoading(true);
+    // Na tela de validação indisponível, a nova tentativa não volta ao
+    // skeleton: ela fica visível e se recupera sozinha quando a API volta.
+    if (!sessionValidationUnavailable) setLoading(true);
     loadingRef.current = true;
     // Guarda de geração (fecha o PR #631): a rota pública pinta durante a
     // restauração; se um login rápido trocar o token enquanto esta
@@ -127,10 +135,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return !!atual && atual !== tokenDaRevalidacao;
     };
     try {
-      const res = await api.get('/auth/me');
+      // Restauração/revalidação tem o mesmo retry transitório da hidratação
+      // pós-login. Deploy novo recarrega a aba (versionCheck) justamente
+      // enquanto o backend pode estar reiniciando: um único 502/503/rede
+      // não pode fechar o sistema com "não foi possível validar".
+      // Falha definitiva não repete; UI protegida só abre após /auth/me OK.
+      let res: any;
+      for (let tentativa = 0; ; tentativa++) {
+        try {
+          res = await api.get('/auth/me');
+          break;
+        } catch (err: any) {
+          if (respostaObsoleta()) return;
+          if (tentativa >= tentativas - 1 || !isTransientFailure(err)) throw err;
+          await new Promise((r) => setTimeout(
+            r,
+            ESPERAS_REVALIDACAO_MS[Math.min(tentativa, ESPERAS_REVALIDACAO_MS.length - 1)],
+          ));
+          if (respostaObsoleta()) return;
+        }
+      }
       if (respostaObsoleta()) return;
       setUser(mapMeToUser(res.data));
       setSessionValidationUnavailable(false);
+      autoRevalidacoesRef.current = 0;
     } catch (err: any) {
       if (respostaObsoleta()) return;
       const status = err?.response?.status;
@@ -162,10 +190,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const revalidarSessao = async () => {
+    autoRevalidacoesRef.current = 0;
+    await revalidarSessaoInterna();
+  };
+
   // Verifica o cookie na montagem para restaurar a sessão
   useEffect(() => {
-    revalidarSessao();
+    void revalidarSessaoInterna();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Se a indisponibilidade durar mais que o retry inicial (deploy/restart
+  // do backend), tenta de novo sozinho por até ~2 min, uma leitura por vez.
+  // Continua fail-closed: nenhum conteúdo protegido aparece sem /auth/me OK,
+  // e o token só é apagado em falha definitiva.
+  useEffect(() => {
+    if (!sessionValidationUnavailable) {
+      autoRevalidacoesRef.current = 0;
+      return;
+    }
+    if (autoRevalidacoesRef.current >= MAX_AUTO_REVALIDACOES) return;
+    const timer = window.setTimeout(async () => {
+      autoRevalidacoesRef.current += 1;
+      await revalidarSessaoInterna(1);
+      setAutoRevalidacaoTick((t) => t + 1);
+    }, ESPERA_AUTO_REVALIDACAO_MS);
+    return () => window.clearTimeout(timer);
+    // revalidarSessaoInterna é recriada a cada render; o ciclo é controlado
+    // por sessionValidationUnavailable + tick, sem disparar em loop de render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionValidationUnavailable, autoRevalidacaoTick]);
 
   // Reage a expiração de sessão detectada pelo interceptor do axios.
   useEffect(() => {

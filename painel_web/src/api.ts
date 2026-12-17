@@ -162,10 +162,13 @@ export async function aguardarTokenPublicadoAposColisao(
   lerToken: () => string | null = () => localStorage.getItem('auth_token'),
   esperar: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<string | null> {
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
+  // A aba vencedora publica o access no localStorage; em máquina/deploy
+  // lento isso pode levar mais que os 80 ms antigos. Espera limitada de
+  // ~1 s evita transformar colisão recuperável em logout.
+  for (let tentativa = 0; tentativa < 11; tentativa++) {
     const tokenAtual = lerToken();
     if (tokenAtual && tokenAtual !== tokenAntes) return tokenAtual;
-    if (tentativa < 2) await esperar(40);
+    if (tentativa < 10) await esperar(100);
   }
   return null;
 }
@@ -173,25 +176,34 @@ export async function aguardarTokenPublicadoAposColisao(
 export async function renovarAccessToken(): Promise<ResultadoRefresh> {
   if (!refreshEmAndamento) {
     const tokenAntes = localStorage.getItem('auth_token');
-    refreshEmAndamento = api.post('/auth/refresh', undefined, { headers: {}, _sec1Refresh: true } as any)
-      .then((res) => {
+    const tentar = async (repeticao: boolean): Promise<ResultadoRefresh> => {
+      try {
+        const res = await api.post('/auth/refresh', undefined, { headers: {}, _sec1Refresh: true } as any);
         const token = res.data?.token;
         if (typeof token === 'string' && token.length > 0) {
           localStorage.setItem('auth_token', token);
-          return { kind: 'success', token } as ResultadoRefresh;
+          return { kind: 'success', token };
         }
-        return { kind: 'invalid_response' } as ResultadoRefresh;
-      })
-      .catch(async (err) => {
+        return { kind: 'invalid_response' };
+      } catch (err: any) {
         const status = err?.response?.status ?? 0;
         const error = err?.response?.data?.error;
         const kind = classificarFalhaRefreshWeb(status, error);
         if (kind === 'collision') {
           const token = await aguardarTokenPublicadoAposColisao(tokenAntes);
-          return { kind: 'collision', token } as ResultadoRefresh;
+          return { kind: 'collision', token };
+        }
+        // Deploy/restart do backend no meio da navegação: 5xx/rede no
+        // refresh é transitório. Uma repetição curta absorve o soluço sem
+        // enfraquecer reuse/revogação (definitivo nunca repete).
+        if (kind === 'transient' && !repeticao) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          return tentar(true);
         }
         return { kind } as ResultadoRefresh;
-      })
+      }
+    };
+    refreshEmAndamento = tentar(false)
       .finally(() => { refreshEmAndamento = null; });
   }
   return refreshEmAndamento;

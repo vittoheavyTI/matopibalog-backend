@@ -71,7 +71,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // 1. cold restore + /auth/me 500 => NO protected shell.
   test('1. cold restore + /auth/me 500 => NO protected shell, fails closed with retry UX, token preserved', async () => {
     localStorage.setItem('auth_token', 'valid-persisted-token');
-    mockApi.get.mockRejectedValueOnce({ response: { status: 500, data: { error: 'Internal Server Error' } } });
+    mockApi.get.mockRejectedValue({ response: { status: 500, data: { error: 'Internal Server Error' } } });
 
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -85,7 +85,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     );
 
     // Deve exibir o aviso de validação de sessão indisponível com botões de retry
-    const retryBanner = await screen.findByTestId('session-validation-unavailable');
+    const retryBanner = await screen.findByTestId('session-validation-unavailable', {}, { timeout: 8000 });
     expect(retryBanner).toBeInTheDocument();
 
     // Invariante fail-closed: conteúdo protegido NUNCA pode ser renderizado
@@ -98,7 +98,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // 2. cold restore + /auth/me 429 => NO protected shell.
   test('2. cold restore + /auth/me 429 => NO protected shell, fails closed with retry UX, token preserved', async () => {
     localStorage.setItem('auth_token', 'valid-persisted-token');
-    mockApi.get.mockRejectedValueOnce({ response: { status: 429, data: { error: 'Too Many Requests' } } });
+    mockApi.get.mockRejectedValue({ response: { status: 429, data: { error: 'Too Many Requests' } } });
 
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -111,7 +111,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
       </MemoryRouter>,
     );
 
-    const retryBanner = await screen.findByTestId('session-validation-unavailable');
+    const retryBanner = await screen.findByTestId('session-validation-unavailable', {}, { timeout: 8000 });
     expect(retryBanner).toBeInTheDocument();
     expect(screen.queryByTestId('protected-shell')).not.toBeInTheDocument();
     expect(localStorage.getItem('auth_token')).toBe('valid-persisted-token');
@@ -120,7 +120,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // 3. cold restore + network failure => NO protected shell.
   test('3. cold restore + network failure => NO protected shell, fails closed, token preserved', async () => {
     localStorage.setItem('auth_token', 'valid-persisted-token');
-    mockApi.get.mockRejectedValueOnce(new Error('Network Error / Offline'));
+    mockApi.get.mockRejectedValue(new Error('Network Error / Offline'));
 
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -133,7 +133,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
       </MemoryRouter>,
     );
 
-    const retryBanner = await screen.findByTestId('session-validation-unavailable');
+    const retryBanner = await screen.findByTestId('session-validation-unavailable', {}, { timeout: 8000 });
     expect(retryBanner).toBeInTheDocument();
     expect(screen.queryByTestId('protected-shell')).not.toBeInTheDocument();
     expect(localStorage.getItem('auth_token')).toBe('valid-persisted-token');
@@ -167,7 +167,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
   // C1.5-A: expired access / original /auth/me 401 + _sec1RefreshRecoverable=true
   test('C1.5-A: cold restore + /auth/me 401 with _sec1RefreshRecoverable=true => token PRESERVED, user null, validation unavailable, protected shell not rendered', async () => {
     localStorage.setItem('auth_token', 'valid-persisted-token');
-    mockApi.get.mockRejectedValueOnce({
+    mockApi.get.mockRejectedValue({
       response: { status: 401, data: { error: 'Unauthorized' } },
       config: { _sec1RefreshRecoverable: true },
     });
@@ -183,7 +183,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
       </MemoryRouter>,
     );
 
-    const retryBanner = await screen.findByTestId('session-validation-unavailable');
+    const retryBanner = await screen.findByTestId('session-validation-unavailable', {}, { timeout: 8000 });
     expect(retryBanner).toBeInTheDocument();
     expect(screen.queryByTestId('protected-shell')).not.toBeInTheDocument();
 
@@ -285,7 +285,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     // Cenário: Token local existe, mas /auth/me falha (transiente ou 500)
     // Logo, NÃO há hidratação autoritativa de is_super_admin.
     localStorage.setItem('auth_token', 'stale-fake-token');
-    mockApi.get.mockRejectedValueOnce({ response: { status: 500 } });
+    mockApi.get.mockRejectedValue({ response: { status: 500 } });
 
     render(
       <MemoryRouter initialEntries={['/painel-administrativo/visao-geral']}>
@@ -308,7 +308,7 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     );
 
     // ProtectedRoute barra antes com retry banner, impedindo acesso à rota super-admin
-    await screen.findByTestId('session-validation-unavailable');
+    await screen.findByTestId('session-validation-unavailable', {}, { timeout: 8000 });
     expect(screen.queryByTestId('super-admin-content')).not.toBeInTheDocument();
   });
 
@@ -400,6 +400,31 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     expect(loginOutcome?.res?.nome).toBe('Super Admin');
     expect(screen.getByTestId('post-login-user')).toBeInTheDocument();
     expect(screen.queryByTestId('post-login-unavailable')).not.toBeInTheDocument();
+  });
+
+  // Incidente 2026-12-17 02:35: deploy novo recarrega a aba enquanto o
+  // backend reinicia; /auth/me 503 transitório e depois OK na restauração
+  // NÃO pode fechar o sistema com validação indisponível.
+  test('11. cold restore /auth/me 503 transitório e depois sucesso => entra sem fechar', async () => {
+    localStorage.setItem('auth_token', 'valid-persisted-token');
+    mockApi.get
+      .mockRejectedValueOnce({ response: { status: 503, data: { error: 'SessionDependencyUnavailable' } } })
+      .mockResolvedValueOnce({
+        data: { id: 'u-super', email: 'super@matopiba.com.br', nome: 'Super Admin', tipo: 'admin', status: 'ativo', is_super_admin: true },
+      });
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<ProtectedRoute><div data-testid="protected-shell">PROTECTED SHELL CONTENT</div></ProtectedRoute>} />
+            <Route path="/login" element={<div>LOGIN SCREEN</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('protected-shell', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('session-validation-unavailable')).not.toBeInTheDocument();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
   });
 
   // Guarda de geração (PR #631): restauração antiga em voo + login rápido

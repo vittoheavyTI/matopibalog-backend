@@ -82,7 +82,7 @@ describe('refresh web SEC-1 — colisao entre abas', () => {
     );
 
     expect(token).toBeNull();
-    expect(chamadas).toBe(3);
+    expect(chamadas).toBe(11);
   });
 });
 
