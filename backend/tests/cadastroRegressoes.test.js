@@ -258,8 +258,12 @@ function supabasePerfis({ linhasAdminExtra = [] } = {}) {
           if (col === 'template_id') estado.templateId = val;
           return b;
         },
-        order() { return Promise.resolve({ data: templates, error: null }); },
+        in() { return b; },
+        order() { return Promise.resolve({ data: tabela === 'permission_templates' ? templates : [], error: null }); },
         maybeSingle() {
+          if (tabela === 'empresas') {
+            return Promise.resolve({ data: { id: 'emp-1', tipo: 'transportadora', plano_id: 'p1', operational_scope_mode: 'legacy', planos: { nome: 'Growth', categoria: 'empresa' } }, error: null });
+          }
           if (tabela === 'usuarios') {
             return Promise.resolve({ data: { id: 'u-admin', tipo: 'admin', permission_template_id: 'tpl-admin' }, error: null });
           }
