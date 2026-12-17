@@ -82,11 +82,11 @@ const CATALOGO_EMPRESA = [
   },
   {
     servico: 'assinatura_digital', nome: 'Assinatura digital', categoria: 'documentos', escopo: 'empresa_ou_plataforma',
-    descricao: 'Contratos de cliente, motorista e parceiro com trilha de evidências (hash, horário, IP/dispositivo e consentimento). Fundação sem contratar provedor, sem migrar dados reais e sem prometer nível jurídico além do método efetivamente usado.',
+    descricao: 'Central em Assinaturas: modelos, envelopes, ordem, testemunhas, lembretes, recusa, expiração, PDF e auditoria. DocuSeal self-hosted é adaptador opcional; sem contratar provedor e sem prometer nível jurídico além do método usado.',
     campos: [
       campo('modo', 'Modo de assinatura', 'select', [
         { value: 'interno_otp', label: 'Interno Matopiba — código por e-mail (atual)' },
-        { value: 'docuseal_selfhost', label: 'DocuSeal self-hosted (a homologar)' },
+        { value: 'docuseal_selfhost', label: 'DocuSeal self-hosted (homologação isolada)' },
         { value: 'opensign_selfhost', label: 'OpenSign self-hosted (a homologar)' },
         { value: 'govbr', label: 'Gov.br — assinatura avançada (fluxo assistido)' },
         { value: 'icp_brasil', label: 'Certificado ICP-Brasil — qualificada' },
