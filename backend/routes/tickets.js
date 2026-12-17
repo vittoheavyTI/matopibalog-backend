@@ -250,7 +250,11 @@ async function carregarTicket(req, res, { somenteFila = false } = {}) {
   // (sempre empresa do token). Analista/super: fila completa.
   const clientePode = !perm.fila && !perm.super && data.empresa_id === req.empresa_id
     && (data.solicitante_id === req.user.uid || perm.gestorEmpresa);
-  if (!perm.super && !perm.fila && !clientePode) {
+  // Analista só acessa a própria fila: sem responsável (para assumir)
+  // ou atribuído a ele. Ticket de outro analista não vaza por API.
+  const analistaPode = perm.fila && !perm.super
+    && (!data.responsavel_id || data.responsavel_id === req.user.uid);
+  if (!perm.super && !analistaPode && !clientePode) {
     res.status(403).json({ message: 'Chamado fora do seu escopo.' });
     return null;
   }
@@ -453,6 +457,10 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
       query = query.eq('empresa_id', req.empresa_id);
       const todosDaEmpresa = String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
       if (!todosDaEmpresa) query = query.eq('solicitante_id', req.user.uid);
+    } else if (!perm.super) {
+      // Analista: somente sua fila (sem responsável + os dele), mesmo
+      // pedindo outro responsável/empresa pela API.
+      query = query.or(`responsavel_id.is.null,responsavel_id.eq.${req.user.uid}`);
     } else if (req.query.empresa_id) {
       query = query.eq('empresa_id', req.query.empresa_id);
     }
@@ -582,18 +590,33 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
       (m) => perm.super || perm.fila || m.visibilidade !== 'interna',
     );
     const solicitante = solicitanteR.data || null;
+    // Nome de quem fez cada evento/mensagem: cliente vê quem assumiu
+    // (confiabilidade), sem expor e-mail do analista.
+    const autorIds = [...new Set([
+      ...(eventosR.data || []).map((e) => e.autor_id),
+      ...(mensagensR.data || []).map((m) => m.autor_id),
+    ].filter(Boolean))];
+    const nomesAutores = new Map();
+    if (autorIds.length) {
+      const { data: autores } = await supabase.from('usuarios')
+        .select('id, nome').in('id', autorIds);
+      (autores || []).forEach((u) => nomesAutores.set(u.id, u.nome));
+    }
+    const comAutor = (item) => ({ ...item, autor_nome: nomesAutores.get(item.autor_id) || null });
     return res.json({
       ...comRelogio(ticket),
-      mensagens,
+      mensagens: mensagens.map(comAutor),
       anexos: anexosR.data || [],
       // Cliente nao ve nem o rastro de nota interna na timeline.
       eventos: (eventosR.data || []).filter(
         (e) => perm.super || perm.fila || e.tipo !== 'nota_interna',
-      ),
+      ).map(comAutor),
       emails: (emailsR.data || []).map((e) => ({ ...e, corpo: redigirTokenAutorizacao(e.corpo) })),
       solicitante: (perm.super || perm.fila) ? solicitante : { id: solicitante?.id, nome: solicitante?.nome },
       empresa: empresaR.data || null,
-      responsavel: responsavelR.data || null,
+      responsavel: responsavelR.data
+        ? ((perm.super || perm.fila) ? responsavelR.data : { id: responsavelR.data.id, nome: responsavelR.data.nome })
+        : null,
       contato: (perm.super || perm.fila) && solicitante
         ? linksContato({ telefone: solicitante.telefone, celular: solicitante.celular, email: solicitante.email, teamsUpn: solicitante.teams_upn, canalPreferido: solicitante.canal_preferido, assunto: `ML-${ticket.numero}` })
         : { whatsapp: null, whatsapp_disponivel: false, whatsapp_motivo: 'sem_telefone', teams: null },
