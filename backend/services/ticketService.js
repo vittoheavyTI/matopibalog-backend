@@ -234,6 +234,111 @@ function linksContato({ telefone, email, teamsUpn, canalPreferido, assunto } = {
   };
 }
 
+// Encerramento (2026-12-16): reabertura com prazo, satisfação validada e
+// ranking só de feedback aprovado. Config vive nas definições SLA (jsonb),
+// editável só pelo super-admin; padrão seguro sem migration de config.
+const ENCERRAMENTO_PADRAO = Object.freeze({
+  reabertura_prazo_dias: 7,
+  avaliacao_prazo_dias: 30,
+  reabertura_destino: 'mesmo_analista',
+});
+function configEncerramento(definicoes = {}) {
+  const dias = (v, padrao) => (Number.isInteger(v) && v >= 0 && v <= 365 ? v : padrao);
+  return {
+    reabertura_prazo_dias: dias(definicoes.reabertura_prazo_dias, ENCERRAMENTO_PADRAO.reabertura_prazo_dias),
+    avaliacao_prazo_dias: dias(definicoes.avaliacao_prazo_dias, ENCERRAMENTO_PADRAO.avaliacao_prazo_dias),
+    reabertura_destino: definicoes.reabertura_destino === 'fila' ? 'fila' : 'mesmo_analista',
+  };
+}
+function validarConfigEncerramento(body = {}) {
+  const erros = [];
+  for (const campo of ['reabertura_prazo_dias', 'avaliacao_prazo_dias']) {
+    if (!Number.isInteger(body[campo]) || body[campo] < 0 || body[campo] > 365) {
+      erros.push(`${campo} deve ser inteiro entre 0 e 365 dias.`);
+    }
+  }
+  if (!['mesmo_analista', 'fila'].includes(body.reabertura_destino)) {
+    erros.push('Destino da reabertura inválido: mesmo_analista ou fila.');
+  }
+  return { ok: erros.length === 0, erros };
+}
+function baseEncerramento(ticket = {}) {
+  return ticket.ultima_resolucao_em || ticket.resolvido_em || ticket.fechado_em || null;
+}
+function prazoAte(baseIso, dias) {
+  if (!baseIso) return null;
+  return new Date(new Date(baseIso).getTime() + dias * 86400000).toISOString();
+}
+function estadoEncerramento(ticket = {}, definicoes = {}, agora = new Date()) {
+  const config = configEncerramento(definicoes);
+  const encerrado = ['resolvido', 'fechado'].includes(ticket.status);
+  const base = baseEncerramento(ticket);
+  const reabrirAte = encerrado ? prazoAte(base, config.reabertura_prazo_dias) : null;
+  const avaliarAte = encerrado ? prazoAte(base, config.avaliacao_prazo_dias) : null;
+  return {
+    ...config, encerrado, base_encerramento: base,
+    reabrir_ate: reabrirAte, avaliar_ate: avaliarAte,
+    pode_reabrir: Boolean(encerrado && reabrirAte && agora <= new Date(reabrirAte)),
+    pode_avaliar: Boolean(encerrado && avaliarAte && agora <= new Date(avaliarAte)),
+  };
+}
+function validarFeedback(body = {}) {
+  const erros = [];
+  for (const campo of ['nota_analista', 'nota_sistema']) {
+    if (!Number.isInteger(body[campo]) || body[campo] < 1 || body[campo] > 5) {
+      erros.push(`${campo} deve ser nota inteira de 1 a 5.`);
+    }
+  }
+  if (typeof body.resolveu !== 'boolean') erros.push('Informe se o atendimento resolveu o problema.');
+  const comentario = String(body.comentario || '').trim();
+  if (comentario.length > 1000) erros.push('Comentário com no máximo 1000 caracteres.');
+  if (contemSegredo(comentario)) erros.push('Não envie senha, chave ou código de acesso no feedback.');
+  return { ok: erros.length === 0, erros, comentario: comentario || null };
+}
+// Ranking de analistas: SÓ feedback aprovado entra nas médias; comentário
+// nunca sai daqui (sensível). Resolução/reabertura vêm dos tickets.
+function rankingAnalistas({ feedbacks = [], tickets = [], nomes = new Map() } = {}) {
+  const por = new Map();
+  const linha = (id) => {
+    if (!por.has(id)) por.set(id, {
+      analista_id: id, nome: nomes.get(id) || 'Analista',
+      avaliacoes: 0, soma_analista: 0, soma_sistema: 0, resolvidos_avaliados: 0,
+      resolvidos: 0, reaberturas: 0, sla_cumprido: 0, sla_avaliado: 0,
+    });
+    return por.get(id);
+  };
+  for (const f of feedbacks) {
+    if (f.status !== 'aprovado' || !f.analista_id) continue;
+    const l = linha(f.analista_id);
+    l.avaliacoes += 1; l.soma_analista += f.nota_analista; l.soma_sistema += f.nota_sistema;
+    if (f.resolveu) l.resolvidos_avaliados += 1;
+  }
+  for (const t of tickets) {
+    if (!t.responsavel_id) continue;
+    const l = linha(t.responsavel_id);
+    if (['resolvido', 'fechado'].includes(t.status) || t.ultima_resolucao_em || t.resolvido_em) l.resolvidos += 1;
+    l.reaberturas += Number(t.reaberturas_qtd || 0);
+    const fim = baseEncerramento(t);
+    if (fim && t.resolucao_ate) {
+      l.sla_avaliado += 1;
+      if (new Date(fim) <= new Date(t.resolucao_ate)) l.sla_cumprido += 1;
+    }
+  }
+  const media = (soma, qtd) => (qtd ? Number((soma / qtd).toFixed(2)) : null);
+  return [...por.values()].map((l) => ({
+    analista_id: l.analista_id, nome: l.nome,
+    avaliacoes: l.avaliacoes,
+    media_analista: media(l.soma_analista, l.avaliacoes),
+    media_sistema: media(l.soma_sistema, l.avaliacoes),
+    resolveu_pct: l.avaliacoes ? Math.round((l.resolvidos_avaliados / l.avaliacoes) * 100) : null,
+    resolvidos: l.resolvidos, reaberturas: l.reaberturas,
+    reabertura_pct: l.resolvidos ? Math.round((l.reaberturas / l.resolvidos) * 100) : null,
+    sla_pct: l.sla_avaliado ? Math.round((l.sla_cumprido / l.sla_avaliado) * 100) : null,
+  })).sort((a, b) => (b.media_analista ?? -1) - (a.media_analista ?? -1)
+    || b.avaliacoes - a.avaliacoes || b.resolvidos - a.resolvidos);
+}
+
+
 module.exports = {
   SEVERIDADES, CATEGORIAS, TIPOS, STATUS, SLA_PADRAO,
   SETORES, ETAPAS, MOTIVOS_PAUSA, TIPOS_AGENDAMENTO,
@@ -242,4 +347,6 @@ module.exports = {
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, ANEXO_MIMES, validarAnexo,
   contemSegredo, validarAbertura, transicaoValida,
   gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato,
+  ENCERRAMENTO_PADRAO, configEncerramento, validarConfigEncerramento,
+  baseEncerramento, estadoEncerramento, validarFeedback, rankingAnalistas,
 };

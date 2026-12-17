@@ -62,6 +62,8 @@ região `sa-east-1`.
 
 | 117 `conversas_qr_suporte_backend` | **Não aplicada** | — | QR Baileys somente suporte no backend atual; aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado. Cliente/campanha bloqueados até VPS |
 
+| 118 `tickets_satisfacao_reabertura` | **Não aplicada** | — | Satisfação/reabertura/ranking de tickets; aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado. Sem ela feedback/ranking respondem 503 honesto |
+
 ## Ao aplicar qualquer próxima migration
 
 Atualizar a linha correspondente com data, quem aplicou, resultado da
