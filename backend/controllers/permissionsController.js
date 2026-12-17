@@ -84,8 +84,10 @@ exports.getRegistry = async (req, res) => {
       || templateVisivelCliente(contexto, { stable_key: k, is_system_baseline: true });
     res.status(200).json({
       permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
-      templates_meta: Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => visivel(k))),
-      ui_enabled_templates: UI_ENABLED_TEMPLATE_KEYS.filter(visivel),
+      templates_meta: ehSuper(req) ? TEMPLATE_META
+        : Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => visivel(k))),
+      ui_enabled_templates: ehSuper(req) ? UI_ENABLED_TEMPLATE_KEYS
+        : UI_ENABLED_TEMPLATE_KEYS.filter(visivel),
       financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
       matriz: contextoPublico(contexto),
     });
