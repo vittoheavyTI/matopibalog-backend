@@ -223,7 +223,12 @@ export const Tickets: React.FC = () => {
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [visao, setVisao] = useState<'baloes' | 'lista'>('baloes');
-  const [balao, setBalao] = useState('');
+  // Filtro vindo do card do Dashboard (?filtro=...): mesmo recorte do
+  // número clicado. "Ver todos os tickets" limpa como qualquer balão.
+  const [balao, setBalao] = useState(() => {
+    const filtro = searchParams.get('filtro') || '';
+    return ['abertos', 'vencido', 'vencem-7-dias', 'agendadas-adiadas'].includes(filtro) ? filtro : '';
+  });
   const [setorFiltro, setSetorFiltro] = useState('');
   const [prioridadeFiltro, setPrioridadeFiltro] = useState('');
   const [responsavelFiltro, setResponsavelFiltro] = useState('');
@@ -649,6 +654,12 @@ export const Tickets: React.FC = () => {
     if (balao === 'vencendo' && !(t.etapa !== 'resolvidos' && !t.sla?.pausado && !t.sla?.estourado
       && (t.sla?.restante_min ?? 9999) <= 120)) return false;
     if (balao === 'vencido' && !(t.etapa !== 'resolvidos' && t.sla?.estourado)) return false;
+    if (balao === 'abertos' && t.etapa === 'resolvidos') return false;
+    if (balao === 'vencem-7-dias' && !(t.etapa !== 'resolvidos' && !t.sla?.pausado && !t.sla?.estourado
+      && t.sla?.restante_min !== null && t.sla?.restante_min !== undefined
+      && t.sla.restante_min <= 7 * 24 * 60)) return false;
+    if (balao === 'agendadas-adiadas' && !(t.etapa !== 'resolvidos'
+      && (t.contexto?.agendamento || t.etapa === 'aguardando'))) return false;
     if (setorFiltro && t.setor !== setorFiltro) return false;
     if (prioridadeFiltro && prioridadeDe(t).rotulo !== prioridadeFiltro) return false;
     if (responsavelFiltro === '__none' && t.responsavel_id) return false;
