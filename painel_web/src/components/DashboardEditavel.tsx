@@ -8,7 +8,6 @@ import api from '../api';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
 import { SeletorCor } from './SeletorCor';
-import type { PeriodoPendencias } from './PendenciasDashboardCards';
 
 // Dashboard editável fácil (super-admin e gestor da empresa): biblioteca de
 // modelos em overlay com seletor de tipo e prévia visual pronta de cada
@@ -59,11 +58,18 @@ export interface WidgetDash {
 const COLUNAS = 12;
 const ALTURA_LINHA = 76;
 
-export const METRICAS: { id: MetricaId; label: string; periodo?: PeriodoPendencias }[] = [
-  { id: 'pendencias-abertas', label: 'Pendências abertas', periodo: 'todas' },
-  { id: 'sla-vencido', label: 'SLA vencido', periodo: 'hoje' },
-  { id: 'vencem-7-dias', label: 'Vencem em até 7 dias', periodo: 'semana' },
-  { id: 'agendadas-adiadas', label: 'Agendadas ou adiadas', periodo: 'mes' },
+// Os ids históricos ficam (layout salvo continua válido); o dado por
+// trás é a fila de chamados no escopo de quem olha — Meu painel é só do
+// super-admin e dos analistas (§41), não pendência de frota de empresa.
+export const METRICAS_CHAMADOS: MetricaId[] = [
+  'pendencias-abertas', 'sla-vencido', 'vencem-7-dias', 'agendadas-adiadas',
+];
+
+export const METRICAS: { id: MetricaId; label: string }[] = [
+  { id: 'pendencias-abertas', label: 'Chamados abertos' },
+  { id: 'sla-vencido', label: 'SLA vencido' },
+  { id: 'vencem-7-dias', label: 'Vencem em até 7 dias' },
+  { id: 'agendadas-adiadas', label: 'Agendados ou adiados' },
   { id: 'motoristas-em-viagem', label: 'Motoristas em viagem' },
   { id: 'motoristas-bloqueados', label: 'Motoristas bloqueados' },
   { id: 'empresas-em-frete', label: 'Empresas em frete' },
@@ -103,11 +109,11 @@ export const normalizarTitulosWidgets = (widgets: WidgetDash[]): WidgetDash[] =>
   widgets.map((w) => ({ ...w, titulo: corrigirTituloWidget(w.titulo || '') }));
 
 export const layoutPadrao = (): WidgetDash[] => [
-  { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Pendências abertas', cor: CORES_SERIE[0], x: 0, y: 0, w: 3, h: 2 },
+  { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Chamados abertos', cor: CORES_SERIE[0], x: 0, y: 0, w: 3, h: 2 },
   { id: 'padrao-2', tipo: 'contador', metrica: 'sla-vencido', titulo: 'SLA vencido', cor: CORES_SERIE[3], x: 3, y: 0, w: 3, h: 2 },
   { id: 'padrao-3', tipo: 'contador', metrica: 'vencem-7-dias', titulo: 'Vencem em até 7 dias', cor: CORES_SERIE[2], x: 6, y: 0, w: 3, h: 2 },
-  { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendadas ou adiadas', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
-  { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Pendências e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
+  { id: 'padrao-4', tipo: 'contador', metrica: 'agendadas-adiadas', titulo: 'Agendados ou adiados', cor: CORES_SERIE[1], x: 9, y: 0, w: 3, h: 2 },
+  { id: 'padrao-5', tipo: 'barras', metrica: 'pendencias-abertas', titulo: 'Chamados e SLA', cor: CORES_SERIE[0], x: 0, y: 2, w: 6, h: 3 },
   { id: 'padrao-6', tipo: 'medidor', metrica: 'empresas-em-frete', titulo: 'Empresas com fretes ativos', cor: '#178a5b', x: 6, y: 2, w: 3, h: 3 },
   { id: 'padrao-7', tipo: 'contador-anel', metrica: 'motoristas-em-viagem', titulo: 'Motoristas em viagem', cor: '#175cd3', x: 9, y: 2, w: 3, h: 3 },
 ];
@@ -176,7 +182,7 @@ export const escalaGauge = (valor: number) => {
 
 // Leitura curta derivada só do valor real já carregado (sem série inventada).
 export const dicaMetrica = (metrica: MetricaId, valor: number): string => {
-  if (metrica === 'pendencias-abertas') return valor === 0 ? 'Nenhuma ação aguardando' : 'Clique para resolver ou agendar';
+  if (metrica === 'pendencias-abertas') return valor === 0 ? 'Nenhum chamado aguardando' : 'Clique para abrir a fila';
   if (metrica === 'sla-vencido') return valor === 0 ? 'Sem vencimento crítico' : 'Exige ação imediata';
   if (metrica === 'vencem-7-dias') return valor === 0 ? 'Janela da semana limpa' : 'Planeje antes de vencer';
   if (metrica === 'agendadas-adiadas') return valor === 0 ? 'Nada represado' : 'Retomar no prazo agendado';
@@ -184,6 +190,18 @@ export const dicaMetrica = (metrica: MetricaId, valor: number): string => {
   if (metrica === 'motoristas-em-viagem') return valor === 0 ? 'Ninguém em viagem agora' : 'Acompanhar na Torre';
   if (metrica === 'motoristas-bloqueados') return valor === 0 ? 'Nenhum bloqueio ativo' : 'Verificar o motivo do bloqueio';
   return '';
+};
+
+// Número do contador em padrão único e proporcional ao card (relato de
+// Jordão: 48px extrabold ficava grande/largo demais para a altura do
+// card). 32px no contador, 26px dentro de anel/medidor/ponteiro, e
+// encolhe conforme os dígitos para nunca estourar a largura.
+export const classeNumeroContador = (valor: number, variante: 'contador' | 'anel' = 'contador'): string => {
+  const digitos = String(Math.abs(Math.trunc(valor))).length;
+  const tamanho = variante === 'anel'
+    ? (digitos <= 2 ? 'text-[1.625rem]' : digitos <= 4 ? 'text-[1.375rem]' : 'text-lg')
+    : (digitos <= 2 ? 'text-[2rem]' : digitos <= 4 ? 'text-[1.75rem]' : 'text-[1.375rem]');
+  return `${tamanho} font-extrabold leading-none tracking-tight tabular-nums`;
 };
 
 /** Conteúdo visual do widget — o mesmo na grade e na prévia da biblioteca. */
@@ -201,7 +219,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
           style={{ background: `linear-gradient(135deg, ${widget.cor} 0%, color-mix(in srgb, ${widget.cor} 72%, #2f6b4f) 100%)` }}>
           <span className="text-[11px] font-bold uppercase tracking-[0.07em] opacity-90">{widget.titulo}</span>
           <span>
-            <span className="block text-5xl font-extrabold leading-none tabular-nums">{valor}</span>
+            <span className={`block ${classeNumeroContador(valor)}`}>{valor}</span>
             <span className="mt-2 block text-xs opacity-85">{dicaMetrica(widget.metrica, valor)}</span>
           </span>
         </div>
@@ -212,7 +230,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
           style={{ background: `linear-gradient(135deg, ${widget.cor} 0%, color-mix(in srgb, ${widget.cor} 45%, #000000) 100%)` }}>
           <span className="text-[11px] font-bold uppercase tracking-[0.07em] opacity-90">{widget.titulo}</span>
           <span>
-            <span className="block text-5xl font-extrabold leading-none tabular-nums">{valor}</span>
+            <span className={`block ${classeNumeroContador(valor)}`}>{valor}</span>
             <span className="mt-2 block text-xs opacity-85">{dicaMetrica(widget.metrica, valor)}</span>
           </span>
         </div>
@@ -227,7 +245,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
             <circle cx="50" cy="50" r="42" fill="none" stroke={widget.cor} strokeWidth="9" strokeLinecap="round"
               strokeDasharray={`${pct * circ} ${circ}`} transform="rotate(-90 50 50)" />
           </svg>
-          <span className="absolute text-3xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+          <span className={`absolute ${classeNumeroContador(valor, 'anel')}`} style={{ color: widget.cor }}>{valor}</span>
         </div>
       );
     }
@@ -311,7 +329,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
               transform={`rotate(${angulo} 50 50)`} style={{ transition: 'transform .4s ease' }} />
             <circle cx="50" cy="50" r="4" fill={widget.cor} />
           </svg>
-          <span className="absolute bottom-3 text-2xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+          <span className={`absolute bottom-3 ${classeNumeroContador(valor, 'anel')}`} style={{ color: widget.cor }}>{valor}</span>
         </div>
       );
     }
@@ -340,7 +358,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
             <text x="8" y="61" fontSize="7" fill="var(--tema-texto-suave)">0</text>
             <text x="84" y="61" fontSize="7" fill="var(--tema-texto-suave)">{escala}</text>
           </svg>
-          <span className="-mt-3 text-3xl font-extrabold tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+          <span className={`-mt-3 ${classeNumeroContador(valor, 'anel')}`} style={{ color: widget.cor }}>{valor}</span>
         </div>
       );
     }
@@ -353,7 +371,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
             <path d="M10 55 A42 42 0 0 1 90 55" fill="none" stroke={widget.cor} strokeWidth="9" strokeLinecap="round"
               strokeDasharray={`${pct * 132} 132`} />
           </svg>
-          <span className="-mt-6 text-3xl font-extrabold tabular-nums">{valor}</span>
+          <span className={`-mt-6 ${classeNumeroContador(valor, 'anel')}`}>{valor}</span>
         </div>
       );
     }
@@ -374,7 +392,7 @@ export const ConteudoWidget = memo(({ widget, valores }: { widget: WidgetDash; v
         <div className="flex h-full flex-col justify-between p-4">
           <span className="text-[11px] font-bold uppercase tracking-[0.07em]" style={{ color: 'var(--tema-texto-suave)' }}>{widget.titulo}</span>
           <span>
-            <span className="block text-5xl font-extrabold leading-none tabular-nums" style={{ color: widget.cor }}>{valor}</span>
+            <span className={`block ${classeNumeroContador(valor)}`} style={{ color: widget.cor }}>{valor}</span>
             <span className="mt-2 block text-xs" style={{ color: 'var(--tema-texto-suave)' }}>{dicaMetrica(widget.metrica, valor)}</span>
           </span>
         </div>
@@ -596,8 +614,8 @@ interface Props {
   motoristasBloqueados: number;
   empresasEmFrete: number;
   refreshKey?: number;
-  onAbrirPendencias: (periodo: PeriodoPendencias) => void;
-  // Cards sem período (motoristas/empresas): destino de navegação definido
+  onAbrirPendencias: (metrica: MetricaId) => void;
+  // Cards de operação (motoristas/empresas): destino de navegação definido
   // pela página conforme o perfil (super-admin × analista). Sem isto o
   // clique não fazia nada (auditoria 2026-12-15).
   onNavegarMetrica?: (metrica: MetricaId) => void;
@@ -634,8 +652,8 @@ export const DashboardEditavel: React.FC<Props> = ({
   const backendDisponivel = useRef(false);
   const [biblioteca, setBiblioteca] = useState(false);
   const [editandoWidget, setEditandoWidget] = useState<string | null>(null);
-  const [pend, setPend] = useState({ abertas: 0, slaVencido: 0, vencemSemana: 0, agendadasAdiadas: 0 });
-  const [erroPend, setErroPend] = useState(false);
+  const [metricas, setMetricas] = useState<Record<string, number> | null>(null);
+  const [erroMetricas, setErroMetricas] = useState(false);
   const [largura, setLargura] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
   useEffect(() => {
     let quadro = 0;
@@ -650,50 +668,37 @@ export const DashboardEditavel: React.FC<Props> = ({
   const escalaX = colunasTela / COLUNAS;
   const gradeRef = useRef<HTMLDivElement>(null);
 
-  // NUNCA depender de `can` aqui: identidade instável + setPend com objeto
-  // novo a cada resposta = efeito refeito a cada render. Com o cache de GET
-  // (15s) a promessa resolve na hora e vira loop apertado de render que
-  // trava a tela inteira, inclusive o editor (causa do relato de Jordão em
-  // 2026-12-15: "trava desde clicar Editar até qualquer ação"); sem cache
-  // (erro, ex.: super-admin sem empresa) vira rajada contínua de HTTP.
-  // Pendências de frota são da empresa: super-admin sem empresa vinculada
-  // não busca (a API responde 403) e vê o aviso de escopo, não zeros mudos.
-  const pendenciasSemEmpresa = isSuper && !user?.empresa_id;
-  const podeVerPendencias = can('fleet.view') && !pendenciasSemEmpresa;
+  // NUNCA depender de `can` aqui: identidade instável + estado novo a
+  // cada resposta = efeito refeito a cada render (loop que travava a
+  // tela em 2026-12-15). Uma busca por montagem/refresh, com igualdade
+  // antes de gravar. A fonte é /dashboard/metricas-painel: chamados da
+  // fila no escopo de quem olha (super plataforma, Júnior dele, Pleno
+  // dele+novos, Sênior todos) + fretes ativos/bloqueados no escopo —
+  // antes lia /fleet/pendencias da empresa vinculada e o super-admin
+  // via zeros sem relação com a fila de tickets (relato 2026-12-17).
   useEffect(() => {
-    if (!podeVerPendencias) return;
+    if (!podeVerPainel) return;
     let ativo = true;
-    api.get('/fleet/pendencias').then(({ data }) => {
+    api.get('/dashboard/metricas-painel').then(({ data }) => {
       if (!ativo) return;
-      const items: any[] = data?.items || [];
-      const limite = Date.now() + 7 * 24 * 60 * 60 * 1000;
-      const novo = {
-        abertas: items.filter((i) => i.status === 'aberta').length,
-        slaVencido: items.filter((i) => i.sla_vencido).length,
-        // "Vencem em até 7 dias" não conta quem já venceu (card próprio de
-        // SLA vencido; mesma definição do resumo da Central de Pendências).
-        vencemSemana: items.filter((i) => i.status === 'aberta' && !i.sla_vencido && i.sla_due_at && new Date(i.sla_due_at).getTime() <= limite).length,
-        agendadasAdiadas: items.filter((i) => i.status === 'agendada' || i.status === 'adiada').length,
-      };
-      // Igualdade: resposta igual não re-renderiza a grade.
-      setPend((atual) => (atual.abertas === novo.abertas && atual.slaVencido === novo.slaVencido
-        && atual.vencemSemana === novo.vencemSemana && atual.agendadasAdiadas === novo.agendadasAdiadas
-        ? atual : novo));
-      setErroPend(false);
-    }).catch(() => { if (ativo) setErroPend(true); });
+      const novo = data?.metricas || {};
+      setMetricas((atual) => (atual && JSON.stringify(atual) === JSON.stringify(novo) ? atual : novo));
+      setErroMetricas(false);
+    }).catch(() => { if (ativo) setErroMetricas(true); });
     return () => { ativo = false; };
-  }, [podeVerPendencias, refreshKey]);
+  }, [podeVerPainel, refreshKey]);
 
   const valores = useMemo<ValoresDash>(() => ({
-    'pendencias-abertas': pend.abertas,
-    'sla-vencido': pend.slaVencido,
-    'vencem-7-dias': pend.vencemSemana,
-    'agendadas-adiadas': pend.agendadasAdiadas,
-    'motoristas-em-viagem': motoristasEmViagem,
-    'motoristas-bloqueados': motoristasBloqueados,
-    'empresas-em-frete': empresasEmFrete,
+    'pendencias-abertas': metricas?.pendencias_abertas ?? 0,
+    'sla-vencido': metricas?.sla_vencido ?? 0,
+    'vencem-7-dias': metricas?.vencem_7_dias ?? 0,
+    'agendadas-adiadas': metricas?.agendadas_adiadas ?? 0,
+    // Props são só o valor inicial enquanto a fonte única não responde.
+    'motoristas-em-viagem': metricas?.motoristas_em_viagem ?? motoristasEmViagem,
+    'motoristas-bloqueados': metricas?.motoristas_bloqueados ?? motoristasBloqueados,
+    'empresas-em-frete': metricas?.empresas_em_frete ?? empresasEmFrete,
     relogio: new Date().getHours(),
-  }), [pend, motoristasEmViagem, motoristasBloqueados, empresasEmFrete]);
+  }), [metricas, motoristasEmViagem, motoristasBloqueados, empresasEmFrete]);
 
   const escopoRef = useRef(escopo);
   escopoRef.current = escopo;
@@ -923,11 +928,9 @@ export const DashboardEditavel: React.FC<Props> = ({
           </div>
         )}
       </div>
-      {(erroPend || pendenciasSemEmpresa) && (
+      {erroMetricas && (
         <p className="text-xs font-semibold text-amber-700" role="status">
-          {pendenciasSemEmpresa
-            ? 'Cards de pendências/SLA são da frota de uma empresa; sem empresa vinculada eles ficam zerados. Motoristas e empresas mostram a plataforma.'
-            : 'Pendências indisponíveis agora — os cards de pendências/SLA podem estar desatualizados.'}
+          Métricas do painel indisponíveis agora — os números podem estar desatualizados.
         </p>
       )}
       {editando && (
@@ -954,11 +957,10 @@ export const DashboardEditavel: React.FC<Props> = ({
               : { ArrowRight: { x: widget.x + 1 }, ArrowLeft: { x: widget.x - 1 }, ArrowDown: { y: widget.y + 1 }, ArrowUp: { y: widget.y - 1 } };
             if (passo[e.key]) { e.preventDefault(); mover(widget.id, passo[e.key]); }
           };
-          const metrica = METRICAS.find((m) => m.id === widget.metrica);
-          const clicavel = !editando && Boolean(metrica?.periodo || (onNavegarMetrica && widget.metrica !== 'relogio'));
+          const clicavel = !editando && Boolean(METRICAS_CHAMADOS.includes(widget.metrica) || (onNavegarMetrica && widget.metrica !== 'relogio'));
           const ativarCard = () => {
             if (editando) return;
-            if (metrica?.periodo) onAbrirPendencias(metrica.periodo);
+            if (METRICAS_CHAMADOS.includes(widget.metrica)) onAbrirPendencias(widget.metrica);
             else if (onNavegarMetrica && widget.metrica !== 'relogio') onNavegarMetrica(widget.metrica);
           };
           return (

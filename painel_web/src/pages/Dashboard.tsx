@@ -31,18 +31,22 @@ export const Dashboard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
-  // Destino dos cards de pendências: a Central é da empresa (oculta ao
-  // super-admin, §42) — para ele o clique ia para um evento sem ouvinte e
-  // nada acontecia. Super-admin vai para a Torre de Controle (plataforma);
-  // analista abre a Central da empresa dele no período do card.
-  const abrirPendencias = (periodo: string) => {
-    if (isSuperAdmin) { navigate('/relatorios/torre-controle'); return; }
-    window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo } }));
+  // Destino dos cards de chamados: a própria fila de tickets, já
+  // filtrada pelo mesmo recorte do número (super-admin e analistas).
+  const abrirPendencias = (metrica: string) => {
+    const filtro = {
+      'pendencias-abertas': 'abertos',
+      'sla-vencido': 'vencido',
+      'vencem-7-dias': 'vencem-7-dias',
+      'agendadas-adiadas': 'agendadas-adiadas',
+    }[metrica] || 'abertos';
+    navigate(`/tickets?filtro=${filtro}`);
   };
   // Atalho do cabeçalho (?pendencias=1): abre o destino e limpa o parâmetro.
   useEffect(() => {
     if (searchParams.get('pendencias') !== '1') return;
-    abrirPendencias('todas');
+    if (isSuperAdmin || can('tickets.view_all')) abrirPendencias('pendencias-abertas');
+    else window.dispatchEvent(new CustomEvent('central-pendencias:abrir', { detail: { periodo: 'todas' } }));
     const proximos = new URLSearchParams(searchParams);
     proximos.delete('pendencias');
     setSearchParams(proximos, { replace: true });

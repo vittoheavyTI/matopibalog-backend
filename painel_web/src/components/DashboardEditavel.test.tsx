@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget, dicaMetrica } from './DashboardEditavel';
+import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget, dicaMetrica, classeNumeroContador } from './DashboardEditavel';
 
 const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn((url: string) => Promise.resolve({
   data: url === '/dashboard/layout'
     ? { available: true, pessoal: null, empresa: null, efetivo: null, fonte: null }
-    : { items: [
-        { status: 'aberta', sla_vencido: true, sla_due_at: new Date().toISOString() },
-        { status: 'agendada', sla_vencido: false },
-      ] },
+    : { escopo: 'plataforma', metricas: {
+        pendencias_abertas: 8, sla_vencido: 1, vencem_7_dias: 5,
+        agendadas_adiadas: 2, motoristas_em_viagem: 3,
+        motoristas_bloqueados: 4, empresas_em_frete: 3,
+      } },
 })),
   putMock: vi.fn(() => Promise.resolve({ data: {} })),
   deleteMock: vi.fn(() => Promise.resolve({ data: {} })),
@@ -87,8 +88,8 @@ describe('Dashboard editável', () => {
     expect(padrao).toHaveLength(7);
     expect(padrao.find((w) => w.metrica === 'empresas-em-frete')?.tipo).toBe('medidor');
     expect(padrao.find((w) => w.metrica === 'motoristas-em-viagem')?.tipo).toBe('contador-anel');
-    expect(padrao.find((w) => w.titulo === 'Pendências e SLA')?.tipo).toBe('barras');
-    expect(dicaMetrica('pendencias-abertas', 0)).toBe('Nenhuma ação aguardando');
+    expect(padrao.find((w) => w.titulo === 'Chamados e SLA')?.tipo).toBe('barras');
+    expect(dicaMetrica('pendencias-abertas', 0)).toBe('Nenhum chamado aguardando');
     expect(dicaMetrica('motoristas-em-viagem', 3)).toBe('Acompanhar na Torre');
   });
 
@@ -154,7 +155,7 @@ describe('Dashboard editável — layout no backend', () => {
     fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
     fireEvent.click(screen.getByRole('button', { name: /Modelo da empresa/ }));
     expect(screen.getByText(/Editando o modelo da empresa/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Remover Pendências abertas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Remover Chamados abertos/ }));
     await vi.waitFor(() => expect(putMock).toHaveBeenCalledWith(
       '/dashboard/layout/empresa', expect.objectContaining({ widgets: expect.any(Array) })), { timeout: 3000 });
   });
@@ -173,7 +174,7 @@ describe('Dashboard editável — regressões 2026-12-15', () => {
     fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
     fireEvent.click(screen.getByRole('button', { name: /Concluir edição/ }));
     fireEvent.click(screen.getByRole('button', { name: /Editar painel/ }));
-    const chamadasPendencias = getMock.mock.calls.filter(([url]) => url === '/fleet/pendencias');
+    const chamadasPendencias = getMock.mock.calls.filter(([url]) => url === '/dashboard/metricas-painel');
     expect(chamadasPendencias).toHaveLength(1);
   });
 
@@ -188,7 +189,7 @@ describe('Dashboard editável — regressões 2026-12-15', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Motoristas em viagem/ }));
     expect(onNavegarMetrica).toHaveBeenCalledWith('motoristas-em-viagem');
     fireEvent.click(screen.getByRole('button', { name: /Pendências abertas/ }));
-    expect(onAbrirPendencias).toHaveBeenCalledWith('todas');
+    expect(onAbrirPendencias).toHaveBeenCalledWith('pendencias-abertas');
   });
 
   it('sem empresa vinculada não oferece Modelo da empresa (só layout pessoal)', async () => {
@@ -197,5 +198,19 @@ describe('Dashboard editável — regressões 2026-12-15', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Editar painel/ }));
     expect(screen.queryByRole('button', { name: /Modelo da empresa/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Adicionar card/ })).toBeInTheDocument();
+  });
+  it('números vêm das métricas da fila/plataforma, não das props nem da frota', async () => {
+    render(<DashboardEditavel {...props} />);
+    // Chamados abertos=8 e empresas=3 da fonte única (props diziam 2).
+    expect((await screen.findAllByText('8')).length).toBeGreaterThan(0);
+    expect(getMock.mock.calls.some(([url]) => url === '/fleet/pendencias')).toBe(false);
+  });
+
+  it('número do contador em padrão proporcional, encolhendo com os dígitos', () => {
+    expect(classeNumeroContador(0)).toContain('text-[2rem]');
+    expect(classeNumeroContador(1234)).toContain('text-[1.75rem]');
+    expect(classeNumeroContador(123456)).toContain('text-[1.375rem]');
+    expect(classeNumeroContador(3, 'anel')).toContain('text-[1.625rem]');
+    expect(classeNumeroContador(0)).not.toContain('text-5xl');
   });
 });
