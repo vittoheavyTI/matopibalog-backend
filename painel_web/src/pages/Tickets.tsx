@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight, CalendarDays, Check, ChevronRight, Clock,
   ExternalLink, FileText, Flame, Image as ImageIcon, KeyRound, LayoutGrid,
