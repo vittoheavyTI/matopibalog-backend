@@ -251,6 +251,10 @@ async function carregarTicket(req, res, { somenteFila = false } = {}) {
   const perm = await permissoes(req);
   let query = supabase.from('support_tickets').select('*');
   const id = req.params.id;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!/^\d+$/.test(String(id)) && !uuid.test(String(id))) {
+    res.status(404).json({ message: 'Chamado não encontrado.' }); return null;
+  }
   query = /^\d+$/.test(String(id)) ? query.eq('numero', Number(id)) : query.eq('id', id);
   const { data, error } = await query.maybeSingle();
   if (error) {
@@ -458,7 +462,7 @@ router.post('/', verifyToken, verificarEmpresa, receberAnexos, async (req, res) 
 });
 
 // ── Listas: meus chamados (cliente) × fila (analista/super) ────────────────
-router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
+const listarTickets = async (req, res) => {
   try {
     const perm = await permissoes(req);
     const fila = String(req.query.fila || '') === '1' && (perm.super || perm.fila);
@@ -468,7 +472,8 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
       // Cliente acompanha os do próprio escopo: os seus; gestor/admin da
       // empresa vê os da empresa (company.settings.manage via fila=false).
       query = query.eq('empresa_id', req.empresa_id);
-      const todosDaEmpresa = String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
+      const todosDaEmpresa = !req.meusChamados
+        && String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
       if (!todosDaEmpresa) query = query.eq('solicitante_id', req.user.uid);
     } else if (!perm.super && !perm.viewTeam) {
       // Júnior: só os dele. Pleno: dele + novos sem responsável. Mesmo
@@ -539,6 +544,14 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
     console.error('[tickets/listar]', err.message || err);
     return res.status(500).json({ message: 'Erro ao listar chamados.' });
   }
+};
+router.get('/', verifyToken, verificarEmpresa, listarTickets);
+// Alias explícito de Meus chamados (cliente): sem ele, /tickets/meus caía em
+// GET /:id com id='meus' e o Postgres recusava o uuid (500).
+router.get('/meus', verifyToken, verificarEmpresa, (req, res) => {
+  req.query = { ...req.query, fila: '0', todos_da_empresa: '0' };
+  req.meusChamados = true;
+  return listarTickets(req, res);
 });
 
 // Gestores que podem autorizar elevação na empresa do token (qualquer perfil
