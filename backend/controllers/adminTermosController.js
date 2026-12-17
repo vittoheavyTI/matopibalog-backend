@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const supabase = require('../config/supabase');
+const { idsPlataformaEntre } = require('../services/permissions/platformUsers');
 
 // Hash do conteúdo em SHA-256 hex, equivalente a encode(sha256(conteudo::bytea),'hex')
 // no Postgres (ambos sobre os bytes UTF-8 do texto) — mantém os hashes consistentes
@@ -218,7 +219,10 @@ exports.listarAceitesDaEmpresa = async (req, res) => {
       .eq('empresa_id', empresaId)
       .order('aceito_em', { ascending: false });
     if (error) throw error;
-    res.status(200).json(data);
+    if (isSuper) return res.status(200).json(data);
+    // §87: aceite de conta da plataforma ancorada na empresa não aparece ao cliente.
+    const idsPlataforma = await idsPlataformaEntre(supabase, (data || []).map((a) => a.usuario_id));
+    return res.status(200).json((data || []).filter((a) => !idsPlataforma.has(a.usuario_id)));
   } catch (error) {
     console.error('[adminTermos.listarAceitesDaEmpresa]', error.message || error);
     res.status(500).json({ message: 'Erro ao listar aceites da empresa.' });
