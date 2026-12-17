@@ -11,6 +11,11 @@ const authState: { user: Record<string, unknown> | null } = { user: null };
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ user: authState.user }),
 }));
+vi.mock('../components/FreteEpodOcorrencias', () => ({
+  FreteEpodOcorrencias: ({ freteId }: { freteId: string }) => (
+    <div>Comprovação de entrega do frete {freteId}</div>
+  ),
+}));
 
 import api from '../api';
 import { Relatorios } from './Relatorios';
@@ -125,5 +130,34 @@ describe('Histórico de Fretes — período início/fim', () => {
 
     fireEvent.change(inicio, { target: { value: '2026-12-20' } });
     await waitFor(() => expect(screen.getByText(/data inicial é posterior à data final/)).toBeInTheDocument());
+  });
+});
+
+describe('Histórico de Fretes — comprovação de entrega no detalhe', () => {
+  test('abrir a viagem finalizada mostra o POD no detalhe', async () => {
+    authState.user = { uid: 'u-1', nome: 'Admin', is_super_admin: false, empresa_nome: 'Transportes Alfa' };
+    const hoje = new Date().toISOString();
+    mockApi.get.mockImplementation((url: string) => {
+      if (url === '/admin/motoristas') {
+        return Promise.resolve({ data: [motorista('m-a', 'Motorista Alfa', EMP_A, 'Transportes Alfa')] });
+      }
+      if (url.startsWith('/fretes?')) {
+        return Promise.resolve({
+          data: [{
+            id: 'frete-e2e', motorista_id: 'm-a', status: 'finalizado', data: hoje,
+            origem: 'Origem', destino: 'Destino', placa: 'E2E484A7',
+            valor_frete: 5000, km_inicial: 100000, km_final: 100650,
+            motoristas: { usuarios: { nome: 'Motorista Alfa' } },
+          }],
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    render(<MemoryRouter><ResumoMotorista /></MemoryRouter>);
+    const linhaMotorista = await screen.findByTitle('Ver fretes deste motorista');
+    fireEvent.click(linhaMotorista);
+    const viagem = await screen.findByText('Origem → Destino');
+    fireEvent.click(viagem);
+    expect(await screen.findByText('Comprovação de entrega do frete frete-e2e')).toBeInTheDocument();
   });
 });

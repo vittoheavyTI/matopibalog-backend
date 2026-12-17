@@ -11,6 +11,7 @@ import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
 import { ComboboxParametro } from '../components/CardParametros';
 import { Link, useLocation } from 'react-router-dom';
 import { empresaDoDeepLink } from '../utils/empresaDeepLink';
+import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 
 const safeFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -1278,6 +1279,10 @@ export const ResumoMotorista: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Comprovação de entrega (POD) e ocorrências também no detalhe do
+            Histórico — antes só existiam em Fretes/Torre (2026-12-17). */}
+        <FreteEpodOcorrencias freteId={trip.id} />
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100">
           <div className="p-4 border-b border-gray-100">

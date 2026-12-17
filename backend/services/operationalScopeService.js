@@ -183,7 +183,10 @@ function aplicarEscopoOperacionalQuery(query, scope) {
   if (filterIds.length) {
     return query.in('unidade_operacional_id', filterIds);
   }
-  if (scope.mode === 'SUPER_ADMIN' || scope.mode === 'LEGACY_COMPANY' || scope.mode === 'GLOBAL' || scope.mode === 'GLOBAL_CORPORATE') {
+  // SUPER_ALL = Torre do super-admin em "todas as empresas": o recorte já é
+  // authorized_empresa_ids; sem entrar aqui, caía no filtro de unidade
+  // impossível (allowed_unit_ids vazio) e a Torre zerava (2026-12-17).
+  if (scope.mode === 'SUPER_ADMIN' || scope.mode === 'SUPER_ALL' || scope.mode === 'LEGACY_COMPANY' || scope.mode === 'GLOBAL' || scope.mode === 'GLOBAL_CORPORATE') {
     return query;
   }
   const ids = scope.allowed_unit_ids || [];
