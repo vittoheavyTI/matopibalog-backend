@@ -52,3 +52,11 @@ test('resumoEstados conta fila, pendências e erros', () => {
   ]);
   assert.deepEqual(r, { total: 4, com_pendencias: 1, na_fila: 1, autorizado: 1, rejeitado: 0, contingencia: 1, erro: 1 });
 });
+
+const pacote = require('../services/fiscal/pacoteMotorista');
+test('pacote só inclui autorizados e canais/status honestos', () => {
+  const docs = [{ id: '1', tipo: 'cte', status: 'autorizado' }, { id: '2', tipo: 'mdfe', status: 'na_fila' }];
+  assert.deepEqual(pacote.documentosDoPacote(docs).map((d) => d.id), ['1']);
+  assert.deepEqual(pacote.normalizarCanais({ whatsapp: true }), { app: true, whatsapp: true, email: false });
+  assert.equal(pacote.statusInicial({ app: true, whatsapp: true, email: false }).whatsapp, 'pendente_conector');
+});

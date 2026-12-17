@@ -198,11 +198,80 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
             tileColor: lida
                 ? null
                 : const Color(0xFF1B5E20).withValues(alpha: 0.05),
-            onTap: lida || id.isEmpty ? null : () => _marcarLida(id, index),
+            onTap: notificacao['tipo'] == 'fiscal_pacote'
+                  ? () => _abrirPacoteFiscal(notificacao, id, index)
+                  : (lida || id.isEmpty ? null : () => _marcarLida(id, index)),
           );
         },
       ),
     );
+  }
+
+  Future<void> _abrirPacoteFiscal(
+    Map<String, dynamic> notificacao,
+    String id,
+    int index,
+  ) async {
+    final metadata = notificacao['metadata'] is Map
+        ? Map<String, dynamic>.from(notificacao['metadata'] as Map)
+        : <String, dynamic>{};
+    final documentos = (metadata['documentos'] as List? ?? [])
+        .whereType<Map>()
+        .map((d) => Map<String, dynamic>.from(d))
+        .toList();
+    final pacoteId = metadata['pacote_id']?.toString() ?? '';
+    if (!mounted) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Documentos do frete'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Todos os documentos fiscais deste frete, de uma vez:'),
+              const SizedBox(height: 12),
+              ...documentos.map((d) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${(d['tipo'] ?? '').toString().toUpperCase()} '
+                      'nº ${d['numero'] ?? '-'}'
+                      '${d['chave_acesso'] != null ? '\nChave: ${d['chave_acesso']}' : ''}'
+                      '${d['pdf_url'] != null ? '\nPDF disponível no pacote' : ''}'
+                      '${d['xml_url'] != null ? '\nXML disponível no pacote' : ''}',
+                    ),
+                  )),
+              if (documentos.isEmpty)
+                const Text('Nenhum documento listado neste pacote.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Fechar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmar ciência'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || pacoteId.isEmpty) return;
+    final sucesso = await ApiService.confirmarCienciaPacoteFiscal(pacoteId);
+    if (!mounted) return;
+    if (sucesso) {
+      if (id.isNotEmpty) await _marcarLida(id, index);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ciência registrada. Boa viagem!')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível registrar a ciência.')),
+      );
+    }
   }
 
   String _formatarData(dynamic valor) {
@@ -217,6 +286,8 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
       case 'conta_criada':
       case 'conta_vinculada':
         return Icons.person_outline;
+      case 'fiscal_pacote':
+        return Icons.folder_open_outlined;
       case 'frete_criado':
         return Icons.local_shipping_outlined;
       case 'frete_finalizado':

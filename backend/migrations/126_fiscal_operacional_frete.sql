@@ -83,3 +83,31 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.salvar_frete_fiscal_dados(uuid,uuid,jsonb,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.salvar_frete_fiscal_dados(uuid,uuid,jsonb,uuid) TO service_role;
+
+-- Pacote de documentos do frete ao motorista: um envio só, com status de
+-- entrega/leitura/ciência e canais opcionais registrados com honestidade.
+CREATE TABLE IF NOT EXISTS public.fiscal_pacotes_motorista (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  empresa_id uuid NOT NULL REFERENCES public.empresas(id),
+  frete_id uuid NOT NULL REFERENCES public.fretes(id),
+  motorista_id uuid NOT NULL,
+  documento_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  canais jsonb NOT NULL DEFAULT '{"app":true}'::jsonb,
+  status_entrega jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'enviado' CHECK (status IN ('enviado','lido','ciencia','falha')),
+  enviado_em timestamptz NOT NULL DEFAULT now(),
+  lido_em timestamptz,
+  ciencia_em timestamptz,
+  reenvios integer NOT NULL DEFAULT 0,
+  ultimo_erro text,
+  criado_por uuid,
+  criado_em timestamptz NOT NULL DEFAULT now(),
+  atualizado_em timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fiscal_pacotes_frete
+  ON public.fiscal_pacotes_motorista (empresa_id, frete_id, criado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_fiscal_pacotes_motorista
+  ON public.fiscal_pacotes_motorista (motorista_id, criado_em DESC);
+ALTER TABLE public.fiscal_pacotes_motorista ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.fiscal_pacotes_motorista FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.fiscal_pacotes_motorista TO service_role;

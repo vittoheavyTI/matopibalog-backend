@@ -8,6 +8,8 @@ const { ensureEffective, requireAnyPermission: requireAny } = require('../middle
 const fiscalDocs = require('../services/fiscal/documentos');
 const fiscalOp = require('../services/fiscal/operacional');
 const notificacaoService = require('../services/notificacaoService');
+const fiscalPacote = require('../services/fiscal/pacoteMotorista');
+const emailService = require('../services/emailService');
 const cryptoHelper = require('../utils/integrationsCrypto');
 
 // Reforma Tributária (preparo jan/2027). Permissões próprias
@@ -155,7 +157,13 @@ router.post('/documentos/:id/processar', verifyToken, verificarEmpresa, verifica
       retorno = { status: e.definitivo ? 'erro_definitivo' : 'erro_temporario', mensagem: 'Falha de comunicação com o adaptador fiscal; reconciliar antes de reenviar.', retorno: {} };
     }
     const atualizado = await transicionar(supabase, req, enviando, retorno.status, 'retorno_adaptador', retorno.mensagem, retorno);
-    return res.json({ documento: atualizado });
+    let pacote = null;
+    if (atualizado.status === 'autorizado' && atualizado.frete_id) {
+      try { const frete = await carregarFreteFiscal(supabase, req.empresa_id, atualizado.frete_id);
+        if (frete) pacote = await enviarPacoteMotorista(supabase, req, frete, { app: true });
+      } catch (_) { /* pacote pode ser enviado manualmente na página fiscal */ }
+    }
+    return res.json({ documento: atualizado, pacote_motorista: pacote });
   } catch (err) { if (!erro124(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao processar documento fiscal.' }); }
 });
 
@@ -360,6 +368,128 @@ router.post('/documentos/:id/reenfileirar', verifyToken, verificarEmpresa, verif
     const atualizado = await transicionar(supabase, req, doc, 'na_fila', 'reenfileirado', 'Documento reenfileirado pelo responsável fiscal.');
     return res.json({ documento: atualizado });
   } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao reenfileirar documento fiscal.' }); }
+});
+
+
+// --- Pacote único de documentos ao motorista (app/push, WhatsApp/e-mail opcionais) ---
+async function enviarPacoteMotorista(supabase, req, frete, canaisEntrada = {}) {
+  const canais = fiscalPacote.normalizarCanais(canaisEntrada);
+  const { data: docs } = await supabase.from('fiscal_documentos').select('*')
+    .eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).eq('status', 'autorizado');
+  const doPacote = fiscalPacote.documentosDoPacote(docs || []);
+  if (!doPacote.length) {
+    const e = new Error('Nenhum documento autorizado neste frete para enviar ao motorista.'); e.statusCode = 409; throw e;
+  }
+  if (!frete.motorista_id) { const e = new Error('Frete sem motorista vinculado.'); e.statusCode = 409; throw e; }
+  const extras = {};
+  if (canais.email) {
+    const { data: mot } = await supabase.from('usuarios').select('email,nome').eq('id', frete.motorista_id).maybeSingle();
+    if (!mot?.email) extras.email = 'sem_email_motorista';
+    else if (!emailService.habilitado()) extras.email = 'email_nao_configurado';
+    else {
+      const linhas = doPacote.map((d) => `${d.tipo.toUpperCase()} nº ${d.numero || '-'}${d.pdf_url ? ` PDF: ${d.pdf_url}` : ''}${d.xml_url ? ` XML: ${d.xml_url}` : ''}`).join('\n');
+      const r = await emailService.enviarEmail({ para: mot.email,
+        assunto: `Documentos do frete ${frete.origem} → ${frete.destino}`,
+        texto: `Olá, ${mot.nome || 'motorista'}. Seguem os documentos fiscais do seu frete:\n${linhas}\nEles também estão no aplicativo, em Notificações.` });
+      extras.email = r.enviado ? 'enviado' : 'falha_envio';
+    }
+  }
+  if (canais.whatsapp) extras.whatsapp = 'pendente_conector_whatsapp_empresa';
+  const { data: pacote, error } = await supabase.from('fiscal_pacotes_motorista').insert({
+    empresa_id: req.empresa_id, frete_id: frete.id, motorista_id: frete.motorista_id,
+    documento_ids: doPacote.map((d) => d.id), canais,
+    status_entrega: fiscalPacote.statusInicial(canais, extras),
+    criado_por: req.user?.uid || req.user?.id || null,
+  }).select('*').single();
+  if (error) throw error;
+  if (canais.app) {
+    await notificacaoService.criarParaUsuario(frete.motorista_id, {
+      empresa_id: req.empresa_id, tipo: 'fiscal_pacote',
+      titulo: 'Documentos do frete disponíveis',
+      mensagem: `${doPacote.length} documento(s) fiscal(is) do frete ${frete.origem} → ${frete.destino}. Toque para ver e confirmar ciência.`,
+      entidade_tipo: 'fiscal_pacote', entidade_id: pacote.id,
+      metadata: { pacote_id: pacote.id, frete_id: frete.id, documentos: doPacote.map(fiscalPacote.resumoDocumento) },
+      dedupe_key: `fiscal_pacote:${pacote.id}`,
+    });
+  }
+  for (const d of doPacote) {
+    await supabase.from('fiscal_documentos_eventos').insert({
+      empresa_id: req.empresa_id, documento_id: d.id, tipo_evento: 'pacote_motorista',
+      status_anterior: d.status, status_novo: d.status,
+      mensagem: 'Documento incluído no pacote enviado ao motorista.',
+      detalhes: { pacote_id: pacote.id, canais }, usuario_id: req.user?.uid || req.user?.id || null,
+    });
+  }
+  return pacote;
+}
+
+router.post('/operacional/fretes/:id/pacote-motorista', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
+    if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
+    const pacote = await enviarPacoteMotorista(supabase, req, frete, req.body?.canais || {});
+    return res.status(201).json({ pacote, message: 'Pacote enviado ao motorista de uma vez (app/push). WhatsApp/e-mail seguem o status de entrega registrado.' });
+  } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao enviar pacote ao motorista.' }); }
+});
+
+router.get('/operacional/pacotes', verifyToken, verificarEmpresa, podeVerDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    let q = supabase.from('fiscal_pacotes_motorista').select('*').eq('empresa_id', req.empresa_id)
+      .order('criado_em', { ascending: false }).limit(50);
+    if (req.query.frete_id) q = q.eq('frete_id', String(req.query.frete_id));
+    const { data, error } = await q; if (error) throw error;
+    return res.json({ pacotes: data || [] });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao listar pacotes do motorista.' }); }
+});
+
+router.post('/operacional/pacotes/:id/reenviar', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const { data: antigo, error } = await supabase.from('fiscal_pacotes_motorista').select('*')
+      .eq('empresa_id', req.empresa_id).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!antigo) return res.status(404).json({ message: 'Pacote não encontrado.' });
+    const frete = await carregarFreteFiscal(supabase, req.empresa_id, antigo.frete_id);
+    const pacote = await enviarPacoteMotorista(supabase, req, frete, req.body?.canais || antigo.canais || {});
+    await supabase.from('fiscal_pacotes_motorista')
+      .update({ reenvios: (antigo.reenvios || 0) + 1, atualizado_em: new Date().toISOString() })
+      .eq('id', antigo.id).eq('empresa_id', req.empresa_id);
+    return res.status(201).json({ pacote, message: 'Pacote reenviado ao motorista.' });
+  } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao reenviar pacote.' }); }
+});
+
+// App do motorista: inbox de pacotes + leitura/ciência.
+router.get('/motorista/pacotes', verifyToken, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const uid = req.user.uid || req.user.id;
+    const { data, error } = await supabase.from('fiscal_pacotes_motorista').select('*')
+      .eq('motorista_id', uid).order('criado_em', { ascending: false }).limit(50);
+    if (error) throw error;
+    const pacotes = [];
+    for (const pacote of data || []) {
+      const { data: docs } = await supabase.from('fiscal_documentos').select('*')
+        .eq('empresa_id', pacote.empresa_id).in('id', pacote.documento_ids || []);
+      pacotes.push({ ...pacote, documentos: (docs || []).map(fiscalPacote.resumoDocumento) });
+    }
+    return res.json({ pacotes });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao carregar seus documentos.' }); }
+});
+
+router.post('/motorista/pacotes/:id/ciencia', verifyToken, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const uid = req.user.uid || req.user.id;
+    const agora = new Date().toISOString();
+    const { data, error } = await supabase.from('fiscal_pacotes_motorista')
+      .update({ status: 'ciencia', lido_em: agora, ciencia_em: agora, atualizado_em: agora })
+      .eq('id', req.params.id).eq('motorista_id', uid).select('*').maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ message: 'Pacote não encontrado para este motorista.' });
+    return res.json({ pacote: data, message: 'Ciência registrada. Boa viagem!' });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao registrar ciência.' }); }
 });
 
 // Webhook ERP/emissor: HMAC SHA-256 do corpo bruto com webhook_secret da empresa.

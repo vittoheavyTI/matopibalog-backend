@@ -41,6 +41,8 @@ export const FiscalOperacional: React.FC = () => {
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [docSel, setDocSel] = useState<Doc | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [canais, setCanais] = useState({ app: true, whatsapp: false, email: false });
+  const [pacotes, setPacotes] = useState<any[]>([]);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -59,6 +61,7 @@ export const FiscalOperacional: React.FC = () => {
       const r = await api.get(`/fiscal/operacional/fretes/${f.id}`);
       setForm(r.data?.dados || {}); setDocsFrete(r.data?.documentos || []);
       setPendencias(r.data?.pendencias_por_tipo || {});
+      const rp = await api.get('/fiscal/operacional/pacotes', { params: { frete_id: f.id } }); setPacotes(rp.data?.pacotes || []);
     } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao abrir o frete.'); }
   };
   const set = (grupo: string, chave: string, valor: string) =>
@@ -68,6 +71,7 @@ export const FiscalOperacional: React.FC = () => {
     try {
       const r = await api.put(`/fiscal/operacional/fretes/${freteSel.id}/dados`, form);
       setForm(r.data?.dados || form); setPendencias(r.data?.pendencias_por_tipo || {});
+      const rp = await api.get('/fiscal/operacional/pacotes', { params: { frete_id: f.id } }); setPacotes(rp.data?.pacotes || []);
       setMensagem('Dados fiscais salvos. Confira as pendências por documento abaixo.');
     } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao salvar dados fiscais.'); }
     setSalvando(false);
@@ -92,6 +96,17 @@ export const FiscalOperacional: React.FC = () => {
     setDocSel(doc);
     try { const r = await api.get(`/fiscal/documentos/${doc.id}`); setEventos(r.data?.eventos || []); }
     catch { setEventos([]); }
+  };
+  const enviarPacote = async () => {
+    if (!freteSel) return;
+    try { const r = await api.post(`/fiscal/operacional/fretes/${freteSel.id}/pacote-motorista`, { canais });
+      setMensagem(r.data?.message || 'Pacote enviado.'); abrirFrete(freteSel);
+    } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao enviar pacote.'); }
+  };
+  const reenviarPacote = async (id: string) => {
+    try { const r = await api.post(`/fiscal/operacional/pacotes/${id}/reenviar`, { canais });
+      setMensagem(r.data?.message || 'Pacote reenviado.'); if (freteSel) abrirFrete(freteSel);
+    } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao reenviar pacote.'); }
   };
   const docsFiltrados = documentos.filter((d) => !filtroStatus || d.status === filtroStatus);
   const itensTexto = (form.itens || []).map((i: any) => [i.descricao, i.ncm, i.quantidade, i.valor_unitario].join(';')).join('\n');
@@ -186,6 +201,27 @@ export const FiscalOperacional: React.FC = () => {
                   Criar {label} (homologação)
                 </button>
               </article>))}
+          </div>
+          <div className="mt-5 rounded-xl bg-emerald-50 p-4">
+            <h3 className="font-bold text-gray-800">Pacote ao motorista</h3>
+            <p className="text-sm text-gray-600">Ao autorizar, o pacote vai automaticamente ao app do motorista. Aqui você envia/reenvia tudo de uma vez, sem baixar um por um.</p>
+            <div className="mt-2 flex flex-wrap gap-4 text-sm">
+              {(['app', 'whatsapp', 'email'] as const).map((c) => (
+                <label key={c} className="flex items-center gap-2">
+                  <input type="checkbox" checked={canais[c]} onChange={(e) => setCanais({ ...canais, [c]: e.target.checked })} />
+                  {c === 'app' ? 'App + push' : c === 'whatsapp' ? 'WhatsApp (opcional)' : 'E-mail (opcional)'}
+                </label>))}
+              <button onClick={enviarPacote} className="rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white">Enviar pacote ao motorista</button>
+            </div>
+            <ul className="mt-3 space-y-1 text-sm text-gray-600">
+              {pacotes.map((pac: any) => <li key={pac.id} className="flex flex-wrap items-center gap-2">
+                <span>{new Date(pac.criado_em).toLocaleString('pt-BR')} — {pac.status}
+                  {pac.ciencia_em ? ` · ciência ${new Date(pac.ciencia_em).toLocaleString('pt-BR')}` : ''}
+                  {' · '}{Object.entries(pac.status_entrega || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}</span>
+                <button onClick={() => reenviarPacote(pac.id)} className="rounded-lg bg-gray-200 px-3 py-1 font-medium">Reenviar</button>
+              </li>))}
+              {pacotes.length === 0 && <li>Nenhum pacote enviado ainda.</li>}
+            </ul>
           </div>
           <ListaDocs docs={docsFrete} acao={acao} verEventos={verEventos} />
         </section>
