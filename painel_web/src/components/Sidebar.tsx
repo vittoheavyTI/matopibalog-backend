@@ -313,12 +313,12 @@ export const Sidebar: React.FC = () => {
 
   // Super-admin: mesmas páginas de antes, agora em seções claras (Empresas
   // & Operação, Comercial, Financeiro, Pessoas & Sistema, Configurações). Sem
-  // duplicidade e sem remover acesso a nada. Dashboard e Visão Geral abrem o
-  // menu sem título de seção (decisão de Jordão, 2026-12-16).
+  // duplicidade e sem remover acesso a nada. Dashboard abre o menu sem
+  // título de seção; Visão Geral saiu por redundante (Jordão, 2026-12-16) e
+  // a rota antiga redireciona para o Dashboard.
   const gruposSuper: GrupoNav[] = [
     { titulo: '', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-      { to: '/painel-administrativo/visao-geral', icon: LayoutDashboard, label: 'Visão Geral' },
     ] },
     { titulo: 'Empresas & Operação', itens: [
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },

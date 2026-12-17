@@ -239,10 +239,12 @@ describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frent
     }
   });
 
-  test('super-admin tem Visão Geral no menu e PainelRelatorios virou redirect', () => {
+  test('super-admin sem Visão Geral no menu; rota antiga e PainelRelatorios redirecionam', () => {
     authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
     renderSidebar();
-    expect(destinosVisiveis()).toContain('/painel-administrativo/visao-geral');
+    expect(destinosVisiveis()).not.toContain('/painel-administrativo/visao-geral');
+    expect(APP_TSX).not.toContain("import('./pages/PainelVisaoGeral')");
+    expect(APP_TSX).toContain('path="visao-geral" element={<Navigate to="/" replace />}');
     // Lote 2: super-admin tem Relatórios e Auditoria de Operadores no menu.
     expect(destinosVisiveis()).toContain('/relatorios');
     expect(destinosVisiveis()).toContain('/relatorios/auditoria-operadores');

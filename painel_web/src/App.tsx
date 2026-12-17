@@ -32,7 +32,6 @@ const Operacional = lazyComRecarga(() => import('./pages/Operacional').then(m =>
 const Frota = lazyComRecarga(() => import('./pages/Frota').then(m => ({ default: m.Frota })));
 const OperationCampaigns = lazyComRecarga(() => import('./pages/OperationCampaigns').then(m => ({ default: m.OperationCampaigns })));
 const RedeParceiros = lazyComRecarga(() => import('./pages/RedeParceiros').then(m => ({ default: m.RedeParceiros })));
-const PainelVisaoGeral = lazyComRecarga(() => import('./pages/PainelVisaoGeral').then(m => ({ default: m.PainelVisaoGeral })));
 const PainelEmpresas = lazyComRecarga(() => import('./pages/PainelEmpresas').then(m => ({ default: m.PainelEmpresas })));
 const PainelEmpresaDetalhe = lazyComRecarga(() => import('./pages/PainelEmpresaDetalhe').then(m => ({ default: m.PainelEmpresaDetalhe })));
 const PainelPlanos = lazyComRecarga(() => import('./pages/PainelPlanos').then(m => ({ default: m.PainelPlanos })));
@@ -139,8 +138,11 @@ const AppRoutes = () => {
           )}
         />
         <Route path="painel-administrativo">
-          <Route index element={<Navigate to="visao-geral" replace />} />
-          <Route path="visao-geral" element={<SuperAdminRoute><PainelVisaoGeral /></SuperAdminRoute>} />
+          {/* Visão Geral era redundante com Dashboard/Financeiro/Empresas
+              (decisão de Jordão, 2026-12-16): rota antiga e índice do painel
+              redirecionam para o Dashboard, sem quebrar links salvos. */}
+          <Route index element={<Navigate to="/" replace />} />
+          <Route path="visao-geral" element={<Navigate to="/" replace />} />
           <Route path="empresas" element={<SuperAdminRoute><PainelEmpresas /></SuperAdminRoute>} />
           <Route path="empresas/:id" element={<SuperAdminRoute><PainelEmpresaDetalhe /></SuperAdminRoute>} />
           <Route path="operacional" element={<SuperAdminRoute><Operacional /></SuperAdminRoute>} />
