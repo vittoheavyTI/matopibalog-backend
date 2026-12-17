@@ -22,6 +22,8 @@ const {
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, validarAbertura, transicaoValida,
   gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato, contemSegredo,
   SETORES, etapaDe, setorDe, validarPausa, validarAgendamento, validarEmailTicket,
+  configEncerramento, validarConfigEncerramento, estadoEncerramento,
+  validarFeedback, rankingAnalistas, baseEncerramento,
 } = require('../services/ticketService');
 
 const uploadAnexos = multer({
@@ -70,6 +72,26 @@ async function definicoesSla() {
     .select('definicoes').eq('id', 1).maybeSingle();
   if (error || !data) return SLA_PADRAO;
   return { ...SLA_PADRAO, ...(data.definicoes || {}) };
+}
+
+async function feedbackDoTicket(ticket) {
+  const base = baseEncerramento(ticket);
+  if (!base) return null;
+  const { data, error } = await supabase.from('support_ticket_feedback')
+    .select('*').eq('ticket_id', ticket.id).eq('resolucao_em', base).maybeSingle();
+  if (error) return null; // migration 118 pendente: detalhe segue sem feedback
+  return data || null;
+}
+function feedbackPublico(feedback, perm, uid) {
+  if (!feedback) return null;
+  if (perm.super || feedback.solicitante_id === uid) return feedback;
+  // Analista nunca vê comentário sensível; só nota aprovada do próprio ciclo.
+  if (feedback.status !== 'aprovado') return { status: feedback.status };
+  return {
+    status: feedback.status, nota_analista: feedback.nota_analista,
+    nota_sistema: feedback.nota_sistema, resolveu: feedback.resolveu,
+    criado_em: feedback.criado_em,
+  };
 }
 
 async function registrarEvento(ticket, tipo, autorId, detalhe = null) {
@@ -490,6 +512,7 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
         ? supabase.from('usuarios').select('id, nome, email').eq('id', ticket.responsavel_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
+    const [definicoes, feedback] = await Promise.all([definicoesSla(), feedbackDoTicket(ticket)]);
     const mensagens = (mensagensR.data || []).filter(
       (m) => perm.super || perm.fila || m.visibilidade !== 'interna',
     );
@@ -507,6 +530,8 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
         ? linksContato({ telefone: solicitante.telefone, email: solicitante.email, assunto: `ML-${ticket.numero}` })
         : { whatsapp: null, teams: null },
       permissoes: perm,
+      encerramento: estadoEncerramento(ticket, definicoes),
+      feedback: feedbackPublico(feedback, perm, req.user.uid),
     });
   } catch (err) {
     console.error('[tickets/detalhe]', err.message || err);
@@ -644,10 +669,33 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       patch.status = 'resolvido';
       patch.resolucao = resolucao;
       patch.resolvido_em = agora;
+      patch.ultima_resolucao_em = agora;
     } else if (acao === 'reabrir') {
       if (!transicaoValida(ticket.status, 'reaberto')) return res.status(409).json({ message: 'Só chamado resolvido/fechado pode ser reaberto.' });
-      patch.status = 'reaberto';
+      if (motivo.length < 5) return res.status(422).json({ message: 'Informe o motivo da reabertura.' });
+      if (contemSegredo(motivo)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
+      const definicoes = await definicoesSla();
+      const estado = estadoEncerramento(ticket, definicoes);
+      // Prazo vale para o usuário; fila/super-admin reabre fora do prazo
+      // com motivo registrado (auditoria), sem apagar o histórico.
+      if (!perm.super && !perm.fila && !estado.pode_reabrir) {
+        return res.status(409).json({
+          message: `Prazo de reabertura encerrado em ${estado.reabrir_ate ? new Date(estado.reabrir_ate).toLocaleDateString('pt-BR') : 'data não registrada'}. Abra um novo chamado citando ${'ML-' + ticket.numero}.`,
+          reabrir_ate: estado.reabrir_ate,
+        });
+      }
+      patch.ultima_resolucao_em = baseEncerramento(ticket);
+      patch.reaberto_em = agora;
+      patch.reaberturas_qtd = Number(ticket.reaberturas_qtd || 0) + 1;
       patch.resolvido_em = null;
+      patch.fechado_em = null;
+      if (estado.reabertura_destino === 'mesmo_analista' && ticket.responsavel_id) {
+        patch.status = 'em_atendimento';
+      } else {
+        patch.status = 'reaberto';
+        patch.responsavel_id = null;
+      }
+      patch.contexto = { ...(ticket.contexto || {}), ultima_reabertura: { motivo, em: agora, por: req.user.uid } };
     } else if (acao === 'prioridade') {
       if (!['baixa', 'normal', 'alta'].includes(req.body?.urgencia)) {
         return res.status(422).json({ message: 'Prioridade inválida.' });
@@ -673,7 +721,7 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
         return res.status(409).json({ message: 'Aguardando a decisão do gestor: o chamado só sai desta etapa quando ele decidir pelo e-mail.' });
       }
       if (etapa === 'novos') {
-        if (['resolvido', 'fechado'].includes(ticket.status)) patch.resolvido_em = null;
+        if (['resolvido', 'fechado'].includes(ticket.status)) { patch.ultima_resolucao_em = baseEncerramento(ticket); patch.resolvido_em = null; patch.reaberto_em = agora; patch.reaberturas_qtd = Number(ticket.reaberturas_qtd || 0) + 1; }
         patch.status = ['resolvido', 'fechado'].includes(ticket.status) ? 'reaberto' : 'novo';
         patch.responsavel_id = null;
       } else if (etapa === 'atendimento') {
@@ -692,6 +740,7 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
         patch.status = 'resolvido';
         patch.resolucao = observacao;
         patch.resolvido_em = agora;
+        patch.ultima_resolucao_em = agora;
       } else {
         return res.status(422).json({ message: 'Etapa inválida.' });
       }
@@ -1027,5 +1076,166 @@ router.put('/sla/definicoes', verifyToken, isSuperAdmin, async (req, res) => {
     return res.status(500).json({ message: 'Erro ao salvar definições de SLA.' });
   }
 });
+
+// ── Encerramento: config (super), satisfação, validação e ranking ─────────
+router.get('/encerramento/configuracao', verifyToken, verificarEmpresa, async (req, res) => {
+  return res.json({ configuracao: configEncerramento(await definicoesSla()) });
+});
+router.put('/encerramento/configuracao', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    const v = validarConfigEncerramento(req.body || {});
+    if (!v.ok) return res.status(422).json({ message: v.erros[0], erros: v.erros });
+    const antes = await definicoesSla();
+    const configuracao = configEncerramento(req.body);
+    const { error } = await supabase.from('support_sla_definitions').upsert({
+      id: 1, definicoes: { ...antes, ...configuracao },
+      atualizado_por: req.user.uid, atualizado_em: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (error) throw error;
+    req.auditContext = { entityType: 'ticket_encerramento_config', entityId: '1', action: 'update', before: configEncerramento(antes), after: configuracao };
+    return res.json({ ok: true, configuracao });
+  } catch (err) {
+    console.error('[tickets/encerramento-config]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao salvar prazos de reabertura/avaliação.' });
+  }
+});
+
+// Satisfação: só o solicitante avalia o próprio chamado encerrado, uma vez
+// por ciclo de resolução, dentro do prazo. Nasce pendente de validação.
+router.post('/:id/feedback', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const carregado = await carregarTicket(req, res);
+    if (!carregado) return undefined;
+    const { ticket } = carregado;
+    if (ticket.solicitante_id !== req.user.uid) {
+      return res.status(403).json({ message: 'Só quem abriu o chamado avalia o atendimento.' });
+    }
+    const v = validarFeedback(req.body || {});
+    if (!v.ok) return res.status(422).json({ message: v.erros[0], erros: v.erros });
+    const estado = estadoEncerramento(ticket, await definicoesSla());
+    if (!estado.encerrado) return res.status(409).json({ message: 'Avalie depois que o chamado for resolvido.' });
+    if (!estado.pode_avaliar) {
+      return res.status(409).json({ message: 'Prazo de avaliação encerrado para este chamado.', avaliar_ate: estado.avaliar_ate });
+    }
+    const { data, error } = await supabase.from('support_ticket_feedback').insert({
+      ticket_id: ticket.id, empresa_id: ticket.empresa_id,
+      solicitante_id: req.user.uid, analista_id: ticket.responsavel_id || null,
+      resolucao_em: estado.base_encerramento,
+      nota_analista: req.body.nota_analista, nota_sistema: req.body.nota_sistema,
+      resolveu: req.body.resolveu, comentario: v.comentario, status: 'pendente',
+    }).select('*').single();
+    if (error) {
+      if (tabelaAusente(error)) return res.status(503).json({ message: 'Satisfação ainda não provisionada (migration 118 pendente).' });
+      if (error.code === '23505') return res.status(409).json({ message: 'Este atendimento já foi avaliado.' });
+      throw error;
+    }
+    await registrarEvento(ticket, 'feedback_registrado', req.user.uid, {
+      nota_analista: data.nota_analista, nota_sistema: data.nota_sistema, resolveu: data.resolveu,
+    });
+    req.auditContext = { entityType: 'ticket_feedback', entityId: data.id, empresaId: ticket.empresa_id, action: 'create_or_action', after: { ticket_id: ticket.id, status: 'pendente' } };
+    return res.status(201).json({ feedback: data, aviso: 'Avaliação registrada. Ela entra no ranking após validação da administração.' });
+  } catch (err) {
+    console.error('[tickets/feedback]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao registrar avaliação.' });
+  }
+});
+
+// Validação de feedback: só super-admin; nada é apagado, status muda com
+// motivo e auditoria. Só aprovado conta no ranking.
+router.get('/feedback/fila', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    let query = supabase.from('support_ticket_feedback').select('*')
+      .order('criado_em', { ascending: false }).limit(300);
+    if (req.query.status) query = query.eq('status', req.query.status);
+    const { data, error } = await query;
+    if (error) {
+      if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Satisfação ainda não provisionada (migration 118 pendente).', feedbacks: [] });
+      throw error;
+    }
+    const feedbacks = data || [];
+    const ids = [...new Set(feedbacks.flatMap((f) => [f.solicitante_id, f.analista_id]).filter(Boolean))];
+    const ticketIds = [...new Set(feedbacks.map((f) => f.ticket_id))];
+    const [usuariosR, ticketsR] = await Promise.all([
+      ids.length ? supabase.from('usuarios').select('id, nome').in('id', ids) : Promise.resolve({ data: [] }),
+      ticketIds.length ? supabase.from('support_tickets').select('id, numero, assunto').in('id', ticketIds) : Promise.resolve({ data: [] }),
+    ]);
+    const nomes = new Map((usuariosR.data || []).map((u) => [u.id, u.nome]));
+    const tickets = new Map((ticketsR.data || []).map((t) => [t.id, t]));
+    return res.json({
+      disponivel: true,
+      feedbacks: feedbacks.map((f) => ({
+        ...f,
+        solicitante_nome: nomes.get(f.solicitante_id) || null,
+        analista_nome: f.analista_id ? (nomes.get(f.analista_id) || null) : null,
+        ticket_codigo: tickets.get(f.ticket_id) ? `ML-${tickets.get(f.ticket_id).numero}` : null,
+        ticket_assunto: tickets.get(f.ticket_id)?.assunto || null,
+      })),
+    });
+  } catch (err) {
+    console.error('[tickets/feedback-fila]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao listar feedbacks.' });
+  }
+});
+router.post('/feedback/:feedbackId/validar', verifyToken, isSuperAdmin, async (req, res) => {
+  try {
+    const status = String(req.body?.status || '');
+    if (!['aprovado', 'oculto', 'invalido', 'pendente'].includes(status)) {
+      return res.status(422).json({ message: 'Status de validação inválido.' });
+    }
+    const motivo = String(req.body?.motivo || '').trim() || null;
+    if (status !== 'aprovado' && (!motivo || motivo.length < 5)) {
+      return res.status(422).json({ message: 'Informe o motivo para ocultar/invalidar o feedback.' });
+    }
+    const { data: antes } = await supabase.from('support_ticket_feedback')
+      .select('*').eq('id', req.params.feedbackId).maybeSingle();
+    if (!antes) return res.status(404).json({ message: 'Feedback não encontrado.' });
+    const { data, error } = await supabase.from('support_ticket_feedback').update({
+      status, validado_por: req.user.uid, validado_em: new Date().toISOString(),
+      motivo_validacao: motivo, atualizado_em: new Date().toISOString(),
+    }).eq('id', antes.id).select('*').single();
+    if (error) throw error;
+    const { data: ticket } = await supabase.from('support_tickets')
+      .select('*').eq('id', antes.ticket_id).maybeSingle();
+    if (ticket) await registrarEvento(ticket, 'feedback_validado', req.user.uid, { status, motivo });
+    req.auditContext = { entityType: 'ticket_feedback', entityId: antes.id, empresaId: antes.empresa_id, action: 'update', reason: motivo, before: { status: antes.status }, after: { status } };
+    return res.json({ feedback: data });
+  } catch (err) {
+    console.error('[tickets/feedback-validar]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao validar feedback.' });
+  }
+});
+
+// Ranking de atendimentos: fila/super-admin veem médias e indicadores,
+// nunca comentário do usuário. Só feedback aprovado entra.
+router.get('/ranking/analistas', verifyToken, verificarEmpresa, async (req, res) => {
+  try {
+    const perm = await permissoes(req);
+    if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Ranking é da equipe de suporte.' });
+    const [feedbacksR, ticketsR] = await Promise.all([
+      supabase.from('support_ticket_feedback').select('analista_id, nota_analista, nota_sistema, resolveu, status').eq('status', 'aprovado').limit(5000),
+      supabase.from('support_tickets').select('responsavel_id, status, resolvido_em, ultima_resolucao_em, fechado_em, reaberturas_qtd, resolucao_ate').not('responsavel_id', 'is', null).limit(5000),
+    ]);
+    if (feedbacksR.error) {
+      if (tabelaAusente(feedbacksR.error)) return res.json({ disponivel: false, aviso: 'Satisfação ainda não provisionada (migration 118 pendente).', ranking: [] });
+      throw feedbacksR.error;
+    }
+    if (ticketsR.error) throw ticketsR.error;
+    const ids = [...new Set([...(feedbacksR.data || []).map((f) => f.analista_id),
+      ...(ticketsR.data || []).map((t) => t.responsavel_id)].filter(Boolean))];
+    const { data: usuarios } = ids.length
+      ? await supabase.from('usuarios').select('id, nome').in('id', ids)
+      : { data: [] };
+    const nomes = new Map((usuarios || []).map((u) => [u.id, u.nome]));
+    return res.json({
+      disponivel: true,
+      ranking: rankingAnalistas({ feedbacks: feedbacksR.data || [], tickets: ticketsR.data || [], nomes }),
+      regra: 'Médias só de feedback aprovado pela administração; comentários não são exibidos.',
+    });
+  } catch (err) {
+    console.error('[tickets/ranking]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar ranking.' });
+  }
+});
+
 
 module.exports = router;

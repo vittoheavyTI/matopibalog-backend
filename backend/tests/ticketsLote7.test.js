@@ -7,6 +7,7 @@ const path = require('node:path');
 const {
   severidadeDe, calcularPrazos, relogioSla, validarAnexo, validarAbertura,
   contemSegredo, transicaoValida, gerarTokenAutorizacao, hashToken, linksContato,
+  estadoEncerramento, validarFeedback, validarConfigEncerramento, rankingAnalistas,
 } = require('../services/ticketService');
 const registry = require('../services/permissions/permissionRegistry');
 
@@ -187,4 +188,55 @@ test('simulação suporte: token redigido, plataforma só super, aguardando gest
   assert.match(ctrl, /analista_suporte/);
   const atrib = fs.readFileSync(path.join(__dirname, '..', 'services', 'permissions', 'assignableTemplates.js'), 'utf8');
   assert.match(atrib, /PLATFORM_ONLY_KEYS\.some/);
+});
+
+test('encerramento: prazos de reabrir/avaliar configuráveis', () => {
+  const ticket = { status: 'resolvido', resolvido_em: '2026-12-10T12:00:00Z' };
+  const dentro = estadoEncerramento(ticket, {}, new Date('2026-12-16T12:00:00Z'));
+  assert.equal(dentro.pode_reabrir, true);
+  assert.equal(dentro.pode_avaliar, true);
+  assert.equal(dentro.reabertura_destino, 'mesmo_analista');
+  const fora = estadoEncerramento(ticket, { reabertura_prazo_dias: 3, avaliacao_prazo_dias: 5, reabertura_destino: 'fila' }, new Date('2026-12-16T12:00:00Z'));
+  assert.equal(fora.pode_reabrir, false);
+  assert.equal(fora.pode_avaliar, false);
+  assert.equal(fora.reabertura_destino, 'fila');
+  assert.equal(validarConfigEncerramento({ reabertura_prazo_dias: 7, avaliacao_prazo_dias: 30, reabertura_destino: 'fila' }).ok, true);
+  assert.equal(validarConfigEncerramento({ reabertura_prazo_dias: -1, avaliacao_prazo_dias: 30, reabertura_destino: 'x' }).ok, false);
+});
+
+test('satisfação validada e ranking só com aprovado, sem comentário', () => {
+  assert.equal(validarFeedback({ nota_analista: 5, nota_sistema: 4, resolveu: true, comentario: 'ótimo' }).ok, true);
+  assert.equal(validarFeedback({ nota_analista: 6, nota_sistema: 4, resolveu: true }).ok, false);
+  assert.equal(validarFeedback({ nota_analista: 5, nota_sistema: 4 }).ok, false);
+  const ranking = rankingAnalistas({
+    feedbacks: [
+      { analista_id: 'a1', nota_analista: 5, nota_sistema: 4, resolveu: true, status: 'aprovado', comentario: 'sensível' },
+      { analista_id: 'a1', nota_analista: 1, nota_sistema: 1, resolveu: false, status: 'pendente', comentario: 'não conta' },
+      { analista_id: 'a2', nota_analista: 3, nota_sistema: 3, resolveu: true, status: 'aprovado' },
+    ],
+    tickets: [
+      { responsavel_id: 'a1', status: 'resolvido', ultima_resolucao_em: '2026-12-15T10:00:00Z', resolucao_ate: '2026-12-15T12:00:00Z', reaberturas_qtd: 1 },
+      { responsavel_id: 'a2', status: 'resolvido', ultima_resolucao_em: '2026-12-15T13:00:00Z', resolucao_ate: '2026-12-15T12:00:00Z', reaberturas_qtd: 0 },
+    ],
+    nomes: new Map([['a1', 'Ana'], ['a2', 'Bruno']]),
+  });
+  assert.equal(ranking[0].nome, 'Ana');
+  assert.equal(ranking[0].media_analista, 5);
+  assert.equal(ranking[0].avaliacoes, 1);
+  assert.equal(ranking[0].sla_pct, 100);
+  assert.equal(JSON.stringify(ranking).includes('sensível'), false);
+});
+
+test('migration 118 e rotas de satisfação/reabertura com gates', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '../migrations/118_tickets_satisfacao_reabertura.sql'), 'utf8');
+  assert.match(sql, /support_ticket_feedback/);
+  assert.match(sql, /UNIQUE \(ticket_id, resolucao_em\)/);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  const rotas = fs.readFileSync(path.join(__dirname, '../routes/tickets.js'), 'utf8');
+  assert.match(rotas, /router\.post\('\/:id\/feedback'/);
+  assert.match(rotas, /Só quem abriu o chamado avalia/);
+  assert.match(rotas, /router\.get\('\/feedback\/fila', verifyToken, isSuperAdmin/);
+  assert.match(rotas, /router\.get\('\/ranking\/analistas'/);
+  assert.match(rotas, /Prazo de reabertura encerrado/);
+  assert.match(rotas, /Informe o motivo da reabertura/);
 });

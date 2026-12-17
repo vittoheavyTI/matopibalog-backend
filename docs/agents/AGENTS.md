@@ -1624,3 +1624,24 @@ sem empresa seguir a conta.
   se ainda for dona do lease (heartbeat restaura conectado da dona atual)
   e fechamento 440 de deploy reconecta com backoff limitado, sem apagar
   sessao nem exigir novo QR quando a auth esta preservada.
+
+
+## 77. Tickets: histórico, reabertura, satisfação e ranking (2026-12-16)
+
+- Chamado encerrado em Meus chamados mostra resolução, data, reaberturas e
+  histórico completo (conversa, anexos, responsáveis, prazos e eventos).
+  Nada é apagado ao reabrir: mesmo ticket, motivo obrigatório, vínculo e
+  contador de reaberturas preservados.
+- Super-admin configura nas Definições SLA: prazo de reabertura (padrão
+  7 dias), prazo de avaliação (padrão 30 dias) e destino da reabertura
+  (mesmo analista ou fila geral). Prazo vale para o usuário; fila/super
+  reabre fora do prazo com motivo auditado.
+- Satisfação: só o solicitante avalia o próprio chamado encerrado, uma
+  vez por ciclo de resolução — nota do analista, nota do sistema, resolveu
+  ou não e comentário opcional. Nasce pendente.
+- Validação de feedback é só do super-admin (aprovar/ocultar/invalidar
+  com motivo, sem apagar). Ranking de atendimentos é visível para a fila
+  de suporte, só com feedback aprovado, médias/resolução/reabertura/SLA
+  e nunca comentário do usuário.
+- Migration 118 aditiva/idempotente (`support_ticket_feedback` + colunas
+  de encerramento). Sem aplicar, feedback/ranking respondem 503 honesto.
