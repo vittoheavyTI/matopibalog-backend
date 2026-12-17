@@ -694,8 +694,8 @@ export const TorreControle: React.FC<{ empresaIdFixa?: string; embutida?: boolea
                   </select>
                 </label>
                 <label className="flex items-center gap-1">Ciência (min)
-                  <input aria-label={`Ciência em minutos de ${regra.regra}`} type="number" min="0" defaultValue={regra.ciencia_min}
-                    onBlur={(e) => { const v = Number(e.target.value); if (v !== regra.ciencia_min) void salvarRegra(regra, { ciencia_min: v }); }}
+                  <input aria-label={`Ciência em minutos de ${regra.regra}`} type="number" min="0" step="1" inputMode="numeric" defaultValue={regra.ciencia_min}
+                    onBlur={(e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 0 && v !== regra.ciencia_min) void salvarRegra(regra, { ciencia_min: v }); else e.target.value = String(regra.ciencia_min); }}
                     className="min-h-11 w-24 rounded-lg border border-gray-200 px-2" />
                 </label>
                 <label className="flex min-h-11 items-center gap-2 font-medium">
