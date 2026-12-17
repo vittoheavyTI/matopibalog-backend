@@ -49,6 +49,8 @@ const EmailConfirmado = lazyComRecarga(() => import('./pages/EmailConfirmado').t
 const MinhasFaturas = lazyComRecarga(() => import('./pages/MinhasFaturas').then(m => ({ default: m.MinhasFaturas })));
 const ReformaTributaria = lazyComRecarga(() => import('./pages/ReformaTributaria').then(m => ({ default: m.ReformaTributaria })));
 const SaudeOperacao = lazyComRecarga(() => import('./pages/SaudeOperacao').then(m => ({ default: m.SaudeOperacao })));
+const Assinaturas = lazyComRecarga(() => import('./pages/Assinaturas').then(m => ({ default: m.Assinaturas })));
+const AssinarDocumento = lazyComRecarga(() => import('./pages/Assinaturas').then(m => ({ default: m.AssinarDocumento })));
 const Tickets = lazyComRecarga(() => import('./pages/Tickets').then(m => ({ default: m.Tickets })));
 const Conversas = lazyComRecarga(() => import('./pages/Conversas').then(m => ({ default: m.Conversas })));
 const RedefinirSenha = lazyComRecarga(() => import('./pages/RedefinirSenha').then(m => ({ default: m.RedefinirSenha })));
@@ -97,6 +99,7 @@ const AppRoutes = () => {
       <Route path="/termos-pendentes" element={<TermosPendentes />} />
       <Route path="/planos" element={<PlanosPublicos />} />
       <Route path="/cadastro" element={<CadastroPublico />} />
+      <Route path="/assinar/:token" element={<AssinarDocumento />} />
       <Route path="/confirmado" element={<EmailConfirmado />} />
       {/* Motorista não acessa a plataforma: entrada só pelo app. Link antigo cai no login. */}
       <Route path="/motorista-codigo" element={<Navigate to="/login" replace />} />
@@ -165,6 +168,7 @@ const AppRoutes = () => {
           <Route path="termos-lgpd" element={<SuperAdminRoute><PainelTermosLGPD /></SuperAdminRoute>} />
           <Route path="faturas" element={<Navigate to="../financeiro?aba=faturas" replace />} />
         </Route>
+        <Route path="assinaturas" element={<PermissionRoute permissions={['documents.view', 'documents.manage', 'company.settings.manage']}><Assinaturas /></PermissionRoute>} />
         <Route path="integracoes" element={<PermissionRoute permissions={['company.settings.manage', 'finance.tax.manage']}><Integracoes /></PermissionRoute>} />
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
         {/* Hub com duas autoridades (useAreaAuthority): finanças OU contratação.

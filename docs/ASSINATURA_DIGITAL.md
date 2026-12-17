@@ -58,3 +58,13 @@ Nenhuma ferramenta open source “dá validade” sozinha: validade nasce de ide
 - Revisão jurídica dos modelos e do nível por tipo de contrato; política da pré-assinatura institucional.
 - Definir retenção, responsável por assinaturas em cada empresa e quem pode enviar/cancelar/reenviar.
 - Homologar com documentos de teste: criação por API, webhook, PDF final, auditoria, expiração, recusa, restauração de backup e saída/exportação sem ficar preso ao provedor.
+
+## Central operacional implantada no código (2026-12-17)
+
+- Rota da empresa: **Assinaturas** (`/assinaturas`), permissão `documents.view` para ver e `documents.manage`/`company.settings.manage` para gerenciar; super-admin vê envelopes e precisa selecionar empresa para criar.
+- Modelos versionados por empresa, envelopes idempotentes, signatários/testemunhas em ordem obrigatória, fila por status, busca, lembrete com rotação do link, cancelamento, processamento de prazos/expiração, detalhe com timeline e hash encadeado.
+- Link público responsivo `/assinar/:token`: leitura guiada, consentimento separado e versionado, código de 6 dígitos por e-mail (10 minutos, limite de tentativas), nome digitado como assinatura, recusa com motivo e código, PDF com documento + certificado/timeline e exportação JSON do pacote probatório.
+- Documento de teste descartável cria signatário + testemunha em homologação. Se o e-mail estiver desligado, o código de teste aparece somente nesse ambiente; produção nunca expõe código.
+- Migration **125** cria modelos/envelopes/signatários/eventos com RLS fechada e acesso apenas `service_role`. Sem ela, a API responde `503 migration_125_pendente`.
+- DocuSeal: adaptador por template existente (`provider_template_id` no modelo), `send_email:false`, `external_id` do envelope, webhook HMAC-SHA256 com tolerância de 300 segundos e idempotência por evento. Homologação isolada preparada sem custo; esta VM não tinha Docker/Podman/Ruby, então instância real, template/submissão, export e restore ainda dependem de máquina com Docker. Produção exige decisão de infra/domínio HTTPS/SMTP, OSS × Pro, validade jurídica e backup/restore testado.
+- Limite jurídico permanece: OTP é assinatura eletrônica simples; não é Gov.br avançada nem ICP-Brasil qualificada.

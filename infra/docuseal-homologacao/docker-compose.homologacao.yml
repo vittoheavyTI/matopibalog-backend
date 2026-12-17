@@ -1,0 +1,68 @@
+# DocuSeal OSS — homologação ISOLADA (localhost, sem exposição pública)
+# Versão fixada por tag + digest (Docker Hub, conferido 2026-12-17).
+# NÃO usar em produção como está: produção exige HTTPS/domínio (Caddy/reverse
+# proxy), SMTP real, backup externo testado e decisão sobre Pro (ver README).
+services:
+  app:
+    image: docuseal/docuseal:3.4.3@sha256:c6c0c3de772b43d11399316b67cfe64c240ac4ca48a84f1e2caf50a833f1beb3
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Somente loopback: nada público, nem na LAN.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/data/docuseal
+    environment:
+      # Gere com: openssl rand -hex 64  (nunca commitar o .env)
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?defina SECRET_KEY_BASE no .env}
+      DATABASE_URL: postgresql://docuseal:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@postgres:5432/docuseal
+      HOST: localhost:3000
+      FORCE_SSL: "false"
+      WEB_CONCURRENCY: "1"
+      LOG_FORMATTER: json
+      # SMTP de homologação: deixe vazio e use send_email=false na API,
+      # ou aponte para um coletor local (ex.: Mailpit) — nunca SMTP real
+      # com dados de teste. Variáveis oficiais: SMTP_ADDRESS, SMTP_PORT,
+      # SMTP_USERNAME, SMTP_PASSWORD, SMTP_DOMAIN, SMTP_AUTHENTICATION
+      # (plain|login), SMTP_FROM, SMTP_ENABLE_STARTTLS, SMTP_SSL_VERIFY.
+      SMTP_ADDRESS: ${SMTP_ADDRESS:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-docuseal-teste@localhost}
+    # Limites coerentes com a tabela oficial (docs 500KB–5MB, 1 vCPU/1–2GB)
+    cpus: 1.0
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: false # app escreve em /data/docuseal e /tmp; não endurecer sem testar
+    networks:
+      - interna
+
+  postgres:
+    image: postgres:18@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+    restart: "no"
+    # Sem ports: banco só na rede interna do compose.
+    volumes:
+      - ./pg_data:/var/lib/postgresql/18/docker
+    environment:
+      POSTGRES_USER: docuseal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: docuseal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docuseal -d docuseal"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    cpus: 0.5
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - interna
+
+networks:
+  interna:
+    driver: bridge
