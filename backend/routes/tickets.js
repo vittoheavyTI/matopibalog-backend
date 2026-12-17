@@ -54,18 +54,29 @@ function tabelaAusente(error) {
 }
 
 async function permissoes(req) {
-  if (req.user.is_super_admin === true) return { super: true, fila: true, assign: true, pause: true, gestorEmpresa: true };
+  if (req.user.is_super_admin === true) return {
+    super: true, fila: true, viewNew: true, viewTeam: true, assign: true, pause: true,
+    ranking: true, validarFeedback: true, gestorEmpresa: true,
+  };
   try {
     const eff = await ensureEffective(req);
     const p = eff?.permissions || {};
     return {
       super: false,
+      // view_all = trabalha na fila; o ESCOPO vem do nível:
+      // Júnior só os dele, Pleno dele+novos, Sênior todos (view_team).
       fila: p['tickets.view_all'] === true,
+      viewNew: p['tickets.view_new'] === true || p['tickets.view_team'] === true,
+      viewTeam: p['tickets.view_team'] === true,
       assign: p['tickets.assign'] === true,
       pause: p['tickets.pause_sla'] === true,
+      ranking: p['support.ranking.view'] === true,
+      validarFeedback: p['support.feedback.validate'] === true,
       gestorEmpresa: p['company.settings.manage'] === true,
     };
-  } catch { return { super: false, fila: false, assign: false, pause: false, gestorEmpresa: false }; }
+  } catch {
+    return { super: false, fila: false, viewNew: false, viewTeam: false, assign: false, pause: false, ranking: false, validarFeedback: false, gestorEmpresa: false };
+  }
 }
 
 async function definicoesSla() {
@@ -172,7 +183,8 @@ async function notificarPartes(ticket, { titulo, mensagem, excluirUsuarioId = nu
 // Quem trabalha a fila: super-admins + analista (template/override view_all).
 async function idsFila() {
   const [{ data: templates }, { data: overrides }] = await Promise.all([
-    supabase.from('permission_templates').select('id').eq('stable_key', 'analista_suporte'),
+    supabase.from('permission_templates').select('id')
+      .in('stable_key', ['analista_suporte', 'analista_junior_suporte_ti', 'analista_pleno_suporte_ti', 'analista_senior_gerente_suporte_ti']),
     supabase.from('user_permission_overrides').select('usuario_id')
       .eq('permission_key', 'tickets.view_all').eq('effect', 'allow'),
   ]);
@@ -250,10 +262,11 @@ async function carregarTicket(req, res, { somenteFila = false } = {}) {
   // (sempre empresa do token). Analista/super: fila completa.
   const clientePode = !perm.fila && !perm.super && data.empresa_id === req.empresa_id
     && (data.solicitante_id === req.user.uid || perm.gestorEmpresa);
-  // Analista só acessa a própria fila: sem responsável (para assumir)
-  // ou atribuído a ele. Ticket de outro analista não vaza por API.
+  // Escopo por nível: Júnior só atribuídos a ele; Pleno dele + novos sem
+  // responsável; Sênior todos. Ticket fora do escopo não vaza por API.
   const analistaPode = perm.fila && !perm.super
-    && (!data.responsavel_id || data.responsavel_id === req.user.uid);
+    && (perm.viewTeam || data.responsavel_id === req.user.uid
+      || (!data.responsavel_id && perm.viewNew));
   if (!perm.super && !analistaPode && !clientePode) {
     res.status(403).json({ message: 'Chamado fora do seu escopo.' });
     return null;
@@ -457,10 +470,12 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
       query = query.eq('empresa_id', req.empresa_id);
       const todosDaEmpresa = String(req.query.todos_da_empresa || '') === '1' && perm.gestorEmpresa;
       if (!todosDaEmpresa) query = query.eq('solicitante_id', req.user.uid);
-    } else if (!perm.super) {
-      // Analista: somente sua fila (sem responsável + os dele), mesmo
+    } else if (!perm.super && !perm.viewTeam) {
+      // Júnior: só os dele. Pleno: dele + novos sem responsável. Mesmo
       // pedindo outro responsável/empresa pela API.
-      query = query.or(`responsavel_id.is.null,responsavel_id.eq.${req.user.uid}`);
+      query = perm.viewNew
+        ? query.or(`responsavel_id.is.null,responsavel_id.eq.${req.user.uid}`)
+        : query.eq('responsavel_id', req.user.uid);
     } else if (req.query.empresa_id) {
       query = query.eq('empresa_id', req.query.empresa_id);
     }
@@ -546,9 +561,12 @@ router.get('/gestores', verifyToken, verificarEmpresa, async (req, res) => {
 router.get('/fila/responsaveis', verifyToken, verificarEmpresa, async (req, res) => {
   try {
     const perm = await permissoes(req);
-    if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Ação da fila de suporte.' });
+    // Lista de responsáveis: quem atribui/transfere (Pleno/Sênior) ou super.
+    // Júnior não transfere e não recebe a lista da equipe.
+    if (!perm.super && !perm.assign) return res.status(403).json({ message: 'Ação da fila de suporte.' });
     const [{ data: templates }, { data: overrides }] = await Promise.all([
-      supabase.from('permission_templates').select('id').eq('stable_key', 'analista_suporte'),
+      supabase.from('permission_templates').select('id')
+        .in('stable_key', ['analista_suporte', 'analista_junior_suporte_ti', 'analista_pleno_suporte_ti', 'analista_senior_gerente_suporte_ti']),
       supabase.from('user_permission_overrides').select('usuario_id')
         .eq('permission_key', 'tickets.view_all').eq('effect', 'allow'),
     ]);
@@ -696,6 +714,8 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
     } else if (acao === 'transferir') {
       if (!perm.assign && !perm.super) return res.status(403).json({ message: 'Sem permissão para transferir tickets.' });
       if (!req.body?.responsavel_id) return res.status(422).json({ message: 'Informe o novo responsável.' });
+      if (motivo.length < 5) return res.status(422).json({ message: 'Informe o motivo da transferência.' });
+      if (contemSegredo(motivo)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
       if (['resolvido', 'fechado'].includes(ticket.status)) {
         return res.status(409).json({ message: 'Chamado encerrado não transfere: reabra antes.' });
       }
@@ -706,6 +726,10 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       const { data: novoResp } = await supabase.from('usuarios')
         .select('id').eq('id', req.body.responsavel_id).eq('status', 'ativo').maybeSingle();
       if (!novoResp) return res.status(422).json({ message: 'Novo responsável não encontrado ou inativo.' });
+      const equipe = await idsFila().catch(() => []);
+      if (!equipe.includes(req.body.responsavel_id)) {
+        return res.status(422).json({ message: 'Novo responsável não é da equipe de suporte.' });
+      }
       patch.responsavel_id = req.body.responsavel_id;
       patch.status = ticket.autorizacao_status === 'pendente' ? 'aguardando_gestor' : 'em_atendimento';
     } else if (acao === 'escalar') {
@@ -754,7 +778,7 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       const resolucao = String(req.body?.resolucao || '').trim();
       if (resolucao.length < 5) return res.status(422).json({ message: 'Registre a resolução antes de resolver.' });
       if (contemSegredo(resolucao)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
-      const plano = planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super });
+      const plano = planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super || perm.viewTeam });
       if (plano.encerrado) return res.status(409).json({ message: 'Chamado já encerrado: reabra antes de resolver de novo.', codigo: 'ja_encerrado' });
       if (plano.bloqueado_outro_analista) {
         return res.status(409).json({
@@ -863,7 +887,7 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
         return res.status(422).json({ message: 'Para aguardando, use Pausar chamado e escolha o motivo.' });
       } else if (etapa === 'resolvidos') {
         if (!transicaoValida(ticket.status, 'resolvido')
-          || planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super }).precisa_assumir) {
+          || planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super || perm.viewTeam }).precisa_assumir) {
           return res.status(409).json({
             message: 'Assuma o chamado antes de resolver. Abra o chamado e use “Assumir e resolver” sem perder a resolução.',
             codigo: 'precisa_assumir', precisa_assumir: true,
@@ -1335,10 +1359,12 @@ router.post('/:id/feedback', verifyToken, verificarEmpresa, async (req, res) => 
   }
 });
 
-// Validação de feedback: só super-admin; nada é apagado, status muda com
+// Validação de feedback: Analista Sênior ou super-admin; nada é apagado, status muda com
 // motivo e auditoria. Só aprovado conta no ranking.
-router.get('/feedback/fila', verifyToken, isSuperAdmin, async (req, res) => {
+router.get('/feedback/fila', verifyToken, verificarEmpresa, async (req, res) => {
   try {
+    const permFb = await permissoes(req);
+    if (!permFb.super && !permFb.validarFeedback) return res.status(403).json({ message: 'Validação de feedbacks é do Analista Sênior ou super-admin.' });
     // Uma onda só: nomes e ticket vêm embutidos pelas FKs e o select é
     // estreito (antes: select * + segunda onda usuarios/tickets — a
     // latência que o super-admin sentia ao abrir Validar feedbacks).
@@ -1372,8 +1398,10 @@ router.get('/feedback/fila', verifyToken, isSuperAdmin, async (req, res) => {
     return res.status(500).json({ message: 'Erro ao listar feedbacks.' });
   }
 });
-router.post('/feedback/:feedbackId/validar', verifyToken, isSuperAdmin, async (req, res) => {
+router.post('/feedback/:feedbackId/validar', verifyToken, verificarEmpresa, async (req, res) => {
   try {
+    const permFb = await permissoes(req);
+    if (!permFb.super && !permFb.validarFeedback) return res.status(403).json({ message: 'Validação de feedbacks é do Analista Sênior ou super-admin.' });
     const status = String(req.body?.status || '');
     if (!['aprovado', 'oculto', 'invalido', 'pendente'].includes(status)) {
       return res.status(422).json({ message: 'Status de validação inválido.' });
@@ -1406,7 +1434,7 @@ router.post('/feedback/:feedbackId/validar', verifyToken, isSuperAdmin, async (r
 router.get('/ranking/analistas', verifyToken, verificarEmpresa, async (req, res) => {
   try {
     const perm = await permissoes(req);
-    if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Ranking é da equipe de suporte.' });
+    if (!perm.super && !perm.ranking) return res.status(403).json({ message: 'Ranking é do Analista Pleno, Sênior ou super-admin.' });
     // Uma onda só em paralelo, com o nome do analista embutido pelas
     // FKs (antes: segunda onda em usuarios só para os nomes).
     const [feedbacksR, ticketsR] = await Promise.all([

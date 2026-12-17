@@ -4,7 +4,7 @@ const adminController = require('../controllers/adminController');
 const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { verificarPlano } = require('../middlewares/verificarPlano');
-const { requirePermission } = require('../middlewares/requirePermission');
+const { requirePermission, requireAnyPermission } = require('../middlewares/requirePermission');
 const validate = require('../middlewares/validate');
 const { resetSenhaSchema } = require('../schemas/auth');
 
@@ -44,15 +44,15 @@ router.get('/plano-uso', verificarEmpresa, requirePermission('drivers.view'), ad
 // A lista vem FILTRADA pelo servidor: o cliente nunca recebe perfis que não pode
 // atribuir, e a decisão é reconferida na gravação. Editar templates continua
 // exigindo `permissions.manage`, em routes/permissions.js, intocado.
-router.get('/perfis-acesso', verificarEmpresa, requirePermission('users.manage'), adminController.getPerfisAtribuiveis);
+router.get('/perfis-acesso', verificarEmpresa, requireAnyPermission(['users.manage', 'support.team.manage']), adminController.getPerfisAtribuiveis);
 
-router.get('/usuarios', verificarEmpresa, requirePermission('users.view'), adminController.getUsuarios);
-router.post('/usuarios', verificarEmpresa, verificarPlano, requirePermission('users.manage'), adminController.createUsuario);
-router.put('/usuarios/:id', verificarEmpresa, verificarPlano, requirePermission('users.manage'), adminController.updateUsuario);
-router.delete('/usuarios/:id', verificarEmpresa, verificarPlano, requirePermission('users.manage'), adminController.deleteUsuario);
+router.get('/usuarios', verificarEmpresa, requireAnyPermission(['users.view', 'support.team.manage']), adminController.getUsuarios);
+router.post('/usuarios', verificarEmpresa, verificarPlano, requireAnyPermission(['users.manage', 'support.team.manage']), adminController.createUsuario);
+router.put('/usuarios/:id', verificarEmpresa, verificarPlano, requireAnyPermission(['users.manage', 'support.team.manage']), adminController.updateUsuario);
+router.delete('/usuarios/:id', verificarEmpresa, verificarPlano, requireAnyPermission(['users.manage', 'support.team.manage']), adminController.deleteUsuario);
 router.post('/usuarios/:id/reset-senha', verificarEmpresa, verificarPlano, requirePermission('users.manage'), validate(resetSenhaSchema), adminController.resetSenhaUsuario);
 // Trocar o perfil de acesso é gestão de equipe (`users.manage`), com a mesma
 // política de não-escalação da criação e a RPC guardada do último administrador.
-router.put('/usuarios/:id/perfil-acesso', verificarEmpresa, verificarPlano, requirePermission('users.manage'), adminController.alterarPerfilDeAcesso);
+router.put('/usuarios/:id/perfil-acesso', verificarEmpresa, verificarPlano, requireAnyPermission(['users.manage', 'support.team.manage']), adminController.alterarPerfilDeAcesso);
 
 module.exports = router;

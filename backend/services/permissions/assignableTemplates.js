@@ -30,7 +30,7 @@
 // obrigado a escolher a empresa-alvo explicitamente.
 
 const { loadEffectivePermissions, carregarEntitlements } = require('./permissionResolver');
-const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE, PLATFORM_ONLY_KEYS } = require('./permissionRegistry');
+const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE, PLATFORM_ONLY_KEYS } = require('./permissionRegistry');
 
 // Perfis que descrevem gente de FORA da operação interna da transportadora. Não
 // aparecem como opção ao montar a equipe: motorista tem fluxo próprio (exige linha
@@ -195,10 +195,15 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
     if (baselineOculto) continue;
 
     const permissoes = await permissoesDoTemplate(supabase, t.id);
-    // Fila de suporte é da plataforma: gestor não atribui analista nem perfil
-    // com chave de plataforma, mesmo que já a tenha (contenção não basta).
-    if (!isSuperAdmin && (t.stable_key === TEMPLATE_KEYS.ANALISTA_SUPORTE
-      || PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k)))) continue;
+    // Fila de suporte é da plataforma: cliente/gestor não atribui analista.
+    // Exceção estreita: Sênior (support.team.manage) só lista Júnior/Pleno.
+    const ehSeniorSuporte = !isSuperAdmin && efetivoDoAtor?.['support.team.manage'] === true
+      && efetivoDoAtor?.['users.manage'] !== true;
+    if (ehSeniorSuporte && !SUPPORT_ASSIGNABLE_BY_SENIOR.includes(t.stable_key)) continue;
+    if (!isSuperAdmin && (SUPPORT_TEMPLATE_KEYS.includes(t.stable_key)
+      || PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k)))) {
+      if (!(ehSeniorSuporte && SUPPORT_ASSIGNABLE_BY_SENIOR.includes(t.stable_key))) continue;
+    }
     const efetivasDoPerfil = isSuperAdmin
       ? permissoes
       : filtrarPorEntitlement(permissoes, entitlements);
@@ -256,8 +261,16 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
   }
 
   if (actor?.is_super_admin === true) return { ok: true, template };
-  if (template.stable_key === TEMPLATE_KEYS.ANALISTA_SUPORTE) {
-    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede.' };
+  // Sênior só concede Júnior/Pleno; Sênior e legado só super-admin.
+  const efetivoPrevio = (await loadEffectivePermissions(supabase, actor))?.permissions || {};
+  const ehSeniorSuporte = efetivoPrevio['support.team.manage'] === true
+    && efetivoPrevio['users.manage'] !== true;
+  if (ehSeniorSuporte && !SUPPORT_ASSIGNABLE_BY_SENIOR.includes(template.stable_key)) {
+    return { ok: false, status: 403, message: 'Analista Sênior só cria ou promove Analista Júnior e Pleno de Suporte TI.' };
+  }
+  if (SUPPORT_TEMPLATE_KEYS.includes(template.stable_key)
+    && !(ehSeniorSuporte && SUPPORT_ASSIGNABLE_BY_SENIOR.includes(template.stable_key))) {
+    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede, exceto Júnior/Pleno pelo Analista Sênior.' };
   }
 
   const [permissoes, efetivoResolvido, entitlements] = await Promise.all([
@@ -269,8 +282,9 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId }) {
     supabase, actor, empresaId, efetivoResolvido?.permissions || {},
   );
 
-  if (PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k))) {
-    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede.' };
+  if (PLATFORM_ONLY_KEYS.some((k) => permissoes.has(k))
+    && !(ehSeniorSuporte && SUPPORT_ASSIGNABLE_BY_SENIOR.includes(template.stable_key))) {
+    return { ok: false, status: 403, message: 'Permissões da fila de suporte são da plataforma: só o super-admin concede, exceto Júnior/Pleno pelo Analista Sênior.' };
   }
   // Mesmo critério da listagem — filtro de tela e regra de gravação não podem
   // divergir, senão a lista oferece o que a gravação recusa.

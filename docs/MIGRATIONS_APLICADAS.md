@@ -29,7 +29,7 @@ Regras:
 Projeto Supabase: `rjahjogidyndphdxevom` (`vittoheavyTI's Project`),
 região `sa-east-1`.
 
-## Estado conhecido (2026-12-16)
+## Estado conhecido (2026-12-17)
 
 | Migration | Estado | Método | Evidência |
 |---|---|---|---|
@@ -60,10 +60,12 @@ região `sa-east-1`.
 | 115 `ai_reserva_incerta_reconciliacao` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem aprovada: objetos da 113 íntegros, objetos da 115 ausentes e controle de IA desligado, com teto/preços zero e piloto vazio. Execução única retornou `Success`. Pós-checagem: objetos presentes, 14 colunas conferidas, CHECK aceitando `status='incerta'`, RLS ativa e 4 RPCs `SECURITY DEFINER`. Painel Controle de IA validado desligado e com consumo zero. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 | 116 `conversas_whatsapp_fundacao` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-16) | Objetos verificados no Supabase: 8 tabelas de Conversas presentes, funcionalidade `conversas_whatsapp`, RLS ativa nas 8 tabelas e contagens zeradas (nenhum canal conectado, nenhuma empresa ativada, nenhuma campanha). Tela Conversas validada em produção em 1366px, sidebar aberta/recolhida na ordem Fila de tickets → Conversas → Saúde da Operação e abas Conversas/Campanhas internas/Conexão QR/Ativação por empresa renderizando, sem conectar QR nem enviar mensagem. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
-| 117 `conversas_qr_suporte_backend` | **Não aplicada** | — | QR Baileys somente suporte no backend atual; aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado. Cliente/campanha bloqueados até VPS |
+| 117 `conversas_qr_suporte_backend` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem sem parcial; pós-checagem: 3 tabelas QR, controle habilitado, auth/quarentena zerados, RLS e 5 RPCs SECURITY DEFINER. QR real gerado/renovado sem parear na validação inicial; depois número de suporte conectado e envio/recebimento validados em produção. Cliente/campanha bloqueados até VPS. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
 | 118 `tickets_satisfacao_reabertura` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem sem parcial e pós-checagem validadas: tabela `support_ticket_feedback` presente com RLS ativa e colunas de encerramento/reabertura em `support_tickets` presentes. Fluxo de histórico, reabertura com prazo, satisfação, validação de feedback e ranking validado em produção. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 | 119 `usuarios_celular` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-16) | Pré-checagem sem parcial e pós-checagem validadas: coluna `usuarios.celular` presente, com backfill de telefone móvel válido. Salvar Meu perfil e uso do celular válido no WhatsApp do ticket validados em produção. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+
+| 120 `hierarquia_suporte_ti` | **Não aplicada** | — | Templates Júnior/Pleno/Sênior, RPC de provisionamento e migração do legado `analista_suporte` para Pleno. Aguarda pré-checagem, aplicação única e pós-checagem no SQL Editor logado; sem ela os perfis novos não existem no banco |
 
 ## Ao aplicar qualquer próxima migration
 

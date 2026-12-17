@@ -19,7 +19,8 @@ test('gestor: todas as chaves do tenant, exceto a resposta do motorista', () => 
   // super-admin — gestor da empresa não as recebe.
   assert.deepEqual(faltam, [
     'campaign.dispatch_respond',
-    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla',
+    'tickets.view_all', 'tickets.view_new', 'tickets.view_team', 'tickets.assign',
+    'support.ranking.view', 'support.feedback.validate', 'support.team.manage', 'tickets.pause_sla',
     'conversations.campaigns.manage', 'conversations.support', 'support.impersonate_audited',
   ]);
   // Mesmo conjunto do Administrador; a diferença é a autoridade de

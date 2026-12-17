@@ -68,6 +68,28 @@ test('transições e token de autorização hasheado', () => {
   assert.equal(hashToken(token), hash);
 });
 
+test('hierarquia suporte TI: júnior própria fila, pleno novos, sênior equipe', () => {
+  const junior = registry.templateBaselineMap('analista_junior_suporte_ti');
+  assert.equal(junior['tickets.view_all'], true);
+  for (const k of ['tickets.view_new', 'tickets.view_team', 'tickets.assign', 'support.ranking.view', 'support.feedback.validate', 'support.team.manage', 'users.manage', 'users.view']) {
+    assert.equal(junior[k], undefined, `junior ${k}`);
+  }
+  const pleno = registry.templateBaselineMap('analista_pleno_suporte_ti');
+  for (const k of ['tickets.view_new', 'tickets.assign', 'support.ranking.view']) assert.equal(pleno[k], true, k);
+  for (const k of ['tickets.view_team', 'support.feedback.validate', 'support.team.manage', 'users.manage']) assert.equal(pleno[k], undefined, k);
+  const senior = registry.templateBaselineMap('analista_senior_gerente_suporte_ti');
+  for (const k of ['tickets.view_new', 'tickets.view_team', 'tickets.assign', 'support.ranking.view', 'support.feedback.validate', 'support.team.manage']) assert.equal(senior[k], true, k);
+  for (const k of ['users.manage', 'permissions.manage', 'fleet.delete', 'finance.saas.view', 'company.settings.manage']) assert.equal(senior[k], undefined, k);
+  assert.equal(registry.UI_ENABLED_TEMPLATE_KEYS.includes('analista_suporte'), false);
+  const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '120_hierarquia_suporte_ti.sql'), 'utf8');
+  assert.match(mig, /analista_pleno_suporte_ti/);
+  assert.match(mig, /legado\.stable_key = 'analista_suporte'/);
+  assert.doesNotMatch(mig, /DROP TABLE|DELETE FROM/i);
+  const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  assert.match(rota, /viewNew/); assert.match(rota, /viewTeam/);
+  assert.match(rota, /Informe o motivo da transferência/);
+});
+
 test('analista granular sem poderes de dono', () => {
   const baseline = registry.templateBaselineMap('analista_suporte');
   for (const k of ['tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited']) {
@@ -182,7 +204,7 @@ test('simulação suporte: token redigido, plataforma só super, aguardando gest
   assert.doesNotMatch(redigido, /abc123/);
   assert.match(redigido, /\[redigido\]/);
   assert.deepEqual([...registry.PLATFORM_ONLY_KEYS].sort(),
-    ['conversations.campaigns.manage', 'conversations.support', 'support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla', 'tickets.view_all']);
+    ['conversations.campaigns.manage', 'conversations.support', 'support.feedback.validate', 'support.impersonate_audited', 'support.ranking.view', 'support.team.manage', 'tickets.assign', 'tickets.pause_sla', 'tickets.view_all', 'tickets.view_new', 'tickets.view_team']);
   const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
   // Solicitante nunca copiado no e-mail com links; recebe cópia sem links.
   assert.doesNotMatch(rota, /copia: copiaGestor/);
@@ -191,7 +213,7 @@ test('simulação suporte: token redigido, plataforma só super, aguardando gest
   assert.match(rota, /autorizacao_status === 'pendente' \? 'aguardando_gestor'/);
   const ctrl = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'permissionsController.js'), 'utf8');
   assert.match(ctrl, /PLATFORM_ONLY_KEYS\.includes\(permission_key\)/);
-  assert.match(ctrl, /analista_suporte/);
+  assert.match(ctrl, /SUPPORT_TEMPLATE_KEYS/);
   const atrib = fs.readFileSync(path.join(__dirname, '..', 'services', 'permissions', 'assignableTemplates.js'), 'utf8');
   assert.match(atrib, /PLATFORM_ONLY_KEYS\.some/);
 });
@@ -241,7 +263,8 @@ test('migration 118 e rotas de satisfação/reabertura com gates', () => {
   const rotas = fs.readFileSync(path.join(__dirname, '../routes/tickets.js'), 'utf8');
   assert.match(rotas, /router\.post\('\/:id\/feedback'/);
   assert.match(rotas, /Só quem abriu o chamado avalia/);
-  assert.match(rotas, /router\.get\('\/feedback\/fila', verifyToken, isSuperAdmin/);
+  assert.match(rotas, /router\.get\('\/feedback\/fila', verifyToken, verificarEmpresa/);
+  assert.match(rotas, /validarFeedback/);
   assert.match(rotas, /router\.get\('\/ranking\/analistas'/);
   assert.match(rotas, /Prazo de reabertura encerrado/);
   assert.match(rotas, /Informe o motivo da reabertura/);

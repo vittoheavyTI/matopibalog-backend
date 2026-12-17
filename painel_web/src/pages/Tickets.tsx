@@ -206,6 +206,12 @@ export const Tickets: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
   const ehFila = isSuperAdmin || user?.effective_permissions?.['tickets.view_all'] === true;
+  const podeVerNovos = isSuperAdmin || user?.effective_permissions?.['tickets.view_new'] === true
+    || user?.effective_permissions?.['tickets.view_team'] === true;
+  const podeVerEquipe = isSuperAdmin || user?.effective_permissions?.['tickets.view_team'] === true;
+  const podeAtribuir = isSuperAdmin || user?.effective_permissions?.['tickets.assign'] === true;
+  const podeRanking = isSuperAdmin || user?.effective_permissions?.['support.ranking.view'] === true;
+  const podeValidarFeedback = isSuperAdmin || user?.effective_permissions?.['support.feedback.validate'] === true;
   const emTrabalho = searchParams.get('modo') === 'trabalho';
   const ticketQuery = searchParams.get('ticket');
   const meuId = user?.uid;
@@ -346,9 +352,9 @@ export const Tickets: React.FC = () => {
     if (r) setResponsavelTexto(`${r.nome}${r.id === meuId ? ' (você)' : ''}`);
   }, [responsavelFiltro, responsaveis, meuId]);
   useEffect(() => {
-    if (!ehFila || responsaveis.length > 0) return;
+    if (!podeAtribuir || responsaveis.length > 0) return;
     api.get('/tickets/fila/responsaveis').then((r) => setResponsaveis(r.data?.responsaveis || [])).catch(() => setResponsaveis([]));
-  }, [ehFila, responsaveis.length]);
+  }, [podeAtribuir, responsaveis.length]);
   // Trava a rolagem do fundo só com chamado/sobreposição abertos. O menu
   // dos três pontinhos NÃO trava a página: rolar fora dele fecha o menu
   // (efeito abaixo) e a página volta a rolar normalmente.
@@ -408,8 +414,8 @@ export const Tickets: React.FC = () => {
     if (trocaSubmenuTimerRef.current) clearTimeout(trocaSubmenuTimerRef.current);
   }, []);
 
-  const podeAssumir = (t: any) => isSuperAdmin || !t.responsavel_id || t.responsavel_id === meuId;
-  const ehDeOutro = (t: any) => !isSuperAdmin && t.responsavel_id && t.responsavel_id !== meuId;
+  const podeAssumir = (t: any) => isSuperAdmin || t.responsavel_id === meuId || (!t.responsavel_id && podeVerNovos);
+  const ehDeOutro = (t: any) => !podeVerEquipe && t.responsavel_id && t.responsavel_id !== meuId;
 
   async function confirmarAutorizacao() {
     const alvoAutorizacao = id || ticketQuery;
@@ -817,8 +823,8 @@ export const Tickets: React.FC = () => {
           <div className="my-1 border-t border-gray-100" />
           {itemMenu(<><UserRound size={15} aria-hidden="true" /> Atribuir a mim{!podeAssumir(t) ? ' (é de outro analista)' : ''}</>,
             () => void assumir(t), { desativado: !podeAssumir(t) })}
-          {itemMenu(<><Users size={15} aria-hidden="true" /> {t.responsavel_id ? 'Transferir para outro analista…' : 'Atribuir a outro analista'}</>,
-            undefined, { sub: 'transferir' })}
+          {podeAtribuir && itemMenu(<><Users size={15} aria-hidden="true" /> {t.responsavel_id ? 'Transferir para outro analista…' : 'Atribuir a outro analista'}</>,
+            () => { setMenu(null); void carregarDetalhe(t.id).then(() => setSobre({ tipo: 'transferir' })); })}
           {itemMenu(<><Flame size={15} aria-hidden="true" /> Escalar</>,
             () => void acaoEm(t, 'escalar'), { desativado: t.etapa === 'resolvidos' || t.status === 'escalado' })}
           <div className="my-1 border-t border-gray-100" />
@@ -1237,7 +1243,7 @@ export const Tickets: React.FC = () => {
             onChange={(e) => setPrioridadeFiltro(e.target.value)}>
             <option value="">Todas as prioridades</option><option>Alta</option><option>Média</option><option>Baixa</option>
           </select>
-          {isSuperAdmin && (() => {
+          {podeVerEquipe && (() => {
             const opcoesResp = [
               { id: '', nome: 'Todos os responsáveis' },
               { id: '__none', nome: 'Sem responsável' },
@@ -1522,9 +1528,11 @@ export const Tickets: React.FC = () => {
               <button type="button" className={classeBotaoPequeno} onClick={() => setSobre({ tipo: 'email' })}>
                 <Mail size={14} aria-hidden="true" /> Enviar e-mail
               </button>
+              {podeAtribuir && (
               <button type="button" className={classeBotaoPequeno} onClick={() => setSobre({ tipo: 'transferir' })}>
                 <ArrowLeftRight size={14} aria-hidden="true" /> Transferir
               </button>
+              )}
               <button type="button" className={classeBotaoPequeno} onClick={() => setSobre({ tipo: 'agendamento' })}>
                 <CalendarDays size={14} aria-hidden="true" /> Agendamento
               </button>
@@ -2076,14 +2084,14 @@ export const Tickets: React.FC = () => {
         })}
         {opcoes.length === 0 && <p className="text-sm text-gray-500">Nenhum analista disponível para receber.</p>}
         <div className="mt-3">
-          <CampoParametro label="Motivo da transferência (opcional)">
+          <CampoParametro label="Motivo da transferência (obrigatório)">
             <textarea className={classeCampo} rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)}
               placeholder="Ex.: assunto fiscal, melhor com a Marina…" />
           </CampoParametro>
         </div>
         <div className="mt-3 flex flex-wrap justify-end gap-1.5">
           <button type="button" className={classeBotao} onClick={() => setSobre(null)}>Voltar ao chamado</button>
-          <button type="button" className={classeBotaoPrimario} disabled={enviando || !destino}
+          <button type="button" className={classeBotaoPrimario} disabled={enviando || !destino || motivo.trim().length < 5}
             onClick={() => void acaoEm(ticket, 'transferir', { responsavel_id: destino, motivo })}>
             <ArrowLeftRight size={15} aria-hidden="true" /> Transferir
           </button>
@@ -2471,14 +2479,14 @@ export const Tickets: React.FC = () => {
               Definições SLA (super-admin)
             </button>
           )}
-          {ehFila && (
+          {podeRanking && (
             <button type="button" className={area === 'ranking' ? classeBotaoPrimario : classeBotao}
               aria-pressed={area === 'ranking'} onClick={() => abrirArea('ranking')}
               onMouseEnter={() => preCarregarArea('ranking')} onFocus={() => preCarregarArea('ranking')}>
               Ranking de atendimentos
             </button>
           )}
-          {isSuperAdmin && (
+          {podeValidarFeedback && (
             <button type="button" className={area === 'feedbacks' ? classeBotaoPrimario : classeBotao}
               aria-pressed={area === 'feedbacks'} onClick={() => abrirArea('feedbacks')}
               onMouseEnter={() => preCarregarArea('feedbacks')} onFocus={() => preCarregarArea('feedbacks')}>
