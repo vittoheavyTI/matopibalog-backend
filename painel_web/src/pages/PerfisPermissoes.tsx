@@ -27,9 +27,14 @@ const CATEGORY_LABEL: Record<string, string> = {
 const CHAVES_PLATAFORMA = new Set([
   'conversations.campaigns.manage', 'conversations.support',
   'support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla',
-  'tickets.view_all',
+  'tickets.view_all', 'tickets.view_new', 'tickets.view_team',
+  'support.ranking.view', 'support.feedback.validate', 'support.team.manage',
 ]);
-const templateDaPlataforma = (t: Template) => t.stable_key === 'analista_suporte'
+const TEMPLATES_SUPORTE = new Set([
+  'analista_suporte', 'analista_junior_suporte_ti',
+  'analista_pleno_suporte_ti', 'analista_senior_gerente_suporte_ti',
+]);
+const templateDaPlataforma = (t: Template) => TEMPLATES_SUPORTE.has(t.stable_key)
   || Object.entries(t.permissions || {}).some(([key, allowed]) => allowed && CHAVES_PLATAFORMA.has(key));
 
 const VIS_LABEL: Record<string, string> = {
@@ -110,7 +115,7 @@ export function PerfisPermissoes() {
     : templates.filter((t) => !templateDaPlataforma(t));
   const uiEnabledPermitidos = ehSuperAdmin
     ? uiEnabled
-    : uiEnabled.filter((key) => key !== 'analista_suporte');
+    : uiEnabled.filter((key) => !TEMPLATES_SUPORTE.has(key));
   const permissionsPermitidas = ehSuperAdmin
     ? permissions
     : permissions.filter((perm) => !perm.platformOnly && !CHAVES_PLATAFORMA.has(perm.key));
