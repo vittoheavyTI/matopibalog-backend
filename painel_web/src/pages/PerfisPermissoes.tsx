@@ -13,6 +13,17 @@ interface Template {
   is_system_baseline: boolean; editable: boolean;
   driver_financial_visibility_mode: string | null;
   permissions: Record<string, boolean>; user_count: number;
+  permissoes_inativas?: string[];
+  grupo?: string;
+  escopo?: { nivel: string | null; isolamento: boolean; requer_vinculo: boolean; rotulo: string; oferta_estrutura?: boolean };
+  matriz_status?: 'disponivel' | 'legado_congelado';
+}
+
+interface Matriz {
+  conta: 'autonomo_solo' | 'autonomo_admin' | 'empresa';
+  plano_nome: string | null;
+  estrutura_operacional: boolean;
+  estrutura_aplicada: boolean;
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -50,6 +61,7 @@ export function PerfisPermissoes() {
   const [uiEnabled, setUiEnabled] = useState<string[]>([]);
   const [visModes, setVisModes] = useState<string[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [matriz, setMatriz] = useState<Matriz | null>(null);
   const [selected, setSelected] = useState<Template | null>(null);
   const [draft, setDraft] = useState<Record<string, boolean>>({});
   const [draftVis, setDraftVis] = useState<string | null>(null);
@@ -70,6 +82,7 @@ export function PerfisPermissoes() {
       setUiEnabled(reg.data.ui_enabled_templates || []);
       setVisModes(reg.data.financial_visibility_modes || []);
       setTemplates(tpl.data.templates || []);
+      setMatriz(tpl.data.matriz || reg.data.matriz || null);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Falha ao carregar perfis.');
     } finally { setLoading(false); }
@@ -137,6 +150,20 @@ export function PerfisPermissoes() {
         acima das permissões.
       </p>
 
+      {matriz && (
+        <p role="status" className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+          {matriz.conta === 'autonomo_solo'
+            ? 'Plano Autônomo Solo: sem usuários do painel — somente o Motorista no app.'
+            : matriz.conta === 'autonomo_admin'
+              ? 'Plano Autônomo + Admin: somente o perfil Administrador no painel, além do Motorista no app.'
+              : matriz.estrutura_operacional
+                ? (matriz.estrutura_aplicada
+                  ? 'Estrutura Operacional aplicada: Gerente de Filial/Regional é isolado pela filial/região vinculada; Gerente Nacional é nacional.'
+                  : 'Estrutura Operacional contratada: vincule filial/região ao atribuir; o isolamento vale quando a estrutura for aplicada.')
+                : 'Sem Estrutura Operacional contratada: perfis hierárquicos têm escopo da empresa inteira, sem isolamento por filial/região.'}
+        </p>
+      )}
+
       <div className="mt-4 flex gap-2 border-b border-gray-200 dark:border-gray-700">
         {(['perfis', 'usuarios'] as const).map((t) => (
           <button key={t} onClick={() => { setTab(t); setSelected(null); }}
@@ -160,8 +187,17 @@ export function PerfisPermissoes() {
 
       {tab === 'perfis' && !selectedPermitido && (
         <>
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            {visiveis.map((t) => (
+          {['Essenciais', 'Gestão e hierarquia', 'Especialistas', 'Personalizados', 'Aplicativo'].map((grupo) => {
+            const doGrupo = visiveis.filter((t) => (t.grupo || 'Personalizados') === grupo);
+            if (!doGrupo.length) return null;
+            return (
+              <section key={grupo} className="mt-6">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500">{grupo}</h2>
+                {grupo === 'Essenciais' && matriz?.conta === 'empresa' && (
+                  <p className="mt-1 text-xs text-gray-500">Administrador e Gestor da Empresa têm hoje o mesmo padrão de permissões.</p>
+                )}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {doGrupo.map((t) => (
               <button key={t.id} onClick={() => abrir(t)}
                 className="text-left rounded-lg border border-gray-200 dark:border-gray-700 p-4 hover:border-green-500 hover:shadow transition bg-white dark:bg-gray-800">
                 <div className="flex items-center justify-between">
@@ -169,10 +205,17 @@ export function PerfisPermissoes() {
                   <span className="text-xs text-gray-500">{t.user_count} usuário(s)</span>
                 </div>
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t.descricao}</p>
+                {t.escopo?.rotulo && <p className="mt-1 text-xs font-semibold text-gray-600 dark:text-gray-300">{t.escopo.rotulo}</p>}
+                {t.matriz_status === 'legado_congelado' && (
+                  <p className="mt-1 text-xs font-semibold text-amber-700">Fora do plano atual: usuários existentes mantidos, sem novas atribuições.</p>
+                )}
                 <span className="mt-2 inline-block text-xs text-green-700 dark:text-green-400">{t.editable ? 'Editar permissões →' : 'Ver permissões (somente leitura) →'}</span>
               </button>
             ))}
           </div>
+              </section>
+            );
+          })}
           {preparados.length > 0 && (
             <details className="mt-6">
               <summary className="cursor-pointer text-sm text-gray-500">Perfis preparados (ainda não usados pela interface)</summary>
@@ -191,6 +234,7 @@ export function PerfisPermissoes() {
           <button onClick={() => setSelected(null)} className="text-sm text-gray-500 hover:text-gray-700">← Voltar aos perfis</button>
           <h2 className="mt-2 text-xl font-semibold text-gray-800 dark:text-gray-100">{selectedPermitido.display_name}</h2>
           <p className="text-xs text-gray-500">{selectedPermitido.descricao}</p>
+          {selectedPermitido.escopo?.rotulo && <p className="mt-1 text-xs font-semibold text-gray-600">{selectedPermitido.escopo.rotulo}</p>}
           {!selectedPermitido.editable && (
             <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Este perfil é somente leitura e não pode ser alterado por aqui.
@@ -223,7 +267,9 @@ export function PerfisPermissoes() {
                       <span>
                         {p.label}
                         {p.governance && <span className="ml-1 text-[10px] text-amber-600">(governança)</span>}
-                        {p.entitlementCodigo && <span className="ml-1 text-[10px] text-blue-500">(requer plano)</span>}
+                        {p.entitlementCodigo && (selectedPermitido.permissoes_inativas?.includes(p.key)
+                          ? <span className="ml-1 text-[10px] font-semibold text-amber-600">(inativa no plano contratado)</span>
+                          : <span className="ml-1 text-[10px] text-blue-500">(requer plano)</span>)}
                       </span>
                     </label>
                   ))}

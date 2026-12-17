@@ -92,6 +92,31 @@ function supabaseFake({ templates = TEMPLATES } = {}) {
         };
         return api;
       }
+      // Matriz plano/estrutura: empresa transportadora, catálogo ainda sem
+      // painel_administrador (fallback) e sem estrutura contratada.
+      if (tabela === 'empresas') {
+        const api = {
+          select() { return api; }, eq() { return api; },
+          maybeSingle() {
+            return Promise.resolve({
+              data: { id: EMPRESA, tipo: 'transportadora', plano_id: 'plano-1', operational_scope_mode: 'legacy', planos: { nome: 'Growth', categoria: 'empresa' } },
+              error: null,
+            });
+          },
+        };
+        return api;
+      }
+      if (['funcionalidades', 'plano_funcionalidades', 'empresa_funcionalidades',
+        'unidades_operacionais', 'regioes_operacionais',
+        'usuario_operacional_memberships', 'usuarios', 'user_permission_overrides'].includes(tabela)) {
+        const api = {
+          select() { return api; }, eq() { return api; }, in() { return api; },
+          order() { return Promise.resolve({ data: [], error: null }); },
+          maybeSingle() { return Promise.resolve({ data: null, error: null }); },
+          then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); },
+        };
+        return api;
+      }
       throw new Error('tabela inesperada: ' + tabela);
     },
   };

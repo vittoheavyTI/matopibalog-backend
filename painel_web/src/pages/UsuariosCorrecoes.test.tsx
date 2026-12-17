@@ -176,7 +176,7 @@ describe('Usuarios — correção da aceitação visual', () => {
       expect(urls).toContain('/admin/usuarios/u1/perfil-acesso');
     });
     const chamada = mockApi.put.mock.calls.find((c: any[]) => String(c[0]).endsWith('/perfil-acesso'));
-    expect(chamada?.[1]).toEqual({ perfil_acesso_id: 'tpl-gerente' });
+    expect(chamada?.[1]).toEqual({ perfil_acesso_id: 'tpl-gerente', escopo: { unidade_operacional_id: null, regiao_operacional_id: null } });
     // Super-admin age dentro do contexto explícito da conta do usuário (§29).
     expect(chamada?.[2]?.params).toEqual({ empresa_id: 'emp-1' });
   });

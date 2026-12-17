@@ -18,7 +18,22 @@ const {
 // Chaves da plataforma (fila de suporte): só super-admin concede/edita/atribui.
 const ehSuper = (req) => req.user?.is_super_admin === true;
 const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
-const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
+const { loadEffectivePermissions, carregarEntitlements } = require('../services/permissions/permissionResolver');
+const { PERMISSION_BY_KEY, TEMPLATE_KEYS } = require('../services/permissions/permissionRegistry');
+const {
+  GRUPO_POR_PERFIL, carregarContextoMatriz, contextoPublico,
+  perfilPermitidoNaMatriz, mensagemForaDaMatriz, escopoDoPerfil,
+} = require('../services/permissions/perfilPlanoEstrutura');
+
+// Template visível na tela de Perfis do cliente: equipe permitida pela matriz
+// + Motorista (política financeira do app, não é equipe). Embarcador é
+// identidade externa e suporte é plataforma: fora da tela do cliente.
+function templateVisivelCliente(contexto, template) {
+  if (SUPPORT_TEMPLATE_KEYS.includes(template.stable_key)) return false;
+  if (template.stable_key === TEMPLATE_KEYS.EMBARCADOR) return false;
+  if (template.stable_key === TEMPLATE_KEYS.MOTORISTA) return true;
+  return perfilPermitidoNaMatriz(contexto, template);
+}
 const {
   idsUsuariosPlataforma,
   usuarioAlvoEhPlataforma,
@@ -62,14 +77,24 @@ exports.ensureTemplates = async (req, res) => {
 // controlam comportamento, então não devem virar checkbox decorativo. A chave técnica
 // permanece no registry (compat/baseline) e será reexibida quando o módulo existir.
 exports.getRegistry = async (req, res) => {
-  res.status(200).json({
-    permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
-    templates_meta: ehSuper(req) ? TEMPLATE_META
-      : Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => !SUPPORT_TEMPLATE_KEYS.includes(k))),
-    ui_enabled_templates: ehSuper(req) ? UI_ENABLED_TEMPLATE_KEYS
-      : UI_ENABLED_TEMPLATE_KEYS.filter((k) => !SUPPORT_TEMPLATE_KEYS.includes(k)),
-    financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
-  });
+  try {
+    const contexto = ehSuper(req) ? null
+      : await carregarContextoMatriz(supabase, req.empresa_id).catch(() => null);
+    const visivel = (k) => ehSuper(req)
+      || templateVisivelCliente(contexto, { stable_key: k, is_system_baseline: true });
+    res.status(200).json({
+      permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
+      templates_meta: ehSuper(req) ? TEMPLATE_META
+        : Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => visivel(k))),
+      ui_enabled_templates: ehSuper(req) ? UI_ENABLED_TEMPLATE_KEYS
+        : UI_ENABLED_TEMPLATE_KEYS.filter(visivel),
+      financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
+      matriz: contextoPublico(contexto),
+    });
+  } catch (err) {
+    console.error('[permissions.getRegistry]', err?.message || err);
+    res.status(500).json({ message: 'Erro ao carregar perfis.' });
+  }
 };
 
 // Lista templates da empresa + mapa de permissões + contagem de usuários.
@@ -125,12 +150,41 @@ exports.listTemplates = async (req, res) => {
         countByTpl[row.permission_template_id] = (countByTpl[row.permission_template_id] || 0) + 1;
       }
     }
+
+    const contexto = await carregarContextoMatriz(supabase, empresaId).catch(() => null);
+    // Entitlements da empresa-alvo (não do ator): permissão de funcionalidade
+    // não contratada aparece inativa, nunca como acesso real.
+    const entitlements = await carregarEntitlements(supabase, {
+      empresaId, user: { id: null, is_super_admin: false, empresa_id: empresaId, tipo: 'admin' },
+    }).catch(() => ({}));
+    if (!ehSuper(req)) {
+      visiveis = visiveis.filter((t) => templateVisivelCliente(contexto, t)
+        // Downgrade: perfil fora da matriz com gente dentro continua visível
+        // como legado congelado (ninguém é apagado/rebaixado), sem novas
+        // atribuições — a atribuição é barrada em autorizarAtribuicao.
+        || (t.stable_key !== TEMPLATE_KEYS.EMBARCADOR
+          && (countByTpl[t.id] || 0) > 0));
+    }
     res.status(200).json({
-      templates: visiveis.map((t) => ({
-        ...t,
-        permissions: permByTpl[t.id] || {},
-        user_count: countByTpl[t.id] || 0,
-      })),
+      matriz: contextoPublico(contexto),
+      templates: visiveis.map((t) => {
+        const permissions = permByTpl[t.id] || {};
+        const permissoesInativas = Object.keys(permissions).filter((k) => {
+          const exige = PERMISSION_BY_KEY[k]?.entitlementCodigo;
+          return exige && entitlements[exige] !== true;
+        });
+        const naMatriz = templateVisivelCliente(contexto, t);
+        return {
+          ...t,
+          permissions,
+          permissoes_inativas: permissoesInativas,
+          user_count: countByTpl[t.id] || 0,
+          grupo: GRUPO_POR_PERFIL[t.stable_key] || 'Personalizados',
+          escopo: escopoDoPerfil(contexto, t.stable_key),
+          matriz_status: naMatriz ? 'disponivel' : 'legado_congelado',
+          editable: naMatriz ? t.editable : false,
+        };
+      }),
     });
   } catch (err) {
     console.error('[permissions.listTemplates]', err?.message || err);
@@ -147,13 +201,23 @@ exports.updateTemplate = async (req, res) => {
 
     const { data: tpl, error: tplErr } = await supabase
       .from('permission_templates')
-      .select('id, editable, driver_financial_visibility_mode, stable_key')
+      .select('id, editable, driver_financial_visibility_mode, stable_key, is_system_baseline')
       .eq('id', templateId).eq('empresa_id', empresaId).maybeSingle();
     if (tplErr) throw tplErr;
     if (!tpl || (!ehSuper(req) && await templateAlvoEhPlataforma(supabase, tpl))) {
       return res.status(404).json({ message: 'Perfil não encontrado.' });
     }
     if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
+    // Matriz plano/estrutura também na edição: perfil fora do plano (legado
+    // de downgrade) fica congelado para o cliente; Motorista segue editável
+    // pela política financeira do app. Personalizado só em plano de empresa.
+    if (!ehSuper(req) && tpl.stable_key !== TEMPLATE_KEYS.MOTORISTA) {
+      const contexto = await carregarContextoMatriz(supabase, empresaId).catch(() => null);
+      if (!perfilPermitidoNaMatriz(contexto, tpl)) {
+        return res.status(403).json({ message: mensagemForaDaMatriz(contexto) });
+      }
+    }
+
     if (!ehSuper(req) && permissions && typeof permissions === 'object'
       && PLATFORM_ONLY_KEYS.some((k) => Object.prototype.hasOwnProperty.call(permissions, k))) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
@@ -251,24 +315,60 @@ exports.assignTemplate = async (req, res) => {
   try {
     const empresaId = req.empresa_id;
     const usuarioId = req.params.id;
-    const { template_id } = req.body || {};
+    const { template_id, escopo } = req.body || {};
     if (!template_id) return res.status(400).json({ message: 'template_id obrigatório.' });
     const alvo = await buscarAlvoVisivel(req, empresaId, usuarioId);
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
+    const { data: tplAlvo, error: tplError } = await supabase.from('permission_templates')
+      .select('id, stable_key, is_system_baseline').eq('id', template_id).eq('empresa_id', empresaId).maybeSingle();
+    if (tplError) throw tplError;
+    if (!tplAlvo || (!ehSuper(req) && await templateAlvoEhPlataforma(supabase, tplAlvo))) {
+      return res.status(404).json({ message: 'Perfil não encontrado.' });
+    }
     if (!ehSuper(req)) {
-      const { data: tplAlvo, error: tplError } = await supabase.from('permission_templates')
-        .select('id, stable_key').eq('id', template_id).eq('empresa_id', empresaId).maybeSingle();
-      if (tplError) throw tplError;
-      if (!tplAlvo || await templateAlvoEhPlataforma(supabase, tplAlvo)) {
-        return res.status(404).json({ message: 'Perfil não encontrado.' });
-      }
+      const { data: chaves } = await supabase.from('permission_template_permissions')
+        .select('permission_key').eq('template_id', template_id)
+        .in('permission_key', PLATFORM_ONLY_KEYS).eq('allowed', true);
+      if ((chaves || []).length) return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
+    // Matriz plano/estrutura + contenção + escopo, mesma autoridade da tela
+    // de Usuários. Motorista/Embarcador têm fluxo próprio e ficam fora.
+    let autorizacao = { membership: null, escopo_rotulo: null };
+    if (tplAlvo.stable_key !== TEMPLATE_KEYS.MOTORISTA
+      && tplAlvo.stable_key !== TEMPLATE_KEYS.EMBARCADOR) {
+      const { autorizarAtribuicao } = require('../services/permissions/assignableTemplates');
+      autorizacao = await autorizarAtribuicao(supabase, {
+        actor: { ...req.user, empresa_id: empresaId },
+        empresaId, templateId: template_id, escopo: escopo || {}, usuarioId,
+      });
+      if (!autorizacao.ok) return res.status(autorizacao.status).json({ message: autorizacao.message });
+    }
+
+    const { data: alvoAntes } = await supabase.from('usuarios')
+      .select('permission_template_id').eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
     const { data, error } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
       p_usuario_id: usuarioId, p_empresa_id: empresaId, p_template_id: template_id, p_actor_user_id: req.user?.uid || null,
     });
     if (error) return mapGuardError(res, error);
-    res.status(200).json({ ok: true, usuario: data });
+    if (autorizacao.membership) {
+      try {
+        const { aplicarMembershipEscopo } = require('../services/permissions/perfilPlanoEstrutura');
+        await aplicarMembershipEscopo(supabase, {
+          empresaId, usuarioId, actorId: req.user?.uid || null, membership: autorizacao.membership,
+        });
+      } catch (membershipError) {
+        console.error('[permissions.assignTemplate] vínculo de escopo falhou:', membershipError?.message || membershipError);
+        if (alvoAntes?.permission_template_id) {
+          await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
+            p_usuario_id: usuarioId, p_empresa_id: empresaId,
+            p_template_id: alvoAntes.permission_template_id, p_actor_user_id: req.user?.uid || null,
+          }).catch(() => {});
+        }
+        return res.status(500).json({ message: 'Não foi possível vincular o escopo. O perfil anterior foi mantido.' });
+      }
+    }
+    res.status(200).json({ ok: true, usuario: data, escopo_rotulo: autorizacao.escopo_rotulo || null });
   } catch (err) {
     console.error('[permissions.assignTemplate]', err?.message || err);
     res.status(500).json({ message: 'Erro ao atribuir perfil.' });
