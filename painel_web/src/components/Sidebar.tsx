@@ -262,6 +262,7 @@ export const Sidebar: React.FC = () => {
     { titulo: 'Cadastros', itens: [
       // Motoristas (lista) exige drivers.view; gestão exige drivers.manage (backend).
       ...(can('drivers.view') ? [{ to: '/motoristas', icon: Users, label: 'Motoristas' }] : []),
+      ...((can('documents.view') || can('documents.manage')) ? [{ to: '/assinaturas', icon: FileSignature, label: 'Assinaturas' }] : []),
       // Usuários (lista) exige users.view; administração (mutations) exige users.manage.
       ...(can('users.view') ? [{ to: '/admins', icon: UserCircle, label: 'Usuários' }] : []),
     ] },
@@ -324,6 +325,7 @@ export const Sidebar: React.FC = () => {
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },
       { to: '/painel-administrativo/operacional', icon: Network, label: 'Estrutura Operacional' },
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
+      { to: '/assinaturas', icon: FileSignature, label: 'Assinaturas' },
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
       { to: '/conversas', icon: MessageSquare, label: 'Conversas' },
