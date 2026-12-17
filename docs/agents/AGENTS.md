@@ -1816,3 +1816,22 @@ sem empresa seguir a conta.
   overrides. Código sem a 120 aplicada não cria os perfis novos no
   banco: aplicar uma vez no SQL Editor com pré/pós-checagem e registrar
   no livro-razão antes de declarar a hierarquia ativa em produção.
+
+## 88. Sessão não fecha em soluço de deploy (2026-12-17)
+
+- Incidente 02:35: navegando no menu logo após deploy, o sistema fechou
+  com mensagem de não conseguir validar a identidade/sessão. Causa:
+  deploy novo recarrega a aba (versionCheck) enquanto o backend pode
+  estar reiniciando, e a restauração/revalidação de sessão fazia uma
+  única tentativa de `/auth/me` — diferente da hidratação pós-login,
+  que já repetia em falha transitória.
+- Restauração/revalidação agora repete falha transitória (rede, 408,
+  429, 5xx, refresh recuperável) com esperas curtas e, se a
+  indisponibilidade persistir, tenta de novo sozinha por até ~2 min.
+  Continua fail-closed: conteúdo protegido só abre após `/auth/me`
+  autoritativo OK, token só é apagado em falha definitiva e a guarda
+  de geração impede resposta antiga de derrubar login novo.
+- Refresh web: falha transitória (5xx/rede/SessionConflict) repete uma
+  vez após 600 ms; colisão entre abas espera até ~1 s pelo access
+  publicado pela aba vencedora. Reuse/revogação/expiração continuam
+  definitivos, sem repetição e sem afrouxar a segurança.
