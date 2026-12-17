@@ -154,6 +154,24 @@ function apenasDigitos(valor) {
   return String(valor || '').replace(/\D+/g, '');
 }
 
+// Admin recém-criado PRECISA do template 'administrador' atribuído: desde a
+// Frente B, interno sem template é default-deny no resolver (não há mais
+// dual-read por tipo='admin'). Sem esta atribuição, o dono do tenant limpo
+// entra e recebe 403 em tudo (usuários, motoristas, fretes, contratação) —
+// defeito provado no E2E de tenant limpo em produção (2026-12-17). Retorna
+// true só com a atribuição confirmada; quem chama faz rollback se false,
+// porque admin travado é pior que cadastro recusado com erro claro.
+async function atribuirTemplateAdministrador(usuarioId, empresaId) {
+  try {
+    const { assignTemplateByTipo } = require('../services/permissions/permissionProvisioning');
+    const r = await assignTemplateByTipo(supabase, usuarioId, empresaId, 'admin');
+    return r?.ok === true;
+  } catch (e) {
+    console.error('[auth] atribuir template administrador falhou:', e?.message || e);
+    return false;
+  }
+}
+
 // Cria, de forma NÃO-FATAL, um administrador vinculado à empresa autônoma recém
 // criada. Retorna um objeto de status para o app orientar o usuário:
 //   { criado: true,  email, senha_temporaria }  → exibir a senha UMA vez
@@ -205,6 +223,14 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
       // Rollback do Auth para não deixar admin órfão (sem linha em usuarios).
       await supabase.auth.admin.deleteUser(adminUid).catch(() => {});
       return { criado: false, motivo: 'Não foi possível vincular o administrador. Adicione pelo painel.' };
+    }
+
+    // Sem template o admin nasce default-deny (403 em tudo): desfaz e orienta
+    // adicionar pelo painel, em vez de entregar um acesso travado.
+    if (!await atribuirTemplateAdministrador(adminUid, empresa_id)) {
+      await supabase.from('usuarios').delete().eq('id', adminUid);
+      await supabase.auth.admin.deleteUser(adminUid).catch(() => {});
+      return { criado: false, motivo: 'Não foi possível liberar as permissões do administrador. Adicione pelo painel.' };
     }
 
     return { criado: true, email: emailAdmin, senha_temporaria: senhaTemporaria };
@@ -1097,6 +1123,18 @@ exports.registerEmpresa = async (req, res) => {
       await supabase.auth.admin.deleteUser(authData.user.id).catch(() => { });
       await supabase.from('empresas').delete().eq('id', empresaData.id);
       return res.status(500).json({ message: 'Erro ao salvar dados do usuário.' });
+    }
+
+    // Template 'administrador' é o que libera o painel do dono do tenant:
+    // interno sem template é default-deny no resolver. Se a atribuição
+    // falhar, desfaz tudo (empresa + usuário + Auth) em vez de entregar um
+    // tenant limpo travado com 403 em todas as telas.
+    if (!await atribuirTemplateAdministrador(authData.user.id, empresaData.id)) {
+      console.error('[registerEmpresa] Falha ao atribuir template administrador — rollback do cadastro.');
+      await supabase.from('usuarios').delete().eq('id', authData.user.id);
+      await supabase.auth.admin.deleteUser(authData.user.id).catch(() => { });
+      await supabase.from('empresas').delete().eq('id', empresaData.id);
+      return res.status(500).json({ message: 'Erro ao liberar as permissões do administrador. Tente novamente.' });
     }
 
     // Código promocional (mega-frente comercial): registra um RESGATE pendente
