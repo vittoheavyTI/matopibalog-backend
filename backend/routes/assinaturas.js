@@ -444,7 +444,11 @@ router.post('/publico/:token/codigo', async (req, res) => {
       message: resumo.enviado
         ? 'Código enviado ao seu e-mail.'
         : 'E-mail não enviado nesta configuração. Use o código de teste exibido abaixo.',
-      ...(dados.envelope.ambiente === 'homologacao' && !resumo.enviado ? { codigo_teste: codigo } : {}),
+      // Homologação: código de teste SEMPRE exibido. Aceite do provedor
+      // (enviado:true) não prova entrega na caixa — sem fallback, o fluxo
+      // de teste trava afirmando envio que o signatário nunca recebeu.
+      // Produção nunca expõe código.
+      ...(dados.envelope.ambiente === 'homologacao' ? { codigo_teste: codigo } : {}),
     });
   } catch (err) { falhar(res, err, 'Erro ao gerar código.'); }
 });

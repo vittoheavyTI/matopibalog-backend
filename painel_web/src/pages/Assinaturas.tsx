@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { AlertTriangle, Check, Clock, Download, FileSignature, Loader2, Plus, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { garantirVersaoAtual } from '../utils/versionCheck';
 
 type Signatario = {
   id: string; nome: string; email: string; telefone?: string; papel: string; ordem: number;
@@ -291,10 +292,19 @@ export const AssinarDocumento: React.FC = () => {
   const pedirCodigo = async () => {
     setOcupado(true);
     try {
+      // Aba aberta antes de um deploy roda bundle antigo, que pode afirmar
+      // "código enviado" sem a resposta nova: atualiza antes de pedir.
+      if (!(await garantirVersaoAtual())) {
+        setMensagem('Nova versão publicada. Atualizando a página antes de enviar o código…');
+        return;
+      }
       const r = await api.post(`/assinaturas/publico/${encodeURIComponent(token)}/codigo`, {});
       // Nunca afirmar envio sem enviado:true do backend (falso sucesso do OTP).
       if (r.data?.codigo_teste) {
-        setMensagem(`E-mail não enviado nesta configuração. Código de teste: ${r.data.codigo_teste}`);
+        // Homologação sempre traz código de teste (fallback de entrega).
+        setMensagem(r.data?.enviado === true
+          ? `Código enviado ao seu e-mail. Em homologação, código de teste: ${r.data.codigo_teste}`
+          : `E-mail não enviado nesta configuração. Código de teste: ${r.data.codigo_teste}`);
         setCodigo(r.data.codigo_teste);
       } else if (r.data?.enviado === true) {
         setMensagem('Código enviado ao seu e-mail.');

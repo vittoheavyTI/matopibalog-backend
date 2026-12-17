@@ -55,3 +55,19 @@ describe('destinoRecargaCacheBust', () => {
     expect(r.redirect).not.toContain('velho');
   });
 });
+
+// Regressão 2026-12-17: aba focada aberta antes do PR #760 afirmou
+// "código enviado" no bundle antigo. SHA remoto diferente com trava
+// esgotada/recente = desatualizado (ação sensível para), nunca "atual".
+describe('decidirAcaoVersao', () => {
+  it('classifica atual, recarregar, desatualizado e ignorar', async () => {
+    const { decidirAcaoVersao } = await import('./versionCheck');
+    const agora = 1_000_000;
+    expect(decidirAcaoVersao('aaa', 'aaa', null, agora)).toBe('atual');
+    expect(decidirAcaoVersao('aaa', 'bbb', null, agora)).toBe('recarregar');
+    expect(decidirAcaoVersao('aaa', 'bbb', { sha: 'bbb', tentativas: 3, ultima: 0 }, agora)).toBe('desatualizado');
+    expect(decidirAcaoVersao('aaa', 'bbb', { sha: 'bbb', tentativas: 1, ultima: agora - 1_000 }, agora)).toBe('desatualizado');
+    expect(decidirAcaoVersao('dev', 'bbb', null, agora)).toBe('ignorar');
+    expect(decidirAcaoVersao('aaa', null, null, agora)).toBe('ignorar');
+  });
+});
