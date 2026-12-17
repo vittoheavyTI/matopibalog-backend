@@ -45,8 +45,8 @@ describe('Meus chamados e movimentação sem recarregar', () => {
     expect(card).toHaveTextContent('Analista responsável: Jordão Vittor');
     expect(screen.queryByText(/Outra aba/)).not.toBeInTheDocument();
     fireEvent.click(card);
-    expect(await screen.findByText('Status: Em atendimento')).toBeInTheDocument();
-    expect(screen.getByText('Analista responsável: Jordão Vittor')).toBeInTheDocument();
+    expect((await screen.findAllByText('Status: Em atendimento')).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/Analista responsável: Jordão Vittor/).length).toBeGreaterThan(1);
     expect(screen.getByText(/Assumido · por Jordão Vittor/)).toBeInTheDocument();
   });
 
@@ -55,7 +55,7 @@ describe('Meus chamados e movimentação sem recarregar', () => {
     render(<MemoryRouter><Tickets /></MemoryRouter>);
     const botao = await screen.findByRole('button', { name: /Funções do ticket ML-1004/ });
     fireEvent.click(botao);
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Atribuir a mim/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Atribuir a mim/ }));
     await waitFor(() => expect(screen.queryByText('Carregando chamados…')).not.toBeInTheDocument());
     expect(screen.queryByRole('dialog', { name: /Chamado ML-1004/ })).not.toBeInTheDocument();
     expect(screen.getByText('Teste real whatsapp')).toBeInTheDocument();
