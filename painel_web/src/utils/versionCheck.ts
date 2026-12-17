@@ -21,6 +21,11 @@ const STORAGE_KEY = 'matopiba:version-reload-sha';
 const SW_LEGADO_KEY = 'matopiba:sw-legado-limpo';
 export const MAX_TENTATIVAS_VERSAO = 3;
 export const ESPERA_ENTRE_TENTATIVAS_MS = 30_000;
+// Aba focada durante o deploy não dispara focus/visibilitychange: sem
+// checagem periódica ela segue no bundle antigo indefinidamente (falso
+// sucesso do OTP em 2026-12-17: aba aberta antes do PR #760 afirmou
+// "código enviado" sem olhar a resposta do backend novo).
+export const INTERVALO_CHECK_VERSAO_MS = 65_000;
 
 export interface TravaVersao { sha: string; tentativas: number; ultima: number }
 
@@ -114,6 +119,25 @@ export function shouldReloadForVersion(
   return agora - anterior.ultima >= ESPERA_ENTRE_TENTATIVAS_MS;
 }
 
+export type AcaoVersao = 'atual' | 'recarregar' | 'desatualizado' | 'ignorar';
+
+/** Decisão completa: 'desatualizado' = SHA remoto difere, mas a trava
+ *  espaçada/teto impede recarregar agora — ação sensível deve parar em
+ *  vez de rodar no bundle antigo e afirmar sucesso que não houve. */
+export function decidirAcaoVersao(
+  currentSha: string,
+  remoteSha: unknown,
+  trava: TravaVersao | string | null,
+  agora: number = Date.now(),
+): AcaoVersao {
+  if (!currentSha || currentSha === 'dev') return 'ignorar';
+  if (typeof remoteSha !== 'string' || !remoteSha) return 'ignorar';
+  if (remoteSha === currentSha) return 'atual';
+  return shouldReloadForVersion(currentSha, remoteSha, trava, agora)
+    ? 'recarregar'
+    : 'desatualizado';
+}
+
 /**
  * Remove service worker e Cache Storage legados desta origem.
  * O painel não registra service worker; se o perfil do navegador tiver um
@@ -140,45 +164,60 @@ export async function limparServiceWorkersLegados(): Promise<number> {
 let checkEmVoo = false;
 let ultimoCheck = 0;
 
-async function checkOnce(): Promise<void> {
+/** Retorna false só quando o bundle está comprovadamente desatualizado
+ *  (recarga disparada ou travada); sem rede/dev retorna true para não
+ *  bloquear o fluxo — a chamada seguinte falha por si se estiver offline. */
+async function checkOnce(forcar = false): Promise<boolean> {
   const current = buildSha();
-  if (!current || current === 'dev') return;
+  if (!current || current === 'dev') return true;
   // Dedupe: focus + visibilitychange disparam juntos ao voltar à aba e cada
   // um buscava o version.json. Um em voo, ou check há menos de 60s, basta —
   // deploy novo continua detectado no próximo retorno após o intervalo.
+  // `forcar` (ação sensível) ignora o dedupe de tempo.
   const agora = Date.now();
-  if (checkEmVoo || agora - ultimoCheck < 60_000) return;
+  if (checkEmVoo) return true;
+  if (!forcar && agora - ultimoCheck < 60_000) return true;
   checkEmVoo = true;
   ultimoCheck = agora;
   try {
     // Cache-bust na query além do no-store: fura também intermediário ou
     // service worker legado que ignore o no-store.
     const res = await fetch(`/version.json?__v=${agora}`, { cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) return true;
     const data: unknown = await res.json().catch(() => null);
     const remoteSha =
       data && typeof data === 'object' && 'sha' in data
         ? (data as { sha: unknown }).sha
         : null;
-    if (remoteSha === current) {
+    const trava = lerTravaVersao(sessionStorage.getItem(STORAGE_KEY));
+    const acao = decidirAcaoVersao(current, remoteSha, trava, agora);
+    if (acao === 'atual') {
       // Build atual confirmado: zera a trava para o próximo deploy.
       sessionStorage.removeItem(STORAGE_KEY);
-      return;
+      return true;
     }
-    const trava = lerTravaVersao(sessionStorage.getItem(STORAGE_KEY));
-    if (shouldReloadForVersion(current, remoteSha, trava, agora)) {
+    if (acao === 'recarregar') {
       const tentativas = trava && trava.sha === remoteSha ? trava.tentativas + 1 : 1;
       sessionStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({ sha: remoteSha, tentativas, ultima: agora }),
       );
       recarregarComCacheBust(`${remoteSha as string}-${tentativas}`);
+      return false;
     }
+    return acao !== 'desatualizado';
   } catch {
-    // Sem rede / version.json ausente (dev): não faz nada.
+    // Sem rede / version.json ausente (dev): não bloqueia.
+    return true;
   } finally {
     checkEmVoo = false;
   }
+}
+
+/** Antes de ação sensível (ex.: pedir OTP): garante que a tela não é um
+ *  bundle antigo capaz de afirmar sucesso sem a resposta nova do backend. */
+export function garantirVersaoAtual(): Promise<boolean> {
+  return checkOnce(true);
 }
 
 export function initVersionCheck(): void {
@@ -198,4 +237,7 @@ export function initVersionCheck(): void {
     if (document.visibilityState === 'visible') void checkOnce();
   });
   window.addEventListener('focus', () => void checkOnce());
+  // Aba que fica focada durante o deploy: checagem periódica pega a versão
+  // nova sem depender de foco/visibilidade.
+  window.setInterval(() => void checkOnce(), INTERVALO_CHECK_VERSAO_MS);
 }
