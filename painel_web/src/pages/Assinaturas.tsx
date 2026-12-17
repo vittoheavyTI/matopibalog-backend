@@ -119,7 +119,7 @@ export const Assinaturas: React.FC = () => {
   const acao = async (item: Item, nome: string, corpo: any = {}) => {
     try {
       const r = await api.post(`/assinaturas/envelopes/${item.envelope.id}/${nome}`, corpo);
-      if (r.data?.link) setLinks([{ signatario_id: '', nome: 'Signatário atual', email: '', ordem: 1, link: r.data.link }]);
+      if (r.data?.link_signatario) setLinks([r.data.link_signatario]); else if (r.data?.link) setLinks([{ signatario_id: '', nome: 'Signatário atual', email: '', ordem: 1, link: r.data.link }]);
       setDetalhe(r.data?.envelope ? r.data : item);
       setMensagem(r.data?.message || 'Ação concluída.'); await carregar();
     } catch (e: any) { setMensagem(erroApi(e, 'Falha na ação.')); }
@@ -201,7 +201,7 @@ export const Assinaturas: React.FC = () => {
               {item.envelope.provider_erro && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{item.envelope.provider_erro}</p>}
               <div className="mt-4 flex flex-wrap gap-2">
                 <button onClick={() => abrirDetalhe(item)} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium">Detalhes e timeline</button>
-                {podeGerenciar && atual && item.envelope.status === 'aguardando_assinaturas' && <button onClick={() => acao(item, 'lembrete')} className="flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"><Send size={15} /> Lembrete</button>}
+                {podeGerenciar && atual && item.envelope.status === 'aguardando_assinaturas' && <button onClick={() => acao(item, 'lembrete')} className="flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"><Send size={15} /> Novo link / lembrete</button>}
                 {podeGerenciar && item.envelope.status === 'bloqueado_provedor' && <button onClick={() => acao(item, 'reenviar-provedor')} className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800">Reenviar ao DocuSeal</button>}
                 <button onClick={() => baixar(`/assinaturas/envelopes/${item.envelope.id}/pdf`, `assinatura-${item.envelope.id}.pdf`)} className="flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800"><Download size={15} /> PDF</button>
                 <button onClick={() => baixar(`/assinaturas/envelopes/${item.envelope.id}/exportacao`, `assinatura-${item.envelope.id}.json`)} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium">Exportar evidências</button>
