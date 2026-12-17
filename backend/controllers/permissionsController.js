@@ -12,6 +12,7 @@ const {
   DRIVER_FINANCIAL_VISIBILITY_MODES,
   isValidPermissionKey,
   PLATFORM_ONLY_KEYS,
+  SUPPORT_TEMPLATE_KEYS,
 } = require('../services/permissions/permissionRegistry');
 
 // Chaves da plataforma (fila de suporte): só super-admin concede/edita/atribui.
@@ -19,19 +20,17 @@ const ehSuper = (req) => req.user?.is_super_admin === true;
 const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
 const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
 const {
-  ANALISTA_KEY,
   idsUsuariosPlataforma,
   usuarioAlvoEhPlataforma,
   idsTemplatesPlataforma,
   templateAlvoEhPlataforma,
 } = require('../services/permissions/platformUsers');
 
-// §87: para não-super-admin, usuário/perfil da plataforma responde como
-// inexistente. Super-admin mantém a gestão completa.
+// §88: analista_suporte e demais perfis de suporte são da plataforma. Para
+// não-super-admin, usuário/perfil interno responde como inexistente.
 async function alvoPlataformaParaCliente(req, usuario) {
   return !ehSuper(req) && await usuarioAlvoEhPlataforma(supabase, usuario);
 }
-
 async function buscarAlvoVisivel(req, empresaId, usuarioId) {
   const { data: alvo, error } = await supabase
     .from('usuarios')
@@ -62,18 +61,13 @@ exports.ensureTemplates = async (req, res) => {
 // capabilities de MÓDULO FUTURO (futureModule) da UI de templates: elas ainda não
 // controlam comportamento, então não devem virar checkbox decorativo. A chave técnica
 // permanece no registry (compat/baseline) e será reexibida quando o módulo existir.
-// §87: analista_suporte é perfil da plataforma; registry do cliente não
-// expõe meta, UI nem chaves dele. Super-admin continua vendo o catálogo todo.
 exports.getRegistry = async (req, res) => {
-  const templatesMetaVisiveis = Object.fromEntries(
-    Object.entries(TEMPLATE_META).filter(([key]) => ehSuper(req) || key !== ANALISTA_KEY),
-  );
   res.status(200).json({
     permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
-    templates_meta: ehSuper(req) ? TEMPLATE_META : templatesMetaVisiveis,
-    ui_enabled_templates: ehSuper(req)
-      ? UI_ENABLED_TEMPLATE_KEYS
-      : UI_ENABLED_TEMPLATE_KEYS.filter((key) => key !== ANALISTA_KEY),
+    templates_meta: ehSuper(req) ? TEMPLATE_META
+      : Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => !SUPPORT_TEMPLATE_KEYS.includes(k))),
+    ui_enabled_templates: ehSuper(req) ? UI_ENABLED_TEMPLATE_KEYS
+      : UI_ENABLED_TEMPLATE_KEYS.filter((k) => !SUPPORT_TEMPLATE_KEYS.includes(k)),
     financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
   });
 };
@@ -111,18 +105,14 @@ exports.listTemplates = async (req, res) => {
       permissoes = permsRes.data || [];
       usuarios = usuariosRes.data || [];
     }
-
-    // §87: cliente não vê perfil da plataforma nem contagem que revele conta
-    // interna ancorada num perfil comum (ex.: override da plataforma).
-    let templatesVisiveis = templates || [];
+    let visiveis = templates || [];
     let usuariosContaveis = usuarios;
     if (!ehSuper(req)) {
       const idsTemplatesOcultos = idsTemplatesPlataforma(templates || [], permissoes || []);
-      templatesVisiveis = templatesVisiveis.filter((t) => !idsTemplatesOcultos.has(t.id));
+      visiveis = visiveis.filter((t) => !idsTemplatesOcultos.has(t.id));
       const idsUsuariosOcultos = await idsUsuariosPlataforma(supabase, usuarios);
       usuariosContaveis = usuarios.filter((u) => !idsUsuariosOcultos.has(u.id));
     }
-
     const permByTpl = {};
     for (const row of permissoes) {
       if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(row.permission_key)) continue;
@@ -135,9 +125,8 @@ exports.listTemplates = async (req, res) => {
         countByTpl[row.permission_template_id] = (countByTpl[row.permission_template_id] || 0) + 1;
       }
     }
-
     res.status(200).json({
-      templates: templatesVisiveis.map((t) => ({
+      templates: visiveis.map((t) => ({
         ...t,
         permissions: permByTpl[t.id] || {},
         user_count: countByTpl[t.id] || 0,
@@ -165,8 +154,6 @@ exports.updateTemplate = async (req, res) => {
       return res.status(404).json({ message: 'Perfil não encontrado.' });
     }
     if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
-    // Qualquer chave da plataforma no payload é intocável para o cliente,
-    // inclusive false (que removeria uma concessão existente).
     if (!ehSuper(req) && permissions && typeof permissions === 'object'
       && PLATFORM_ONLY_KEYS.some((k) => Object.prototype.hasOwnProperty.call(permissions, k))) {
       return res.status(403).json({ message: MSG_PLATAFORMA });

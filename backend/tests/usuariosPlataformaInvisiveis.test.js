@@ -24,6 +24,7 @@ const ler = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 test('usuários da plataforma invisíveis e intocáveis para cliente', async () => {
   assert.ok(PLATFORM_ONLY_KEYS.includes('tickets.view_all'));
   assert.ok(PLATFORM_ONLY_KEYS.includes('conversations.support'));
+  assert.ok(PLATFORM_ONLY_KEYS.includes('support.team.manage'));
 
   // Classificação pura.
   assert.equal(usuarioEhPlataforma({ usuario: { id: 'a', is_super_admin: true } }), true, 'super-admin é plataforma');
@@ -64,6 +65,9 @@ test('usuários da plataforma invisíveis e intocáveis para cliente', async () 
     'administrador do cliente continua visível',
   );
   assert.equal(templateEhPlataforma({ stable_key: 'analista_suporte' }), true);
+  assert.equal(templateEhPlataforma({ stable_key: 'analista_junior_suporte_ti' }), true);
+  assert.equal(templateEhPlataforma({ stable_key: 'analista_pleno_suporte_ti' }), true);
+  assert.equal(templateEhPlataforma({ stable_key: 'analista_senior_gerente_suporte_ti' }), true);
   assert.equal(templateEhPlataforma({ stable_key: 'gestor_frota' }, ['users.view']), false);
   assert.deepEqual(
     [...idsTemplatesPlataforma(
@@ -149,9 +153,5 @@ test('usuários da plataforma invisíveis e intocáveis para cliente', async () 
     'adminTermosController sem filtro de aceites da plataforma',
   );
 
-  // Sem hierarquia nova nesta correção.
-  for (const fonte of [admin, permissoes, operacional]) {
-    assert.ok(!/analista_(junior|pleno|senior)/.test(fonte), 'hierarquia nova não deve ser criada aqui');
-  }
 
 });

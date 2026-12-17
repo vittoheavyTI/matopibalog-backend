@@ -8,20 +8,21 @@
 // A classificação é deliberadamente conservadora (fail-closed): basta uma
 // destas evidências para tratar a conta/perfil como da plataforma:
 //   1. usuarios.is_super_admin = true;
-//   2. template analista_suporte;
+//   2. template de suporte (legado, Júnior, Pleno ou Sênior);
 //   3. template que concede qualquer chave PLATFORM_ONLY_KEYS;
 //   4. override allow de qualquer chave PLATFORM_ONLY_KEYS.
 // Não cria hierarquia nova nem altera o efetivo de ninguém: só decide
 // visibilidade/autorização de gestão. Erro ao classificar lança exceção —
 // o chamador responde erro, nunca lista/edita sem saber (sem vazamento).
 
-const { PLATFORM_ONLY_KEYS, TEMPLATE_KEYS } = require('./permissionRegistry');
+const { PLATFORM_ONLY_KEYS, TEMPLATE_KEYS, SUPPORT_TEMPLATE_KEYS } = require('./permissionRegistry');
 
 const PLATFORM_KEYS = new Set(PLATFORM_ONLY_KEYS || []);
 const ANALISTA_KEY = (TEMPLATE_KEYS && TEMPLATE_KEYS.ANALISTA_SUPORTE) || 'analista_suporte';
+const SUPPORT_KEYS = new Set(SUPPORT_TEMPLATE_KEYS || [ANALISTA_KEY]);
 
 function templateEhPlataforma(template, permissionKeys = []) {
-  if (template && template.stable_key === ANALISTA_KEY) return true;
+  if (template && SUPPORT_KEYS.has(template.stable_key)) return true;
   return (permissionKeys || []).some((key) => PLATFORM_KEYS.has(key));
 }
 
@@ -146,7 +147,7 @@ function idsTemplatesPlataforma(templates = [], permissoesConcedidas = []) {
 
 async function templateAlvoEhPlataforma(supabase, template) {
   if (!template || !template.id) return false;
-  if (template.stable_key === ANALISTA_KEY) return true;
+  if (SUPPORT_KEYS.has(template.stable_key)) return true;
   const rows = await consultar(
     supabase,
     'permission_template_permissions',
@@ -158,6 +159,7 @@ async function templateAlvoEhPlataforma(supabase, template) {
 
 module.exports = {
   ANALISTA_KEY,
+  SUPPORT_KEYS,
   PLATFORM_KEYS,
   templateEhPlataforma,
   usuarioEhPlataforma,
