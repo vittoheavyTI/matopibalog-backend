@@ -46,7 +46,7 @@ describe('Meus chamados e movimentação sem recarregar', () => {
     expect(card).toHaveTextContent('Analista responsável: Jordão Vittor');
     expect(screen.queryByText(/Outra aba/)).not.toBeInTheDocument();
     fireEvent.click(card);
-    expect((await screen.findAllByText('Status: Em atendimento')).length).toBeGreaterThan(1);
+    expect(await screen.findByText('Status: Em atendimento')).toBeInTheDocument();
     expect(screen.getAllByText(/Analista responsável: Jordão Vittor/).length).toBeGreaterThan(1);
     expect(screen.getByText(/Assumido · por Jordão Vittor/)).toBeInTheDocument();
   });
