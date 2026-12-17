@@ -8,6 +8,7 @@ type Item = {
   configurado: boolean; status: string; config_publica: Record<string, string>; campos_mascarados: Record<string, string>;
   ultimo_teste_em: string | null; ultimo_teste_status: string | null; ultimo_teste_mensagem: string | null;
 };
+type DocFiscal = { id: string; tipo: string; modo: string; ambiente: string; status: string; numero?: string; mensagem?: string; pendencias?: { codigo: string; mensagem: string }[]; criado_em: string };
 type Auditoria = { id: string; acao: string; resultado: string; criado_em: string; detalhes?: { campos_alterados?: string[] } };
 
 const escopoLabel: Record<string, string> = {
@@ -23,6 +24,8 @@ export const IntegracoesEmpresa: React.FC = () => {
   const [salvando, setSalvando] = useState(false);
   const [testando, setTestando] = useState('');
   const [mensagem, setMensagem] = useState('');
+  const [docsFiscais, setDocsFiscais] = useState<DocFiscal[]>([]);
+  const [erroFiscal, setErroFiscal] = useState('');
 
   const carregar = async () => {
     try {
@@ -32,7 +35,22 @@ export const IntegracoesEmpresa: React.FC = () => {
       setErro(e?.response?.data?.message || 'Não foi possível carregar as integrações da empresa.');
     }
   };
-  useEffect(() => { carregar(); }, []);
+  const carregarDocs = async () => {
+    try { const r = await api.get('/fiscal/documentos'); setDocsFiscais(r.data?.documentos || []); setErroFiscal(''); }
+    catch (e: any) { setErroFiscal(e?.response?.data?.message || 'Documentos fiscais indisponíveis.'); }
+  };
+  useEffect(() => { carregar(); carregarDocs(); }, []);
+  const criarTesteFiscal = async () => {
+    try {
+      const r = await api.post('/fiscal/documentos', { tipo: 'cte', ambiente: 'homologacao', origem_tipo: 'teste_homologacao', origem_id: `teste-${Date.now()}`,
+        payload: { tomador: { documento: '00000000000191' }, carga: { descricao: 'Carga de teste', peso_kg: 1000 }, origem: { uf: 'BA' }, destino: { uf: 'GO' }, valor: 100 } });
+      setMensagem(r.data?.message || 'Documento de homologação criado.'); carregarDocs();
+    } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao criar documento de homologação.'); }
+  };
+  const acaoFiscal = async (doc: DocFiscal, acao: string) => {
+    try { await api.post(`/fiscal/documentos/${doc.id}/${acao}`, acao === 'cancelamento' ? { motivo: 'Cancelamento solicitado na tela de integrações.' } : {}); carregarDocs(); }
+    catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha na ação fiscal.'); }
+  };
 
   const abrir = async (item: Item) => {
     setSelecionado(item); setForm({ ...item.config_publica }); setMensagem(''); setAuditoria([]);
@@ -91,6 +109,28 @@ export const IntegracoesEmpresa: React.FC = () => {
           </article>
         ))}
       </div>
+
+      <section className="rounded-2xl border border-gray-100 bg-white p-5" aria-labelledby="docs-fiscais-titulo">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div><h4 id="docs-fiscais-titulo" className="font-bold text-gray-800">Documentos fiscais — fila e espelho</h4>
+          <p className="text-sm text-gray-500">Com ERP, o registro oficial fica no ERP da empresa. Sem ERP, o emissor configurado emite. Produção segue bloqueada até homologação e liberação.</p></div>
+          <button onClick={criarTesteFiscal} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Criar teste de homologação</button>
+        </div>
+        {erroFiscal && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{erroFiscal}</p>}
+        {!erroFiscal && docsFiscais.length === 0 && <p className="text-sm text-gray-500">Nenhum documento fiscal registrado ainda.</p>}
+        <ul className="space-y-2">{docsFiscais.slice(0, 10).map((d) => (
+          <li key={d.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-gray-50 p-3 text-sm">
+            <strong className="uppercase">{d.tipo}</strong><span>{d.modo} · {d.ambiente}</span>
+            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">{d.status}</span>
+            {d.numero && <span>nº {d.numero}</span>}{d.mensagem && <span className="text-gray-500">{d.mensagem}</span>}
+            {(d.pendencias || []).map((p) => <span key={p.codigo} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{p.mensagem}</span>)}
+            <span className="ml-auto flex gap-2">
+              {d.status === 'aguardando_responsavel' && <button onClick={() => acaoFiscal(d, 'enfileirar')} className="rounded-lg bg-gray-200 px-3 py-1 font-medium">Enfileirar</button>}
+              {d.status === 'na_fila' && <button onClick={() => acaoFiscal(d, 'processar')} className="rounded-lg bg-blue-100 px-3 py-1 font-medium text-blue-800">Processar</button>}
+              {d.status === 'autorizado' && <button onClick={() => acaoFiscal(d, 'cancelamento')} className="rounded-lg bg-red-50 px-3 py-1 font-medium text-red-700">Solicitar cancelamento</button>}
+            </span>
+          </li>))}</ul>
+      </section>
 
       {selecionado && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={`Configurar ${selecionado.nome}`}>

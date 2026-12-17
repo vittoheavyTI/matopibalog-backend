@@ -30,19 +30,35 @@ const CATALOGO_EMPRESA = [
       ]),
       campo('certificado_validade', 'Validade do certificado (AAAA-MM-DD)'),
       campo('documentos', 'Documentos habilitados (ex.: NF-e, CT-e, MDF-e)'),
+      campo('adaptador', 'Adaptador', 'select', [
+        { value: 'rest_generico', label: 'REST genérico do ERP/emissor' },
+        { value: 'simulador_matopiba', label: 'Simulador Matopiba (homologação)' },
+        { value: 'manual', label: 'Manual' },
+      ]),
+      campo('tipo_autenticacao', 'Autenticação da API', 'select', [
+        { value: 'bearer', label: 'Bearer token' }, { value: 'api_key', label: 'Chave de API' },
+        { value: 'basic', label: 'Basic' }, { value: 'oauth2', label: 'OAuth 2.0 (a implantar)' },
+        { value: 'mtls', label: 'mTLS/certificado (a implantar)' },
+      ]),
+      campo('caminho_emissao', 'Caminho de emissão (ex.: /documentos-fiscais)'),
+      campo('caminho_cancelamento', 'Caminho de cancelamento'),
+      campo('caminho_consulta', 'Caminho de consulta/reconciliação'),
+      campo('emissao_real_liberada', 'Emissão real liberada após homologação', 'select', [
+        { value: 'nao', label: 'Não' }, { value: 'sim', label: 'Sim' },
+      ]),
       responsavel,
     ], teste: 'configuracao',
   },
   {
     servico: 'nfse_nacional', nome: 'NFS-e Nacional — serviços', categoria: 'fiscal', escopo: 'empresa',
     descricao: 'Nota fiscal de serviços pelo Sistema Nacional NFS-e. Não substitui NF-e, CT-e ou MDF-e do transporte.',
-    campos: [provedor, ambiente, baseUrl, token, campo('codigo_servico', 'Código nacional do serviço'), campo('inscricao_municipal', 'Inscrição municipal'), campo('certificado_validade', 'Validade do certificado A1 (AAAA-MM-DD)'), responsavel],
+    campos: [provedor, ambiente, baseUrl, token, webhook, campo('adaptador', 'Adaptador', 'select', [{ value: 'rest_generico', label: 'REST genérico' }, { value: 'simulador_matopiba', label: 'Simulador Matopiba (homologação)' }, { value: 'manual', label: 'Manual' }]), campo('caminho_emissao', 'Caminho de emissão'), campo('emissao_real_liberada', 'Emissão real liberada após homologação', 'select', [{ value: 'nao', label: 'Não' }, { value: 'sim', label: 'Sim' }]), campo('codigo_servico', 'Código nacional do serviço'), campo('inscricao_municipal', 'Inscrição municipal'), campo('certificado_validade', 'Validade do certificado A1 (AAAA-MM-DD)'), responsavel],
     teste: 'configuracao',
   },
   {
     servico: 'erp_empresa', nome: 'ERP da empresa', categoria: 'erp', escopo: 'empresa',
     descricao: 'ERP que já emite documentos, financeiro, estoque ou cadastros da empresa.',
-    campos: [provedor, ambiente, baseUrl, apiKey, token, webhook, responsavel], teste: 'configuracao',
+    campos: [provedor, ambiente, baseUrl, apiKey, token, webhook, campo('tipo_autenticacao', 'Autenticação da API', 'select', [{ value: 'bearer', label: 'Bearer token' }, { value: 'api_key', label: 'Chave de API' }, { value: 'basic', label: 'Basic' }, { value: 'oauth2', label: 'OAuth 2.0 (a implantar)' }]), campo('caminho_emissao', 'Caminho fiscal no ERP'), campo('caminho_cancelamento', 'Caminho de cancelamento no ERP'), campo('caminho_consulta', 'Caminho de consulta no ERP'), responsavel], teste: 'configuracao',
   },
   {
     servico: 'asaas_empresa', nome: 'Asaas da empresa — boletos e Pix', categoria: 'pagamento', escopo: 'empresa',

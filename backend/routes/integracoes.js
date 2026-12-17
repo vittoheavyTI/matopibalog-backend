@@ -7,6 +7,7 @@ const { headersAsaas } = require('../utils/asaasHeaders');
 const { z } = require('zod');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
+const { verificarPlano } = require('../middlewares/verificarPlano');
 const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig } = require('../services/integracoes/catalogoEmpresa');
 
 // Validação simples do corpo de /salvar (servico obrigatório + config objeto).
@@ -38,7 +39,11 @@ async function autorizarEmpresa(req, res, next) {
     if (req.user.is_super_admin === true) return next();
     const eff = await ensureEffective(req);
     const p = eff?.permissions || {};
-    if (p['company.settings.manage'] === true || p['finance.tax.manage'] === true) return next();
+    if (p['company.settings.manage'] === true) return next();
+    // Gestão tributária só alcança integrações fiscais, não todas as APIs.
+    const servico = String(req.params?.servico || '');
+    if (p['finance.tax.manage'] === true && ['fiscal_transporte','nfse_nacional'].includes(servico)) return next();
+    if (p['finance.tax.manage'] === true && req.path.endsWith('/catalogo')) return next();
     return res.status(403).json({ message: 'Permissão insuficiente para gerenciar integrações.' });
   } catch (err) {
     console.error('Erro ao autorizar integrações da empresa:', err.message);
@@ -103,7 +108,7 @@ router.get('/empresa/catalogo', ...empresaIntegracoes, async (req, res) => {
   }
 });
 
-router.put('/empresa/:servico', ...empresaIntegracoes, async (req, res) => {
+router.put('/empresa/:servico', verifyToken, verificarEmpresa, verificarPlano, autorizarEmpresa, async (req, res) => {
   const def = definicaoEmpresa(req, res); if (!def) return;
   const supabase = require('../config/supabase');
   try {
@@ -126,7 +131,7 @@ router.put('/empresa/:servico', ...empresaIntegracoes, async (req, res) => {
   }
 });
 
-router.post('/empresa/:servico/testar', ...empresaIntegracoes, async (req, res) => {
+router.post('/empresa/:servico/testar', verifyToken, verificarEmpresa, verificarPlano, autorizarEmpresa, async (req, res) => {
   const def = definicaoEmpresa(req, res); if (!def) return;
   const supabase = require('../config/supabase');
   try {
