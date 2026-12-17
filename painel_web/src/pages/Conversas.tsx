@@ -177,7 +177,7 @@ export const Conversas: React.FC = () => {
       <aside className="border-l border-[#e3dac4] p-3"><h2 className="font-bold">Quem chamou</h2>{sel ? <dl className="mt-3 space-y-2 text-sm">
         <div><dt className="text-xs">Contato</dt><dd>{sel.contato_nome || '—'}</dd></div><div><dt className="text-xs">Telefone</dt><dd>{sel.telefone_mascarado || '—'}</dd></div>
         <div><dt className="text-xs">Canal preferido</dt><dd>{sel.canal_preferido || 'whatsapp'}</dd></div></dl> : <p className="text-sm">Selecione uma conversa.</p>}
-        {sel?.ticket_id && <Link className={`${btn} mt-4`} to={`/tickets/${sel.ticket_id}`}><MessageSquare size={16} /> Voltar ao ticket</Link>}
+        {sel?.ticket_id && <Link className={`${btn} mt-4`} to={`/tickets?ticket=${sel.ticket_id}`}><MessageSquare size={16} /> Voltar ao ticket na fila</Link>}
         <p className="mt-4 flex gap-2 text-xs"><Users size={16} /> Teams abre no aplicativo oficial quando esse for o canal preferido.</p></aside>
     </main>}
   </div>;

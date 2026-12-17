@@ -1682,3 +1682,16 @@ sem empresa seguir a conta.
   vive no estado da pagina por ticket, persistido na sessao do navegador,
   nao no formulario aninhado que remonta ao recarregar apos "Assumir
   primeiro". So limpa apos resolver com sucesso.
+
+## 81. Ticket aberto sobreposto à fila, altura útil cheia (2026-12-16)
+
+- Não existe página separada de ticket: abrir chamado é sempre o card
+  sobreposto à Fila de tickets (ou a Meus chamados), ocupando quase toda
+  a altura útil da tela, sem espaço morto embaixo; a leitura rola só
+  dentro do card, com cabeçalho e botões fixos no topo dele.
+- Retorno de Conversas ("Voltar ao ticket na fila") abre o mesmo ticket
+  sobreposto: `/tickets?ticket=<id>`. Deep link antigo `/tickets/:id`
+  (e-mails, outra aba/modo trabalho) redireciona para esse formato,
+  preservando parâmetros como autorização do gestor.
+- Fechar (X, fundo ou Escape) limpa o parâmetro e volta à fila como
+  estava. Sidebar, cabeçalho, botões e funções preservados.
