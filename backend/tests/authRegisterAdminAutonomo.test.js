@@ -8,7 +8,7 @@ const controllerPath = require.resolve('../controllers/authController');
 // billing, o createUser aqui é keyed por e-mail: devolve ids distintos para o
 // autônomo e o admin, e pode simular "e-mail já cadastrado" no admin.
 function carregarController(cenario = {}) {
-  const chamadas = { inserts: [], deletes: [], createUsers: [] };
+  const chamadas = { inserts: [], deletes: [], createUsers: [], updates: [] };
 
   const supabaseMock = {
     auth: {
@@ -39,6 +39,11 @@ function carregarController(cenario = {}) {
           if (tabela === 'planos') {
             return { data: { id: 'plano-1', dias_trial: 7, ativo: true }, error: null };
           }
+          // Template baseline 'administrador' da empresa nova: sem atribuir,
+          // o admin nasce default-deny (403 em tudo no painel).
+          if (tabela === 'permission_templates') {
+            return { data: { id: 'tpl-administrador' }, error: null };
+          }
           return { data: null, error: null };
         },
         async insert(payload) {
@@ -48,7 +53,15 @@ function carregarController(cenario = {}) {
           }
           return { error: null };
         },
-        async delete() { return { error: null }; },
+        update(payload) {
+          chamadas.updates.push({ tabela, payload });
+          return { eq: async () => ({ error: null }) };
+        },
+        delete() {
+          const p = Promise.resolve({ error: null });
+          p.eq = async () => ({ error: null });
+          return p;
+        },
       };
       return chain;
     },
@@ -127,6 +140,11 @@ test('autonomo com admin: cria admin tipo=admin na mesma empresa_id, senha tempo
   assert.equal(admin.payload.tipo, 'admin');
   assert.equal(admin.payload.senha_temporaria, true);
   assert.equal(admin.payload.email, 'admin@example.com');
+  // Template 'administrador' atribuído na criação (senão 403 em tudo).
+  assert.deepEqual(
+    chamadas.updates.filter((u) => u.tabela === 'usuarios').map((u) => u.payload),
+    [{ permission_template_id: 'tpl-administrador' }],
+  );
 });
 
 test('autonomo com admin: e-mail do admin ja cadastrado -> conta criada, admin nao (nao-fatal)', async () => {
