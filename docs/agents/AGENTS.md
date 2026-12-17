@@ -1972,3 +1972,15 @@ sem empresa seguir a conta.
   template na criação. Tenants já criados travados precisam de
   atribuição pontual pelo super-admin (não backfill cego por
   `tipo='admin'`, que re-escalaria Operador legado sem perfil).
+
+## §95 Relatório de fechamento — colunas reais (2026-12-17)
+- Após o PR #746, `GET /fretes/:id/relatorio-fechamento` seguiu 500
+  (03:50): pedia `created_at` em despesas/abastecimentos/vales, que no
+  schema real usam `data`; e `entregue_em/recebedor_nome/
+  documento_recebedor` em `frete_epod`, que usa
+  `comprovado_em/recebido_por` (resposta mantém os nomes antigos).
+  Embed de empresa do motorista com `empresas!left(tipo)`, padrão dos
+  relatórios.
+- Mock de teste precisa reproduzir o PostgREST: builder thenable sem
+  `.catch` e erro `{data,error}` para coluna inexistente; mock que
+  aceita qualquer select mascara 500 de produção.

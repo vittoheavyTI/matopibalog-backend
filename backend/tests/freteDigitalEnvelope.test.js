@@ -639,8 +639,8 @@ test('getRelatorioFechamento: admin with finance.operational.view and documents.
   const epod = {
     id: 'epod-1',
     status: 'aprovado',
-    entregue_em: '2026-10-12T14:00:00Z',
-    recebedor_nome: 'Carlos Recebedor',
+    comprovado_em: '2026-10-12T14:00:00Z',
+    recebido_por: 'Carlos Recebedor',
   };
 
   const supabaseMock = criarMockSupabase({
