@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../api';
 import { UsuariosPermissoes } from './UsuariosPermissoes';
+import { useAuth } from '../contexts/AuthContext';
 
 // P2 — Perfis e Permissões (templates da empresa + visibility policy do motorista).
 // A empresa define o PADRÃO por perfil; usuários herdam; overrides individuais
 // tratam exceções (feitos na tela do usuário/motorista). Backend é a autoridade.
 
-interface PermDef { key: string; category: string; label: string; scoped?: boolean; governance?: boolean; entitlementCodigo?: string }
+interface PermDef { key: string; category: string; label: string; scoped?: boolean; governance?: boolean; entitlementCodigo?: string; platformOnly?: boolean }
 interface Template {
   id: string; stable_key: string; display_name: string; descricao?: string;
   is_system_baseline: boolean; editable: boolean;
@@ -32,6 +33,21 @@ const CATEGORY_LABEL: Record<string, string> = {
   reports: 'Relatórios', governance: 'Governança / Integrações',
 };
 
+// §87 — defesa em profundidade na UI: backend já filtra, mas perfil/chave da
+// plataforma nunca renderiza para cliente, mesmo com resposta antiga em cache.
+const CHAVES_PLATAFORMA = new Set([
+  'conversations.campaigns.manage', 'conversations.support',
+  'support.impersonate_audited', 'tickets.assign', 'tickets.pause_sla',
+  'tickets.view_all', 'tickets.view_new', 'tickets.view_team',
+  'support.ranking.view', 'support.feedback.validate', 'support.team.manage',
+]);
+const TEMPLATES_SUPORTE = new Set([
+  'analista_suporte', 'analista_junior_suporte_ti',
+  'analista_pleno_suporte_ti', 'analista_senior_gerente_suporte_ti',
+]);
+const templateDaPlataforma = (t: Template) => TEMPLATES_SUPORTE.has(t.stable_key)
+  || Object.entries(t.permissions || {}).some(([key, allowed]) => allowed && CHAVES_PLATAFORMA.has(key));
+
 const VIS_LABEL: Record<string, string> = {
   commission_only: 'Somente minha comissão',
   commission_plus_base: 'Comissão + valor-base',
@@ -39,6 +55,8 @@ const VIS_LABEL: Record<string, string> = {
 };
 
 export function PerfisPermissoes() {
+  const { user } = useAuth();
+  const ehSuperAdmin = user?.is_super_admin === true;
   const [permissions, setPermissions] = useState<PermDef[]>([]);
   const [uiEnabled, setUiEnabled] = useState<string[]>([]);
   const [visModes, setVisModes] = useState<string[]>([]);
@@ -80,9 +98,12 @@ export function PerfisPermissoes() {
 
   const porCategoria = useMemo(() => {
     const g: Record<string, PermDef[]> = {};
-    for (const p of permissions) { (g[p.category] ||= []).push(p); }
+    const permitidas = ehSuperAdmin
+      ? permissions
+      : permissions.filter((perm) => !perm.platformOnly && !CHAVES_PLATAFORMA.has(perm.key));
+    for (const p of permitidas) { (g[p.category] ||= []).push(p); }
     return g;
-  }, [permissions]);
+  }, [permissions, ehSuperAdmin]);
 
   const toggle = (key: string) => { if (selected && !selected.editable) return; setDraft((d) => ({ ...d, [key]: !d[key] })); };
 
@@ -102,8 +123,20 @@ export function PerfisPermissoes() {
     } finally { setSaving(false); }
   };
 
-  const visiveis = templates.filter((t) => uiEnabled.includes(t.stable_key));
-  const preparados = templates.filter((t) => !uiEnabled.includes(t.stable_key));
+  const templatesPermitidos = ehSuperAdmin
+    ? templates
+    : templates.filter((t) => !templateDaPlataforma(t));
+  const uiEnabledPermitidos = ehSuperAdmin
+    ? uiEnabled
+    : uiEnabled.filter((key) => !TEMPLATES_SUPORTE.has(key));
+  const permissionsPermitidas = ehSuperAdmin
+    ? permissions
+    : permissions.filter((perm) => !perm.platformOnly && !CHAVES_PLATAFORMA.has(perm.key));
+  const selectedPermitido = selected && (ehSuperAdmin || !templateDaPlataforma(selected))
+    ? selected
+    : null;
+  const visiveis = templatesPermitidos.filter((t) => uiEnabledPermitidos.includes(t.stable_key));
+  const preparados = templatesPermitidos.filter((t) => !uiEnabledPermitidos.includes(t.stable_key));
 
   if (loading) return <div className="p-6 text-gray-500">Carregando perfis…</div>;
 
@@ -149,10 +182,10 @@ export function PerfisPermissoes() {
       {ok && <div className="mt-4 rounded bg-green-50 text-green-700 px-4 py-2 text-sm">{ok}</div>}
 
       {tab === 'usuarios' && (
-        <UsuariosPermissoes permissions={permissions} templates={templates} visModes={visModes} />
+        <UsuariosPermissoes permissions={permissionsPermitidas} templates={templatesPermitidos} visModes={visModes} />
       )}
 
-      {tab === 'perfis' && !selected && (
+      {tab === 'perfis' && !selectedPermitido && (
         <>
           {['Essenciais', 'Gestão e hierarquia', 'Especialistas', 'Personalizados', 'Aplicativo'].map((grupo) => {
             const doGrupo = visiveis.filter((t) => (t.grupo || 'Personalizados') === grupo);
@@ -196,22 +229,22 @@ export function PerfisPermissoes() {
         </>
       )}
 
-      {tab === 'perfis' && selected && (
+      {tab === 'perfis' && selectedPermitido && (
         <div className="mt-6">
           <button onClick={() => setSelected(null)} className="text-sm text-gray-500 hover:text-gray-700">← Voltar aos perfis</button>
-          <h2 className="mt-2 text-xl font-semibold text-gray-800 dark:text-gray-100">{selected.display_name}</h2>
-          <p className="text-xs text-gray-500">{selected.descricao}</p>
-          {selected.escopo?.rotulo && <p className="mt-1 text-xs font-semibold text-gray-600">{selected.escopo.rotulo}</p>}
-          {!selected.editable && (
+          <h2 className="mt-2 text-xl font-semibold text-gray-800 dark:text-gray-100">{selectedPermitido.display_name}</h2>
+          <p className="text-xs text-gray-500">{selectedPermitido.descricao}</p>
+          {selectedPermitido.escopo?.rotulo && <p className="mt-1 text-xs font-semibold text-gray-600">{selectedPermitido.escopo.rotulo}</p>}
+          {!selectedPermitido.editable && (
             <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Este perfil é somente leitura e não pode ser alterado por aqui.
             </p>
           )}
 
-          {selected.stable_key === 'motorista' && (
+          {selectedPermitido.stable_key === 'motorista' && (
             <div className="mt-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4 bg-white dark:bg-gray-800">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Informações financeiras no app (padrão)</label>
-              <select disabled={!selected.editable} value={draftVis ?? 'commission_only'} onChange={(e) => setDraftVis(e.target.value)}
+              <select disabled={!selectedPermitido.editable} value={draftVis ?? 'commission_only'} onChange={(e) => setDraftVis(e.target.value)}
                 className="mt-1 rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 text-sm">
                 {(visModes.length ? visModes : Object.keys(VIS_LABEL)).map((m) => (
                   <option key={m} value={m}>{VIS_LABEL[m] || m}</option>
@@ -230,11 +263,11 @@ export function PerfisPermissoes() {
                 <div className="p-3 grid gap-2 sm:grid-cols-2">
                   {perms.map((p) => (
                     <label key={p.key} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-200">
-                      <input type="checkbox" disabled={!selected.editable} checked={draft[p.key] === true} onChange={() => toggle(p.key)} className="mt-0.5" />
+                      <input type="checkbox" disabled={!selectedPermitido.editable} checked={draft[p.key] === true} onChange={() => toggle(p.key)} className="mt-0.5" />
                       <span>
                         {p.label}
                         {p.governance && <span className="ml-1 text-[10px] text-amber-600">(governança)</span>}
-                        {p.entitlementCodigo && (selected.permissoes_inativas?.includes(p.key)
+                        {p.entitlementCodigo && (selectedPermitido.permissoes_inativas?.includes(p.key)
                           ? <span className="ml-1 text-[10px] font-semibold text-amber-600">(inativa no plano contratado)</span>
                           : <span className="ml-1 text-[10px] text-blue-500">(requer plano)</span>)}
                       </span>
@@ -246,7 +279,7 @@ export function PerfisPermissoes() {
           </div>
 
           <div className="mt-4 flex gap-2">
-            <button onClick={salvar} disabled={saving || !selected.editable}
+            <button onClick={salvar} disabled={saving || !selectedPermitido.editable}
               className="rounded bg-green-600 text-white px-4 py-2 text-sm font-medium hover:bg-green-700 disabled:opacity-50">
               {saving ? 'Salvando…' : 'Salvar padrão do perfil'}
             </button>

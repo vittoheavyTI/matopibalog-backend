@@ -1817,7 +1817,43 @@ sem empresa seguir a conta.
   banco: aplicar uma vez no SQL Editor com pré/pós-checagem e registrar
   no livro-razão antes de declarar a hierarquia ativa em produção.
 
-## 88. Matriz de perfis por plano e estrutura (2026-12-17)
+## 88. Sessão não fecha em soluço de deploy (2026-12-17)
+
+- Incidente 02:35: navegando no menu logo após deploy, o sistema fechou
+  com mensagem de não conseguir validar a identidade/sessão. Causa:
+  deploy novo recarrega a aba (versionCheck) enquanto o backend pode
+  estar reiniciando, e a restauração/revalidação de sessão fazia uma
+  única tentativa de `/auth/me` — diferente da hidratação pós-login,
+  que já repetia em falha transitória.
+- Restauração/revalidação agora repete falha transitória (rede, 408,
+  429, 5xx, refresh recuperável) com esperas curtas e, se a
+  indisponibilidade persistir, tenta de novo sozinha por até ~2 min.
+  Continua fail-closed: conteúdo protegido só abre após `/auth/me`
+  autoritativo OK, token só é apagado em falha definitiva e a guarda
+  de geração impede resposta antiga de derrubar login novo.
+- Refresh web: falha transitória (5xx/rede/SessionConflict) repete uma
+  vez após 600 ms; colisão entre abas espera até ~1 s pelo access
+  publicado pela aba vencedora. Reuse/revogação/expiração continuam
+  definitivos, sem repetição e sem afrouxar a segurança.
+
+## 89. Invisibilidade da plataforma reforçada (2026-12-17)
+
+- Complemento ao §87: além dos templates de suporte, conta/perfil da
+  plataforma inclui template customizado que concede qualquer
+  `PLATFORM_ONLY_KEYS` e usuário com override `allow` de chave da
+  plataforma. Classificação única e fail-closed em
+  `backend/services/permissions/platformUsers.js`.
+- Cliente (não-super e não-Sênior gerenciando Júnior/Pleno) não lista,
+  detalha, edita, exclui, reseta, troca perfil/template nem altera
+  overrides de conta interna; alvo direto responde como inexistente.
+  Registry/templates/contagens, Motoristas (conta dual), Estrutura
+  Operacional (membership/responsável), aceites de termos e a UI de
+  Perfis e Permissões também não expõem suporte/super ao cliente.
+- Sênior mantém somente o escopo do §87 (listar/criar/desativar e trocar
+  Júnior/Pleno); super-admin mantém visão e gestão completas.
+  Administrador continua perfil do tenant, sem privilégio de plataforma.
+
+## 90. Matriz de perfis por plano e estrutura (2026-12-17)
 
 - Plano controla capacidade, perfil controla função, vínculo controla
   escopo. **Autônomo Solo**: nenhum perfil de painel (só Motorista no
