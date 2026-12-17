@@ -68,3 +68,9 @@ Nenhuma ferramenta open source “dá validade” sozinha: validade nasce de ide
 - Migration **125** cria modelos/envelopes/signatários/eventos com RLS fechada e acesso apenas `service_role`. Sem ela, a API responde `503 migration_125_pendente`.
 - DocuSeal: adaptador por template existente (`provider_template_id` no modelo), `send_email:false`, `external_id` do envelope, webhook HMAC-SHA256 com tolerância de 300 segundos e idempotência por evento. Homologação isolada preparada sem custo; esta VM não tinha Docker/Podman/Ruby, então instância real, template/submissão, export e restore ainda dependem de máquina com Docker. Produção exige decisão de infra/domínio HTTPS/SMTP, OSS × Pro, validade jurídica e backup/restore testado.
 - Limite jurídico permanece: OTP é assinatura eletrônica simples; não é Gov.br avançada nem ICP-Brasil qualificada.
+
+## OTP sem falso sucesso (2026-12-17)
+
+- O envio de código/convite/lembrete propaga `enviado` e `motivo` do canal de e-mail até a tela. Em produção, código não enviado responde 502 com `enviado:false`; em homologação, o código de teste só aparece com `enviado:false` explícito. Resposta 2xx do Resend sem `id` (ou com `error`) é tratada como não enviada.
+- Canal pronto exige, no ambiente do backend (Railway): `EMAIL_ENVIO_HABILITADO=true`, `RESEND_API_KEY` configurada e `EMAIL_REMETENTE` com domínio verificado no Resend. Sem as três, nada é enviado e a tela diz isso — compartilhar link/código manualmente.
+- Conferência sem expor segredo: `GET /assinaturas/email-status` (permissão de gestão) devolve só booleanos `envio_habilitado`, `provedor_configurado`, `remetente_configurado` e `pronto`. Nunca registrar valores das variáveis em documento, log ou chat.

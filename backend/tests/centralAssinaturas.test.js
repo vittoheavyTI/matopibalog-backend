@@ -78,3 +78,10 @@ test('adaptador DocuSeal usa template existente e não envia e-mail duplicado', 
   assert.equal(r.provider_id, '42');
   assert.equal(r.submitters[0].signing_url, 'https://assinatura.teste/s/abc');
 });
+
+test('resumoEnvioEmail propaga enviado:false sem detalhe sensível', () => {
+  assert.deepEqual(central.resumoEnvioEmail({ enviado: false, motivo: 'desabilitado', detalhe: 'x' }),
+    { enviado: false, motivo: 'desabilitado' });
+  assert.deepEqual(central.resumoEnvioEmail(null), { enviado: false, motivo: 'falha_envio' });
+  assert.deepEqual(central.resumoEnvioEmail({ enviado: true, id: 'e1' }), { enviado: true, motivo: null });
+});

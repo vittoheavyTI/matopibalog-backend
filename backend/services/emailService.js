@@ -5,18 +5,31 @@
 // deixa o canal PRONTO tecnicamente para ligar depois (com autorização explícita),
 // mas só dispara quando DUAS travas estiverem satisfeitas ao mesmo tempo:
 //   1. EMAIL_ENVIO_HABILITADO === 'true'   (opt-in explícito por ambiente);
-//   2. RESEND_API_KEY presente             (credencial configurada).
-// Sem as duas, retorna { enviado:false, motivo } SEM tocar a rede. Nunca lança —
+//   2. RESEND_API_KEY presente             (credencial configurada);
+//   3. EMAIL_REMETENTE válido              (remetente verificado no Resend).
+// Sem as três, retorna { enviado:false, motivo } SEM tocar a rede. Nunca lança —
 // é best-effort, igual ao pushService. Não expõe a API key em log.
 //
 // Uso futuro (quando liberado): wire no domínio/job de inadimplência como canal
 // adicional (as notificações internas seguem sendo a fonte da verdade).
 
-// As duas travas: opt-in por env + credencial. Fail-closed.
+const optInEmail = (env) => String(env?.EMAIL_ENVIO_HABILITADO || '').trim().toLowerCase() === 'true';
+const remetenteValido = (v) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(v || '').trim().replace(/^.*<([^>]+)>$/, '$1'));
+
+// Status seguro para diagnóstico: só booleanos, nunca chave nem remetente.
+function statusEmail(env = process.env) {
+  const envio_habilitado = optInEmail(env);
+  const provedor_configurado = Boolean(String(env?.RESEND_API_KEY || '').trim());
+  const remetente_configurado = remetenteValido(env?.EMAIL_REMETENTE);
+  return {
+    envio_habilitado, provedor_configurado, remetente_configurado,
+    pronto: envio_habilitado && provedor_configurado && remetente_configurado,
+  };
+}
+
+// As três travas: opt-in por env + credencial + remetente. Fail-closed.
 function habilitado(env = process.env) {
-  const optIn = env && env.EMAIL_ENVIO_HABILITADO === 'true';
-  const apiKey = env && env.RESEND_API_KEY;
-  return Boolean(optIn && apiKey && String(apiKey).trim());
+  return statusEmail(env).pronto;
 }
 
 /**
@@ -32,7 +45,7 @@ async function enviarEmail({ para, assunto, html = null, texto = null, de = null
     return { enviado: false, motivo: 'payload_invalido' };
   }
   // Trava 1: opt-in explícito. Fora isso, NUNCA envia (nem constrói cliente HTTP).
-  if (!env || env.EMAIL_ENVIO_HABILITADO !== 'true') {
+  if (!optInEmail(env)) {
     return { enviado: false, motivo: 'desabilitado' };
   }
   // Trava 2: credencial presente.
@@ -41,7 +54,7 @@ async function enviarEmail({ para, assunto, html = null, texto = null, de = null
     return { enviado: false, motivo: 'sem_api_key' };
   }
   const remetente = de || env.EMAIL_REMETENTE || null;
-  if (!remetente) {
+  if (!remetenteValido(remetente)) {
     return { enviado: false, motivo: 'sem_remetente' };
   }
 
@@ -67,14 +80,25 @@ async function enviarEmail({ para, assunto, html = null, texto = null, de = null
         timeout: 10000,
       },
     );
-    return { enviado: true, id: (resposta && resposta.data && resposta.data.id) || null };
+    const id = resposta?.data?.id || null;
+    // HTTP 2xx sem id do provedor (ou com error no corpo) NÃO é sucesso:
+    // propagar enviado:false para a tela nunca afirmar "código enviado".
+    if (!id || resposta?.data?.error) {
+      return { enviado: false, motivo: 'erro_provedor', codigo: resposta?.data?.error?.name || null };
+    }
+    return { enviado: true, id };
   } catch (error) {
-    // Não vazar a credencial — só a mensagem do erro.
-    return { enviado: false, motivo: 'erro_envio', detalhe: (error && error.message) || String(error) };
+    // Não vazar credencial, destinatário nem corpo do provedor: só status/código.
+    return {
+      enviado: false, motivo: 'erro_envio',
+      codigo: error?.response?.data?.name || error?.code || null,
+      status_http: error?.response?.status || null,
+    };
   }
 }
 
 module.exports = {
   enviarEmail,
   habilitado,
+  statusEmail,
 };
