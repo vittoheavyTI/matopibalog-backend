@@ -1667,3 +1667,14 @@ sem empresa seguir a conta.
   migration, responde 503 honesto em vez de 500 generico.
 - WhatsApp do ticket/Conversas prefere celular valido e cai para
   telefone; consultas toleram a coluna ainda ausente (fallback).
+
+## 80. Resolver sem assumir: aviso e assumir e resolver (2026-12-16)
+
+- A trava esta correta: chamado novo/reaberto ou sem responsavel nao
+  resolve direto. O modal de resolucao avisa antes do texto que e preciso
+  assumir e oferece "Assumir primeiro" (mantem o modal e a resolucao
+  digitada) e "Assumir e resolver" (acao atomica assumir_e_resolver).
+- Erro ao assumir/resolver nao fecha o modal nem apaga a resolucao.
+- Ticket de outro analista continua bloqueado para analista comum;
+  super-admin assumindo por cima informa motivo no proprio modal.
+  Aguardando gestor continua sem resolver antes da decisao.

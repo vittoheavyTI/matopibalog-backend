@@ -410,12 +410,14 @@ export const Tickets: React.FC = () => {
   }
 
   // Ação no chamado aberto (ou num ticket da fila): recarrega lista e detalhe.
-  async function acaoEm(ticket: any, nome: string, extra: Record<string, unknown> = {}) {
+  async function acaoEm(ticket: any, nome: string, extra: Record<string, unknown> = {},
+    opcoes: { manterSobre?: boolean } = {}) {
     if (enviando) return false;
     setEnviando(true); setErro('');
     try {
       await api.post(`/tickets/${ticket.id}/acoes`, { acao: nome, ...extra });
-      setSobre(null); setMenu(null);
+      if (!opcoes.manterSobre) setSobre(null);
+      setMenu(null);
       await carregarLista();
       if (detalhe && detalhe.id === ticket.id) await carregarDetalhe(ticket.id);
       return true;
@@ -2019,19 +2021,79 @@ export const Tickets: React.FC = () => {
 
   function FormularioResolver({ ticket }: { ticket: any }) {
     const [resolucao, setResolucao] = useState('');
+    const [motivoAssumir, setMotivoAssumir] = useState('');
+    const [erroLocal, setErroLocal] = useState('');
+    const deOutro = Boolean(ticket.responsavel_id && ticket.responsavel_id !== meuId);
+    const precisaAssumir = !['resolvido', 'fechado'].includes(ticket.status)
+      && (!ticket.responsavel_id || deOutro || ['novo', 'reaberto'].includes(ticket.status));
+    const aguardandoGestor = ticket.autorizacao_status === 'pendente' || ticket.status === 'aguardando_gestor';
+    const bloqueadoOutro = deOutro && !isSuperAdmin;
+    const exigeMotivo = Boolean(isSuperAdmin && deOutro);
+    const podeEnviar = !aguardandoGestor && !bloqueadoOutro && resolucao.trim().length >= 5
+      && (!exigeMotivo || motivoAssumir.trim().length >= 5);
+    async function enviar() {
+      setErroLocal('');
+      const ok = precisaAssumir
+        ? await acaoEm(ticket, 'assumir_e_resolver', { resolucao, motivo_assumir: motivoAssumir })
+        : await acaoEm(ticket, 'resolver', { resolucao });
+      // Erro não fecha o modal nem apaga a resolução digitada.
+      if (!ok) setErroLocal('Não foi possível concluir. A resolução digitada foi mantida aqui para você tentar de novo.');
+    }
+    async function assumirPrimeiro() {
+      setErroLocal('');
+      if (exigeMotivo) {
+        setErroLocal('Como o chamado é de outro analista, informe o motivo e use “Assumir e resolver”.');
+        return;
+      }
+      const ok = await acaoEm(ticket, 'assumir', {}, { manterSobre: true });
+      if (!ok) setErroLocal('Não foi possível assumir agora. A resolução digitada foi mantida aqui.');
+    }
     return (
       <>
         {cabecalhoSobre(`Resolver chamado ${ticket.codigo}`,
           'Registre a resolução: ela fica na linha do tempo e é o que o cliente vê como desfecho.')}
+        {precisaAssumir && !aguardandoGestor && !bloqueadoOutro && (
+          <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-900" role="status">
+            <b>Este chamado ainda não foi assumido por você.</b> Para resolver, assuma primeiro —
+            pode fazer agora em <b>“Assumir e resolver”</b>, sem perder a resolução digitada.
+          </p>
+        )}
+        {bloqueadoOutro && (
+          <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-900" role="alert">
+            Este chamado é de <b>{ticket.responsavel?.nome || 'outro analista'}</b>. Você não pode
+            assumi-lo nem resolvê-lo por cima; transfira ou escale pelo chamado.
+          </p>
+        )}
+        {aguardandoGestor && (
+          <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-900" role="alert">
+            Aguardando a decisão do gestor: o chamado só resolve depois da decisão pelo e-mail.
+          </p>
+        )}
+        {erroLocal && (
+          <p className="mb-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[13px] text-red-700" role="alert">{erroLocal}</p>
+        )}
         <CampoParametro label="Resolução">
           <textarea className={classeCampo} rows={4} value={resolucao} onChange={(e) => setResolucao(e.target.value)}
             placeholder="Ex.: boleto duplicado cancelado e novo boleto enviado ao cliente." />
         </CampoParametro>
+        {exigeMotivo && (
+          <CampoParametro label="Motivo para assumir de outro analista">
+            <textarea className={classeCampo} rows={2} value={motivoAssumir}
+              onChange={(e) => setMotivoAssumir(e.target.value)}
+              placeholder="Ex.: SLA vencido e analista ausente; assumo para resolver agora." />
+          </CampoParametro>
+        )}
         <div className="mt-3 flex flex-wrap justify-end gap-1.5">
           <button type="button" className={classeBotao} onClick={() => setSobre(null)}>Voltar ao chamado</button>
-          <button type="button" className={classeBotaoPrimario} disabled={enviando || resolucao.trim().length < 5}
-            onClick={() => void acaoEm(ticket, 'resolver', { resolucao })}>
-            <Check size={15} aria-hidden="true" /> Resolver ticket
+          {precisaAssumir && !bloqueadoOutro && !aguardandoGestor && (
+            <button type="button" className={classeBotao} disabled={enviando}
+              onClick={() => void assumirPrimeiro()}>
+              <UserRound size={15} aria-hidden="true" /> Assumir primeiro
+            </button>
+          )}
+          <button type="button" className={classeBotaoPrimario} disabled={enviando || !podeEnviar}
+            onClick={() => void enviar()}>
+            <Check size={15} aria-hidden="true" /> {precisaAssumir ? 'Assumir e resolver' : 'Resolver ticket'}
           </button>
         </div>
       </>
