@@ -62,6 +62,8 @@ exports.ensureTemplates = async (req, res) => {
 // capabilities de MÓDULO FUTURO (futureModule) da UI de templates: elas ainda não
 // controlam comportamento, então não devem virar checkbox decorativo. A chave técnica
 // permanece no registry (compat/baseline) e será reexibida quando o módulo existir.
+// §87: analista_suporte é perfil da plataforma; registry do cliente não
+// expõe meta, UI nem chaves dele. Super-admin continua vendo o catálogo todo.
 exports.getRegistry = async (req, res) => {
   const templatesMetaVisiveis = Object.fromEntries(
     Object.entries(TEMPLATE_META).filter(([key]) => ehSuper(req) || key !== ANALISTA_KEY),
