@@ -1765,3 +1765,17 @@ sem empresa seguir a conta.
   (passou a recusar fracao ao salvar); ciencia da Torre e minutos
   inteiros (passou a recusar fracao); ranking e percentual inteiro;
   e-mail usa primeira_resposta_min inteiro em minutos.
+
+## 86. Meus chamados do cliente e movimentação sem recarregar (2026-12-17)
+
+- Cliente: card inteiro de Meus chamados é clicável (mouse e teclado),
+  sem opção Outra aba (só analista/super-admin). Card e barra superior
+  do chamado mostram "Status: ..." evidente e sutil e o nome do
+  analista responsável (ou aguardando analista). Timeline mostra quem
+  assumiu/transferiu (`autor_nome` no detalhe, sem e-mail do analista).
+- Fila: atribuir a mim (três pontinhos ou detalhe), transferir,
+  escalar, prioridade, setor, pausar/retomar, mover/arrastar, resolver
+  e demais ações atualizam a lista silenciosamente, sem estado de
+  carregamento desmontando a página, preservando rolagem, filtros e
+  chamado aberto. Atribuir pelo menu só desloca o ticket; não abre o
+  detalhe sozinho.

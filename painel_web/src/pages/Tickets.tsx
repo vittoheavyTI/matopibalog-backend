@@ -454,7 +454,7 @@ export const Tickets: React.FC = () => {
       if (data.anexos_falharam > 0) {
         setAviso(`Chamado aberto, mas ${data.anexos_falharam} anexo(s) não subiram. Adicione de novo dentro do chamado.`);
       }
-      await carregarLista();
+      await carregarLista({ silencioso: true });
       await carregarDetalhe(data.id);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível abrir o chamado.');
@@ -470,8 +470,19 @@ export const Tickets: React.FC = () => {
       await api.post(`/tickets/${ticket.id}/acoes`, { acao: nome, ...extra });
       if (!opcoes.manterSobre) setSobre(null);
       setMenu(null);
-      await carregarLista();
+      // Movimentação nunca reinicia a página: lista atualiza silenciosa
+      // (sem estado de carregamento desmontando a fila), rolagem da
+      // página e do chamado aberto preservadas, filtros/modal intactos.
+      const rolagemPagina = window.scrollY;
+      const rolagemDetalhe = detalheScrollRef.current?.scrollTop ?? null;
+      await carregarLista({ silencioso: true });
       if (detalhe && detalhe.id === ticket.id) await carregarDetalhe(ticket.id);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, rolagemPagina);
+        if (rolagemDetalhe !== null && detalheScrollRef.current) {
+          detalheScrollRef.current.scrollTop = rolagemDetalhe;
+        }
+      });
       return true;
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível executar a ação.');
@@ -486,8 +497,9 @@ export const Tickets: React.FC = () => {
       setSobre({ tipo: 'assumir-super', ticket });
       return;
     }
+    // Atribuir a mim só desloca/atualiza o ticket na fila; abrir o
+    // chamado é clique separado do analista.
     await acaoEm(ticket, 'assumir');
-    if (!detalhe) await carregarDetalhe(ticket.id);
   }
 
   async function enviarMensagem() {
@@ -1487,7 +1499,15 @@ export const Tickets: React.FC = () => {
               {prio.rotulo === 'Alta' && <Flame size={11} aria-hidden="true" />}{prio.rotulo}
             </span>
             {t.status === 'escalado' && <span className="rounded bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">Escalado</span>}
-            <span className="ml-auto text-xs font-bold text-gray-500">{t.codigo} · {etapaRotulo(t.etapa)}</span>
+            <span className="ml-auto text-xs font-bold text-gray-500">{t.codigo}</span>
+            <span className="rounded-full border border-green-300 bg-green-50 px-2 py-0.5 text-[11px] font-bold text-green-800">
+              Status: {statusRotulo[t.status] || etapaRotulo(t.etapa)}
+            </span>
+            {!ehFila && (
+              <span className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-700">
+                {t.responsavel?.nome ? `Analista responsável: ${t.responsavel.nome}` : 'Aguardando analista responsável'}
+              </span>
+            )}
             {(
               <button type="button" aria-label="Fechar chamado" onClick={fecharDetalhe}
                 className="grid h-8 w-8 place-items-center rounded-md text-gray-500 outline-none hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600">
@@ -1743,7 +1763,7 @@ export const Tickets: React.FC = () => {
                     <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
                       {item._tipo === 'mensagem'
                         ? (item.visibilidade === 'interna' ? 'Nota interna (cliente não vê)' : item.visibilidade === 'sistema' ? 'Sistema' : 'Mensagem')
-                        : (rotuloEvento[item.tipo] || item.tipo)}
+                        : `${rotuloEvento[item.tipo] || item.tipo}${item.autor_nome ? ` · por ${item.autor_nome}` : ''}`}
                     </div>
                     <div className="text-[12.5px] text-gray-500">{new Date(item.criado_em).toLocaleString('pt-BR')}</div>
                     {item._tipo === 'mensagem'
@@ -1939,7 +1959,7 @@ export const Tickets: React.FC = () => {
           : `E-mail registrado no chamado, mas o envio está desligado no gate (${data.motivo || 'sem envio'}). Nada saiu de verdade.`);
         setSobre(null);
         await carregarDetalhe(ticket.id);
-        await carregarLista();
+        await carregarLista({ silencioso: true });
       } catch (e: any) {
         setErro(e?.response?.data?.message || 'Não foi possível enviar o e-mail.');
       } finally { setEnviando(false); }
@@ -2406,7 +2426,7 @@ export const Tickets: React.FC = () => {
       try {
         await api.post(`/tickets/${ticket.id}/assumir-super`, { motivo });
         setSobre(null);
-        await carregarLista();
+        await carregarLista({ silencioso: true });
         await carregarDetalhe(ticket.id);
       } catch (e: any) {
         setErro(e?.response?.data?.message || 'Não foi possível assumir o chamado.');
@@ -2679,27 +2699,27 @@ export const Tickets: React.FC = () => {
               <p className="text-sm text-gray-500">Nenhum chamado aqui. Abra um chamado pelo botão acima.</p>
             </div>
           ) : visiveis.map((t) => (
-            <div key={t.id} className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 last:border-0">
+            <article key={t.id} role="button" tabIndex={0}
+              aria-label={`Abrir chamado ${t.codigo}: ${t.assunto}`}
+              className="flex cursor-pointer flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 outline-none last:border-0 hover:bg-green-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-600"
+              onClick={() => void carregarDetalhe(t.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void carregarDetalhe(t.id); }
+              }}>
               <span className="rounded px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ background: SETORES[t.setor] || '#666' }}>{t.setor}</span>
               <div className="min-w-0 flex-1">
-                <button type="button" className="text-left font-semibold text-gray-800 hover:underline"
-                  onClick={() => void carregarDetalhe(t.id)}>
-                  {t.codigo} · {t.assunto}
-                </button>
+                <span className="font-semibold text-gray-800">{t.codigo} · {t.assunto}</span>
                 <p className="m-0 text-xs text-gray-500">
-                  {statusRotulo[t.status] || t.status}
-                  {t.responsavel_nome ? ` · com ${t.responsavel_nome}` : ' · aguardando responsável'}
+                  Status: {statusRotulo[t.status] || t.status}
+                  {t.responsavel_nome
+                    ? ` · Analista responsável: ${t.responsavel_nome}`
+                    : ' · aguardando analista responsável'}
                 </p>
               </div>
               <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${slaClasse(t)}`}>
                 <Clock size={12} aria-hidden="true" />{slaTexto(t)}
               </span>
-              <a href={`/tickets/${t.id}?modo=trabalho`} target="_blank" rel="noreferrer"
-                title="Abrir este ticket em outra aba, sem sidebar"
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-green-800 hover:underline">
-                Outra aba <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            </div>
+            </article>
           ))}
         </div>
       )}
