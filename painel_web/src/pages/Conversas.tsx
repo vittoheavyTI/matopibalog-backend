@@ -23,6 +23,7 @@ const ROTULO_ERRO: Record<string, string> = {
   timeout_envio: 'tempo esgotado no envio',
   sem_confirmacao: 'sem confirmação do WhatsApp',
   verificacao_destino: 'não foi possível verificar o número',
+  autoenvio_bloqueado: 'destino é o próprio número de suporte — confira o celular do contato',
 };
 const btn = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#d8cfb8] bg-[#fffcf4] px-3 py-2 text-sm font-semibold text-[#24352a] disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#175c3a] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';

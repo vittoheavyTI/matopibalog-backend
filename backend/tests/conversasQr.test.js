@@ -248,3 +248,13 @@ test('nota interna de conversa vinculada grava no ticket e cliente nao ve', () =
   assert.match(tickets, /perm\.super \|\| perm\.fila \|\| m\.visibilidade !== 'interna'/);
   assert.match(tickets, /perm\.super \|\| perm\.fila \|\| e\.tipo !== 'nota_interna'/);
 });
+
+test('trava anti-autoenvio bloqueia destino igual ao numero de suporte', () => {
+  const sock = { user: { id: '5577999999572:3@s.whatsapp.net' } };
+  assert.equal(qr.ehAutoEnvio('(77) 99999-9572', sock, null), true);
+  assert.equal(qr.ehAutoEnvio('(77) 99999-0000', sock, null), false);
+  const canal = { numero_hash: require('../services/conversasDomain').hashTelefone('5577999999572') };
+  assert.equal(qr.ehAutoEnvio('5577999999572', null, canal), true);
+  const servico = fs.readFileSync(path.join(__dirname, '..', 'services', 'conversasQr.js'), 'utf8');
+  assert.match(servico, /autoenvio_bloqueado/);
+});
