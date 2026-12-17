@@ -7,7 +7,7 @@ const path = require('node:path');
 const {
   severidadeDe, calcularPrazos, relogioSla, validarAnexo, validarAbertura,
   contemSegredo, transicaoValida, gerarTokenAutorizacao, hashToken, linksContato,
-  estadoEncerramento, validarFeedback, validarConfigEncerramento, rankingAnalistas,
+  estadoEncerramento, validarFeedback, validarConfigEncerramento, rankingAnalistas, planoResolver,
 } = require('../services/ticketService');
 const registry = require('../services/permissions/permissionRegistry');
 
@@ -245,4 +245,22 @@ test('migration 118 e rotas de satisfação/reabertura com gates', () => {
   assert.match(rotas, /router\.get\('\/ranking\/analistas'/);
   assert.match(rotas, /Prazo de reabertura encerrado/);
   assert.match(rotas, /Informe o motivo da reabertura/);
+});
+
+test('resolver sem assumir: plano avisa e assumir_e_resolver preserva a trava', () => {
+  const novo = { status: 'novo', responsavel_id: null };
+  assert.equal(planoResolver(novo, { uid: 'u1' }).precisa_assumir, true);
+  assert.equal(planoResolver(novo, { uid: 'u1' }).pode_assumir_e_resolver, true);
+  assert.equal(planoResolver(novo, { uid: 'u1' }).pode_resolver_direto, false);
+  const meu = { status: 'em_atendimento', responsavel_id: 'u1' };
+  assert.equal(planoResolver(meu, { uid: 'u1' }).pode_resolver_direto, true);
+  const outro = { status: 'em_atendimento', responsavel_id: 'u2' };
+  assert.equal(planoResolver(outro, { uid: 'u1' }).bloqueado_outro_analista, true);
+  assert.equal(planoResolver(outro, { uid: 'u1', superAdmin: true }).exige_motivo_assumir, true);
+  const gestor = { status: 'aguardando_gestor', responsavel_id: null, autorizacao_status: 'pendente' };
+  assert.equal(planoResolver(gestor, { uid: 'u1', superAdmin: true }).pode_assumir_e_resolver, false);
+  const rota = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  assert.match(rota, /assumir_e_resolver/);
+  assert.match(rota, /precisa_assumir/);
+  assert.match(rota, /Assumir e resolver/);
 });

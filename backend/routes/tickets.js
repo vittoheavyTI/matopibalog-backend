@@ -20,7 +20,7 @@ const { enviarEmail } = require('../services/emailService');
 const {
   SLA_PADRAO, severidadeDe, calcularPrazos, relogioSla, validarAnexo,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, validarAbertura, transicaoValida,
-  gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato, contemSegredo,
+  gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato, contemSegredo, planoResolver,
   SETORES, etapaDe, setorDe, validarPausa, validarAgendamento, validarEmailTicket,
   configEncerramento, validarConfigEncerramento, estadoEncerramento,
   validarFeedback, rankingAnalistas, baseEncerramento,
@@ -659,13 +659,53 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       if (ticket.resolucao_ate) {
         patch.resolucao_ate = new Date(new Date(ticket.resolucao_ate).getTime() + Math.max(0, pausaMin) * 60000).toISOString();
       }
-    } else if (acao === 'resolver') {
+    } else if (acao === 'resolver' || acao === 'assumir_e_resolver') {
       if (ticket.autorizacao_status === 'pendente') {
-        return res.status(409).json({ message: 'Aguardando a decisão do gestor: não resolve antes da decisão.' });
+        return res.status(409).json({ message: 'Aguardando a decisão do gestor: não resolve antes da decisão.', codigo: 'aguardando_gestor' });
       }
       const resolucao = String(req.body?.resolucao || '').trim();
       if (resolucao.length < 5) return res.status(422).json({ message: 'Registre a resolução antes de resolver.' });
-      if (!transicaoValida(ticket.status, 'resolvido')) return res.status(409).json({ message: 'Assuma o chamado antes de resolver.' });
+      if (contemSegredo(resolucao)) return res.status(422).json({ message: 'Não envie senha, chave ou código de acesso no chamado.' });
+      const plano = planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super });
+      if (plano.encerrado) return res.status(409).json({ message: 'Chamado já encerrado: reabra antes de resolver de novo.', codigo: 'ja_encerrado' });
+      if (plano.bloqueado_outro_analista) {
+        return res.status(409).json({
+          message: 'Este chamado é de outro analista. Transfira ou escale em vez de resolver por cima.',
+          codigo: 'outro_analista', precisa_assumir: true,
+        });
+      }
+      if (acao === 'resolver' && plano.precisa_assumir) {
+        return res.status(409).json({
+          message: 'Assuma o chamado antes de resolver. Use “Assumir e resolver” para fazer os dois sem perder a resolução digitada.',
+          codigo: 'precisa_assumir', precisa_assumir: true,
+          pode_assumir_e_resolver: plano.pode_assumir_e_resolver,
+        });
+      }
+      if (acao === 'assumir_e_resolver' && plano.precisa_assumir) {
+        if (!plano.pode_assumir_e_resolver) {
+          return res.status(409).json({ message: 'Não dá para assumir e resolver neste status.', codigo: 'nao_pode_assumir' });
+        }
+        const motivoAssumir = String(req.body?.motivo_assumir || motivo || '').trim();
+        if (plano.exige_motivo_assumir && motivoAssumir.length < 5) {
+          return res.status(422).json({
+            message: 'Informe o motivo para assumir o chamado de outro analista e resolver.',
+            codigo: 'motivo_assumir_obrigatorio',
+          });
+        }
+        patch.responsavel_id = req.user.uid;
+        if (!ticket.primeira_resposta_em) patch.primeira_resposta_em = agora;
+        patch.contexto = {
+          ...(ticket.contexto || {}),
+          assumiu_e_resolveu: {
+            em: agora, por: req.user.uid,
+            responsavel_anterior: ticket.responsavel_id || null,
+            motivo: plano.exige_motivo_assumir ? motivoAssumir : null,
+          },
+        };
+        evento = 'resolver';
+      } else if (!transicaoValida(ticket.status, 'resolvido')) {
+        return res.status(409).json({ message: 'Não dá para resolver neste status.', codigo: 'status_invalido' });
+      }
       patch.status = 'resolvido';
       patch.resolucao = resolucao;
       patch.resolvido_em = agora;
@@ -734,8 +774,12 @@ router.post('/:id/acoes', verifyToken, verificarEmpresa, async (req, res) => {
       } else if (etapa === 'aguardando') {
         return res.status(422).json({ message: 'Para aguardando, use Pausar chamado e escolha o motivo.' });
       } else if (etapa === 'resolvidos') {
-        if (!transicaoValida(ticket.status, 'resolvido')) {
-          return res.status(409).json({ message: 'Assuma o chamado antes de resolver.' });
+        if (!transicaoValida(ticket.status, 'resolvido')
+          || planoResolver(ticket, { uid: req.user.uid, superAdmin: perm.super }).precisa_assumir) {
+          return res.status(409).json({
+            message: 'Assuma o chamado antes de resolver. Abra o chamado e use “Assumir e resolver” sem perder a resolução.',
+            codigo: 'precisa_assumir', precisa_assumir: true,
+          });
         }
         patch.status = 'resolvido';
         patch.resolucao = observacao;

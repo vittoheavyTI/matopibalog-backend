@@ -201,6 +201,32 @@ function transicaoValida(de, para) {
   return (TRANSICOES[de] || []).includes(para);
 }
 
+// Plano de resolução para a UX e para a trava do backend: chamado novo ou
+// reaberto ainda não foi assumido, então não resolve direto. Quem pode
+// assumir resolve em uma ação atômica (assumir_e_resolver) sem perder o
+// texto digitado; ticket de outro analista continua bloqueado para analista
+// comum e, para super-admin, exige motivo de assumir por cima.
+function planoResolver(ticket = {}, { uid = null, superAdmin = false } = {}) {
+  const encerrado = ['resolvido', 'fechado'].includes(ticket.status);
+  const aguardandoGestor = ticket.autorizacao_status === 'pendente'
+    || ticket.status === 'aguardando_gestor';
+  const deOutro = Boolean(ticket.responsavel_id && uid && ticket.responsavel_id !== uid);
+  const precisaAssumir = !encerrado && (!ticket.responsavel_id || deOutro
+    || ['novo', 'reaberto'].includes(ticket.status));
+  const podeAssumir = !encerrado && !aguardandoGestor && (superAdmin || !deOutro);
+  return {
+    encerrado,
+    aguardando_gestor: aguardandoGestor,
+    de_outro: deOutro,
+    precisa_assumir: precisaAssumir,
+    pode_resolver_direto: !encerrado && !aguardandoGestor && !precisaAssumir
+      && transicaoValida(ticket.status, 'resolvido'),
+    pode_assumir_e_resolver: precisaAssumir && podeAssumir,
+    exige_motivo_assumir: Boolean(superAdmin && deOutro),
+    bloqueado_outro_analista: Boolean(deOutro && !superAdmin),
+  };
+}
+
 // Token de autorização do gestor (link por e-mail): só o hash é guardado.
 function gerarTokenAutorizacao() {
   const token = crypto.randomBytes(32).toString('hex');
@@ -347,7 +373,7 @@ module.exports = {
   etapaDe, setorDe, validarPausa, validarAgendamento, validarEmailTicket,
   severidadeDe, calcularPrazos, relogioSla,
   ANEXO_MAX_BYTES, ANEXO_MAX_ARQUIVOS, ANEXO_MIMES, validarAnexo,
-  contemSegredo, validarAbertura, transicaoValida,
+  contemSegredo, validarAbertura, transicaoValida, planoResolver,
   gerarTokenAutorizacao, hashToken, redigirTokenAutorizacao, linksContato,
   ENCERRAMENTO_PADRAO, configEncerramento, validarConfigEncerramento,
   baseEncerramento, estadoEncerramento, validarFeedback, rankingAnalistas,
