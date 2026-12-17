@@ -9,6 +9,9 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { verificarPlano } = require('../middlewares/verificarPlano');
 const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig } = require('../services/integracoes/catalogoEmpresa');
+const { comTimeout } = require('../utils/comTimeout');
+const TIMEOUT_BANCO_MS = 8000;
+const TIMEOUT_TESTE_EXTERNO_MS = 8000;
 
 // Validação simples do corpo de /salvar (servico obrigatório + config objeto).
 const salvarIntegracaoSchema = z.object({
@@ -66,8 +69,8 @@ function definicaoEmpresa(req, res) {
 }
 
 async function lerEmpresaIntegracao(supabase, empresaId, servico) {
-  const { data, error } = await supabase.from('empresa_integracoes_api')
-    .select('*').eq('empresa_id', empresaId).eq('servico', servico).maybeSingle();
+  const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api')
+    .select('*').eq('empresa_id', empresaId).eq('servico', servico).maybeSingle(), TIMEOUT_BANCO_MS, 'ler integração da empresa');
   if (error) throw error;
   return data;
 }
@@ -91,17 +94,27 @@ function erroMigration123(res, err) {
   return null;
 }
 
+function erroTimeoutIntegracao(res, err) {
+  if (err?.codigo !== 'integracao_timeout') return null;
+  console.error(`Timeout em integrações (${err.etapa || 'etapa desconhecida'}):`, err.message);
+  return res.status(504).json({
+    message: 'A operação demorou demais e foi interrompida sem confirmar a escrita. Confira o card e tente novamente.',
+    codigo: 'integracao_timeout', etapa: err.etapa || null,
+  });
+}
+
 router.get('/empresa/catalogo', ...empresaIntegracoes, async (req, res) => {
   const supabase = require('../config/supabase');
   const defs = CATALOGO_EMPRESA.filter((d) => !d.somenteSuperAdmin || req.user.is_super_admin === true);
   if (!req.empresa_id) return res.json({ empresa_id: null, integracoes: defs.map((d) => respostaEmpresa(d, null)) });
   try {
-    const { data, error } = await supabase.from('empresa_integracoes_api')
-      .select('*').eq('empresa_id', req.empresa_id);
+    const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api')
+      .select('*').eq('empresa_id', req.empresa_id), TIMEOUT_BANCO_MS, 'carregar catálogo de integrações');
     if (error) throw error;
     const por = new Map((data || []).map((l) => [l.servico, l]));
     return res.json({ empresa_id: req.empresa_id, integracoes: defs.map((d) => respostaEmpresa(d, por.get(d.servico))) });
   } catch (err) {
+    if (erroTimeoutIntegracao(res, err)) return;
     if (erroMigration123(res, err)) return;
     console.error('Erro ao listar integrações da empresa:', err.message);
     return res.status(500).json({ message: 'Erro ao carregar integrações da empresa.' });
@@ -116,15 +129,16 @@ router.put('/empresa/:servico', verifyToken, verificarEmpresa, verificarPlano, a
     const { config, erros } = validarConfig(def, req.body?.config || {}, atual?.config || {});
     if (erros.length) return res.status(400).json({ message: erros.join(' '), erros });
     const camposAlterados = def.campos.map((c) => c.chave).filter((k) => req.body?.config?.[k]);
-    const { data, error } = await supabase.rpc('salvar_empresa_integracao_api', {
+    const { data, error } = await comTimeout(supabase.rpc('salvar_empresa_integracao_api', {
       p_empresa_id: req.empresa_id, p_servico: def.servico, p_config: config,
       p_usuario_id: req.user.uid || req.user.id || null, p_acao: 'salvar',
       p_resultado: 'sucesso', p_detalhes: { campos_alterados: camposAlterados },
       p_status: 'configurado',
-    });
+    }), TIMEOUT_BANCO_MS, 'salvar integração da empresa');
     if (error) throw error;
     return res.json({ message: 'Integração salva. Segredos ficam criptografados e não são exibidos.', integracao: respostaEmpresa(def, data) });
   } catch (err) {
+    if (erroTimeoutIntegracao(res, err)) return;
     if (erroMigration123(res, err)) return;
     console.error('Erro ao salvar integração da empresa:', err.message);
     return res.status(500).json({ message: 'Erro ao salvar integração da empresa.' });
@@ -146,22 +160,23 @@ router.post('/empresa/:servico/testar', verifyToken, verificarEmpresa, verificar
       const apiKey = cryptoHelper.maybeDecryptIntegrationField('api_key', config.api_key, true);
       const baseURL = config.ambiente === 'producao' ? 'https://api.asaas.com/v3' : 'https://sandbox.asaas.com/api/v3';
       try {
-        await require('axios').get(`${baseURL}/customers`, { headers: headersAsaas(apiKey, config.ambiente === 'producao' ? 'production' : 'sandbox'), params: { limit: 1 }, timeout: 10000 });
+        await require('axios').get(`${baseURL}/customers`, { headers: headersAsaas(apiKey, config.ambiente === 'producao' ? 'production' : 'sandbox'), params: { limit: 1 }, timeout: TIMEOUT_TESTE_EXTERNO_MS });
         mensagem = 'Conexão com o Asaas da empresa confirmada.';
       } catch {
         ok = false; mensagem = 'Asaas recusou a conexão. Confira ambiente e chave da empresa.';
       }
     }
     const statusTeste = ok ? 'ok' : 'erro';
-    const { data, error } = await supabase.rpc('salvar_empresa_integracao_api', {
+    const { data, error } = await comTimeout(supabase.rpc('salvar_empresa_integracao_api', {
       p_empresa_id: req.empresa_id, p_servico: def.servico, p_config: config,
       p_usuario_id: req.user.uid || req.user.id || null, p_acao: 'testar',
       p_resultado: statusTeste, p_detalhes: { tipo_teste: def.teste },
       p_status: ok ? 'configurado' : 'erro', p_teste_status: statusTeste, p_teste_mensagem: mensagem,
-    });
+    }), TIMEOUT_BANCO_MS, 'registrar teste de integração da empresa');
     if (error) throw error;
     return res.status(ok ? 200 : 400).json({ status: statusTeste, message: mensagem, integracao: respostaEmpresa(def, data) });
   } catch (err) {
+    if (erroTimeoutIntegracao(res, err)) return;
     if (erroMigration123(res, err)) return;
     console.error('Erro ao testar integração da empresa:', err.message);
     return res.status(500).json({ message: 'Erro ao testar integração da empresa.' });
@@ -172,13 +187,14 @@ router.get('/empresa/:servico/auditoria', ...empresaIntegracoes, async (req, res
   const def = definicaoEmpresa(req, res); if (!def) return;
   const supabase = require('../config/supabase');
   try {
-    const { data, error } = await supabase.from('empresa_integracoes_api_auditoria')
+    const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api_auditoria')
       .select('id, servico, acao, resultado, detalhes, usuario_id, criado_em')
       .eq('empresa_id', req.empresa_id).eq('servico', def.servico)
-      .order('criado_em', { ascending: false }).limit(50);
+      .order('criado_em', { ascending: false }).limit(50), TIMEOUT_BANCO_MS, 'carregar auditoria de integração');
     if (error) throw error;
     return res.json({ auditoria: data || [] });
   } catch (err) {
+    if (erroTimeoutIntegracao(res, err)) return;
     if (erroMigration123(res, err)) return;
     console.error('Erro ao ler auditoria de integração:', err.message);
     return res.status(500).json({ message: 'Erro ao carregar auditoria.' });
@@ -318,7 +334,7 @@ router.post('/testar/asaas', verifyToken, isSuperAdmin, async (req, res) => {
 
     await axios.get(`${baseURL}/customers`, {
       headers: headersAsaas(apiKey, environment),
-      params: { limit: 1 }
+      params: { limit: 1 }, timeout: TIMEOUT_TESTE_EXTERNO_MS
     });
 
     res.json({ status: 'conectado', message: 'Conexão com Asaas bem-sucedida.' });
@@ -349,7 +365,7 @@ router.post('/testar/clicksign', verifyToken, isSuperAdmin, async (req, res) => 
 
     await axios.get(`${baseURL}/documents`, {
       headers: { 'Authorization': `Bearer ${token}` },
-      params: { limit: 1 }
+      params: { limit: 1 }, timeout: TIMEOUT_TESTE_EXTERNO_MS
     });
 
     res.json({ status: 'conectado', message: 'Conexão com Clicksign bem-sucedida.' });
@@ -361,7 +377,7 @@ router.post('/testar/clicksign', verifyToken, isSuperAdmin, async (req, res) => 
 router.post('/testar/viacep', verifyToken, isSuperAdmin, async (req, res) => {
   try {
     const axios = require('axios');
-    await axios.get('https://viacep.com.br/ws/01001000/json/');
+    await axios.get('https://viacep.com.br/ws/01001000/json/', { timeout: TIMEOUT_TESTE_EXTERNO_MS });
     res.json({ status: 'conectado', message: 'Conexão com ViaCEP bem-sucedida.' });
   } catch (err) {
     res.status(400).json({ status: 'erro', message: 'Erro ao conectar com ViaCEP.' });
@@ -375,7 +391,10 @@ router.post('/testar/smtp', verifyToken, isSuperAdmin, async (req, res) => {
 
     const transporter = nodemailer.createTransport({
       host, port: Number(port), secure: Number(port) === 465,
-      auth: { user, pass }
+      auth: { user, pass },
+      connectionTimeout: TIMEOUT_TESTE_EXTERNO_MS,
+      greetingTimeout: TIMEOUT_TESTE_EXTERNO_MS,
+      socketTimeout: TIMEOUT_TESTE_EXTERNO_MS
     });
 
     await transporter.verify();

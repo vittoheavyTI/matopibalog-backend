@@ -471,7 +471,7 @@ export const Integracoes: React.FC = () => {
     const config = configOverride || servico.config;
     // Credenciais usadas só em memória para o teste; NUNCA persistidas no navegador.
     try {
-      const resp = await api.post('/integracoes/testar/' + servico.id, config);
+      const resp = await api.post('/integracoes/testar/' + servico.id, config, { timeout: 12000 });
       const msgSucesso = resp.data?.message || 'Conexão estabelecida com sucesso.';
       const novas = integracoes.map(i => i.id === servico.id ? { ...i, status: 'conectado' as const, ultimaVerificacao: new Date().toISOString() } : i);
       persistirIntegracoes(novas);
@@ -479,7 +479,7 @@ export const Integracoes: React.FC = () => {
       // Toast visível mesmo fora do modal
       mostrarToast('sucesso', `${servico.nome}: ${msgSucesso}`);
     } catch (err: any) {
-      const msgErro = err?.response?.data?.message || 'Falha na conexão. Verifique as configurações.';
+      const msgErro = err?.code === 'ECONNABORTED' ? 'Teste demorou demais e foi interrompido.' : (err?.response?.data?.message || 'Falha na conexão. Verifique as configurações.');
       const statusCode = err?.response?.status;
       const novas = integracoes.map(i => i.id === servico.id ? { ...i, status: 'erro' as const, ultimaVerificacao: new Date().toISOString() } : i);
       persistirIntegracoes(novas);
@@ -489,8 +489,9 @@ export const Integracoes: React.FC = () => {
         : msgErro;
       setMensagemTeste({ tipo: 'erro', texto: msgFinal });
       mostrarToast('erro', `${servico.nome}: ${msgFinal}`);
+    } finally {
+      setTestando(null);
     }
-    setTestando(null);
   };
 
   const salvarConfig = async () => {
@@ -506,7 +507,7 @@ export const Integracoes: React.FC = () => {
     }
     setSalvando(true);
     try {
-      await api.post('/integracoes/salvar', { servico: servicoSelecionado.id, config: configEdit });
+      await api.post('/integracoes/salvar', { servico: servicoSelecionado.id, config: configEdit }, { timeout: 12000 });
       // Estado local só com metadados não sensíveis (o segredo é descartado após o POST).
       const novas = integracoes.map(i => i.id === servicoSelecionado.id
         ? { ...i, config: { ...i.config, ...sanitizarConfig(servicoSelecionado.id, configEdit) }, configurado: true }
@@ -522,11 +523,12 @@ export const Integracoes: React.FC = () => {
       const statusCode = err?.response?.status;
       const msgErro = statusCode === 403
         ? 'Apenas super-admin pode salvar esta integração.'
-        : (err?.response?.data?.message || 'Falha ao salvar. Tente novamente.');
+        : (err?.code === 'ECONNABORTED' ? 'Salvar demorou demais e foi interrompido; a escrita não foi confirmada.' : (err?.response?.data?.message || 'Falha ao salvar. Tente novamente.'));
       setMensagemTeste({ tipo: 'erro', texto: msgErro });
       mostrarToast('erro', `${servicoSelecionado.nome}: ${msgErro}`);
+    } finally {
+      setSalvando(false);
     }
-    setSalvando(false);
   };
 
   // Cards visíveis: exclui os ocultos, mas NUNCA esconde integrações protegidas.
