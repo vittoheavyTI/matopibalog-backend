@@ -67,6 +67,9 @@ região `sa-east-1`.
 
 | 120 `hierarquia_suporte_ti` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré-checagem e pós-checagem no navegador logado: templates Analista Júnior/Pleno/Sênior — Suporte TI e RPC de provisionamento presentes, permissões baseline conferidas e usuários do legado `analista_suporte` migrados para Pleno sem exclusão. Perfis de suporte validados e cliente sem visibilidade de usuários/templates internos. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 
+| 121 `matriz_perfis_painel_administrador` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré/pós-checagem validadas no Supabase logado: funcionalidade `painel_administrador` presente e vínculos em `plano_funcionalidades` conferidos — plano Solo com disponibilidade `indisponivel` e demais planos com `incluida`. Matriz de perfis por plano/estrutura validada em produção. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 122 `importacao_motoristas_lote` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré-checagem: 0 colunas novas, tabela ausente e 32 motoristas. Pós-checagem: 29 colunas novas em `motoristas`, 2 em `usuarios`, tabela `importacao_motoristas_lotes` criada, 32 motoristas preservados e 0 lotes. Importação em lote validada em produção com arquivo de teste. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+
 ## Ao aplicar qualquer próxima migration
 
 Atualizar a linha correspondente com data, quem aplicou, resultado da
