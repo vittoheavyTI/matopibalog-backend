@@ -59,7 +59,6 @@ router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req
   const { data: ticket, error: te } = await supabase.from('support_tickets').select('id,empresa_id,solicitante_id,numero').eq('id', req.params.ticketId).maybeSingle();
   if (te || !ticket) return res.status(404).json({ message: 'Chamado não encontrado.' });
   const { data: existente } = await supabase.from('conversas').select('*').eq('ticket_id', ticket.id).eq('escopo', 'suporte').maybeSingle();
-  if (existente) return res.json({ conversa: existente, criada: false });
   const [{ data: usuario }, { data: empresa }] = await Promise.all([
     (async () => { const q = (cols) => supabase.from('usuarios').select(cols).eq('id', ticket.solicitante_id).maybeSingle(); const r = await q('id,nome,email,telefone,celular,canal_preferido,whatsapp_confirmado,teams_upn'); return r.error ? q('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn') : r; })(),
     supabase.from('empresas').select('id,nome,canal_preferido').eq('id', ticket.empresa_id).maybeSingle(),
@@ -67,6 +66,18 @@ router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req
   const numeroWhatsApp = require('../utils/perfilContato').telefoneWhatsApp(usuario || {});
   if (!numeroWhatsApp) {
     return res.status(422).json({ message: 'Solicitante sem telefone válido para WhatsApp. Atualize o cadastro antes de abrir a conversa.', codigo: 'telefone_invalido' });
+  }
+  if (existente) {
+    // Cadastro pode ter mudado depois da conversa criada (ex.: celular
+    // inserido para testar): a conversa acompanha o numero atual, sem
+    // apagar historico nem duplicar conversa do ticket.
+    const { data: atualizada } = await supabase.from('conversas').update({
+      contato_nome: usuario?.nome || existente.contato_nome,
+      telefone_mascarado: d.mascararTelefone(numeroWhatsApp),
+      telefone_hash: d.hashTelefone(numeroWhatsApp),
+      atualizado_em: new Date().toISOString(),
+    }).eq('id', existente.id).select('*').maybeSingle();
+    return res.json({ conversa: atualizada || existente, criada: false });
   }
   const canal = d.canalPreferido({ usuario, empresa });
   const { data, error } = await supabase.from('conversas').insert({ escopo: 'suporte', empresa_id: ticket.empresa_id, contato_usuario_id: ticket.solicitante_id,
@@ -119,6 +130,23 @@ router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) =>
   return res.status(201).json({ mensagem: data });
 });
 
+router.post('/:id/mensagens/:mensagemId/reenfileirar', verifyToken, verificarEmpresa, async (req, res) => {
+  const c = await contexto(req);
+  if (!c.suporte) return res.status(403).json({ message: 'Só a equipe de suporte reenvia mensagem.' });
+  const { data: conversa } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
+  if (!conversa || conversa.escopo !== 'suporte') return res.status(404).json({ message: 'Conversa não encontrada.' });
+  const statusQr = await qrRuntime.statusPublico();
+  if (!statusQr.conectado) return res.status(409).json({ message: 'Canal WhatsApp de suporte desconectado. Nenhuma mensagem foi enviada.', codigo: 'canal_desconectado' });
+  const { data, error } = await supabase.from('conversa_mensagens')
+    .update({ status: 'enfileirada', tentativas: 0, erro: null, processando_por: null, processando_ate: null, atualizado_em: new Date().toISOString() })
+    .eq('id', req.params.mensagemId).eq('conversa_id', conversa.id).eq('direcao', 'saida')
+    .in('status', ['falhou', 'bloqueada', 'enfileirada'])
+    .select('*').maybeSingle();
+  if (error) return res.status(500).json({ message: 'Erro ao reenfileirar mensagem.' });
+  if (!data) return res.status(409).json({ message: 'Mensagem já enviada ou em envio; não foi duplicada.', codigo: 'ja_enviada' });
+  qrRuntime.agendarFila(0);
+  return res.json({ mensagem: data });
+});
 router.get('/qr/status', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req);
   if (!c.suporte) return res.status(403).json({ message: 'Permissão insuficiente.' });
