@@ -19,18 +19,26 @@ const {
 const ehSuper = (req) => req.user?.is_super_admin === true;
 const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
 const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
+const {
+  idsUsuariosPlataforma,
+  usuarioAlvoEhPlataforma,
+  idsTemplatesPlataforma,
+  templateAlvoEhPlataforma,
+} = require('../services/permissions/platformUsers');
 
-async function alvoEhPlataforma(empresaId, usuarioId) {
-  const { data: alvo } = await supabase.from('usuarios')
-    .select('id, permission_template_id, is_super_admin')
+// §88: analista_suporte e demais perfis de suporte são da plataforma. Para
+// não-super-admin, usuário/perfil interno responde como inexistente.
+async function alvoPlataformaParaCliente(req, usuario) {
+  return !ehSuper(req) && await usuarioAlvoEhPlataforma(supabase, usuario);
+}
+async function buscarAlvoVisivel(req, empresaId, usuarioId) {
+  const { data: alvo, error } = await supabase
+    .from('usuarios')
+    .select('id, empresa_id, is_super_admin, permission_template_id')
     .eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
-  if (!alvo) return false;
-  if (alvo.is_super_admin === true) return true;
-  if (!alvo.permission_template_id) return false;
-  const { data: tpl } = await supabase.from('permission_templates')
-    .select('stable_key').eq('id', alvo.permission_template_id)
-    .eq('empresa_id', empresaId).maybeSingle();
-  return SUPPORT_TEMPLATE_KEYS.includes(tpl?.stable_key);
+  if (error) throw error;
+  if (!alvo || await alvoPlataformaParaCliente(req, alvo)) return null;
+  return alvo;
 }
 
 // P2.9 — REPAIR PATH administrativo/idempotente (recovery/manutenção explícita).
@@ -83,26 +91,40 @@ exports.listTemplates = async (req, res) => {
     if (error) throw error;
 
     const ids = (templates || []).map((t) => t.id);
-    let perms = [];
-    let counts = [];
+    let permissoes = [];
+    let usuarios = [];
     if (ids.length) {
-      const [{ data: p }, { data: u }] = await Promise.all([
+      const [permsRes, usuariosRes] = await Promise.all([
         supabase.from('permission_template_permissions').select('template_id, permission_key, allowed').in('template_id', ids),
-        supabase.from('usuarios').select('permission_template_id').eq('empresa_id', empresaId),
+        supabase.from('usuarios')
+          .select('id, empresa_id, is_super_admin, permission_template_id')
+          .eq('empresa_id', empresaId),
       ]);
-      perms = p || [];
-      counts = u || [];
+      if (permsRes.error) throw permsRes.error;
+      if (usuariosRes.error) throw usuariosRes.error;
+      permissoes = permsRes.data || [];
+      usuarios = usuariosRes.data || [];
+    }
+    let visiveis = templates || [];
+    let usuariosContaveis = usuarios;
+    if (!ehSuper(req)) {
+      const idsTemplatesOcultos = idsTemplatesPlataforma(templates || [], permissoes || []);
+      visiveis = visiveis.filter((t) => !idsTemplatesOcultos.has(t.id));
+      const idsUsuariosOcultos = await idsUsuariosPlataforma(supabase, usuarios);
+      usuariosContaveis = usuarios.filter((u) => !idsUsuariosOcultos.has(u.id));
     }
     const permByTpl = {};
-    for (const row of perms) {
+    for (const row of permissoes) {
+      if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(row.permission_key)) continue;
       if (!permByTpl[row.template_id]) permByTpl[row.template_id] = {};
       if (row.allowed === true) permByTpl[row.template_id][row.permission_key] = true;
     }
     const countByTpl = {};
-    for (const row of counts) if (row.permission_template_id) countByTpl[row.permission_template_id] = (countByTpl[row.permission_template_id] || 0) + 1;
-
-    const visiveis = ehSuper(req) ? (templates || [])
-      : (templates || []).filter((t) => !SUPPORT_TEMPLATE_KEYS.includes(t.stable_key));
+    for (const row of usuariosContaveis) {
+      if (row.permission_template_id) {
+        countByTpl[row.permission_template_id] = (countByTpl[row.permission_template_id] || 0) + 1;
+      }
+    }
     res.status(200).json({
       templates: visiveis.map((t) => ({
         ...t,
@@ -128,13 +150,12 @@ exports.updateTemplate = async (req, res) => {
       .select('id, editable, driver_financial_visibility_mode, stable_key')
       .eq('id', templateId).eq('empresa_id', empresaId).maybeSingle();
     if (tplErr) throw tplErr;
-    if (!tpl) return res.status(404).json({ message: 'Perfil não encontrado.' });
-    if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
-    if (!ehSuper(req) && SUPPORT_TEMPLATE_KEYS.includes(tpl.stable_key)) {
-      return res.status(403).json({ message: MSG_PLATAFORMA });
+    if (!tpl || (!ehSuper(req) && await templateAlvoEhPlataforma(supabase, tpl))) {
+      return res.status(404).json({ message: 'Perfil não encontrado.' });
     }
+    if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
     if (!ehSuper(req) && permissions && typeof permissions === 'object'
-      && PLATFORM_ONLY_KEYS.some((k) => permissions[k] === true)) {
+      && PLATFORM_ONLY_KEYS.some((k) => Object.prototype.hasOwnProperty.call(permissions, k))) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
@@ -185,28 +206,38 @@ exports.getUserPermissions = async (req, res) => {
     const usuarioId = req.params.id;
     const { data: alvo, error } = await supabase
       .from('usuarios')
-      .select('id, nome, tipo, status, permission_template_id, empresa_id, empresas!usuarios_empresa_id_fkey(tipo)')
+      .select('id, nome, tipo, status, is_super_admin, permission_template_id, empresa_id, empresas!usuarios_empresa_id_fkey(tipo)')
       .eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
     if (error) throw error;
-    if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
-    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
-      return res.status(403).json({ message: MSG_PLATAFORMA });
+    if (!alvo || await alvoPlataformaParaCliente(req, alvo)) {
+      return res.status(404).json({ message: 'Usuário não encontrado.' });
     }
 
-    const { data: ovs } = await supabase
+    const { data: ovs, error: ovsError } = await supabase
       .from('user_permission_overrides')
-      .select('permission_key, effect').eq('usuario_id', usuarioId);
+      .select('permission_key, effect')
+      .eq('usuario_id', usuarioId)
+      .eq('empresa_id', empresaId);
+    if (ovsError) throw ovsError;
 
     const eff = await loadEffectivePermissions(supabase, {
-      uid: alvo.id, tipo: alvo.tipo, is_super_admin: false,
+      uid: alvo.id, tipo: alvo.tipo, is_super_admin: alvo.is_super_admin === true,
       empresa_id: alvo.empresa_id, empresa_tipo: alvo.empresas?.tipo ?? null,
     });
+    const overridesVisiveis = (ovs || []).filter(
+      (o) => ehSuper(req) || !PLATFORM_ONLY_KEYS.includes(o.permission_key),
+    );
+    const effectiveVisivel = Object.fromEntries(
+      Object.entries(eff.permissions || {}).filter(
+        ([key]) => ehSuper(req) || !PLATFORM_ONLY_KEYS.includes(key),
+      ),
+    );
 
     res.status(200).json({
       usuario: { id: alvo.id, nome: alvo.nome, tipo: alvo.tipo, status: alvo.status },
       permission_template_id: alvo.permission_template_id,
-      overrides: Object.fromEntries((ovs || []).map((o) => [o.permission_key, o.effect])),
-      effective: eff.permissions,
+      overrides: Object.fromEntries(overridesVisiveis.map((o) => [o.permission_key, o.effect])),
+      effective: effectiveVisivel,
       driver_financial_visibility: eff.driverFinancialVisibility,
     });
   } catch (err) {
@@ -222,19 +253,15 @@ exports.assignTemplate = async (req, res) => {
     const usuarioId = req.params.id;
     const { template_id } = req.body || {};
     if (!template_id) return res.status(400).json({ message: 'template_id obrigatório.' });
-    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
-      return res.status(403).json({ message: MSG_PLATAFORMA });
-    }
+    const alvo = await buscarAlvoVisivel(req, empresaId, usuarioId);
+    if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
     if (!ehSuper(req)) {
-      const { data: tplAlvo } = await supabase.from('permission_templates')
+      const { data: tplAlvo, error: tplError } = await supabase.from('permission_templates')
         .select('id, stable_key').eq('id', template_id).eq('empresa_id', empresaId).maybeSingle();
-      if (SUPPORT_TEMPLATE_KEYS.includes(tplAlvo?.stable_key)) {
-        return res.status(403).json({ message: MSG_PLATAFORMA });
+      if (tplError) throw tplError;
+      if (!tplAlvo || await templateAlvoEhPlataforma(supabase, tplAlvo)) {
+        return res.status(404).json({ message: 'Perfil não encontrado.' });
       }
-      const { data: chaves } = await supabase.from('permission_template_permissions')
-        .select('permission_key').eq('template_id', template_id)
-        .in('permission_key', PLATFORM_ONLY_KEYS).eq('allowed', true);
-      if ((chaves || []).length) return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
     const { data, error } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
@@ -256,10 +283,9 @@ exports.setOverride = async (req, res) => {
     const { permission_key, effect } = req.body || {};
     if (!permission_key || !isValidPermissionKey(permission_key)) return res.status(400).json({ message: 'permission_key inválida.' });
     if (!['allow', 'deny', 'inherit'].includes(effect)) return res.status(400).json({ message: 'effect inválido (allow|deny|inherit).' });
+    const alvo = await buscarAlvoVisivel(req, empresaId, usuarioId);
+    if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
     if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(permission_key)) {
-      return res.status(403).json({ message: MSG_PLATAFORMA });
-    }
-    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
@@ -285,6 +311,14 @@ exports.updateMotorista = async (req, res) => {
       .from('motoristas').select('id, empresa_id').eq('id', motoristaId).eq('empresa_id', empresaId).maybeSingle();
     if (motErr) throw motErr;
     if (!mot) return res.status(404).json({ message: 'Motorista não encontrado.' });
+    const { data: motorista, error: motoristaError } = await supabase
+      .from('usuarios')
+      .select('id, empresa_id, is_super_admin, permission_template_id')
+      .eq('id', motoristaId).eq('empresa_id', empresaId).maybeSingle();
+    if (motoristaError) throw motoristaError;
+    if (!motorista || await alvoPlataformaParaCliente(req, motorista)) {
+      return res.status(404).json({ message: 'Motorista não encontrado.' });
+    }
 
     const patch = {};
     if (pode_criar_frete !== undefined) patch.pode_criar_frete = Boolean(pode_criar_frete);
