@@ -1783,3 +1783,24 @@ sem empresa seguir a conta.
   vê somente a própria fila (sem responsável para assumir + atribuídos
   a ele) na tela e na API (lista e detalhe/ações de ticket de outro
   analista retornam fora de escopo); super-admin mantém todos.
+
+## 87. Usuários da plataforma invisíveis para o cliente (2026-12-17)
+
+- Super-admin e suporte Matopiba Log podem estar ancorados tecnicamente
+  numa empresa, mas não pertencem ao cliente: para não-super-admin eles
+  são invisíveis e intocáveis em Usuários, Perfis e Permissões,
+  Motoristas (conta dual), Estrutura Operacional (membership/responsável)
+  e aceites de termos da empresa. Alvo direto por ID responde como
+  inexistente; super-admin mantém visão e gestão completas.
+- Classificação única em `backend/services/permissions/platformUsers.js`,
+  fail-closed: `is_super_admin`, template `analista_suporte`, template que
+  concede qualquer `PLATFORM_ONLY_KEYS` ou override `allow` de chave da
+  plataforma. Erro ao classificar não lista nem edita (sem vazamento).
+- Registry para cliente não traz meta/UI do Analista de Suporte nem
+  chaves da plataforma; listagem de templates oculta perfil da plataforma
+  e não conta conta interna ancorada em perfil comum. Editar template da
+  plataforma, trocar perfil/template de conta interna, override, reset,
+  edição e exclusão são bloqueados para não-super-admin.
+- Administrador continua sendo perfil do tenant/empresa, sem privilégios
+  de super-admin. Nenhuma hierarquia nova de suporte foi criada nesta
+  correção; Júnior/Pleno/Sênior segue aguardando ajuste do dono.
