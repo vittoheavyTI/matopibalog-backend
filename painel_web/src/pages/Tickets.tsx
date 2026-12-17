@@ -195,7 +195,7 @@ export function movendoParaSubmenu(
 type Sobreposicao =
   | { tipo: 'email' } | { tipo: 'transferir' } | { tipo: 'agendamento' }
   | { tipo: 'pausar'; motivo?: string } | { tipo: 'aprovacao'; decisao: 'aprovado' | 'reprovado' }
-  | { tipo: 'resolver' } | { tipo: 'mover'; etapa: Etapa; ticket: any }
+  | { tipo: 'resolver' } | { tipo: 'reabrir' } | { tipo: 'mover'; etapa: Etapa; ticket: any }
   | { tipo: 'assumir-super'; ticket: any } | null;
 
 export const Tickets: React.FC = () => {
@@ -229,6 +229,8 @@ export const Tickets: React.FC = () => {
   const [slaAberto, setSlaAberto] = useState(false);
   const [unidadesResposta, setUnidadesResposta] = useState<Record<string, string>>({});
   const [emailConfig, setEmailConfig] = useState<any>(null);
+  const [ranking, setRanking] = useState<any>(null);
+  const [feedbacks, setFeedbacks] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
   const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; ancoraY: number; sub: string } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -476,11 +478,38 @@ export const Tickets: React.FC = () => {
   async function salvarSla() {
     setEnviando(true);
     try {
+      await api.put('/tickets/encerramento/configuracao', {
+        reabertura_prazo_dias: Number(slaDefs.reabertura_prazo_dias ?? 7),
+        avaliacao_prazo_dias: Number(slaDefs.avaliacao_prazo_dias ?? 30),
+        reabertura_destino: slaDefs.reabertura_destino || 'mesmo_analista',
+      });
       const { data } = await api.put('/tickets/sla/definicoes', { definicoes: slaDefs });
       setAviso(data.aviso || 'Definições salvas para tickets novos.');
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível salvar o SLA.');
     } finally { setEnviando(false); }
+  }
+
+  async function alternarRanking() {
+    if (ranking) { setRanking(null); return; }
+    try { const { data } = await api.get('/tickets/ranking/analistas'); setRanking(data); }
+    catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível carregar o ranking.'); }
+  }
+  async function alternarFeedbacks() {
+    if (feedbacks) { setFeedbacks(null); return; }
+    try { const { data } = await api.get('/tickets/feedback/fila'); setFeedbacks(data); }
+    catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível carregar os feedbacks.'); }
+  }
+  async function validarFeedback(id: string, status: string) {
+    const motivo = status === 'aprovado' ? '' : (window.prompt('Motivo para ocultar/invalidar este feedback:') || '');
+    if (status !== 'aprovado' && motivo.trim().length < 5) return;
+    setEnviando(true); setErro('');
+    try {
+      await api.post(`/tickets/feedback/${id}/validar`, { status, motivo });
+      const { data } = await api.get('/tickets/feedback/fila'); setFeedbacks(data);
+      setAviso('Feedback validado. Só feedback aprovado entra no ranking.');
+    } catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível validar o feedback.'); }
+    finally { setEnviando(false); }
   }
 
   const visiveis = useMemo(() => tickets.filter((t) => {
@@ -961,6 +990,25 @@ export const Tickets: React.FC = () => {
           </div>
         ))}
       </div>
+      <div className="mt-3 grid gap-3 border-t border-gray-100 pt-3 sm:grid-cols-3">
+        <CampoParametro label="Prazo para reabrir (dias)">
+          <input type="number" min="0" max="365" step="1" className={classeCampoParametro}
+            value={slaDefs.reabertura_prazo_dias ?? 7}
+            onChange={(e) => setSlaDefs({ ...slaDefs, reabertura_prazo_dias: Number(e.target.value) })} />
+        </CampoParametro>
+        <CampoParametro label="Prazo para avaliar (dias)">
+          <input type="number" min="0" max="365" step="1" className={classeCampoParametro}
+            value={slaDefs.avaliacao_prazo_dias ?? 30}
+            onChange={(e) => setSlaDefs({ ...slaDefs, avaliacao_prazo_dias: Number(e.target.value) })} />
+        </CampoParametro>
+        <CampoParametro label="Reabertura volta para">
+          <select className={classeCampoParametro} value={slaDefs.reabertura_destino || 'mesmo_analista'}
+            onChange={(e) => setSlaDefs({ ...slaDefs, reabertura_destino: e.target.value })}>
+            <option value="mesmo_analista">Mesmo analista</option>
+            <option value="fila">Fila geral</option>
+          </select>
+        </CampoParametro>
+      </div>
       <button type="button" className={`${classeBotaoPrimario} mt-3`} onClick={salvarSla} disabled={enviando}>Salvar definições</button>
       <div className="mt-4 overflow-x-auto">
         <h3 className="mb-1 text-sm font-bold text-gray-700">O que significa cada nível?</h3>
@@ -1214,6 +1262,7 @@ export const Tickets: React.FC = () => {
       assumido_super_admin: 'Assumido pela administração',
       autorizacao_autorizada: 'Gestor autorizou', autorizacao_recusada: 'Gestor recusou',
       mensagem: 'Mensagem', nota_interna: 'Nota interna',
+      feedback_registrado: 'Avaliação registrada', feedback_validado: 'Avaliação validada',
     };
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -1377,6 +1426,37 @@ export const Tickets: React.FC = () => {
             {meta('Agendamento', agendamentoTexto(t))}
             {meta('Canal / anexos', `${t.parte_sistema || 'Painel'} · ${(t.anexos || []).length} anexo(s)`)}
           </div>
+          {t.encerramento?.encerrado && (
+            <section className="mb-2 rounded-lg border border-green-200 bg-green-50 px-2.5 py-2 text-[13px]" aria-label="Chamado encerrado">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-green-900">
+                <Check size={14} aria-hidden="true" /> Chamado {statusRotulo[t.status]?.toLowerCase()}
+                {t.encerramento.base_encerramento ? ` em ${new Date(t.encerramento.base_encerramento).toLocaleString('pt-BR')}` : ''}
+                {Number(t.reaberturas_qtd || 0) > 0 ? ` · reaberto ${t.reaberturas_qtd}x` : ''}
+              </div>
+              {t.resolucao && <p className="mb-0 mt-1 whitespace-pre-wrap text-gray-700"><b>Resolução:</b> {t.resolucao}</p>}
+              <p className="mb-0 mt-1 text-gray-600">
+                Histórico completo abaixo: conversa, anexos, responsáveis, prazos e eventos.
+                {t.encerramento.reabrir_ate ? ` Reabertura até ${new Date(t.encerramento.reabrir_ate).toLocaleDateString('pt-BR')}.` : ''}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button type="button" className={classeBotaoPequeno} disabled={enviando || (!ehFila && !t.encerramento.pode_reabrir)}
+                  title={!ehFila && !t.encerramento.pode_reabrir ? 'Prazo de reabertura encerrado' : undefined}
+                  onClick={() => setSobre({ tipo: 'reabrir' })}>
+                  Reabrir chamado
+                </button>
+              </div>
+              {!ehFila && t.solicitante_id === meuId && !t.feedback && t.encerramento.pode_avaliar && (
+                <FormularioSatisfacao ticket={t} />
+              )}
+              {t.feedback && (
+                <p className="mb-0 mt-2 text-gray-700">
+                  <b>Avaliação registrada:</b> analista {t.feedback.nota_analista ?? '—'}/5 · sistema {t.feedback.nota_sistema ?? '—'}/5
+                  {typeof t.feedback.resolveu === 'boolean' ? ` · ${t.feedback.resolveu ? 'resolveu' : 'não resolveu'}` : ''}
+                  {t.feedback.status ? ` · ${t.feedback.status === 'pendente' ? 'aguardando validação' : t.feedback.status}` : ''}
+                </p>
+              )}
+            </section>
+          )}
           <section className={`${classeCartao} mb-2`} aria-label="Anexos do chamado">
             <h3 className="mb-1.5 flex items-center gap-2 text-sm font-bold text-gray-800">
               <Paperclip size={15} aria-hidden="true" /> Anexos do chamado
@@ -1505,12 +1585,6 @@ export const Tickets: React.FC = () => {
                 <button type="button" className={classeBotaoPrimario} disabled={enviando || !mensagem.trim()} onClick={enviarMensagem}>
                   <Send size={15} aria-hidden="true" /> {interna ? 'Adicionar nota interna' : 'Enviar'}
                 </button>
-                {ehFila && t.etapa === 'resolvidos' && (
-                  <button type="button" className={classeBotao} disabled={enviando}
-                    onClick={() => setSobre({ tipo: 'mover', etapa: 'novos', ticket: t })}>
-                    Reabrir chamado
-                  </button>
-                )}
               </div>
             </div>
           </section>
@@ -1567,6 +1641,7 @@ export const Tickets: React.FC = () => {
     if (sobre.tipo === 'pausar') return molduraSobre(<FormularioPausar key={`${t.id}-${sobre.motivo || ''}`} ticket={t} motivoInicial={sobre.motivo} />);
     if (sobre.tipo === 'aprovacao') return molduraSobre(<FormularioAprovacao key={t.id} ticket={t} decisao={sobre.decisao} />);
     if (sobre.tipo === 'resolver') return molduraSobre(<FormularioResolver key={t.id} ticket={t} />);
+    if (sobre.tipo === 'reabrir') return molduraSobre(<FormularioReabrir key={t.id} ticket={t} />);
     if (sobre.tipo === 'mover') return molduraSobre(<FormularioMover key={`${t.id}-${sobre.etapa}`} ticket={t} etapa={sobre.etapa} />);
     if (sobre.tipo === 'assumir-super') return molduraSobre(<FormularioAssumirSuper key={t.id} ticket={t} />);
     return null;
@@ -1867,6 +1942,81 @@ export const Tickets: React.FC = () => {
     );
   }
 
+
+  function FormularioReabrir({ ticket }: { ticket: any }) {
+    const [motivo, setMotivo] = useState('');
+    return (
+      <>
+        {cabecalhoSobre(`Reabrir chamado ${ticket.codigo}`,
+          'O histórico continua no mesmo chamado, sem duplicar. Informe o que voltou a acontecer.')}
+        <CampoParametro label="Motivo da reabertura">
+          <textarea className={classeCampo} rows={4} value={motivo} onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Ex.: o problema voltou ao lançar o frete…" />
+        </CampoParametro>
+        <div className="mt-3 flex flex-wrap justify-end gap-1.5">
+          <button type="button" className={classeBotao} onClick={() => setSobre(null)}>Voltar ao chamado</button>
+          <button type="button" className={classeBotaoPrimario} disabled={enviando || motivo.trim().length < 5}
+            onClick={() => void acaoEm(ticket, 'reabrir', { motivo: motivo.trim() })}>
+            Reabrir chamado
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  function FormularioSatisfacao({ ticket }: { ticket: any }) {
+    const [notaAnalista, setNotaAnalista] = useState(5);
+    const [notaSistema, setNotaSistema] = useState(5);
+    const [resolveu, setResolveu] = useState(true);
+    const [comentario, setComentario] = useState('');
+    async function enviar() {
+      if (enviando) return;
+      setEnviando(true); setErro('');
+      try {
+        await api.post(`/tickets/${ticket.id}/feedback`, {
+          nota_analista: notaAnalista, nota_sistema: notaSistema, resolveu,
+          comentario: comentario.trim() || null,
+        });
+        setAviso('Obrigado! Avaliação registrada e aguardando validação.');
+        await carregarDetalhe(ticket.id);
+      } catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível registrar a avaliação.'); }
+      finally { setEnviando(false); }
+    }
+    const estrelas = (valor: number, definir: (n: number) => void, rotulo: string) => (
+      <div className="flex gap-1" role="radiogroup" aria-label={rotulo}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={valor === n}
+            aria-label={`${rotulo}: ${n} de 5`} onClick={() => definir(n)}
+            className={`min-h-11 min-w-11 rounded-md border text-lg ${valor >= n ? 'border-amber-300 bg-amber-50 text-amber-600' : 'border-gray-200 bg-white text-gray-300'}`}>
+            ★
+          </button>
+        ))}
+      </div>
+    );
+    return (
+      <div className="mt-3 border-t border-green-200 pt-2" aria-label="Pesquisa de satisfação">
+        <p className="mb-2 font-bold text-green-900">Como foi o atendimento?</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div><span className="mb-1 block text-xs font-bold uppercase tracking-wide text-gray-500">Analista</span>
+            {estrelas(notaAnalista, setNotaAnalista, 'Nota do analista')}</div>
+          <div><span className="mb-1 block text-xs font-bold uppercase tracking-wide text-gray-500">Sistema</span>
+            {estrelas(notaSistema, setNotaSistema, 'Nota do sistema')}</div>
+        </div>
+        <label className="mt-2 flex min-h-11 items-center gap-2 text-sm font-medium text-gray-700">
+          <input type="checkbox" checked={resolveu} onChange={(e) => setResolveu(e.target.checked)} className="h-5 w-5" />
+          O atendimento resolveu meu problema
+        </label>
+        <CampoParametro label="Comentário (opcional)">
+          <textarea className={classeCampo} rows={3} maxLength={1000} value={comentario}
+            onChange={(e) => setComentario(e.target.value)} placeholder="Conte como foi…" />
+        </CampoParametro>
+        <button type="button" className={`${classeBotaoPrimario} mt-2`} disabled={enviando} onClick={enviar}>
+          Enviar avaliação
+        </button>
+      </div>
+    );
+  }
+
   function FormularioResolver({ ticket }: { ticket: any }) {
     const [resolucao, setResolucao] = useState('');
     return (
@@ -1959,6 +2109,16 @@ export const Tickets: React.FC = () => {
               Definições SLA (super-admin)
             </button>
           )}
+          {ehFila && (
+            <button type="button" className={classeBotao} aria-expanded={Boolean(ranking)} onClick={alternarRanking}>
+              Ranking de atendimentos
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button type="button" className={classeBotao} aria-expanded={Boolean(feedbacks)} onClick={alternarFeedbacks}>
+              Validar feedbacks
+            </button>
+          )}
           {isSuperAdmin && (
             <button type="button" className={classeBotao} aria-expanded={Boolean(emailConfig)}
               onClick={() => {
@@ -1995,6 +2155,53 @@ export const Tickets: React.FC = () => {
         </section>
       )}
       {definicoesSla}
+
+      {ranking && (
+        <section className={`${classeCartao} mb-3`} aria-label="Ranking de atendimentos">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Ranking de atendimentos</h2>
+          <p className="mb-2 text-xs text-gray-500">{ranking.aviso || ranking.regra}</p>
+          {(ranking.ranking || []).length ? (
+            <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm text-gray-700">
+              <thead><tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+                <th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Analista</th>
+                <th className="py-1.5 pr-3">Média analista</th><th className="py-1.5 pr-3">Média sistema</th>
+                <th className="py-1.5 pr-3">Avaliações</th><th className="py-1.5 pr-3">Resolveu</th>
+                <th className="py-1.5 pr-3">Resolvidos</th><th className="py-1.5 pr-3">Reabertura</th>
+                <th className="py-1.5">SLA</th></tr></thead>
+              <tbody>{ranking.ranking.map((r: any, i: number) => (
+                <tr key={r.analista_id} className="border-b border-gray-100">
+                  <td className="py-1.5 pr-3 font-bold">{i + 1}</td><td className="py-1.5 pr-3 font-semibold">{r.nome}</td>
+                  <td className="py-1.5 pr-3">{r.media_analista ?? '—'}</td><td className="py-1.5 pr-3">{r.media_sistema ?? '—'}</td>
+                  <td className="py-1.5 pr-3">{r.avaliacoes}</td><td className="py-1.5 pr-3">{r.resolveu_pct != null ? `${r.resolveu_pct}%` : '—'}</td>
+                  <td className="py-1.5 pr-3">{r.resolvidos}</td><td className="py-1.5 pr-3">{r.reabertura_pct != null ? `${r.reabertura_pct}%` : '—'}</td>
+                  <td className="py-1.5">{r.sla_pct != null ? `${r.sla_pct}%` : '—'}</td>
+                </tr>))}</tbody>
+            </table></div>
+          ) : <p className="text-sm text-gray-500">Nenhum atendimento avaliado ainda.</p>}
+        </section>
+      )}
+      {isSuperAdmin && feedbacks && (
+        <section className={`${classeCartao} mb-3`} aria-label="Validação de feedbacks">
+          <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Validação de feedbacks</h2>
+          <p className="mb-2 text-xs text-gray-500">Só feedback aprovado entra no ranking. Ocultar/invalidar exige motivo e nada é apagado.</p>
+          {feedbacks.aviso && <p className="text-sm text-amber-700">{feedbacks.aviso}</p>}
+          {(feedbacks.feedbacks || []).length ? (feedbacks.feedbacks || []).map((f: any) => (
+            <div key={f.id} className="mb-1.5 flex flex-wrap items-center gap-2 rounded-md border border-gray-200 px-2.5 py-2 text-sm">
+              <div className="min-w-0 flex-1">
+                <b>{f.ticket_codigo || 'Chamado'} · {f.ticket_assunto || ''}</b>
+                <p className="m-0 text-xs text-gray-500">
+                  {f.solicitante_nome || 'Usuário'} → {f.analista_nome || 'sem analista'} · analista {f.nota_analista}/5 · sistema {f.nota_sistema}/5 · {f.resolveu ? 'resolveu' : 'não resolveu'} · <b>{f.status}</b>
+                </p>
+                {f.comentario && <p className="mb-0 mt-1 whitespace-pre-wrap text-gray-700">“{f.comentario}”</p>}
+                {f.motivo_validacao && <p className="mb-0 mt-1 text-xs text-gray-500">Motivo: {f.motivo_validacao}</p>}
+              </div>
+              {f.status !== 'aprovado' && <button type="button" className={classeBotaoPequeno} disabled={enviando} onClick={() => void validarFeedback(f.id, 'aprovado')}>Aprovar</button>}
+              {f.status !== 'oculto' && <button type="button" className={classeBotaoPequeno} disabled={enviando} onClick={() => void validarFeedback(f.id, 'oculto')}>Ocultar</button>}
+              {f.status !== 'invalido' && <button type="button" className={`${classeBotaoPequeno} !text-red-700`} disabled={enviando} onClick={() => void validarFeedback(f.id, 'invalido')}>Invalidar</button>}
+            </div>
+          )) : <p className="text-sm text-gray-500">Nenhum feedback registrado ainda.</p>}
+        </section>
+      )}
       {isSuperAdmin && emailConfig && (
         <section className={`${classeCartao} mb-3`} aria-label="Configurações de e-mail dos chamados">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">
