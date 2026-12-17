@@ -22,6 +22,7 @@ const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   motorista_comissao_alterada: 'drivers.manage',
   dashboard_modelo_empresa: 'company.settings.manage',
   reforma_tributaria_configuracao: 'finance.tax.view',
+  fiscal_documento: 'finance.tax.view',
   inadimplencia: 'finance.saas.view',
   estrutura_operacional: 'estrutura_operacional.gerenciar',
   torre_alerta: 'reports.operational.view',

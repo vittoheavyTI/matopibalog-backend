@@ -6,6 +6,8 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { verificarPlano } = require('../middlewares/verificarPlano');
 const { ensureEffective, requireAnyPermission: requireAny } = require('../middlewares/requirePermission');
 const fiscalDocs = require('../services/fiscal/documentos');
+const fiscalOp = require('../services/fiscal/operacional');
+const notificacaoService = require('../services/notificacaoService');
 const cryptoHelper = require('../utils/integrationsCrypto');
 
 // Reforma Tributária (preparo jan/2027). Permissões próprias
@@ -182,6 +184,182 @@ router.post('/documentos/:id/retorno-manual', verifyToken, verificarEmpresa, ver
       retorno.mensagem || 'Retorno manual registrado pelo responsável fiscal.', retorno);
     return res.json({ documento: atualizado });
   } catch (err) { if (!erro124(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao registrar retorno manual.' }); }
+});
+
+
+// --- Página operacional fiscal ligada ao frete (migration 126) ---
+function erro126(res, err) {
+  if (['42P01','PGRST202','PGRST205'].includes(err?.code) || /frete_fiscal_dados|salvar_frete_fiscal/.test(err?.message || '')) {
+    res.status(503).json({ message: 'Página fiscal operacional aguarda a migration 126.', codigo: 'migration_126_pendente' }); return true;
+  }
+  return erro124(res, err);
+}
+async function carregarFreteFiscal(supabase, empresaId, freteId) {
+  const { data: frete, error } = await supabase.from('fretes')
+    .select('id, empresa_id, motorista_id, placa, origem, destino, valor_frete, status, data, criado_em, motoristas(usuarios(nome))')
+    .eq('empresa_id', empresaId).eq('id', freteId).maybeSingle();
+  if (error) throw error;
+  return frete;
+}
+async function contextoFiscal(supabase, empresaId, tipo, frete) {
+  const { config, linha } = await configFiscal(supabase, empresaId, tipo);
+  const { data: empresa } = await supabase.from('empresas').select('id,nome,cnpj,cnpj_cpf').eq('id', empresaId).maybeSingle();
+  return { config, linha, empresa, contexto: {
+    empresa_cnpj: empresa?.cnpj || empresa?.cnpj_cpf, configurado: !!linha,
+    modo: config.modo || 'manual', responsavel_config: config.responsavel,
+    codigo_servico_config: config.codigo_servico, placa: frete?.placa,
+    motorista_nome: frete?.motoristas?.usuarios?.nome,
+  } };
+}
+function notificarFiscal(req, titulo, mensagem, docId) {
+  // Quem precisa agir: finance.tax.view da empresa, excluindo o autor.
+  notificacaoService.criarParaEmpresa(req.empresa_id, {
+    tipo: 'fiscal_documento', titulo, mensagem,
+    entidade_tipo: 'fiscal_documento', entidade_id: docId || null,
+    metadata: { link: '/financeiro/fiscal' },
+  }, { permissao: 'finance.tax.view', excluir_usuario_id: req.user?.uid || req.user?.id || null }).catch(() => {});
+}
+
+router.get('/operacional', verifyToken, verificarEmpresa, podeVerDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    let q = supabase.from('fretes')
+      .select('id, placa, origem, destino, valor_frete, status, data, criado_em, motoristas(usuarios(nome))')
+      .eq('empresa_id', req.empresa_id).order('data', { ascending: false }).limit(50);
+    if (req.query.busca) q = q.or(`origem.ilike.%${String(req.query.busca).slice(0,60)}%,destino.ilike.%${String(req.query.busca).slice(0,60)}%,placa.ilike.%${String(req.query.busca).slice(0,20)}%`);
+    const [{ data: fretes, error }, { data: docs }, { data: dados }] = await Promise.all([
+      q,
+      supabase.from('fiscal_documentos').select('*').eq('empresa_id', req.empresa_id).order('criado_em', { ascending: false }).limit(200),
+      supabase.from('frete_fiscal_dados').select('*').eq('empresa_id', req.empresa_id),
+    ]);
+    if (error) throw error;
+    return res.json({ fretes: fretes || [], documentos: docs || [], dados_fiscais: dados || [],
+      resumo: fiscalOp.resumoEstados(docs || []),
+      emissao_real_habilitada: process.env.FISCAL_EMISSAO_REAL_ENABLED === 'true' });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao carregar a página fiscal operacional.' }); }
+});
+
+router.get('/operacional/fretes/:id', verifyToken, verificarEmpresa, podeVerDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
+    if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
+    const [{ data: dados }, { data: docs }, { data: eventosDados }] = await Promise.all([
+      supabase.from('frete_fiscal_dados').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).maybeSingle(),
+      supabase.from('fiscal_documentos').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).order('criado_em', { ascending: false }),
+      supabase.from('frete_fiscal_dados_eventos').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).order('criado_em', { ascending: false }).limit(20),
+    ]);
+    const pendencias = {};
+    for (const tipo of fiscalDocs.TIPOS) {
+      const { contexto } = await contextoFiscal(supabase, req.empresa_id, tipo, frete);
+      pendencias[tipo] = fiscalOp.pendenciasPorTipo(tipo, dados || {}, contexto);
+    }
+    return res.json({ frete, dados: dados || null, documentos: docs || [], eventos_dados: eventosDados || [], pendencias_por_tipo: pendencias });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao carregar o frete fiscal.' }); }
+});
+
+router.put('/operacional/fretes/:id/dados', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
+    if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
+    const dados = fiscalOp.normalizarDados(req.body || {});
+    const { data, error } = await supabase.rpc('salvar_frete_fiscal_dados', {
+      p_empresa_id: req.empresa_id, p_frete_id: frete.id, p_dados: dados,
+      p_usuario_id: req.user.uid || req.user.id || null,
+    });
+    if (error) throw error;
+    const pendencias = {};
+    for (const tipo of fiscalDocs.TIPOS) {
+      const { contexto } = await contextoFiscal(supabase, req.empresa_id, tipo, frete);
+      pendencias[tipo] = fiscalOp.pendenciasPorTipo(tipo, data, contexto);
+    }
+    return res.json({ dados: data, pendencias_por_tipo: pendencias, message: 'Dados fiscais do frete salvos.' });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao salvar os dados fiscais do frete.' }); }
+});
+
+router.post('/operacional/fretes/:id/documentos/:tipo', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const tipo = String(req.params.tipo || '').toLowerCase();
+    if (!fiscalDocs.TIPOS.includes(tipo)) return res.status(400).json({ message: 'Tipo deve ser nfe, cte, mdfe ou nfse.' });
+    const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
+    if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
+    const { data: dados } = await supabase.from('frete_fiscal_dados').select('*')
+      .eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).maybeSingle();
+    const { config, empresa, contexto } = await contextoFiscal(supabase, req.empresa_id, tipo, frete);
+    const payload = fiscalOp.montarPayload(tipo, frete, dados || {}, empresa || {});
+    const { documento, erros } = fiscalDocs.normalizarSolicitacao({
+      tipo, modo: req.body?.modo || config.modo, ambiente: req.body?.ambiente || config.ambiente || 'homologacao',
+      origem_tipo: 'frete', origem_id: frete.id, frete_id: frete.id, payload,
+      responsavel: dados?.responsavel || config.responsavel,
+      responsavel_usuario_id: dados?.responsavel_usuario_id,
+    }, config);
+    if (erros.length) return res.status(400).json({ message: erros.join(' '), erros });
+    const pendencias = fiscalOp.pendenciasPorTipo(tipo, dados || {}, { ...contexto, modo: documento.modo });
+    const { data, error } = await supabase.rpc('criar_fiscal_documento', {
+      p_empresa_id: req.empresa_id, p_documento: documento,
+      p_usuario_id: req.user.uid || req.user.id || null,
+    });
+    if (error) throw error;
+    await supabase.from('fiscal_documentos').update({ pendencias }).eq('id', data.id).eq('empresa_id', req.empresa_id);
+    data.pendencias = pendencias;
+    notificarFiscal(req, `Documento fiscal ${tipo.toUpperCase()} criado`,
+      pendencias.length ? `Frete ${frete.origem} → ${frete.destino}: ${pendencias.length} pendência(s) para o responsável fiscal.`
+        : `Frete ${frete.origem} → ${frete.destino}: pronto para conferência e fila.`, data.id);
+    return res.status(201).json({ documento: data, pendencias,
+      message: documento.modo === 'erp_cliente'
+        ? 'Documento registrado para emissão no ERP da empresa; aqui fica o espelho.'
+        : 'Documento registrado para o emissor configurado. Produção segue bloqueada até homologação e liberação.' });
+  } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao criar documento fiscal do frete.' }); }
+});
+
+router.post('/documentos/:id/revalidar', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const { data: doc, error } = await supabase.from('fiscal_documentos').select('*')
+      .eq('empresa_id', req.empresa_id).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!doc) return res.status(404).json({ message: 'Documento fiscal não encontrado.' });
+    let pendencias = doc.pendencias || [];
+    if (doc.frete_id) {
+      const frete = await carregarFreteFiscal(supabase, req.empresa_id, doc.frete_id);
+      const { data: dados } = await supabase.from('frete_fiscal_dados').select('*')
+        .eq('empresa_id', req.empresa_id).eq('frete_id', doc.frete_id).maybeSingle();
+      const { contexto } = await contextoFiscal(supabase, req.empresa_id, doc.tipo, frete);
+      pendencias = fiscalOp.pendenciasPorTipo(doc.tipo, dados || {}, { ...contexto, modo: doc.modo });
+      await supabase.from('fiscal_documentos').update({ pendencias }).eq('id', doc.id).eq('empresa_id', req.empresa_id);
+    }
+    return res.json({ documento: { ...doc, pendencias }, pendencias,
+      message: pendencias.length ? `${pendencias.length} pendência(s) restante(s).` : 'Sem pendências: pode enfileirar.' });
+  } catch (err) { if (!erro126(res, err)) res.status(500).json({ message: 'Erro ao revalidar documento fiscal.' }); }
+});
+
+router.post('/documentos/:id/contingencia', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const { data: doc, error } = await supabase.from('fiscal_documentos').select('*')
+      .eq('empresa_id', req.empresa_id).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!doc) return res.status(404).json({ message: 'Documento fiscal não encontrado.' });
+    const atualizado = await transicionar(supabase, req, doc, 'contingencia', 'contingencia',
+      String(req.body?.motivo || 'Contingência registrada pelo responsável fiscal.').slice(0, 500));
+    notificarFiscal(req, 'Documento fiscal em contingência', atualizado.mensagem, doc.id);
+    return res.json({ documento: atualizado, message: 'Contingência registrada. Reenfileire quando o ERP/emissor/órgão voltar.' });
+  } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao registrar contingência.' }); }
+});
+
+router.post('/documentos/:id/reenfileirar', verifyToken, verificarEmpresa, verificarPlano, podeGerenciarDocs, async (req, res) => {
+  const supabase = require('../config/supabase');
+  try {
+    const { data: doc, error } = await supabase.from('fiscal_documentos').select('*')
+      .eq('empresa_id', req.empresa_id).eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!doc) return res.status(404).json({ message: 'Documento fiscal não encontrado.' });
+    if ((doc.pendencias || []).length) return res.status(409).json({ message: 'Resolva as pendências fiscais antes de reenfileirar.', pendencias: doc.pendencias });
+    const atualizado = await transicionar(supabase, req, doc, 'na_fila', 'reenfileirado', 'Documento reenfileirado pelo responsável fiscal.');
+    return res.json({ documento: atualizado });
+  } catch (err) { if (!erro126(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao reenfileirar documento fiscal.' }); }
 });
 
 // Webhook ERP/emissor: HMAC SHA-256 do corpo bruto com webhook_secret da empresa.
