@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MessageSquare, QrCode, Search, Send, ShieldAlert, Users } from 'lucide-react';
 import api from '../api';
+import { acaoTeclaMensagem, inserirQuebraLinha } from './mensagemTeclado';
 
 type Conversa = { id: string; contato_nome?: string; telefone_mascarado?: string; status: string; canal_preferido?: string; ticket_id?: string; nao_lidas?: number; atualizado_em?: string };
 type Mensagem = { id: string; direcao: string; corpo?: string; status: string; erro?: string; criado_em: string; atualizado_em?: string };
@@ -87,10 +88,25 @@ export const Conversas: React.FC = () => {
   const filtrada = useMemo(() => lista.filter((c) => `${c.contato_nome || ''} ${c.telefone_mascarado || ''}`.toLowerCase().includes(busca.toLowerCase())), [lista, busca]);
   const enviar = async () => {
     if (!sel || !texto.trim() || enviando) return;
+    if (!interna && !(qr?.conectado ?? cap?.conector?.conectado)) return;
     setEnviando(true);
     try { const { data } = await api.post(`/conversas/${sel.id}/mensagens`, { corpo: texto, interna, idempotency_key: crypto.randomUUID() }); setMsgs((m) => m.some((x) => x.id === data.mensagem.id) ? m : [...m, data.mensagem]); setTexto(''); setAviso(interna ? (sel.ticket_id ? 'Nota interna registrada na conversa e no ticket.' : 'Nota interna registrada na conversa.') : 'Mensagem na fila. O status abaixo mostra quando o WhatsApp confirmar a entrega.'); }
     catch (e: any) { setAviso(e?.response?.data?.message || 'Mensagem não enviada.'); }
     finally { setEnviando(false); }
+  };
+  // Enter envia; Ctrl+Enter/Shift+Enter quebra a linha sem enviar.
+  const aoTeclarMensagem = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const acao = acaoTeclaMensagem(e);
+    if (acao === 'enviar') {
+      e.preventDefault();
+      void enviar();
+    } else if (acao === 'quebra' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      const campo = e.currentTarget;
+      const { texto: novo, cursor } = inserirQuebraLinha(texto, campo.selectionStart, campo.selectionEnd);
+      setTexto(novo);
+      requestAnimationFrame(() => campo.setSelectionRange(cursor, cursor));
+    }
   };
   const reenviar = async (mensagem: Mensagem) => {
     if (!sel || reenviandoId) return;
@@ -186,8 +202,8 @@ export const Conversas: React.FC = () => {
         {!msgs.length && <p className="text-sm">Sem mensagens registradas.</p>}</div>
         {aviso && <p role="alert" className="m-3 rounded-lg bg-amber-50 p-2 text-sm">{aviso}</p>}
         <div className="border-t border-[#e3dac4] p-3"><label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> Nota interna</label>
-        <div className="flex gap-2"><textarea aria-label="Mensagem" className="min-h-11 flex-1 rounded-lg border border-[#d8cfb8] p-2 text-sm" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={interna ? 'Nota só da equipe' : conector?.conectado ? 'Escreva a mensagem' : 'Canal desconectado — envio bloqueado'} />
-        <button className={primary} disabled={!sel || !texto.trim() || enviando || (!interna && !conector?.conectado)} onClick={enviar}><Send size={16} /> Enviar</button></div></div></section>
+        <div className="flex gap-2"><textarea aria-label="Mensagem" className="min-h-11 flex-1 rounded-lg border border-[#d8cfb8] p-2 text-sm" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={aoTeclarMensagem} placeholder={interna ? 'Nota só da equipe' : conector?.conectado ? 'Escreva a mensagem' : 'Canal desconectado — envio bloqueado'} />
+        <button className={primary} disabled={!sel || !texto.trim() || enviando || (!interna && !conector?.conectado)} onClick={enviar}><Send size={16} /> Enviar</button></div><span className="text-[12px] text-[#5b6b5f]">Enter envia · Ctrl+Enter quebra a linha</span></div></section>
       <aside className="border-l border-[#e3dac4] p-3"><h2 className="font-bold">Quem chamou</h2>{sel ? <dl className="mt-3 space-y-2 text-sm">
         <div><dt className="text-xs">Contato</dt><dd>{sel.contato_nome || '—'}</dd></div><div><dt className="text-xs">Telefone</dt><dd>{sel.telefone_mascarado || '—'}</dd></div>
         <div><dt className="text-xs">Canal preferido</dt><dd>{sel.canal_preferido || 'whatsapp'}</dd></div></dl> : <p className="text-sm">Selecione uma conversa.</p>}
