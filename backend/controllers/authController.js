@@ -15,6 +15,7 @@ const motoristaCodigoService = require('../services/motoristaCodigoService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
+const { sanitizarPerfil } = require('../utils/perfilContato');
 
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
 // atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
@@ -720,11 +721,8 @@ exports.logout = async (req, res) => {
 };
 
 exports.updateMe = async (req, res) => {
-  const CAMPOS_PERMITIDOS = ['telefone', 'celular', 'cep', 'endereco', 'bairro', 'cidade'];
-  const update = {};
-  for (const campo of CAMPOS_PERMITIDOS) {
-    if (req.body[campo] !== undefined) update[campo] = req.body[campo];
-  }
+  const { update, erros } = sanitizarPerfil(req.body || {});
+  if (erros.length) return res.status(422).json({ message: erros[0], erros });
   if (Object.keys(update).length === 0) {
     return res.status(400).json({ message: 'Nenhum campo válido para atualizar.' });
   }
@@ -738,6 +736,11 @@ exports.updateMe = async (req, res) => {
     if (error) throw error;
     res.status(200).json(data);
   } catch (error) {
+    // Sem expor dado pessoal: so codigo/mensagem do PostgREST no log.
+    console.error('[auth.updateMe]', error?.code || '', error?.message || error);
+    if (error?.code === 'PGRST204' || error?.code === '42703') {
+      return res.status(503).json({ message: 'Perfil aguardando migration 119 (coluna celular). Tente novamente em instantes.', codigo: 'migration_119_pendente' });
+    }
     res.status(500).json({ message: 'Erro ao atualizar perfil.' });
   }
 };

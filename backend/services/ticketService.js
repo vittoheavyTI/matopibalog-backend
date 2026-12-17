@@ -220,7 +220,9 @@ function hashToken(token) {
 }
 
 // WhatsApp/Teams do solicitante (analista abre direto, sem adivinhar).
-function linksContato({ telefone, email, teamsUpn, canalPreferido, assunto } = {}) {
+function linksContato({ telefone, celular, email, teamsUpn, canalPreferido, assunto } = {}) {
+  const { telefoneWhatsApp } = require('../utils/perfilContato');
+  telefone = telefoneWhatsApp({ telefone, celular }) || telefone || celular;
   let digitos = String(telefone || '').replace(/\D/g, '').replace(/^0+/, '');
   if ((digitos.length === 10 || digitos.length === 11) && !digitos.startsWith('55')) digitos = `55${digitos}`;
   const assinante = digitos.slice(4);

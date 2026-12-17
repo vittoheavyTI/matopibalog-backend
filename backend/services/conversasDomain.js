@@ -46,7 +46,7 @@ function ehOptout(texto) {
 function elegibilidadeCampanha({ usuario, optouts = [] } = {}) {
   if (!usuario?.conversas_consentimento_em) return { ok: false, status: 'bloqueado_sem_consentimento' };
   if (usuario.conversas_optout_em || optouts.some((o) => ['campanhas', 'tudo'].includes(o.escopo))) return { ok: false, status: 'bloqueado_optout' };
-  if (!normalizarTelefoneBR(usuario.telefone)) return { ok: false, status: 'bloqueado_sem_consentimento' };
+  if (!require('../utils/perfilContato').telefoneWhatsApp(usuario)) return { ok: false, status: 'bloqueado_sem_consentimento' };
   return { ok: true, status: 'elegivel' };
 }
 module.exports = { CANAIS, normalizarTelefoneBR, mascararTelefone, hashTelefone, canalPreferido, linksContatoConversas, servicoAtivo, podeEnviar, ehOptout, elegibilidadeCampanha };

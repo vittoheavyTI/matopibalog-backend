@@ -804,9 +804,16 @@ class ConversasQrRuntime {
 
   async usuarioPorTelefone(telefone) {
     const sufixo = telefone.slice(-8);
-    const { data } = await this.supabase.from('usuarios')
-      .select('id,empresa_id,telefone').ilike('telefone', `%${sufixo}`).limit(20);
-    return (data || []).find((u) => d.normalizarTelefoneBR(u.telefone) === telefone) || null;
+    const buscar = (cols, campo) => this.supabase.from('usuarios').select(cols).ilike(campo, `%${sufixo}`).limit(20);
+    let { data, error } = await buscar('id,empresa_id,telefone,celular', 'telefone');
+    if (error) ({ data } = await buscar('id,empresa_id,telefone', 'telefone'));
+    const achado = (data || []).find((u) => require('../utils/perfilContato').telefoneWhatsApp(u) === telefone);
+    if (achado) return achado;
+    if (!error) {
+      const r = await buscar('id,empresa_id,telefone,celular', 'celular');
+      return (r.data || []).find((u) => require('../utils/perfilContato').telefoneWhatsApp(u) === telefone) || null;
+    }
+    return null;
   }
 
   async aoAtualizarMensagens(updates) {
