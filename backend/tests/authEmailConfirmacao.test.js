@@ -22,7 +22,7 @@ process.env.SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'anon-de-teste'
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'https://exemplo.test';
 
 function carregarController(cenario = {}) {
-  const chamadas = { createUsers: [], resends: [], inserts: [], deletes: [], trials: [] };
+  const chamadas = { createUsers: [], resends: [], inserts: [], deletes: [], trials: [], updates: [] };
 
   const supabaseMock = {
     auth: {
@@ -48,6 +48,11 @@ function carregarController(cenario = {}) {
           if (tabela === 'planos') {
             return { data: { id: 'plano-1', dias_trial: 7, ativo: true, categoria: 'ambos' }, error: null };
           }
+          // Template baseline 'administrador' da empresa nova (provisionado na
+          // criação da empresa): sem ele o admin nasce default-deny.
+          if (tabela === 'permission_templates') {
+            return { data: cenario.semTemplate ? null : { id: 'tpl-administrador' }, error: null };
+          }
           return { data: null, error: null };
         },
         async single() {
@@ -55,7 +60,15 @@ function carregarController(cenario = {}) {
           return { data: null, error: null };
         },
         async insert(payload) { chamadas.inserts.push({ tabela, payload }); return { error: null }; },
-        async delete() { return { error: null }; },
+        update(payload) {
+          chamadas.updates.push({ tabela, payload });
+          return { eq: async () => ({ error: null }) };
+        },
+        delete() {
+          const p = Promise.resolve({ error: null });
+          p.eq = async () => { chamadas.deletes.push(tabela); return { error: null }; };
+          return p;
+        },
       };
       return chain;
     },
@@ -160,6 +173,25 @@ test('registerEmpresa: createUser email_confirm=false e envia confirmação', as
   assert.equal(chamadas.createUsers[0].email_confirm, false);
   assert.equal(chamadas.resends.length, 1);
   assert.equal(chamadas.resends[0].email, 'empresa@example.com');
+  // Regressão E2E tenant limpo (2026-12-17): o admin precisa nascer com o
+  // template 'administrador' atribuído, senão o resolver default-deny
+  // responde 403 em todas as telas do dono do tenant.
+  assert.deepEqual(
+    chamadas.updates.filter((u) => u.tabela === 'usuarios').map((u) => u.payload),
+    [{ permission_template_id: 'tpl-administrador' }],
+  );
+});
+
+test('registerEmpresa: sem template administrador, desfaz o cadastro (500, sem tenant travado)', async () => {
+  const { controller, chamadas } = carregarController({ semTemplate: true });
+  const res = resMock();
+  await controller.registerEmpresa({ body: {
+    nome: 'Responsavel', email: 'empresa@example.com', senha: '123456', empresa: 'Transportadora X',
+  } }, res);
+
+  assert.equal(res.statusCode, 500);
+  assert.match(res.body.message, /permissões do administrador/i);
+  assert.equal(chamadas.resends.length, 0);
 });
 
 test('register autônomo: falha no resend é não-fatal (segue 201)', async () => {

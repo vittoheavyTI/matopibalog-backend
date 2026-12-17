@@ -1956,3 +1956,19 @@ sem empresa seguir a conta.
   id='meus', recusado como uuid pelo Postgres → 500. Alias explícito
   `/meus` (só chamados do próprio solicitante, empresa do token) antes
   de `/:id`, e id que não é número nem uuid responde 404.
+
+## §94 Admin de tenant limpo sem template = painel travado (2026-12-17)
+- E2E de tenant limpo em produção provou: `register-empresa` criava o
+  admin `tipo='admin'` SEM `permission_template_id`. Desde a Frente B,
+  interno sem template é default-deny no resolver (sem dual-read por
+  tipo), então o dono do tenant novo entrava e recebia 403 em tudo
+  (usuários, motoristas, fretes, frota, estrutura, configurações e
+  `/contratacao/*`).
+- Correção: `registerEmpresa` e o administrador do autônomo+admin
+  atribuem o template baseline `administrador` logo após inserir o
+  usuário (`assignTemplateByTipo`); se a atribuição falhar, o cadastro
+  é desfeito com erro claro em vez de entregar tenant travado.
+- Regra: todo caminho que cria usuário interno precisa atribuir
+  template na criação. Tenants já criados travados precisam de
+  atribuição pontual pelo super-admin (não backfill cego por
+  `tipo='admin'`, que re-escalaria Operador legado sem perfil).
