@@ -8,6 +8,30 @@ const {
 
 const { validarCamposUnidade, validarCentroCusto, progressoSetup } = require('../services/estruturaOperacionalDomainService');
 const notificacaoService = require('../services/notificacaoService');
+const { idsPlataformaEntre } = require('../services/permissions/platformUsers');
+
+// §87: membership/responsável de conta da plataforma não aparece nem pode ser
+// alterado por não-super-admin, mesmo ancorado na mesma empresa.
+async function alvoPlataformaParaCliente(req, usuarioId) {
+  if (isSuper(req) || !usuarioId) return false;
+  const ids = await idsPlataformaEntre(supabase, [usuarioId]);
+  return ids.has(usuarioId);
+}
+
+async function ocultarResponsavelPlataforma(req, unidades) {
+  const lista = Array.isArray(unidades) ? unidades : [unidades].filter(Boolean);
+  if (isSuper(req) || !lista.length) return unidades;
+  const ids = await idsPlataformaEntre(
+    supabase,
+    lista.map((u) => u?.responsavel_usuario_id).filter(Boolean),
+  );
+  const ocultas = lista.map((u) => (
+    u && ids.has(u.responsavel_usuario_id)
+      ? { ...u, responsavel_usuario_id: null, responsavel_nome: null }
+      : u
+  ));
+  return Array.isArray(unidades) ? ocultas : ocultas[0];
+}
 
 const EMPTY_UUID = '00000000-0000-0000-0000-000000000000';
 
@@ -370,7 +394,8 @@ exports.listarUnidades = async (req, res) => {
       .order('is_default', { ascending: false })
       .order('nome', { ascending: true });
     if (error) throw error;
-    return res.json((data || []).filter((u) => isSuper(req) || canAccessUnit(check.scope, u.id)));
+    const acessiveis = (data || []).filter((u) => isSuper(req) || canAccessUnit(check.scope, u.id));
+    return res.json(await ocultarResponsavelPlataforma(req, acessiveis));
   } catch (error) {
     console.error('[operacional:listarUnidades]', error?.message || error);
     return res.status(500).json({ message: 'Erro ao listar unidades.' });
@@ -386,6 +411,9 @@ exports.criarUnidade = async (req, res) => {
     if (!nome) return res.status(400).json({ message: 'Informe o nome da unidade.' });
     const campos = validarCamposUnidade(req.body || {});
     if (!campos.ok) return res.status(400).json({ message: campos.erros.join(' ') });
+    if (await alvoPlataformaParaCliente(req, campos.dados.responsavel_usuario_id)) {
+      return res.status(404).json({ message: 'Usuário não encontrado.' });
+    }
     const data = await callRpc('p1_criar_unidade', {
       p_empresa_id: empresaId,
       p_grupo_id: req.body?.grupo_id || null,
@@ -406,7 +434,7 @@ exports.criarUnidade = async (req, res) => {
       unidade = (await aplicarCamposUnidade(unidadeId, campos.dados)) || data;
       notificarEstrutura(req, empresaId, 'Unidade operacional criada', `A unidade ${nome} foi criada na Estrutura Operacional.`, unidadeId);
     }
-    return res.status(201).json(unidade);
+    return res.status(201).json(await ocultarResponsavelPlataforma(req, unidade));
   } catch (error) {
     console.error('[operacional:criarUnidade]', error?.message || error);
     return rpcErrorResponse(res, error, 'Erro ao criar unidade operacional.');
@@ -426,6 +454,9 @@ exports.atualizarUnidade = async (req, res) => {
       .some((k) => req.body?.[k] !== undefined);
     const campos = temCamposNovos ? validarCamposUnidade(req.body || {}) : null;
     if (campos && !campos.ok) return res.status(400).json({ message: campos.erros.join(' ') });
+    if (campos && await alvoPlataformaParaCliente(req, campos.dados.responsavel_usuario_id)) {
+      return res.status(404).json({ message: 'Usuário não encontrado.' });
+    }
     const data = await callRpc('p1_atualizar_unidade', {
       p_unidade_id: unidade.id,
       p_nome: sanitizeText(req.body?.nome),
@@ -439,7 +470,7 @@ exports.atualizarUnidade = async (req, res) => {
     let unidadeAtualizada = data;
     if (campos) unidadeAtualizada = (await aplicarCamposUnidade(unidade.id, campos.dados)) || data;
     notificarEstrutura(req, unidade.empresa_id, 'Unidade operacional atualizada', 'Uma unidade da Estrutura Operacional foi atualizada.', unidade.id);
-    return res.json(unidadeAtualizada);
+    return res.json(await ocultarResponsavelPlataforma(req, unidadeAtualizada));
   } catch (error) {
     console.error('[operacional:atualizarUnidade]', error?.message || error);
     return rpcErrorResponse(res, error, 'Erro ao atualizar unidade operacional.');
@@ -557,7 +588,9 @@ exports.listarMemberships = async (req, res) => {
     if (req.query.usuario_id) query = query.eq('usuario_id', req.query.usuario_id);
     const { data, error } = await query;
     if (error) throw error;
-    return res.json(data || []);
+    if (isSuper(req)) return res.json(data || []);
+    const idsPlataforma = await idsPlataformaEntre(supabase, (data || []).map((m) => m.usuario_id));
+    return res.json((data || []).filter((m) => !idsPlataforma.has(m.usuario_id)));
   } catch (error) {
     console.error('[operacional:listarMemberships]', error?.message || error);
     return res.status(500).json({ message: 'Erro ao listar memberships.' });
@@ -593,6 +626,9 @@ exports.criarMembership = async (req, res) => {
     };
     if (scopeLevel === 'LOCAL' && !payload.unidade_operacional_id) return res.status(400).json({ message: 'Informe a unidade do escopo local.' });
     if (scopeLevel === 'REGIONAL' && !payload.regiao_operacional_id) return res.status(400).json({ message: 'Informe a região do escopo regional.' });
+    if (await alvoPlataformaParaCliente(req, usuarioId)) {
+      return res.status(404).json({ message: 'Usuário não encontrado.' });
+    }
     const check = await validateDelegation(req, empresaId, payload);
     if (!check.ok) return res.status(check.status).json({ message: check.message });
     const data = await callRpc('p1_criar_membership', {
@@ -624,6 +660,9 @@ exports.atualizarMembership = async (req, res) => {
       return res.status(400).json({ message: 'Membership corporativa deve permanecer GLOBAL.' });
     }
     if (!isSuper(req) && atual.usuario_id === actorId(req)) return res.status(403).json({ message: 'Autoelevacao de escopo nao permitida.' });
+    if (await alvoPlataformaParaCliente(req, atual.usuario_id)) {
+      return res.status(404).json({ message: 'Membership nao encontrado.' });
+    }
     const scopeLevel = sanitizeText(req.body?.scope_level)?.toUpperCase() || atual.scope_level;
     const payload = {
       usuario_id: atual.usuario_id,
@@ -661,6 +700,9 @@ exports.revogarMembership = async (req, res) => {
     const isCorporateMembership = atual.grupo_id && atual.empresa_id == null;
     if (isCorporateMembership && !isSuper(req)) return res.status(403).json({ message: 'Acesso restrito ao super-admin.' });
     if (!isSuper(req) && atual.usuario_id === actorId(req)) return res.status(403).json({ message: 'Voce nao pode revogar o proprio escopo.' });
+    if (await alvoPlataformaParaCliente(req, atual.usuario_id)) {
+      return res.status(404).json({ message: 'Membership nao encontrado.' });
+    }
     if (!isCorporateMembership) {
       const check = await ensureCanManage(req, atual.empresa_id);
       if (!check.ok) return res.status(check.status).json({ message: check.message });
@@ -767,12 +809,20 @@ exports.getSetup = async (req, res) => {
     const [unidades, regioes, memberships, centros] = await Promise.all([
       supabase.from('unidades_operacionais').select('id, status, documento').eq('empresa_id', empresaId),
       supabase.from('regioes_operacionais').select('id, status').eq('empresa_id', empresaId),
-      supabase.from('usuario_operacional_memberships').select('id, status').eq('empresa_id', empresaId),
+      supabase.from('usuario_operacional_memberships').select('id, status, usuario_id').eq('empresa_id', empresaId),
       supabase.from('centros_custo').select('id, status').eq('empresa_id', empresaId),
     ]);
+    let membershipsVisiveis = memberships.data || [];
+    if (!isSuper(req)) {
+      const idsPlataforma = await idsPlataformaEntre(
+        supabase,
+        membershipsVisiveis.map((m) => m.usuario_id),
+      );
+      membershipsVisiveis = membershipsVisiveis.filter((m) => !idsPlataforma.has(m.usuario_id));
+    }
     return res.json(progressoSetup({
       unidades: unidades.data || [], regioes: regioes.data || [],
-      memberships: memberships.data || [],
+      memberships: membershipsVisiveis,
       centrosCusto: centros.error ? [] : (centros.data || []),
     }));
   } catch (error) {
