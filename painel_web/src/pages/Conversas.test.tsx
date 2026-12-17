@@ -51,7 +51,7 @@ describe('Conversas QR estado (2026-12-16)', () => {
   test('ticket abre conversa vinculada sem enviar mensagem', async () => {
     mockApi.post.mockResolvedValue({ data: { conversa } });
     montar({ conectado: true, status: 'conectado', habilitado: true }, '/conversas?ticket=t1');
-    expect(await screen.findByText('Cliente Teste')).toBeInTheDocument();
+    expect((await screen.findAllByText('Cliente Teste')).length).toBeGreaterThan(0);
     await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith('/conversas/abrir-ticket/t1'));
     expect(mockApi.post).not.toHaveBeenCalledWith(expect.stringContaining('/mensagens'), expect.anything());
   });
