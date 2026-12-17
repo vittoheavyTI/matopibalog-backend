@@ -1306,14 +1306,22 @@ export const Tickets: React.FC = () => {
                   <Pause size={14} aria-hidden="true" /> Pausar
                 </button>
               )}
-              {t.contato?.whatsapp && (<>
-                <a href={`/conversas?ticket=${t.id}`} className={classeBotaoPequeno}>
+              {(t.contato?.whatsapp_disponivel ?? Boolean(t.contato?.whatsapp)) ? (<>
+                <a href={`/conversas?ticket=${t.id}`} className={classeBotaoPequeno} title="Abrir Conversas vinculada a este chamado">
                   <MessageSquare size={14} aria-hidden="true" /> WhatsApp
                 </a>
-                <a href={t.contato.whatsapp} target="_blank" rel="noreferrer" className={classeBotaoPequeno} title="Abrir WhatsApp externo (fallback)">
-                  <ExternalLink size={14} aria-hidden="true" /> Externo
-                </a>
-              </>)}
+                {t.contato?.whatsapp && (
+                  <a href={t.contato.whatsapp} target="_blank" rel="noreferrer" className={classeBotaoPequeno} title="Abrir WhatsApp externo (fallback)">
+                    <ExternalLink size={14} aria-hidden="true" /> Externo
+                  </a>
+                )}
+              </>) : (
+                <button type="button" className={classeBotaoPequeno} disabled
+                  aria-label="WhatsApp indisponível: solicitante sem telefone válido"
+                  title="Solicitante sem telefone válido cadastrado. Peça o WhatsApp por e-mail ou Teams e atualize o cadastro.">
+                  <MessageSquare size={14} aria-hidden="true" /> WhatsApp (sem telefone)
+                </button>
+              )}
               {t.contato?.teams && (
                 <a href={t.contato.teams} target="_blank" rel="noreferrer" className={classeBotaoPequeno}>
                   <Users size={14} aria-hidden="true" /> Teams
