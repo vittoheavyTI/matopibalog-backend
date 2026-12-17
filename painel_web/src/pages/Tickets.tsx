@@ -10,6 +10,11 @@ import {
 import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { CampoParametro, classeCampoParametro } from '../components/CardParametros';
+import {
+  atualizarRascunhoResolucao, carregarRascunhosResolucao,
+  limparRascunhoResolucao, rascunhoResolucao, salvarRascunhosResolucao,
+  type RascunhosResolucao,
+} from './ticketResolucaoRascunho';
 
 // Fila de tickets — evolução aprovada por Jordão em 2026-12-14 (prévia
 // Kanban): balões por etapa ou lista, setores com cor, balões de SLA
@@ -232,6 +237,14 @@ export const Tickets: React.FC = () => {
   const [ranking, setRanking] = useState<any>(null);
   const [feedbacks, setFeedbacks] = useState<any>(null);
   const [sobre, setSobre] = useState<Sobreposicao>(null);
+  // Rascunho fora do formulário aninhado: assumir recarrega a página e
+  // remonta o modal; o texto precisa sobreviver por ticket nesta sessão.
+  const [rascunhosResolucao, setRascunhosResolucao] = useState<RascunhosResolucao>(
+    () => carregarRascunhosResolucao(window.sessionStorage),
+  );
+  useEffect(() => {
+    salvarRascunhosResolucao(window.sessionStorage, rascunhosResolucao);
+  }, [rascunhosResolucao]);
   const [menu, setMenu] = useState<{ ticket: any; x: number; y: number; ancoraY: number; sub: string } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const submenuRef = useRef<HTMLDivElement | null>(null);
@@ -2020,8 +2033,13 @@ export const Tickets: React.FC = () => {
   }
 
   function FormularioResolver({ ticket }: { ticket: any }) {
-    const [resolucao, setResolucao] = useState('');
-    const [motivoAssumir, setMotivoAssumir] = useState('');
+    const { resolucao, motivoAssumir } = rascunhoResolucao(rascunhosResolucao, ticket.id);
+    const setResolucao = (valor: string) => setRascunhosResolucao(
+      (atuais) => atualizarRascunhoResolucao(atuais, ticket.id, { resolucao: valor }),
+    );
+    const setMotivoAssumir = (valor: string) => setRascunhosResolucao(
+      (atuais) => atualizarRascunhoResolucao(atuais, ticket.id, { motivoAssumir: valor }),
+    );
     const [erroLocal, setErroLocal] = useState('');
     const deOutro = Boolean(ticket.responsavel_id && ticket.responsavel_id !== meuId);
     const precisaAssumir = !['resolvido', 'fechado'].includes(ticket.status)
@@ -2037,7 +2055,11 @@ export const Tickets: React.FC = () => {
         ? await acaoEm(ticket, 'assumir_e_resolver', { resolucao, motivo_assumir: motivoAssumir })
         : await acaoEm(ticket, 'resolver', { resolucao });
       // Erro não fecha o modal nem apaga a resolução digitada.
-      if (!ok) setErroLocal('Não foi possível concluir. A resolução digitada foi mantida aqui para você tentar de novo.');
+      if (ok) {
+        setRascunhosResolucao((atuais) => limparRascunhoResolucao(atuais, ticket.id));
+      } else {
+        setErroLocal('Não foi possível concluir. A resolução digitada foi mantida aqui para você tentar de novo.');
+      }
     }
     async function assumirPrimeiro() {
       setErroLocal('');

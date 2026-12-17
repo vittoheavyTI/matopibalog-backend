@@ -1678,3 +1678,7 @@ sem empresa seguir a conta.
 - Ticket de outro analista continua bloqueado para analista comum;
   super-admin assumindo por cima informa motivo no proprio modal.
   Aguardando gestor continua sem resolver antes da decisao.
+- Correcao pos-PR #717: o rascunho da resolucao (e motivo de assumir)
+  vive no estado da pagina por ticket, persistido na sessao do navegador,
+  nao no formulario aninhado que remonta ao recarregar apos "Assumir
+  primeiro". So limpa apos resolver com sucesso.
