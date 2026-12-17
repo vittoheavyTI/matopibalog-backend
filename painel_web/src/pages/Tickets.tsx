@@ -198,6 +198,7 @@ export function movendoParaSubmenu(
     && inclinacao(b, base) > inclinacao(a, base);
 }
 
+type AreaTickets = 'fila' | 'novo' | 'sla' | 'ranking' | 'feedbacks' | 'email';
 type Sobreposicao =
   | { tipo: 'email' } | { tipo: 'transferir' } | { tipo: 'agendamento' }
   | { tipo: 'pausar'; motivo?: string } | { tipo: 'aprovacao'; decisao: 'aprovado' | 'reprovado' }
@@ -228,12 +229,13 @@ export const Tickets: React.FC = () => {
   const [prioridadeFiltro, setPrioridadeFiltro] = useState('');
   const [responsavelFiltro, setResponsavelFiltro] = useState('');
   const [busca, setBusca] = useState('');
-  const [abrindo, setAbrindo] = useState(searchParams.get('abrir') === '1');
+  const [area, setArea] = useState<AreaTickets>(searchParams.get('abrir') === '1' ? 'novo' : 'fila');
+  const [carregandoArea, setCarregandoArea] = useState<AreaTickets | null>(null);
+  const dadosAreaEmRef = useRef<Record<string, number>>({});
   const [enviando, setEnviando] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [interna, setInterna] = useState(false);
   const [slaDefs, setSlaDefs] = useState<any>(null);
-  const [slaAberto, setSlaAberto] = useState(false);
   const [unidadesResposta, setUnidadesResposta] = useState<Record<string, string>>({});
   const [emailConfig, setEmailConfig] = useState<any>(null);
   const [emailTipo, setEmailTipo] = useState('criado');
@@ -311,7 +313,7 @@ export const Tickets: React.FC = () => {
   }, [ticketQuery, searchParams, navigate]);
 
   useEffect(() => {
-    const abrir = () => setAbrindo(true);
+    const abrir = () => setArea('novo');
     window.addEventListener('matopiba:abrir-chamado', abrir);
     return () => window.removeEventListener('matopiba:abrir-chamado', abrir);
   }, []);
@@ -442,7 +444,7 @@ export const Tickets: React.FC = () => {
       const input = formRef.current?.querySelector<HTMLInputElement>('input[type="file"]');
       Array.from(input?.files || []).slice(0, 5).forEach((f) => dados.append('anexos', f));
       const { data } = await api.post('/tickets', dados, { headers: { 'Content-Type': 'multipart/form-data' } });
-      setAbrindo(false);
+      setArea('fila');
       if (data.anexos_falharam > 0) {
         setAviso(`Chamado aberto, mas ${data.anexos_falharam} anexo(s) não subiram. Adicione de novo dentro do chamado.`);
       }
@@ -543,13 +545,48 @@ export const Tickets: React.FC = () => {
     } finally { setEnviando(false); }
   }
 
-  async function abrirSla() {
-    setSlaAberto((v) => !v);
-    if (slaDefs) return;
+  // Uma área por vez (pedido 2026-12-17): clicar num botão troca a área
+  // inteira, inclusive a fila — nada empilha. Dado já carregado fica em
+  // cache por 30s e reaparece na hora; vencido, atualiza em segundo
+  // plano sem esconder o que já está na tela. Hover/foco pré-carrega
+  // Ranking/Validar para o clique responder sem espera.
+  const CACHE_AREA_MS = 30000;
+  function areaFresca(chave: string) {
+    return Date.now() - (dadosAreaEmRef.current[chave] || 0) < CACHE_AREA_MS;
+  }
+  async function carregarArea(chave: AreaTickets) {
+    if (chave === 'fila' || chave === 'novo' || areaFresca(chave)) return;
+    setCarregandoArea(chave);
     try {
-      const { data } = await api.get('/tickets/sla/definicoes');
-      setSlaDefs(data?.definicoes || null);
-    } catch { setErro('Não foi possível carregar as definições de SLA.'); }
+      if (chave === 'sla') {
+        const { data } = await api.get('/tickets/sla/definicoes');
+        setSlaDefs(data?.definicoes || null);
+      } else if (chave === 'ranking') {
+        const { data } = await api.get('/tickets/ranking/analistas');
+        setRanking(data);
+      } else if (chave === 'feedbacks') {
+        const { data } = await api.get('/tickets/feedback/fila');
+        setFeedbacks(data);
+      } else if (chave === 'email') {
+        const { data } = await api.get('/tickets/email/configuracao');
+        setEmailConfig(data);
+        selecionarEmailTipo(emailTipo, data);
+      }
+      dadosAreaEmRef.current[chave] = Date.now();
+    } catch (e: any) {
+      if (chave === 'email') setEmailConfig({ erro: true });
+      else setErro(e?.response?.data?.message || 'Não foi possível carregar esta área.');
+    } finally {
+      setCarregandoArea((atual) => (atual === chave ? null : atual));
+    }
+  }
+  function abrirArea(nova: AreaTickets) {
+    setArea(nova);
+    setErro('');
+    void carregarArea(nova);
+  }
+  function preCarregarArea(chave: AreaTickets) {
+    void carregarArea(chave);
   }
   async function salvarSla() {
     setEnviando(true);
@@ -560,22 +597,13 @@ export const Tickets: React.FC = () => {
         reabertura_destino: slaDefs.reabertura_destino || 'mesmo_analista',
       });
       const { data } = await api.put('/tickets/sla/definicoes', { definicoes: slaDefs });
+      dadosAreaEmRef.current.sla = Date.now();
       setAviso(data.aviso || 'Definições salvas para tickets novos.');
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível salvar o SLA.');
     } finally { setEnviando(false); }
   }
 
-  async function alternarRanking() {
-    if (ranking) { setRanking(null); return; }
-    try { const { data } = await api.get('/tickets/ranking/analistas'); setRanking(data); }
-    catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível carregar o ranking.'); }
-  }
-  async function alternarFeedbacks() {
-    if (feedbacks) { setFeedbacks(null); return; }
-    try { const { data } = await api.get('/tickets/feedback/fila'); setFeedbacks(data); }
-    catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível carregar os feedbacks.'); }
-  }
   async function validarFeedback(id: string, status: string) {
     const motivo = status === 'aprovado' ? '' : (window.prompt('Motivo para ocultar/invalidar este feedback:') || '');
     if (status !== 'aprovado' && motivo.trim().length < 5) return;
@@ -583,6 +611,8 @@ export const Tickets: React.FC = () => {
     try {
       await api.post(`/tickets/feedback/${id}/validar`, { status, motivo });
       const { data } = await api.get('/tickets/feedback/fila'); setFeedbacks(data);
+      dadosAreaEmRef.current.feedbacks = Date.now();
+      dadosAreaEmRef.current.ranking = 0; // ranking muda com a validação
       setAviso('Feedback validado. Só feedback aprovado entra no ranking.');
     } catch (e: any) { setErro(e?.response?.data?.message || 'Não foi possível validar o feedback.'); }
     finally { setEnviando(false); }
@@ -911,7 +941,7 @@ export const Tickets: React.FC = () => {
     else setSobre({ tipo: 'mover', etapa, ticket: t });
   }
 
-  const formularioAbertura = abrindo && (
+  const formularioAbertura = (
     <form ref={formRef} onSubmit={enviarChamado} className={`${classeCartao} mb-3 space-y-3`} aria-label="Abrir chamado">
       <h2 className="text-sm font-bold uppercase tracking-wide text-gray-700">
         {form.tipo === 'acesso' ? 'Solicitar permissão' : 'Abrir chamado de suporte'}
@@ -1029,12 +1059,12 @@ export const Tickets: React.FC = () => {
         <button type="submit" className={classeBotaoPrimario} disabled={enviando}>
           {form.tipo === 'acesso' ? 'Enviar solicitação' : 'Enviar chamado'}
         </button>
-        <button type="button" className={classeBotao} onClick={() => setAbrindo(false)}>Cancelar</button>
+        <button type="button" className={classeBotao} onClick={() => setArea('fila')}>Cancelar</button>
       </div>
     </form>
   );
 
-  const definicoesSla = isSuperAdmin && slaAberto && slaDefs && (
+  const definicoesSla = isSuperAdmin && slaDefs && (
     <section className={`${classeCartao} mb-3`} aria-label="Definições de SLA">
       <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Definições administrativas — só super-admin</h2>
       <p className="mb-3 text-xs text-gray-500">1ª resposta em minutos ou horas (dias quando passar de um dia); resolução em dias. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
@@ -1730,6 +1760,7 @@ export const Tickets: React.FC = () => {
       const { data } = await api.put('/tickets/email/configuracao', corpo);
       const nova = { ...emailConfig, templates: data.templates, modelos: data.modelos };
       setEmailConfig(nova);
+      dadosAreaEmRef.current.email = Date.now();
       selecionarEmailTipo(emailTipo, nova);
       setEmailMsg(restaurar ? 'Texto padrão restaurado.' : 'Salvo! Vale para os próximos e-mails deste tipo.');
     } catch (e: any) {
@@ -2296,32 +2327,40 @@ export const Tickets: React.FC = () => {
       <div className="mb-0.5 flex flex-wrap items-center gap-2">
         <LifeBuoy className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">{ehFila ? 'Fila de tickets' : 'Meus chamados'}</h1>
-        <span className="ml-auto flex flex-wrap gap-2">
-          <button type="button" className={classeBotaoPrimario}
-            onClick={() => { setForm({ ...form, tipo: 'problema' }); setAbrindo((v) => !v); }}>
+        <span className="ml-auto flex flex-wrap gap-2" role="group" aria-label="Áreas da fila de tickets">
+          <button type="button" className={classeBotaoPrimario} aria-pressed={area === 'novo'}
+            onClick={() => { setForm({ ...form, tipo: 'problema' }); abrirArea('novo'); }}>
             <Plus size={16} aria-hidden="true" /> {ehFila ? 'Novo ticket' : 'Solicitar Suporte'}
           </button>
+          <button type="button" className={area === 'fila' ? classeBotaoPrimario : classeBotao}
+            aria-pressed={area === 'fila'} onClick={() => abrirArea('fila')}>
+            <TicketIcon size={15} aria-hidden="true" /> {ehFila ? 'Fila de tickets' : 'Meus chamados'}
+          </button>
           {isSuperAdmin && (
-            <button type="button" className={classeBotao} onClick={abrirSla} aria-expanded={slaAberto}>
+            <button type="button" className={area === 'sla' ? classeBotaoPrimario : classeBotao}
+              aria-pressed={area === 'sla'} onClick={() => abrirArea('sla')}
+              onMouseEnter={() => preCarregarArea('sla')} onFocus={() => preCarregarArea('sla')}>
               Definições SLA (super-admin)
             </button>
           )}
           {ehFila && (
-            <button type="button" className={classeBotao} aria-expanded={Boolean(ranking)} onClick={alternarRanking}>
+            <button type="button" className={area === 'ranking' ? classeBotaoPrimario : classeBotao}
+              aria-pressed={area === 'ranking'} onClick={() => abrirArea('ranking')}
+              onMouseEnter={() => preCarregarArea('ranking')} onFocus={() => preCarregarArea('ranking')}>
               Ranking de atendimentos
             </button>
           )}
           {isSuperAdmin && (
-            <button type="button" className={classeBotao} aria-expanded={Boolean(feedbacks)} onClick={alternarFeedbacks}>
+            <button type="button" className={area === 'feedbacks' ? classeBotaoPrimario : classeBotao}
+              aria-pressed={area === 'feedbacks'} onClick={() => abrirArea('feedbacks')}
+              onMouseEnter={() => preCarregarArea('feedbacks')} onFocus={() => preCarregarArea('feedbacks')}>
               Validar feedbacks
             </button>
           )}
           {isSuperAdmin && (
-            <button type="button" className={classeBotao} aria-expanded={Boolean(emailConfig)}
-              onClick={() => {
-                if (emailConfig) { setEmailConfig(null); return; }
-                api.get('/tickets/email/configuracao').then((r) => { setEmailConfig(r.data); selecionarEmailTipo('criado', r.data); }).catch(() => setEmailConfig({ erro: true }));
-              }}>
+            <button type="button" className={area === 'email' ? classeBotaoPrimario : classeBotao}
+              aria-pressed={area === 'email'} onClick={() => abrirArea('email')}
+              onMouseEnter={() => preCarregarArea('email')} onFocus={() => preCarregarArea('email')}>
               <Mail size={15} aria-hidden="true" /> Configurações de e-mail
             </button>
           )}
@@ -2334,6 +2373,9 @@ export const Tickets: React.FC = () => {
       </p>
       {aviso && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">{aviso}</p>}
       {erro && <p className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{erro}</p>}
+      {carregandoArea === area && area !== 'fila' && area !== 'novo' && (
+        <p className="mb-2 text-xs text-gray-500" role="status">Atualizando…</p>
+      )}
       {tokenAutorizacao && detalhe && (
         <section className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-4" aria-label="Autorização do gestor">
           <h2 className="text-sm font-bold uppercase tracking-wide text-amber-900">Decisão do gestor</h2>
@@ -2351,9 +2393,18 @@ export const Tickets: React.FC = () => {
           </div>
         </section>
       )}
-      {definicoesSla}
+      {area === 'sla' && (definicoesSla || (
+        <section className={`${classeCartao} mb-3`} aria-label="Definições de SLA">
+          <p className="text-sm text-gray-500">Carregando definições de SLA…</p>
+        </section>
+      ))}
 
-      {ranking && (
+      {area === 'ranking' && !ranking && (
+        <section className={`${classeCartao} mb-3`} aria-label="Ranking de atendimentos">
+          <p className="text-sm text-gray-500">Carregando ranking…</p>
+        </section>
+      )}
+      {area === 'ranking' && ranking && (
         <section className={`${classeCartao} mb-3`} aria-label="Ranking de atendimentos">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Ranking de atendimentos</h2>
           <p className="mb-2 text-xs text-gray-500">{ranking.aviso || ranking.regra}</p>
@@ -2377,7 +2428,12 @@ export const Tickets: React.FC = () => {
           ) : <p className="text-sm text-gray-500">Nenhum atendimento avaliado ainda.</p>}
         </section>
       )}
-      {isSuperAdmin && feedbacks && (
+      {area === 'feedbacks' && isSuperAdmin && !feedbacks && (
+        <section className={`${classeCartao} mb-3`} aria-label="Validação de feedbacks">
+          <p className="text-sm text-gray-500">Carregando feedbacks…</p>
+        </section>
+      )}
+      {area === 'feedbacks' && isSuperAdmin && feedbacks && (
         <section className={`${classeCartao} mb-3`} aria-label="Validação de feedbacks">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Validação de feedbacks</h2>
           <p className="mb-2 text-xs text-gray-500">Só feedback aprovado entra no ranking. Ocultar/invalidar exige motivo e nada é apagado.</p>
@@ -2399,7 +2455,12 @@ export const Tickets: React.FC = () => {
           )) : <p className="text-sm text-gray-500">Nenhum feedback registrado ainda.</p>}
         </section>
       )}
-      {isSuperAdmin && emailConfig && (
+      {area === 'email' && isSuperAdmin && !emailConfig && (
+        <section className={`${classeCartao} mb-3`} aria-label="Configurações de e-mail dos chamados">
+          <p className="text-sm text-gray-500">Carregando configurações de e-mail…</p>
+        </section>
+      )}
+      {area === 'email' && isSuperAdmin && emailConfig && (
         <section className={`${classeCartao} mb-3`} aria-label="Configurações de e-mail dos chamados">
           <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">
             E-mail dos chamados — configurações do super-admin
@@ -2499,8 +2560,8 @@ export const Tickets: React.FC = () => {
           )}
         </section>
       )}
-      {formularioAbertura}
-      {carregando ? (
+      {area === 'novo' && formularioAbertura}
+      {area !== 'fila' ? null : carregando ? (
         <p className="py-8 text-center text-sm text-gray-500">Carregando chamados…</p>
       ) : ehFila ? renderFila() : (
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">

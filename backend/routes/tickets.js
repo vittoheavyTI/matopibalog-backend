@@ -1316,7 +1316,14 @@ router.post('/:id/feedback', verifyToken, verificarEmpresa, async (req, res) => 
 // motivo e auditoria. Só aprovado conta no ranking.
 router.get('/feedback/fila', verifyToken, isSuperAdmin, async (req, res) => {
   try {
-    let query = supabase.from('support_ticket_feedback').select('*')
+    // Uma onda só: nomes e ticket vêm embutidos pelas FKs e o select é
+    // estreito (antes: select * + segunda onda usuarios/tickets — a
+    // latência que o super-admin sentia ao abrir Validar feedbacks).
+    let query = supabase.from('support_ticket_feedback')
+      .select('id, ticket_id, solicitante_id, analista_id, nota_analista, nota_sistema, resolveu, comentario, status, motivo_validacao, criado_em, '
+        + 'solicitante:usuarios!support_ticket_feedback_solicitante_id_fkey(nome), '
+        + 'analista:usuarios!support_ticket_feedback_analista_id_fkey(nome), '
+        + 'ticket:support_tickets(numero, assunto)')
       .order('criado_em', { ascending: false }).limit(300);
     if (req.query.status) query = query.eq('status', req.query.status);
     const { data, error } = await query;
@@ -1324,24 +1331,18 @@ router.get('/feedback/fila', verifyToken, isSuperAdmin, async (req, res) => {
       if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Satisfação ainda não provisionada (migration 118 pendente).', feedbacks: [] });
       throw error;
     }
-    const feedbacks = data || [];
-    const ids = [...new Set(feedbacks.flatMap((f) => [f.solicitante_id, f.analista_id]).filter(Boolean))];
-    const ticketIds = [...new Set(feedbacks.map((f) => f.ticket_id))];
-    const [usuariosR, ticketsR] = await Promise.all([
-      ids.length ? supabase.from('usuarios').select('id, nome').in('id', ids) : Promise.resolve({ data: [] }),
-      ticketIds.length ? supabase.from('support_tickets').select('id, numero, assunto').in('id', ticketIds) : Promise.resolve({ data: [] }),
-    ]);
-    const nomes = new Map((usuariosR.data || []).map((u) => [u.id, u.nome]));
-    const tickets = new Map((ticketsR.data || []).map((t) => [t.id, t]));
     return res.json({
       disponivel: true,
-      feedbacks: feedbacks.map((f) => ({
-        ...f,
-        solicitante_nome: nomes.get(f.solicitante_id) || null,
-        analista_nome: f.analista_id ? (nomes.get(f.analista_id) || null) : null,
-        ticket_codigo: tickets.get(f.ticket_id) ? `ML-${tickets.get(f.ticket_id).numero}` : null,
-        ticket_assunto: tickets.get(f.ticket_id)?.assunto || null,
-      })),
+      feedbacks: (data || []).map((f) => {
+        const { solicitante, analista, ticket, ...resto } = f;
+        return {
+          ...resto,
+          solicitante_nome: solicitante?.nome || null,
+          analista_nome: analista?.nome || null,
+          ticket_codigo: ticket ? `ML-${ticket.numero}` : null,
+          ticket_assunto: ticket?.assunto || null,
+        };
+      }),
     });
   } catch (err) {
     console.error('[tickets/feedback-fila]', err.message || err);
@@ -1383,21 +1384,28 @@ router.get('/ranking/analistas', verifyToken, verificarEmpresa, async (req, res)
   try {
     const perm = await permissoes(req);
     if (!perm.super && !perm.fila) return res.status(403).json({ message: 'Ranking é da equipe de suporte.' });
+    // Uma onda só em paralelo, com o nome do analista embutido pelas
+    // FKs (antes: segunda onda em usuarios só para os nomes).
     const [feedbacksR, ticketsR] = await Promise.all([
-      supabase.from('support_ticket_feedback').select('analista_id, nota_analista, nota_sistema, resolveu, status').eq('status', 'aprovado').limit(5000),
-      supabase.from('support_tickets').select('responsavel_id, status, resolvido_em, ultima_resolucao_em, fechado_em, reaberturas_qtd, resolucao_ate').not('responsavel_id', 'is', null).limit(5000),
+      supabase.from('support_ticket_feedback')
+        .select('analista_id, nota_analista, nota_sistema, resolveu, status, analista:usuarios!support_ticket_feedback_analista_id_fkey(nome)')
+        .eq('status', 'aprovado').limit(5000),
+      supabase.from('support_tickets')
+        .select('responsavel_id, status, resolvido_em, ultima_resolucao_em, fechado_em, reaberturas_qtd, resolucao_ate, responsavel:usuarios!support_tickets_responsavel_id_fkey(nome)')
+        .not('responsavel_id', 'is', null).limit(5000),
     ]);
     if (feedbacksR.error) {
       if (tabelaAusente(feedbacksR.error)) return res.json({ disponivel: false, aviso: 'Satisfação ainda não provisionada (migration 118 pendente).', ranking: [] });
       throw feedbacksR.error;
     }
     if (ticketsR.error) throw ticketsR.error;
-    const ids = [...new Set([...(feedbacksR.data || []).map((f) => f.analista_id),
-      ...(ticketsR.data || []).map((t) => t.responsavel_id)].filter(Boolean))];
-    const { data: usuarios } = ids.length
-      ? await supabase.from('usuarios').select('id, nome').in('id', ids)
-      : { data: [] };
-    const nomes = new Map((usuarios || []).map((u) => [u.id, u.nome]));
+    const nomes = new Map();
+    for (const f of feedbacksR.data || []) {
+      if (f.analista_id && f.analista?.nome) nomes.set(f.analista_id, f.analista.nome);
+    }
+    for (const t of ticketsR.data || []) {
+      if (t.responsavel_id && t.responsavel?.nome) nomes.set(t.responsavel_id, t.responsavel.nome);
+    }
     return res.json({
       disponivel: true,
       ranking: rankingAnalistas({ feedbacks: feedbacksR.data || [], tickets: ticketsR.data || [], nomes }),
