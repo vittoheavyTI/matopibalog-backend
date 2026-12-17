@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../api';
+import { useAuth } from '../contexts/AuthContext';
 
 // P2 — Exceções por usuário: atribuir perfil (template) e overrides individuais
 // (herdar / permitir / negar) por permissão. Motorista ganha toggles de
@@ -7,7 +8,7 @@ import api from '../api';
 // bloqueia mudanças que deixem a empresa sem administrador.
 
 interface PermDef { key: string; category: string; label: string; governance?: boolean; entitlementCodigo?: string }
-interface Usuario { id: string; nome: string; tipo: string; status: string }
+interface Usuario { id: string; nome: string; tipo: string; status: string; is_super_admin?: boolean; perfil_acesso_nome?: string | null }
 interface Template { id: string; stable_key: string; display_name: string }
 
 type Effect = 'inherit' | 'allow' | 'deny';
@@ -26,6 +27,8 @@ const VIS_LABEL: Record<string, string> = {
 
 export function UsuariosPermissoes({ permissions, templates, visModes }:
   { permissions: PermDef[]; templates: Template[]; visModes: string[] }) {
+  const { user } = useAuth();
+  const ehSuperAdmin = user?.is_super_admin === true;
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [sel, setSel] = useState<Usuario | null>(null);
   const [templateId, setTemplateId] = useState<string>('');
@@ -37,9 +40,12 @@ export function UsuariosPermissoes({ permissions, templates, visModes }:
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get('/admin/usuarios').then((r) => setUsuarios((r.data || []).filter((u: any) => u.id && u.nome)))
+    api.get('/admin/usuarios').then((r) => setUsuarios((r.data || []).filter((u: any) => (
+      u.id && u.nome && (ehSuperAdmin
+        || (u.is_super_admin !== true && !/Analista.*Suporte/.test(u.perfil_acesso_nome || '')))
+    ))))
       .catch(() => setErro('Falha ao listar usuários.'));
-  }, []);
+  }, [ehSuperAdmin]);
 
   const porCategoria = useMemo(() => {
     const g: Record<string, PermDef[]> = {};
@@ -126,7 +132,7 @@ export function UsuariosPermissoes({ permissions, templates, visModes }:
               <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}
                 className="ml-2 rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 text-sm">
                 <option value="">—</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.display_name}</option>)}
+                {templates.filter((t) => ehSuperAdmin || !t.stable_key.startsWith('analista_')).map((t) => <option key={t.id} value={t.id}>{t.display_name}</option>)}
               </select>
             </label>
             <button onClick={salvarTemplate} disabled={busy || !templateId}
