@@ -66,8 +66,30 @@ const CATALOGO_EMPRESA = [
   },
   {
     servico: 'assinatura_digital', nome: 'Assinatura digital', categoria: 'documentos', escopo: 'empresa_ou_plataforma',
-    descricao: 'Contratos e documentos assinados eletronicamente.',
-    campos: [provedor, ambiente, baseUrl, token, webhook, responsavel], teste: 'configuracao',
+    descricao: 'Contratos de cliente, motorista e parceiro com trilha de evidências (hash, horário, IP/dispositivo e consentimento). Fundação sem contratar provedor, sem migrar dados reais e sem prometer nível jurídico além do método efetivamente usado.',
+    campos: [
+      campo('modo', 'Modo de assinatura', 'select', [
+        { value: 'interno_otp', label: 'Interno Matopiba — código por e-mail (atual)' },
+        { value: 'docuseal_selfhost', label: 'DocuSeal self-hosted (a homologar)' },
+        { value: 'opensign_selfhost', label: 'OpenSign self-hosted (a homologar)' },
+        { value: 'govbr', label: 'Gov.br — assinatura avançada (fluxo assistido)' },
+        { value: 'icp_brasil', label: 'Certificado ICP-Brasil — qualificada' },
+        { value: 'manual', label: 'Manual / contingência' },
+      ], true),
+      campo('nivel_padrao', 'Nível padrão pretendido', 'select', [
+        { value: 'simples', label: 'Simples' },
+        { value: 'avancada', label: 'Avançada' },
+        { value: 'qualificada', label: 'Qualificada (ICP-Brasil)' },
+      ]),
+      campo('verificacao_signatario', 'Verificação do signatário', 'select', [
+        { value: 'email_otp', label: 'Código por e-mail' },
+        { value: 'email_whatsapp_otp', label: 'Código por e-mail e WhatsApp' },
+        { value: 'govbr_prata_ouro', label: 'Conta Gov.br prata/ouro' },
+        { value: 'certificado_icp', label: 'Certificado ICP-Brasil' },
+      ]),
+      campo('retencao_anos', 'Retenção das evidências (anos)'),
+      provedor, ambiente, baseUrl, token, webhook, responsavel,
+    ], teste: 'configuracao',
   },
   {
     servico: 'rastreamento_telemetria', nome: 'Rastreamento e telemetria', categoria: 'operacao', escopo: 'empresa',
@@ -112,6 +134,7 @@ function validarConfig(definicao, entrada, atual = {}) {
     }
     if (c.chave.endsWith('_validade') && !/^\d{4}-\d{2}-\d{2}$/.test(valor)) erros.push(`${c.label} deve usar AAAA-MM-DD.`);
     if (c.chave === 'remetente' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor)) erros.push('E-mail remetente inválido.');
+    if (c.chave === 'retencao_anos' && !/^(?:[1-9]|[1-9]\d)$/.test(valor)) erros.push('Retenção das evidências deve ser de 1 a 99 anos.');
     config[c.chave] = sensivel(c) ? cryptoHelper.maybeEncryptIntegrationField(c.chave, valor, true) : valor;
   }
   return { config, erros };
