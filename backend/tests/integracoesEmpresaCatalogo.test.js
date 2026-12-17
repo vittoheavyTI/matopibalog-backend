@@ -26,3 +26,13 @@ test('rejeita campo desconhecido, URL sem HTTPS e modo fiscal inválido', () => 
   const r = validarConfig(def, { modo: 'inventado', provedor: 'x', ambiente: 'homologacao', base_url: 'http://exemplo.test', certificado_pfx: 'não' });
   assert.ok(r.erros.length >= 3);
 });
+
+test('assinatura digital aceita modos open source/Gov.br/ICP e rejeita retenção inválida', () => {
+  const def = porServico.get('assinatura_digital');
+  for (const modo of ['interno_otp', 'docuseal_selfhost', 'opensign_selfhost', 'govbr', 'icp_brasil']) {
+    const r = validarConfig(def, { modo, nivel_padrao: 'avancada', verificacao_signatario: 'email_otp', retencao_anos: '5', provedor: modo, ambiente: 'homologacao' });
+    assert.deepEqual(r.erros, [], modo);
+  }
+  const invalido = validarConfig(def, { modo: 'docuseal_selfhost', retencao_anos: '0', provedor: 'x', ambiente: 'homologacao' });
+  assert.ok(invalido.erros.some((e) => /Retenção/.test(e)));
+});
