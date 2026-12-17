@@ -112,6 +112,18 @@ function statusDoAck(statusNumero) {
   if (statusNumero >= 4) return 'lida';
   return null;
 }
+// Reenvio manual: falhou/bloqueada sempre; aguardando (na fila, enviando
+// ou enviada sem ack de entrega) so depois do limite, para nao duplicar
+// uma entrega que ainda esta a caminho. Mensagem antiga do ML-1004 ficou
+// "enviada — aguardando entrega" sem botao: esse e o buraco fechado aqui.
+const LIMITE_REENVIO_MS = 5 * 60 * 1000;
+function podeReenviar(mensagem, agoraMs = Date.now()) {
+  if (!mensagem || mensagem.direcao !== 'saida') return false;
+  if (['falhou', 'bloqueada'].includes(mensagem.status)) return true;
+  if (!['enfileirada', 'enviando', 'enviada'].includes(mensagem.status)) return false;
+  const referencia = Date.parse(mensagem.atualizado_em || mensagem.criado_em || '');
+  return Number.isFinite(referencia) && agoraMs - referencia >= LIMITE_REENVIO_MS;
+}
 function extrairTexto(mensagem) {
   const m = mensagem?.message || {};
   const conteudo = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m;
@@ -752,6 +764,12 @@ class ConversasQrRuntime {
           throw Object.assign(new Error('autoenvio'), { codigo: 'autoenvio_bloqueado' });
         }
         const jid = await resolverJidDestino(this.sock, numero);
+        // Ack tardio da tentativa anterior pode ter confirmado entrega
+        // depois do reenfileiramento: se ja entregou/leu, nao envia de
+        // novo (sem duplicar para o contato).
+        const { data: atual } = await this.supabase.from('conversa_mensagens')
+          .select('status').eq('id', mensagem.id).maybeSingle();
+        if (atual && ['entregue', 'lida'].includes(atual.status)) return;
         const resultado = await Promise.race([
           this.sock.sendMessage(jid, { text: mensagem.corpo }, { messageId: externalId }),
           new Promise((_, reject) => {
@@ -769,7 +787,7 @@ class ConversasQrRuntime {
           processando_ate: null,
           erro: null,
           atualizado_em: new Date().toISOString(),
-        }).eq('id', mensagem.id);
+        }).eq('id', mensagem.id).eq('status', 'enviando');
         await this.supabase.from('conversas').update({
           canal_id: this.canal.id,
           telefone_mascarado: d.mascararTelefone(numero),
@@ -786,7 +804,7 @@ class ConversasQrRuntime {
           processando_ate: null,
           erro: codigoErro(e),
           atualizado_em: new Date().toISOString(),
-        }).eq('id', mensagem.id);
+        }).eq('id', mensagem.id).eq('status', 'enviando');
       }
     } finally {
       this.enviando = false;
@@ -935,6 +953,8 @@ module.exports = {
   resolverJidDestino,
   ehAutoEnvio,
   statusDoAck,
+  podeReenviar,
+  LIMITE_REENVIO_MS,
   extrairTexto,
   classificarFechamento,
   sessaoRegistrada,

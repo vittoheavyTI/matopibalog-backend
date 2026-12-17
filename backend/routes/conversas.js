@@ -11,7 +11,7 @@ const { verifyToken } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const d = require('../services/conversasDomain');
-const { runtime: qrRuntime } = require('../services/conversasQr');
+const { runtime: qrRuntime, podeReenviar, LIMITE_REENVIO_MS } = require('../services/conversasQr');
 
 const ausente = (e) => e && (e.code === 'PGRST205' || e.code === '42P01' || e.code === '42703' || /conversa|canal_preferido|schema cache/i.test(e.message || ''));
 async function contexto(req) {
@@ -157,13 +157,36 @@ router.post('/:id/mensagens/:mensagemId/reenfileirar', verifyToken, verificarEmp
   if (!conversa || conversa.escopo !== 'suporte') return res.status(404).json({ message: 'Conversa não encontrada.' });
   const statusQr = await qrRuntime.statusPublico();
   if (!statusQr.conectado) return res.status(409).json({ message: 'Canal WhatsApp de suporte desconectado. Nenhuma mensagem foi enviada.', codigo: 'canal_desconectado' });
+  const { data: mensagem } = await supabase.from('conversa_mensagens').select('*')
+    .eq('id', req.params.mensagemId).eq('conversa_id', conversa.id).eq('direcao', 'saida').maybeSingle();
+  if (!mensagem) return res.status(404).json({ message: 'Mensagem não encontrada.' });
+  if (['entregue', 'lida'].includes(mensagem.status)) {
+    return res.status(409).json({ message: 'Mensagem já entregue ao contato; não foi duplicada.', codigo: 'ja_entregue', mensagem });
+  }
+  if (!podeReenviar(mensagem)) {
+    return res.status(409).json({
+      message: `Mensagem ainda aguardando confirmação. O reenvio libera após ${Math.round(LIMITE_REENVIO_MS / 60000)} minutos sem entrega confirmada.`,
+      codigo: 'aguardando_confirmacao', mensagem,
+    });
+  }
+  // Concorrencia otimista: status + atualizado_em exatos da leitura. Se o
+  // ack de entrega chegar entre a leitura e este update, ele muda os dois
+  // e nada e reenfileirado. external_id e preservado: o ack tardio da
+  // tentativa anterior continua casando com esta mensagem (e a fila
+  // confere entregue/lida antes de enviar), sem duplicar para o contato.
   const { data, error } = await supabase.from('conversa_mensagens')
     .update({ status: 'enfileirada', tentativas: 0, erro: null, processando_por: null, processando_ate: null, atualizado_em: new Date().toISOString() })
-    .eq('id', req.params.mensagemId).eq('conversa_id', conversa.id).eq('direcao', 'saida')
-    .in('status', ['falhou', 'bloqueada', 'enfileirada'])
+    .eq('id', mensagem.id).eq('conversa_id', conversa.id).eq('direcao', 'saida')
+    .eq('status', mensagem.status).eq('atualizado_em', mensagem.atualizado_em)
     .select('*').maybeSingle();
   if (error) return res.status(500).json({ message: 'Erro ao reenfileirar mensagem.' });
-  if (!data) return res.status(409).json({ message: 'Mensagem já enviada ou em envio; não foi duplicada.', codigo: 'ja_enviada' });
+  if (!data) {
+    const { data: atual } = await supabase.from('conversa_mensagens').select('*').eq('id', mensagem.id).maybeSingle();
+    if (atual && ['entregue', 'lida'].includes(atual.status)) {
+      return res.status(409).json({ message: 'A confirmação de entrega chegou agora; a mensagem não foi duplicada.', codigo: 'ja_entregue', mensagem: atual });
+    }
+    return res.status(409).json({ message: 'O estado da mensagem mudou agora; confira o status antes de reenviar.', codigo: 'estado_mudou', mensagem: atual || mensagem });
+  }
   qrRuntime.agendarFila(0);
   return res.json({ mensagem: data });
 });

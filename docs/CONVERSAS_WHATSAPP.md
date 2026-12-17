@@ -40,3 +40,9 @@ restrição/denúncia e auditoria sem corpo em logs.
 - Nota interna em conversa vinculada grava tambem no ticket
   (support_ticket_messages visibilidade interna + evento nota_interna);
   cliente nao ve a nota nem o evento na timeline.
+- Reenviar aparece para falhou/bloqueada e tambem para aguardando
+  (enfileirada/enviando/enviada sem ack de entrega) alem de 5 minutos,
+  com rotulo honesto "sem confirmacao de entrega" (caso ML-1004).
+  Reenfileirar e atomico por status+atualizado_em e preserva o
+  external_id: se o ack tardio confirmar entregue/lida antes ou durante,
+  nada e duplicado para o contato; entregue/lida nunca reenvia.

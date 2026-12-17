@@ -258,3 +258,75 @@ test('trava anti-autoenvio bloqueia destino igual ao numero de suporte', () => {
   const servico = fs.readFileSync(path.join(__dirname, '..', 'services', 'conversasQr.js'), 'utf8');
   assert.match(servico, /autoenvio_bloqueado/);
 });
+
+test('reenvio libera falhou/bloqueada e aguardando alem do limite, nunca entregue', () => {
+  const agora = Date.parse('2026-12-17T03:00:00.000Z');
+  const antiga = new Date(agora - qr.LIMITE_REENVIO_MS - 1000).toISOString();
+  const recente = new Date(agora - 1000).toISOString();
+  // Caso ML-1004: enviada aguardando entrega ha muito tempo ganha Reenviar.
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'enviada', atualizado_em: antiga }, agora), true);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'enfileirada', atualizado_em: antiga }, agora), true);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'enviando', atualizado_em: antiga }, agora), true);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'falhou', atualizado_em: recente }, agora), true);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'bloqueada', atualizado_em: recente }, agora), true);
+  // Dentro do limite nao duplica entrega a caminho; entregue/lida nunca.
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'enviada', atualizado_em: recente }, agora), false);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'entregue', atualizado_em: antiga }, agora), false);
+  assert.equal(qr.podeReenviar({ direcao: 'saida', status: 'lida', atualizado_em: antiga }, agora), false);
+  assert.equal(qr.podeReenviar({ direcao: 'interna', status: 'falhou', atualizado_em: antiga }, agora), false);
+  const rotas = fs.readFileSync(path.join(__dirname, '..', 'routes', 'conversas.js'), 'utf8');
+  // Concorrencia otimista + external_id preservado: ack tardio nao duplica.
+  assert.match(rotas, /podeReenviar\(mensagem\)/);
+  assert.match(rotas, /\.eq\('status', mensagem\.status\)\.eq\('atualizado_em', mensagem\.atualizado_em\)/);
+  assert.match(rotas, /ja_entregue/);
+  assert.match(rotas, /aguardando_confirmacao/);
+  const tela = fs.readFileSync(path.join(__dirname, '..', '..', 'painel_web', 'src', 'pages', 'Conversas.tsx'), 'utf8');
+  assert.match(tela, /aguardandoAlemDoLimite/);
+  assert.match(tela, /sem confirmação de entrega/);
+  assert.match(tela, /podeReenviar\(m\)/);
+});
+
+test('ack tardio de entrega antes do reenvio nao duplica envio', async () => {
+  const updates = [];
+  const mensagem = {
+    id: 'm-antiga', conversa_id: 'c1', direcao: 'saida', corpo: 'oi',
+    status: 'enfileirada', tentativas: 0, external_id: 'EXT-ANTIGO',
+  };
+  const supabase = {
+    from(tabela) {
+      const b = {
+        _update: null, _count: false,
+        select(cols, opts) { b._count = !!opts?.head; return b; },
+        eq() { return b; }, in() { return b; }, or() { return b; },
+        lt() { return b; }, gte() { return b; }, order() { return b; },
+        limit() { return Promise.resolve({ data: [mensagem], error: null }); },
+        update(patch) { b._update = patch; updates.push({ tabela, patch }); return b; },
+        async maybeSingle() {
+          if (b._update && tabela === 'conversa_mensagens') return { data: { ...mensagem, ...b._update }, error: null };
+          if (tabela === 'conversa_mensagens') return { data: { status: 'entregue' }, error: null };
+          if (tabela === 'conversas') return { data: { id: 'c1', escopo: 'suporte', contato_usuario_id: 'u1' }, error: null };
+          if (tabela === 'usuarios') return { data: { id: 'u1', telefone: null, celular: '(77) 99999-0000', conversas_optout_em: null }, error: null };
+          return { data: null, error: null };
+        },
+        then(resolve) {
+          return Promise.resolve(b._count ? { count: 0, error: null } : { data: null, error: null }).then(resolve);
+        },
+      };
+      return b;
+    },
+    async rpc() { return { data: true, error: null }; },
+  };
+  const runtime = new qr.ConversasQrRuntime({ supabase, logger: { error() {} } });
+  runtime.canal = { id: 'canal1' };
+  runtime.status = 'conectado';
+  let enviados = 0;
+  runtime.sock = {
+    onWhatsApp: async (...jids) => jids.map((jid) => ({ jid, exists: true })),
+    sendMessage: async () => { enviados += 1; return { key: { id: 'EXT-ANTIGO' } }; },
+  };
+  await runtime.processarFila();
+  clearTimeout(runtime.queueTimer);
+  assert.equal(enviados, 0);
+  // Nenhum update rebaixa o entregue confirmado pelo ack tardio.
+  assert.equal(updates.some((u) => u.patch.status === 'enviada'), false);
+});
