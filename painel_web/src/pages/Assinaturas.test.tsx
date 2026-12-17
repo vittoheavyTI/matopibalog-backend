@@ -34,7 +34,7 @@ describe('Central de Assinaturas', () => {
     await waitFor(() => expect(screen.getByText('Contrato motorista')).toBeTruthy());
     expect(screen.getByText('Central de Assinaturas')).toBeTruthy();
     expect(screen.getByText('Criar documento de teste')).toBeTruthy();
-    expect(screen.getByText(/testemunha/)).toBeTruthy();
+    expect(screen.getAllByText(/testemunha/).length).toBeGreaterThan(0);
     expect(screen.getByText('Sua vez')).toBeTruthy();
   });
 });
