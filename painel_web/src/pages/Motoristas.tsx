@@ -8,6 +8,7 @@ import api from '../api';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
 import { CampoBusca } from '../components/CampoBusca';
+import { ImportarMotoristasModal } from '../components/ImportarMotoristasModal';
 import { PLACEHOLDER_TELEFONE, exibirTelefone, numeroWhatsapp } from '../utils/telefone';
 import { usePermissions } from '../hooks/usePermissions';
 import { erroComissao, parsePercentualPtBr, formatarPercentual, pagaComissaoDe, motoristaCorrespondeBusca } from '../utils/comissaoMotorista';
@@ -63,6 +64,7 @@ export const Motoristas: React.FC = () => {
 
   // Modal Novo Motorista
   const [showNewModal, setShowNewModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   // Mostrar/ocultar o campo "Senha Inicial" do cadastro de motorista.
   const [showSenhaMotorista, setShowSenhaMotorista] = useState(false);
   const [newMot, setNewMot] = useState({
@@ -303,12 +305,17 @@ export const Motoristas: React.FC = () => {
               <ArrowUpCircle size={20} className="mr-2" /> Fazer upgrade
             </button>
           ) : (
+            <>
+            <button onClick={() => setShowImportModal(true)} className="flex items-center px-4 py-2 bg-white text-green-800 border border-green-700 rounded-lg hover:bg-green-50 transition-all shadow-sm active:scale-95">
+              Importar em lote
+            </button>
             <button
               onClick={() => setShowNewModal(true)}
               className="flex items-center px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-all shadow-md active:scale-95"
             >
               <Plus size={20} className="mr-2" /> Adicionar Motorista
             </button>
+            </>
           )}
         </div>
       </div>
@@ -464,6 +471,7 @@ export const Motoristas: React.FC = () => {
         </div>
       )}
 
+      <ImportarMotoristasModal aberto={showImportModal} aoFechar={() => setShowImportModal(false)} aoConcluir={() => { loadMotoristas(); loadPlanoUso(); }} />
       {/* Modais de Add/Edit */}
       {/* MODAL DE MOTORISTA — mesmo padrão UX_FORM_001 do usuário e do frete.
           Alinhamento VISUAL apenas: nenhum campo, regra de limite de plano ou

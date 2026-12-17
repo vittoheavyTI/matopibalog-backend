@@ -1870,3 +1870,36 @@ sem empresa seguir a conta.
   (`/tickets?filtro=abertos|vencido|vencem-7-dias|agendadas-adiadas`).
 - Número do contador em padrão único proporcional: 32px (26px em
   anel/medidor/ponteiro), encolhendo conforme os dígitos.
+
+## 91. Importação de motoristas em lote (2026-12-17)
+
+- Motoristas → **Importar em lote** abre card sobreposto para Excel
+  (.xlsx), CSV, XML, Word (.docx) e PDF com texto (foto escaneada sem
+  OCR é recusada com orientação). Até 500 linhas/5 MB, permissão
+  `drivers.manage`, capacidade do plano conferida antes de criar.
+- Reconhecimento flexível: cabeçalho procurado nas 10 primeiras linhas,
+  colunas fora de ordem e sinônimos (condutor, WhatsApp, correio
+  eletrônico etc.); mapeamento editável coluna a coluna e prévia com
+  correção de nome/e-mail/CPF/celular por linha. Nada é criado antes
+  de **Inserir N motorista(s)**.
+- Ficha ampliada pela migration 122 (pesquisa de fichas reais de
+  transportadoras): RG, nascimento, filiação, PIS/NIT, CNH
+  número/categoria/validade/EAR, toxicológico, MOPP, RNTRC,
+  gerenciadora de risco e validade, vínculo, admissão, emergência,
+  banco/agência/conta/Pix e observações. Formulário individual antigo
+  não tinha esses campos.
+- Escolhas do lote: senha inicial temporária, paga comissão e
+  percentual padrão (linha pode sobrescrever), finalizar pelo app e,
+  por documento (CNH, RG/CPF, residência, toxicológico, MOPP, RNTRC,
+  foto, banco/Pix), **exigir no app** ou **dispensado** porque a
+  empresa já conferiu (`motoristas.documentos_app`, exposto no
+  `/auth/me` dentro de `motoristas`).
+- Validação por linha: nome/e-mail obrigatórios, CPF com dígito
+  verificador, datas, comissão 0–100, duplicidade de e-mail/CPF no
+  lote e contra a empresa. Linha com erro não é criada, é notificada
+  no resultado e não derruba as válidas. Lote idempotente por
+  `lote_key` e auditável em `importacao_motoristas_lotes` (sem senha),
+  com notificação ao operador ao concluir.
+- Migration 122 aditiva/idempotente: aplicar uma vez no SQL Editor
+  com pré/pós-checagem e registrar no livro-razão; sem ela, confirmar
+  responde 503 honesto `migration_122_pendente`.
