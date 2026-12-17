@@ -1816,3 +1816,20 @@ sem empresa seguir a conta.
   overrides. Código sem a 120 aplicada não cria os perfis novos no
   banco: aplicar uma vez no SQL Editor com pré/pós-checagem e registrar
   no livro-razão antes de declarar a hierarquia ativa em produção.
+
+## 88. Invisibilidade da plataforma reforçada (2026-12-17)
+
+- Complemento ao §87: além dos templates de suporte, conta/perfil da
+  plataforma inclui template customizado que concede qualquer
+  `PLATFORM_ONLY_KEYS` e usuário com override `allow` de chave da
+  plataforma. Classificação única e fail-closed em
+  `backend/services/permissions/platformUsers.js`.
+- Cliente (não-super e não-Sênior gerenciando Júnior/Pleno) não lista,
+  detalha, edita, exclui, reseta, troca perfil/template nem altera
+  overrides de conta interna; alvo direto responde como inexistente.
+  Registry/templates/contagens, Motoristas (conta dual), Estrutura
+  Operacional (membership/responsável), aceites de termos e a UI de
+  Perfis e Permissões também não expõem suporte/super ao cliente.
+- Sênior mantém somente o escopo do §87 (listar/criar/desativar e trocar
+  Júnior/Pleno); super-admin mantém visão e gestão completas.
+  Administrador continua perfil do tenant, sem privilégio de plataforma.
