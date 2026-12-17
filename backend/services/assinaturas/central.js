@@ -85,6 +85,16 @@ function normalizarEnvelope(body = {}, modelo = null, agora = new Date()) {
 function signatarioAtual(signatarios = []) {
   return [...signatarios].sort((a, b) => a.ordem - b.ordem).find((s) => s.status === 'pendente') || null;
 }
+function camposRotacaoToken(signatario, token, expiraEm, agora = new Date().toISOString()) {
+  return {
+    // Mantém o link já compartilhado válido: rotacionar para chamar a
+    // próxima parte não pode invalidar o link original da testemunha.
+    token_hash_anterior: signatario?.token_hash || null,
+    token_hash: hashSegredo(token),
+    token_expira_em: expiraEm,
+    atualizado_em: agora,
+  };
+}
 function statusEnvelope(envelope, signatarios = [], agora = new Date()) {
   if (['cancelado', 'recusado', 'concluido'].includes(envelope.status)) return envelope.status;
   if (signatarios.length && signatarios.every((s) => s.status === 'assinado')) return 'concluido';
@@ -197,6 +207,6 @@ function resumoEnvioEmail(envio) {
 module.exports = {
   TIPOS, NIVEIS, METODOS, PAPEIS, CONSENTIMENTO_VERSAO, CONSENTIMENTO_TEXTO,
   sha256, hashSegredo, novoToken, novoOtp, compararHash, normalizarModelo,
-  normalizarEnvelope, signatarioAtual, statusEnvelope, hashEvento, objetoSeguro,
+  normalizarEnvelope, signatarioAtual, camposRotacaoToken, statusEnvelope, hashEvento, objetoSeguro,
   verificarWebhookDocuSeal, criarSubmissaoDocuSeal, gerarPdf, resumoEnvioEmail,
 };

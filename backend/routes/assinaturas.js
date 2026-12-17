@@ -81,6 +81,18 @@ async function enviarLink(signatario, envelope, token, assuntoPrefixo = 'Documen
     texto: `Olá, ${signatario.nome}.\n\nVocê tem um documento para revisar e assinar: ${envelope.titulo}.\nAcesse: ${linkAssinatura(token)}\nPrazo: ${new Date(envelope.expira_em).toLocaleString('pt-BR')}.\n\nSe não reconhece este pedido, recuse pelo link ou ignore esta mensagem.`,
   });
 }
+async function rotacionarToken(supabase, signatario, expiraEm, extras = {}) {
+  const token = central.novoToken();
+  const campos = { ...central.camposRotacaoToken(signatario, token, expiraEm), ...extras };
+  let { error } = await supabase.from('assinatura_signatarios').update(campos).eq('id', signatario.id);
+  if (error && /token_hash_anterior|PGRST204|42703/.test(`${error.code || ''} ${error.message || ''}`)) {
+    // Migration 127 ainda não aplicada: rotaciona sem preservar o anterior.
+    const { token_hash_anterior, ...semAnterior } = campos;
+    ({ error } = await supabase.from('assinatura_signatarios').update(semAnterior).eq('id', signatario.id));
+  }
+  if (error) throw error;
+  return token;
+}
 async function configAssinatura(supabase, empresaId) {
   const { data } = await supabase.from('empresa_integracoes_api').select('*')
     .eq('empresa_id', empresaId).eq('servico', 'assinatura_digital').maybeSingle();
@@ -277,19 +289,16 @@ router.post('/envelopes/:id/lembrete', verifyToken, verificarEmpresa, verificarP
     const status = central.statusEnvelope(dados.envelope, dados.signatarios);
     if (status !== 'aguardando_assinaturas') return res.status(409).json({ message: `Envelope ${status}; lembrete não aplicável.` });
     const atual = central.signatarioAtual(dados.signatarios);
-    const token = central.novoToken();
-    await supabase.from('assinatura_signatarios').update({
-      token_hash: central.hashSegredo(token), token_expira_em: dados.envelope.expira_em,
+    const token = await rotacionarToken(supabase, atual, dados.envelope.expira_em, {
       ultimo_lembrete_em: new Date().toISOString(), lembretes_enviados: (atual.lembretes_enviados || 0) + 1,
-      atualizado_em: new Date().toISOString(),
-    }).eq('id', atual.id).eq('empresa_id', req.empresa_id);
+    });
     const envio = await enviarLink(atual, dados.envelope, token, 'Lembrete de assinatura');
     await registrarEvento(supabase, dados.envelope, 'lembrete', envio.enviado ? 'Lembrete enviado ao signatário atual.' : 'Novo link de lembrete gerado para compartilhamento manual.', {
       signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null },
     });
     res.json({
-      link: linkAssinatura(token), envio: central.resumoEnvioEmail(envio),
-      message: envio.enviado ? 'Lembrete enviado ao signatário atual.' : 'E-mail não enviado. Novo link gerado para compartilhamento manual.',
+      link: linkAssinatura(token), link_signatario: { signatario_id: atual.id, nome: atual.nome, email: atual.email, ordem: atual.ordem, papel: atual.papel, link: linkAssinatura(token) }, envio: central.resumoEnvioEmail(envio),
+      message: envio.enviado ? 'Lembrete enviado. O novo link também está visível na central para copiar.' : 'E-mail não enviado. Novo link visível na central para compartilhar manualmente.',
       ...resposta(await carregarEnvelope(supabase, dados.envelope.id, req.empresa_id)),
     });
   } catch (err) { falhar(res, err, 'Erro ao enviar lembrete.'); }
@@ -378,9 +387,16 @@ router.get('/envelopes/:id/pdf', verifyToken, verificarEmpresa, podeVer, async (
 
 async function porToken(token) {
   const supabase = db();
-  const { data: signatario, error } = await supabase.from('assinatura_signatarios').select('*')
-    .eq('token_hash', central.hashSegredo(token)).maybeSingle();
+  const hash = central.hashSegredo(token);
+  let { data: signatario, error } = await supabase.from('assinatura_signatarios').select('*')
+    .eq('token_hash', hash).maybeSingle();
   if (error) throw error;
+  if (!signatario) {
+    const anterior = await supabase.from('assinatura_signatarios').select('*')
+      .eq('token_hash_anterior', hash).maybeSingle();
+    if (!anterior.error) signatario = anterior.data;
+    else if (!/token_hash_anterior|PGRST204|42703/.test(`${anterior.error.code || ''} ${anterior.error.message || ''}`)) throw anterior.error;
+  }
   if (!signatario) return null;
   const dados = await carregarEnvelope(supabase, signatario.envelope_id, signatario.empresa_id);
   return { ...dados, signatario: dados.signatarios.find((s) => s.id === signatario.id) };
@@ -494,10 +510,7 @@ router.post('/publico/:token/assinar', async (req, res) => {
       await db().from('assinatura_envelopes').update({ status: 'concluido', concluido_em: agora, atualizado_em: agora }).eq('id', dados.envelope.id);
       await registrarEvento(db(), dados.envelope, 'concluido', 'Todos os signatários e testemunhas concluíram.');
     } else {
-      const token = central.novoToken();
-      await db().from('assinatura_signatarios').update({
-        token_hash: central.hashSegredo(token), token_expira_em: dados.envelope.expira_em, atualizado_em: agora,
-      }).eq('id', proximo.id);
+      const token = await rotacionarToken(db(), proximo, dados.envelope.expira_em);
       envioProximo = await enviarLink(proximo, dados.envelope, token);
       await registrarEvento(db(), dados.envelope, envioProximo.enviado ? 'convite_enviado' : 'convite_manual',
         envioProximo.enviado ? 'Convite enviado ao próximo signatário.' : 'Próximo signatário aguardando compartilhamento manual do link.', {

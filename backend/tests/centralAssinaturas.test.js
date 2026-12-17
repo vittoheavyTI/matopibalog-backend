@@ -85,3 +85,13 @@ test('resumoEnvioEmail propaga enviado:false sem detalhe sensível', () => {
   assert.deepEqual(central.resumoEnvioEmail(null), { enviado: false, motivo: 'falha_envio' });
   assert.deepEqual(central.resumoEnvioEmail({ enviado: true, id: 'e1' }), { enviado: true, motivo: null });
 });
+
+test('rotação para testemunha preserva link original como anterior', () => {
+  const original = central.novoToken();
+  const novo = central.novoToken();
+  const campos = central.camposRotacaoToken(
+    { token_hash: central.hashSegredo(original) }, novo, '2026-12-24T12:00:00Z', '2026-12-17T12:00:00Z');
+  assert.equal(campos.token_hash_anterior, central.hashSegredo(original));
+  assert.equal(campos.token_hash, central.hashSegredo(novo));
+  assert.notEqual(campos.token_hash, campos.token_hash_anterior);
+});
