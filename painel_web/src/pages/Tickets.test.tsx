@@ -136,20 +136,20 @@ describe('Fila de tickets (evolução aprovada)', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: /Ranking de atendimentos/ }));
-    expect(await screen.findByRole('region', { name: 'Ranking de atendimentos' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Ranking de atendimentos' })).toBeInTheDocument());
     expect(screen.queryByText('Boleto duplicado')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Validar feedbacks/ }));
-    expect(await screen.findByRole('region', { name: 'Validação de feedbacks' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Validação de feedbacks' })).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Ranking de atendimentos' })).not.toBeInTheDocument();
     expect(screen.queryByText('Boleto duplicado')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Definições SLA/ }));
-    expect(await screen.findByRole('region', { name: 'Definições de SLA' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Definições de SLA' })).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Validação de feedbacks' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Configurações de e-mail/ }));
-    expect(await screen.findByRole('region', { name: /Configurações de e-mail/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('region', { name: /Configurações de e-mail/ })).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Definições de SLA' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Novo ticket/ }));
