@@ -61,20 +61,21 @@ router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req
   const { data: existente } = await supabase.from('conversas').select('*').eq('ticket_id', ticket.id).eq('escopo', 'suporte').maybeSingle();
   if (existente) return res.json({ conversa: existente, criada: false });
   const [{ data: usuario }, { data: empresa }] = await Promise.all([
-    supabase.from('usuarios').select('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn').eq('id', ticket.solicitante_id).maybeSingle(),
+    (async () => { const q = (cols) => supabase.from('usuarios').select(cols).eq('id', ticket.solicitante_id).maybeSingle(); const r = await q('id,nome,email,telefone,celular,canal_preferido,whatsapp_confirmado,teams_upn'); return r.error ? q('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn') : r; })(),
     supabase.from('empresas').select('id,nome,canal_preferido').eq('id', ticket.empresa_id).maybeSingle(),
   ]);
-  if (!d.normalizarTelefoneBR(usuario?.telefone)) {
+  const numeroWhatsApp = require('../utils/perfilContato').telefoneWhatsApp(usuario || {});
+  if (!numeroWhatsApp) {
     return res.status(422).json({ message: 'Solicitante sem telefone válido para WhatsApp. Atualize o cadastro antes de abrir a conversa.', codigo: 'telefone_invalido' });
   }
   const canal = d.canalPreferido({ usuario, empresa });
   const { data, error } = await supabase.from('conversas').insert({ escopo: 'suporte', empresa_id: ticket.empresa_id, contato_usuario_id: ticket.solicitante_id,
-    contato_nome: usuario?.nome || null, telefone_mascarado: d.mascararTelefone(usuario?.telefone), telefone_hash: d.hashTelefone(usuario?.telefone),
+    contato_nome: usuario?.nome || null, telefone_mascarado: d.mascararTelefone(numeroWhatsApp), telefone_hash: d.hashTelefone(numeroWhatsApp),
     ticket_id: ticket.id, responsavel_id: c.uid, canal_preferido: canal }).select('*').single();
   if (error) return res.status(ausente(error) ? 503 : 500).json({ message: ausente(error) ? 'Conversas aguardando migration 116.' : 'Erro ao abrir conversa.' });
   await supabase.from('conversa_eventos').insert({ empresa_id: ticket.empresa_id, conversa_id: data.id, tipo: 'aberta_pelo_ticket', ator_id: c.uid, detalhe: { ticket_numero: ticket.numero, canal } }).then(() => {}, () => {});
   return res.status(201).json({ conversa: data, criada: true, contato: { canal_preferido: canal, whatsapp_confirmado: usuario?.whatsapp_confirmado === true,
-    links: d.linksContatoConversas({ telefone: usuario?.telefone, email: usuario?.email, teamsUpn: usuario?.teams_upn, assunto: `ML-${ticket.numero}` }) } });
+    links: d.linksContatoConversas({ telefone: numeroWhatsApp, email: usuario?.email, teamsUpn: usuario?.teams_upn, assunto: `ML-${ticket.numero}` }) } });
 });
 router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req);

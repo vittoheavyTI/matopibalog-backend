@@ -506,7 +506,7 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
       supabase.from('support_ticket_attachments').select('id, nome, mimetype, tamanho, criado_em, autor_id').eq('ticket_id', ticket.id),
       supabase.from('support_ticket_events').select('*').eq('ticket_id', ticket.id).order('criado_em'),
       supabase.from('support_ticket_email_log').select('*').eq('ticket_id', ticket.id).order('criado_em'),
-      supabase.from('usuarios').select('id, nome, email, telefone, tipo, empresa_id, canal_preferido, whatsapp_confirmado, teams_upn').eq('id', ticket.solicitante_id).maybeSingle(),
+      (async () => { const q = (cols) => supabase.from('usuarios').select(cols).eq('id', ticket.solicitante_id).maybeSingle(); const r = await q('id, nome, email, telefone, celular, tipo, empresa_id, canal_preferido, whatsapp_confirmado, teams_upn'); return r.error ? q('id, nome, email, telefone, tipo, empresa_id, canal_preferido, whatsapp_confirmado, teams_upn') : r; })(),
       supabase.from('empresas').select('id, nome, tipo, planos!empresas_plano_id_fkey(nome)').eq('id', ticket.empresa_id).maybeSingle(),
       ticket.responsavel_id
         ? supabase.from('usuarios').select('id, nome, email').eq('id', ticket.responsavel_id).maybeSingle()
@@ -527,7 +527,7 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
       empresa: empresaR.data || null,
       responsavel: responsavelR.data || null,
       contato: (perm.super || perm.fila) && solicitante
-        ? linksContato({ telefone: solicitante.telefone, email: solicitante.email, teamsUpn: solicitante.teams_upn, canalPreferido: solicitante.canal_preferido, assunto: `ML-${ticket.numero}` })
+        ? linksContato({ telefone: solicitante.telefone, celular: solicitante.celular, email: solicitante.email, teamsUpn: solicitante.teams_upn, canalPreferido: solicitante.canal_preferido, assunto: `ML-${ticket.numero}` })
         : { whatsapp: null, whatsapp_disponivel: false, whatsapp_motivo: 'sem_telefone', teams: null },
       permissoes: perm,
       encerramento: estadoEncerramento(ticket, definicoes),

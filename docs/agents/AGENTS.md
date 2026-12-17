@@ -1656,3 +1656,14 @@ sem empresa seguir a conta.
   e nunca comentário do usuário.
 - Migration 118 aditiva/idempotente (`support_ticket_feedback` + colunas
   de encerramento). Sem aplicar, feedback/ranking respondem 503 honesto.
+
+## 79. Meu perfil: coluna celular (2026-12-16)
+
+- Causa do "Erro ao atualizar perfil": a tela sempre teve Telefone e
+  Celular distintos, mas `usuarios` so tinha `telefone`; o PATCH
+  /auth/me inteiro falhava no PostgREST e nada salvava.
+- Migration 119 aditiva cria `usuarios.celular` com backfill de movel
+  valido. Backend valida telefone/celular/CEP (422 com motivo) e, sem a
+  migration, responde 503 honesto em vez de 500 generico.
+- WhatsApp do ticket/Conversas prefere celular valido e cai para
+  telefone; consultas toleram a coluna ainda ausente (fallback).
