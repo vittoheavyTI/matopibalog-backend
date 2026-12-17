@@ -1617,3 +1617,10 @@ sem empresa seguir a conta.
   exigir segundo clique. Frontend usa uma unica fonte de estado do
   conector (polling vence capabilities inicial) tambem na aba Conversas,
   para o composer liberar quando o canal esta conectado.
+- Reconexao QR apos deploy (correcao 2026-12-16): Baileys v7 pode emitir
+  connection:open sem marcar creds.registered; sessao registrada vale por
+  registered, creds.me.id ou numero ja confirmado no canal. No open o flag
+  e persistido. Shutdown/fechamento de instancia antiga so altera status
+  se ainda for dona do lease (heartbeat restaura conectado da dona atual)
+  e fechamento 440 de deploy reconecta com backoff limitado, sem apagar
+  sessao nem exigir novo QR quando a auth esta preservada.

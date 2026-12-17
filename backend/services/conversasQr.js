@@ -100,9 +100,16 @@ function codigoErro(erro) {
 function classificarFechamento(codigo) {
   if (codigo === 401) return { acao: 'logout', status: 'desconectado' };
   if (codigo === 403) return { acao: 'pausar', status: 'restrito' };
-  if (codigo === 440) return { acao: 'pausar', status: 'erro' }; // sessao substituida
+  if (codigo === 440) return { acao: 'reconectar', status: 'conectando', atrasoMs: 15000, limiteTentativas: 5 }; // deploy/sessao substituida
   if (codigo === 515) return { acao: 'reconectar', status: 'conectando', atrasoMs: 1000 };
   return { acao: 'reconectar', status: 'conectando' };
+}
+function sessaoRegistrada(creds, canal = null) {
+  // Baileys v7 pode emitir connection:open sem marcar creds.registered.
+  // creds.me.id e a identidade confirmada pelo servidor apos o pareamento;
+  // numero_mascarado so e gravado nesse mesmo open. Sem um dos sinais, o
+  // boot nao gera QR sozinho.
+  return creds?.registered === true || !!creds?.me?.id || !!canal?.numero_mascarado;
 }
 function inicioDiaSaoPaulo(agora = new Date()) {
   const local = new Date(agora.getTime() - 3 * 60 * 60 * 1000);
@@ -133,6 +140,9 @@ class ConversasQrRuntime {
     this.baileys = null;
     this.leaseGeneration = null;
     this.escritaAuth = Promise.resolve();
+    this.authAtual = null;
+    this.bootTimer = null;
+    this.bootTentativas = 0;
   }
 
   async controle() {
@@ -161,6 +171,16 @@ class ConversasQrRuntime {
       .update({ ...patch, atualizado_em: new Date().toISOString() })
       .eq('id', this.canal.id).select('*').maybeSingle();
     if (data) this.canal = data;
+  }
+
+  async atualizarCanalSeDono(patch) {
+    if (!this.canal?.id || this.leaseGeneration == null || this.leaseGeneration < 0) return false;
+    const { data } = await this.supabase.from('conversa_canais')
+      .update({ ...patch, atualizado_em: new Date().toISOString() })
+      .eq('id', this.canal.id).eq('lease_owner', this.owner)
+      .eq('lease_generation', this.leaseGeneration).select('*').maybeSingle();
+    if (data) this.canal = data;
+    return !!data;
   }
 
   async evento(tipo, detalhe = {}) {
@@ -319,7 +339,7 @@ class ConversasQrRuntime {
     return {
       state: { creds, keys: baileys.makeCacheableSignalKeyStore(keys, undefined) },
       saveCreds: () => salvar('creds', 'main', creds),
-      registrada: creds.registered === true,
+      registrada: sessaoRegistrada(creds, this.canal),
     };
   }
 
@@ -345,6 +365,11 @@ class ConversasQrRuntime {
           p_seconds: LEASE_SECONDS,
         });
         if (error || data !== true || !await this.controle()) await this.fecharSocket('lease_perdido', { liberar: false });
+        else if (this.status === 'conectado' && this.sock) {
+          // Shutdown da instancia antiga nao pode deixar o canal como
+          // desconectado se esta instancia segue dona e conectada.
+          await this.atualizarCanalSeDono({ status: 'conectado', ultimo_erro: null });
+        }
       } catch {
         await this.fecharSocket('lease_erro', { liberar: false });
       }
@@ -409,10 +434,11 @@ class ConversasQrRuntime {
         getMessage: async () => undefined,
       });
       this.sock = sock;
+      this.authAtual = auth;
       this.status = 'conectando';
       this.ultimoErro = null;
       this.iniciarHeartbeat();
-      await this.atualizarCanal({ status: 'conectando', ultimo_erro: null });
+      await this.atualizarCanalSeDono({ status: 'conectando', ultimo_erro: null });
       sock.ev.on('creds.update', () => {
         auth.saveCreds().catch((e) => {
           this.ultimoErro = codigoErro(e);
@@ -459,8 +485,15 @@ class ConversasQrRuntime {
       this.tentativasConexao = 0;
       this.ultimoErro = null;
       await this.limparQrPersistido();
+      if (this.authAtual?.state?.creds && this.authAtual.state.creds.registered !== true) {
+        this.authAtual.state.creds.registered = true;
+        await this.authAtual.saveCreds().catch((e) => {
+          this.ultimoErro = codigoErro(e);
+          this.logger.error('[conversas-qr] registrar sessao', this.ultimoErro);
+        });
+      }
       const telefone = telefoneDoJid(this.sock?.user?.id);
-      await this.atualizarCanal({
+      await this.atualizarCanalSeDono({
         status: 'conectado',
         numero_mascarado: d.mascararTelefone(telefone),
         numero_hash: d.hashTelefone(telefone),
@@ -479,15 +512,19 @@ class ConversasQrRuntime {
       this.qrDataUrl = null;
       this.qrExpiraEm = null;
       await this.limparQrPersistido();
-      await this.fecharSocket(this.ultimoErro, { liberar: true, manterDesejado: classe.acao === 'reconectar' });
+      const podeReconectar = classe.acao === 'reconectar'
+        && (!classe.limiteTentativas || this.tentativasConexao < classe.limiteTentativas);
+      // Atualiza ainda como dona do lease: instancia antiga/zumbi nao
+      // sobrescreve status da instancia que ja assumiu apos o deploy.
       if (classe.acao === 'logout') {
-        await this.limparSessao();
-        await this.atualizarCanal({ status: 'desconectado', numero_mascarado: null, numero_hash: null, desconectado_em: new Date().toISOString(), ultimo_erro: this.ultimoErro });
+        await this.atualizarCanalSeDono({ status: 'desconectado', numero_mascarado: null, numero_hash: null, desconectado_em: new Date().toISOString(), ultimo_erro: this.ultimoErro });
       } else {
-        await this.atualizarCanal({ status: classe.status, desconectado_em: new Date().toISOString(), ultimo_erro: this.ultimoErro });
+        await this.atualizarCanalSeDono({ status: podeReconectar ? classe.status : 'erro', desconectado_em: new Date().toISOString(), ultimo_erro: this.ultimoErro });
       }
-      await this.evento('qr_desconectado', { codigo, acao: classe.acao });
-      if (classe.acao === 'reconectar' && this.desejado) {
+      await this.fecharSocket(this.ultimoErro, { liberar: true, manterDesejado: podeReconectar });
+      if (classe.acao === 'logout') await this.limparSessao();
+      await this.evento('qr_desconectado', { codigo, acao: podeReconectar ? classe.acao : 'pausar' });
+      if (podeReconectar && this.desejado) {
         this.tentativasConexao += 1;
         this.agendarReconexao(classe.atrasoMs);
       }
@@ -497,6 +534,7 @@ class ConversasQrRuntime {
   async fecharSocket(motivo, { liberar = true, manterDesejado = false } = {}) {
     const sock = this.sock;
     this.sock = null;
+    this.authAtual = null;
     if (!manterDesejado) this.desejado = false;
     this.status = manterDesejado ? 'conectando' : 'desconectado';
     this.qrDataUrl = null;
@@ -539,15 +577,24 @@ class ConversasQrRuntime {
         new Promise((resolve) => setTimeout(resolve, 5000)),
       ]);
     }
+    // Shutdown/pausa so altera o canal se esta instancia ainda e a dona.
+    // Se outra ja assumiu no deploy, nao marca desconectado por cima dela.
+    const eraDona = canal?.lease_owner === this.owner;
+    const leaseVigente = !!canal?.lease_owner && !!canal?.lease_expires_at
+      && new Date(canal.lease_expires_at).getTime() > Date.now();
+    const podeAlterar = eraDona || !leaseVigente;
+    if (podeAlterar) {
+      const patch = {
+        status: 'desconectado',
+        ...(apagarSessao ? { numero_mascarado: null, numero_hash: null } : {}),
+        desconectado_em: new Date().toISOString(),
+        ultimo_erro: null,
+      };
+      if (eraDona) await this.atualizarCanalSeDono(patch);
+      else await this.atualizarCanal(patch);
+    }
     await this.fecharSocket(apagarSessao ? 'logout' : 'pausa', { liberar: true });
-    if (apagarSessao) await this.limparSessao();
-    await this.canalSuporte().catch(() => null);
-    await this.atualizarCanal({
-      status: 'desconectado',
-      ...(apagarSessao ? { numero_mascarado: null, numero_hash: null } : {}),
-      desconectado_em: new Date().toISOString(),
-      ultimo_erro: null,
-    });
+    if (apagarSessao && podeAlterar) await this.limparSessao();
     await this.evento(apagarSessao ? 'qr_logout' : 'qr_pausado', {});
     return this.statusPublico();
   }
@@ -575,10 +622,18 @@ class ConversasQrRuntime {
       if (error || !data) return;
       this.baileys = this.baileys || await this.importarBaileys();
       const creds = JSON.parse(descriptografar(canal.id, data, 'creds:main'), this.baileys.BufferJSON.reviver);
-      if (creds.registered === true) await this.conectar();
+      if (sessaoRegistrada(creds, canal)) await this.conectar();
     } catch (e) {
       this.ultimoErro = codigoErro(e);
       this.logger.error('[conversas-qr] boot', this.ultimoErro);
+      if (this.bootTentativas < 10 && !this.bootTimer) {
+        this.bootTentativas += 1;
+        this.bootTimer = setTimeout(() => {
+          this.bootTimer = null;
+          this.iniciarSeSessaoExistente().catch(() => {});
+        }, 15000);
+        this.bootTimer.unref?.();
+      }
     }
   }
 
@@ -777,6 +832,7 @@ module.exports = {
   jidDoTelefone,
   extrairTexto,
   classificarFechamento,
+  sessaoRegistrada,
   codigoErro,
   inicioDiaSaoPaulo,
   qrHabilitadoEnv,
