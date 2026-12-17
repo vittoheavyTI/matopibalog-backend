@@ -233,10 +233,18 @@ export const CentralPendencias: React.FC<{
   };
 
   const salvarSla = async () => {
+    setErro('');
     const rules: SlaRules = {};
     for (const { code, campos } of SLA_CAMPOS) {
       rules[code] = {};
-      for (const { field } of campos) rules[code][field] = Number(slaForm[`${code}.${field}`]);
+      for (const { field, min, max } of campos) {
+        const valor = Number(slaForm[`${code}.${field}`]);
+        if (!Number.isInteger(valor) || valor < min || valor > max) {
+          setErro('Prazos (SLA) devem ser números inteiros de dias, dentro dos limites de cada campo.');
+          return;
+        }
+        rules[code][field] = valor;
+      }
     }
     setSalvandoSla(true);
     setErro('');
