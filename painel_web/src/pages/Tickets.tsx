@@ -212,6 +212,7 @@ export const Tickets: React.FC = () => {
   const isSuperAdmin = user?.is_super_admin === true;
   const ehFila = isSuperAdmin || user?.effective_permissions?.['tickets.view_all'] === true;
   const emTrabalho = searchParams.get('modo') === 'trabalho';
+  const ticketQuery = searchParams.get('ticket');
   const meuId = user?.uid;
 
   const [tickets, setTickets] = useState<any[]>([]);
@@ -288,6 +289,18 @@ export const Tickets: React.FC = () => {
     }
   }, [id]);
 
+  // Ticket aberto é sempre sobreposto à fila (sem página separada):
+  // fechar limpa o parâmetro e volta para a fila como estava.
+  const fecharDetalhe = useCallback(() => {
+    setDetalhe(null);
+    if (ticketQuery) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('ticket');
+      const qs = params.toString();
+      navigate(`/tickets${qs ? `?${qs}` : ''}`, { replace: true });
+    }
+  }, [ticketQuery, searchParams, navigate]);
+
   useEffect(() => {
     const abrir = () => setAbrindo(true);
     window.addEventListener('matopiba:abrir-chamado', abrir);
@@ -297,12 +310,20 @@ export const Tickets: React.FC = () => {
     const avisoNav = (location.state as any)?.aviso;
     if (avisoNav) setAviso(avisoNav);
   }, [location.state]);
+  // Deep link antigo /tickets/:id (inclusive retorno de Conversas e
+  // e-mails) cai na fila com o mesmo ticket aberto sobreposto.
+  useEffect(() => {
+    if (!id) return;
+    const params = new URLSearchParams(searchParams);
+    params.set('ticket', id);
+    navigate(`/tickets?${params.toString()}`, { replace: true });
+  }, [id, searchParams, navigate]);
   useEffect(() => {
     queueMicrotask(() => {
-      if (id) { setCarregando(true); void carregarDetalhe().finally(() => setCarregando(false)); }
-      else void carregarLista();
+      void carregarLista();
+      if (ticketQuery) void carregarDetalhe(ticketQuery);
     });
-  }, [id, carregarDetalhe, carregarLista]);
+  }, [ticketQuery, carregarDetalhe, carregarLista]);
   useEffect(() => {
     if (form.tipo !== 'acesso' || gestores.length > 0) return;
     api.get('/tickets/gestores').then((r) => setGestores(r.data?.gestores || [])).catch(() => setGestores([]));
@@ -315,20 +336,20 @@ export const Tickets: React.FC = () => {
   // dos três pontinhos NÃO trava a página: rolar fora dele fecha o menu
   // (efeito abaixo) e a página volta a rolar normalmente.
   useEffect(() => {
-    const travar = Boolean((detalhe && !id) || sobre);
+    const travar = Boolean(detalhe || sobre);
     document.body.style.overflow = travar ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
-  }, [detalhe, id, sobre]);
+  }, [detalhe, sobre]);
   useEffect(() => {
     const fechar = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       if (menu) setMenu(null);
       else if (sobre) setSobre(null);
-      else if (detalhe && !id) setDetalhe(null);
+      else if (detalhe) fecharDetalhe();
     };
     document.addEventListener('keydown', fechar);
     return () => document.removeEventListener('keydown', fechar);
-  }, [menu, sobre, detalhe, id]);
+  }, [menu, sobre, detalhe, fecharDetalhe]);
 
   // Menu dos três pontinhos: posicionamento medido e fechamento previsível.
   // Mede a altura real e vira para cima quando não cabe abaixo do ticket,
@@ -374,17 +395,18 @@ export const Tickets: React.FC = () => {
   const ehDeOutro = (t: any) => !isSuperAdmin && t.responsavel_id && t.responsavel_id !== meuId;
 
   async function confirmarAutorizacao() {
-    if (!id || !tokenAutorizacao || decidindoAutorizacao) return;
+    const alvoAutorizacao = id || ticketQuery;
+    if (!alvoAutorizacao || !tokenAutorizacao || decidindoAutorizacao) return;
     setDecidindoAutorizacao(true); setErro('');
     try {
-      const { data } = await api.post(`/tickets/${id}/autorizar`, {
+      const { data } = await api.post(`/tickets/${alvoAutorizacao}/autorizar`, {
         token: tokenAutorizacao, decisao: decisaoAutorizacao,
       });
       setAviso(data.autorizacao_status === 'autorizada'
         ? 'Autorização registrada. A equipe de suporte aplica a permissão e confirma no chamado.'
         : 'Recusa registrada. Nenhuma permissão foi alterada.');
-      navigate(`/tickets/${id}`, { replace: true });
-      await carregarDetalhe();
+      navigate(`/tickets?ticket=${alvoAutorizacao}`, { replace: true });
+      await carregarDetalhe(alvoAutorizacao);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível registrar a decisão.');
     } finally { setDecidindoAutorizacao(false); }
@@ -1289,8 +1311,8 @@ export const Tickets: React.FC = () => {
             </span>
             {t.status === 'escalado' && <span className="rounded bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">Escalado</span>}
             <span className="ml-auto text-xs font-bold text-gray-500">{t.codigo} · {etapaRotulo(t.etapa)}</span>
-            {!id && (
-              <button type="button" aria-label="Fechar chamado" onClick={() => setDetalhe(null)}
+            {(
+              <button type="button" aria-label="Fechar chamado" onClick={fecharDetalhe}
                 className="grid h-8 w-8 place-items-center rounded-md text-gray-500 outline-none hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600">
                 <X size={17} aria-hidden="true" />
               </button>
@@ -2177,9 +2199,8 @@ export const Tickets: React.FC = () => {
     );
   }
 
-  const detalhePagina = Boolean(id);
   return (
-    <div className={`mx-auto ${ehFila && !detalhePagina ? 'max-w-none p-2 sm:p-3' : 'max-w-6xl p-3 sm:p-4'}`}>
+    <div className={`mx-auto ${ehFila ? 'max-w-none p-2 sm:p-3' : 'max-w-6xl p-3 sm:p-4'}`}>
       <div className="mb-0.5 flex flex-wrap items-center gap-2">
         <LifeBuoy className="text-green-700" size={21} aria-hidden="true" />
         <h1 className="text-xl font-bold text-gray-800">{ehFila ? 'Fila de tickets' : 'Meus chamados'}</h1>
@@ -2214,7 +2235,7 @@ export const Tickets: React.FC = () => {
           )}
         </span>
       </div>
-      <p className={`${ehFila && !detalhePagina ? 'mb-2' : 'mb-3'} text-xs text-gray-500`}>
+      <p className={`${ehFila ? 'mb-2' : 'mb-3'} text-xs text-gray-500`}>
         {ehFila
           ? 'Tickets por etapa, setor e SLA — balões ou lista, a mesma informação dos dois jeitos.'
           : 'Abra um chamado e acompanhe aqui: status, responsável, prazo e respostas da equipe.'}
@@ -2232,7 +2253,7 @@ export const Tickets: React.FC = () => {
             <button type="button" className={classeBotaoPrimario} disabled={decidindoAutorizacao} onClick={confirmarAutorizacao}>
               Confirmar {decisaoAutorizacao === 'autorizada' ? 'autorização' : 'recusa'}
             </button>
-            <button type="button" className={classeBotao} onClick={() => navigate(`/tickets/${id}`, { replace: true })}>
+            <button type="button" className={classeBotao} onClick={() => navigate(`/tickets?ticket=${id || ticketQuery}`, { replace: true })}>
               Voltar sem decidir
             </button>
           </div>
@@ -2313,18 +2334,6 @@ export const Tickets: React.FC = () => {
       {formularioAbertura}
       {carregando ? (
         <p className="py-8 text-center text-sm text-gray-500">Carregando chamados…</p>
-      ) : detalhePagina ? (
-        detalhe ? (
-          <div className="flex flex-col gap-2">
-            <Link to={`/tickets${emTrabalho ? '?modo=trabalho' : ''}`}
-              className="inline-flex min-h-11 w-fit items-center gap-2 text-sm font-semibold text-green-800 hover:underline">
-              ← Voltar para {ehFila ? 'a fila' : 'meus chamados'}
-            </Link>
-            <div className="flex max-h-[calc(100svh-180px)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50 shadow-sm">
-              {renderDetalhe()}
-            </div>
-          </div>
-        ) : <p className="py-8 text-center text-sm text-gray-500">Chamado não encontrado ou fora do seu escopo.</p>
       ) : ehFila ? renderFila() : (
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           {visiveis.length === 0 ? (
@@ -2357,12 +2366,12 @@ export const Tickets: React.FC = () => {
           ))}
         </div>
       )}
-      {detalhe && !detalhePagina && (
+      {detalhe && (
         <>
-          <div className="fixed inset-0 z-[70] bg-black/50" onClick={() => setDetalhe(null)} aria-hidden="true" />
+          <div className="fixed inset-0 z-[70] bg-black/50" onClick={fecharDetalhe} aria-hidden="true" />
           <aside
             role="dialog" aria-modal="true" aria-label={`Chamado ${detalhe.codigo}`}
-            className="fixed left-1/2 top-1/2 z-[80] flex h-[min(94svh,980px)] w-[min(1020px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50 shadow-2xl"
+            className="fixed left-1/2 top-1/2 z-[80] flex h-[calc(100svh-24px)] w-[min(1180px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50 shadow-2xl"
           >
             {renderDetalhe()}
           </aside>
