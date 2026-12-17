@@ -1972,3 +1972,14 @@ sem empresa seguir a conta.
   template na criação. Tenants já criados travados precisam de
   atribuição pontual pelo super-admin (não backfill cego por
   `tipo='admin'`, que re-escalaria Operador legado sem perfil).
+
+## §95 Relatório de fechamento 500: created_at inexistente (2026-12-17)
+- E2E de tenant limpo em produção: `GET /fretes/:id/relatorio-fechamento`
+  respondia 500 para admin e motorista, com frete ativo ou finalizado.
+  Causa: os selects de `despesas`/`abastecimentos`/`vales` pediam
+  `created_at`, coluna que essas tabelas não têm (a data do lançamento
+  é `data`); o PostgREST errava e o handler lançava.
+- Correção: selecionar `data` nos três selects. Teste de regressão lê
+  a fonte porque o mock do fechamento ignora colunas do select.
+- Regra: select explícito só com coluna provada no schema/listagem
+  real; mock que ignora colunas não prova contrato com o banco.

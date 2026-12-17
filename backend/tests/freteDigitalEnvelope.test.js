@@ -1273,3 +1273,17 @@ test('CROSS-DOMAIN 8: ensureEffective failure => launch + document + financial d
   assert.deepEqual(bodyRes.lancamentos.vales, []);
 });
 
+
+test('getRelatorioFechamento: selects de lançamentos usam `data`, nunca created_at (coluna inexistente = 500 em produção)', () => {
+  // Regressão E2E tenant limpo (2026-12-17): despesas/abastecimentos/vales
+  // não têm created_at; o mock deste arquivo ignora as colunas do select,
+  // então só a leitura da fonte pega a regressão antes de produção.
+  const fonte = require('node:fs').readFileSync(controllerPath, 'utf8');
+  const trecho = fonte.slice(fonte.indexOf('exports.getRelatorioFechamento'));
+  for (const tabela of ['despesas', 'abastecimentos', 'vales']) {
+    const m = trecho.match(new RegExp(`from\\('${tabela}'\\)\\s*\\.select\\('([^']+)'\\)`));
+    assert.ok(m, `select de ${tabela} presente no fechamento`);
+    assert.ok(!m[1].includes('created_at'), `${tabela} não seleciona created_at`);
+    assert.ok(m[1].split(',').map((c) => c.trim()).includes('data'), `${tabela} seleciona data`);
+  }
+});

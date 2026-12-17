@@ -799,21 +799,24 @@ exports.getRelatorioFechamento = async (req, res) => {
       .single();
     if (freteErr || !freteData) return res.status(404).json({ message: 'Frete não encontrado.' });
 
+    // Lançamentos usam a coluna `data` (não há created_at em
+    // despesas/abastecimentos/vales): selecionar created_at derrubava o
+    // relatório inteiro com 500 em produção (E2E tenant limpo 2026-12-17).
     const { data: despesasRaw, error: despErr } = await supabase
       .from('despesas')
-      .select('id, descricao, tipo, valor, status, quem_pagou, created_at')
+      .select('id, descricao, tipo, valor, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (despErr) throw despErr;
 
     const { data: abastecimentosRaw, error: abastErr } = await supabase
       .from('abastecimentos')
-      .select('id, posto, litros, arla_litros, arla_valor, valor_total, status, quem_pagou, created_at')
+      .select('id, posto, litros, arla_litros, arla_valor, valor_total, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (abastErr) throw abastErr;
 
     const { data: valesRaw, error: valesErr } = await supabase
       .from('vales')
-      .select('id, descricao, valor, status, quem_pagou, created_at')
+      .select('id, descricao, valor, status, quem_pagou, data')
       .eq('frete_id', freteId);
     if (valesErr) throw valesErr;
 
