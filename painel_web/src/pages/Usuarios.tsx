@@ -25,9 +25,12 @@ export const Usuarios: React.FC = () => {
   // na classe de conta quando o backend ainda não mandou o efetivo.
   const podeAdministrarUsuarios = currentUser?.is_super_admin === true
     || (currentUser?.effective_permissions
-      ? currentUser.effective_permissions['users.manage'] === true
+      ? currentUser.effective_permissions['users.manage'] === true || currentUser.effective_permissions['support.team.manage'] === true
       : currentUser?.role === 'admin');
 
+  const ehSeniorSuporte = currentUser?.is_super_admin !== true
+    && currentUser?.effective_permissions?.['support.team.manage'] === true
+    && currentUser?.effective_permissions?.['users.manage'] !== true;
   const podeVerPermissoes = currentUser?.is_super_admin === true
     || (currentUser?.effective_permissions
       ? currentUser.effective_permissions['permissions.manage'] === true
@@ -236,7 +239,8 @@ export const Usuarios: React.FC = () => {
           bairro: editingUser.bairro,
           cidade: editingUser.cidade,
           foto_url: editingUser.fotoUrl,
-          permissoes: editingUser.permissoes,
+          // Sênior de suporte não mexe em permissões legadas: só contato/status.
+          ...(ehSeniorSuporte ? {} : { permissoes: editingUser.permissoes }),
           status: editingUser.status || 'ativo'
         };
 
@@ -639,7 +643,7 @@ export const Usuarios: React.FC = () => {
                             <Key size={14} className="mr-1.5" /> Resetar Senha
                           </button>
                         )}
-                        {podeAdministrarUsuarios && user.uid !== currentUserId && (
+                        {(currentUser?.is_super_admin === true || currentUser?.effective_permissions?.['users.manage'] === true) && user.uid !== currentUserId && (
                           <button
                             onClick={() => setDeleteTarget(user)}
                             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-red-500 hover:bg-red-50 rounded-lg transition-colors"

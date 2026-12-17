@@ -135,8 +135,13 @@ const PERMISSIONS = Object.freeze([
 
   // ── SUPORTE / TICKETS (Lote 7) — analista operacional, sem poderes de dono:
   // sem exclusão, cobrança, segredos, regra de SLA ou permissions.manage.
-  { key: 'tickets.view_all', category: CATEGORIES.support, platformOnly: true, label: 'Ver fila de tickets de todas as empresas', scoped: false },
-  { key: 'tickets.assign', category: CATEGORIES.support, platformOnly: true, label: 'Assumir/transferir/escalar tickets', scoped: false },
+  { key: 'tickets.view_all', category: CATEGORIES.support, platformOnly: true, label: 'Trabalhar na fila de tickets da plataforma (escopo pelo nível)', scoped: false },
+  { key: 'tickets.view_new', category: CATEGORIES.support, platformOnly: true, label: 'Ver e assumir tickets novos sem responsável', scoped: false },
+  { key: 'tickets.view_team', category: CATEGORIES.support, platformOnly: true, label: 'Ver tickets de todos os responsáveis da equipe', scoped: false },
+  { key: 'tickets.assign', category: CATEGORIES.support, platformOnly: true, label: 'Atribuir/transferir tickets com motivo', scoped: false },
+  { key: 'support.ranking.view', category: CATEGORIES.support, platformOnly: true, label: 'Ver ranking de atendimentos sem comentários', scoped: false },
+  { key: 'support.feedback.validate', category: CATEGORIES.support, platformOnly: true, label: 'Validar feedbacks de satisfação', scoped: false },
+  { key: 'support.team.manage', category: CATEGORIES.support, platformOnly: true, label: 'Criar/desativar Analista Júnior e Pleno de Suporte TI', scoped: false },
   { key: 'tickets.pause_sla', category: CATEGORIES.support, platformOnly: true, label: 'Pausar SLA aguardando cliente (com motivo)', scoped: false },
   { key: 'conversations.view', category: CATEGORIES.conversations, label: 'Ver conversas da empresa', scoped: true, entitlementCodigo: 'conversas_whatsapp' },
   { key: 'conversations.manage', category: CATEGORIES.conversations, label: 'Responder e organizar conversas da empresa', scoped: true, entitlementCodigo: 'conversas_whatsapp' },
@@ -175,7 +180,24 @@ const TEMPLATE_KEYS = Object.freeze({
   COMERCIAL: 'comercial',
   MOTORISTA: 'motorista',
   ANALISTA_SUPORTE: 'analista_suporte',
+  ANALISTA_JUNIOR_SUPORTE_TI: 'analista_junior_suporte_ti',
+  ANALISTA_PLENO_SUPORTE_TI: 'analista_pleno_suporte_ti',
+  ANALISTA_SENIOR_GERENTE_SUPORTE_TI: 'analista_senior_gerente_suporte_ti',
 });
+
+// Hierarquia de suporte da plataforma (2026-12-17). O template legado
+// analista_suporte migra para Pleno na migration 120 e deixa de ser
+// atribuível; cliente nunca vê nem atribui estes perfis.
+const SUPPORT_TEMPLATE_KEYS = Object.freeze([
+  TEMPLATE_KEYS.ANALISTA_SUPORTE,
+  TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI,
+  TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI,
+  TEMPLATE_KEYS.ANALISTA_SENIOR_GERENTE_SUPORTE_TI,
+]);
+const SUPPORT_ASSIGNABLE_BY_SENIOR = Object.freeze([
+  TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI,
+  TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI,
+]);
 
 // Tipos de usuário atualmente suportados pela UI (os demais ficam "preparados").
 const UI_ENABLED_TEMPLATE_KEYS = Object.freeze([
@@ -192,7 +214,9 @@ const UI_ENABLED_TEMPLATE_KEYS = Object.freeze([
   TEMPLATE_KEYS.GERENTE_NACIONAL,
   TEMPLATE_KEYS.EMBARCADOR,
   TEMPLATE_KEYS.COMERCIAL,
-  TEMPLATE_KEYS.ANALISTA_SUPORTE,
+  TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI,
+  TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI,
+  TEMPLATE_KEYS.ANALISTA_SENIOR_GERENTE_SUPORTE_TI,
 ]);
 
 // Mapa tipo-legado (usuarios.tipo) → template baseline. Só 'admin'/'motorista'
@@ -215,7 +239,10 @@ const TEMPLATE_META = Object.freeze({
   [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Acompanha fretes e documentos da própria demanda. Sem financeiro nem criação direta de frete por padrão.' },
   [TEMPLATE_KEYS.COMERCIAL]: { display_name: 'Comercial / Mesa de Frete', descricao: 'Fecha frete com o embarcador: estima rota/custos na Mesa de Frete e lança o frete para aprovação. Sem administração, usuários ou financeiro por padrão.' },
   [TEMPLATE_KEYS.MOTORISTA]: { display_name: 'Motorista', descricao: 'Acesso ao próprio contexto no app: fretes atribuídos, documentos e lançamentos.' },
-  [TEMPLATE_KEYS.ANALISTA_SUPORTE]: { display_name: 'Analista de Suporte e Operação', descricao: 'Fila de tickets de todas as empresas, contexto do solicitante e modo suporte auditado. Sem exclusão, cobrança, segredos ou regra de SLA.' },
+  [TEMPLATE_KEYS.ANALISTA_SUPORTE]: { display_name: 'Analista Pleno — Suporte TI (legado)', descricao: 'Perfil legado migrado para Analista Pleno — Suporte TI.' },
+  [TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI]: { display_name: 'Analista Júnior — Suporte TI', descricao: 'Somente a própria fila: responde e resolve tickets atribuídos a ele. Sem transferir, ranking ou tickets de outros.' },
+  [TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI]: { display_name: 'Analista Pleno — Suporte TI', descricao: 'Própria fila e tickets novos sem responsável; transfere com motivo e vê ranking sem comentários.' },
+  [TEMPLATE_KEYS.ANALISTA_SENIOR_GERENTE_SUPORTE_TI]: { display_name: 'Analista Sênior — Gerente de Suporte TI', descricao: 'Vê todos os responsáveis, atribui/transfere, valida feedbacks, acompanha ranking e cria/desativa Júnior e Pleno. Sem billing, segredos, exclusão ou regra de SLA.' },
 });
 
 // Permissões ALLOW por template baseline (default-deny para o que não estiver aqui).
@@ -349,8 +376,29 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'partner_network.view',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
+  // Legado = Pleno (usuários existentes migram na 120; baseline igual para
+  // não perder acesso se algum ponteiro antigo sobreviver).
   [TEMPLATE_KEYS.ANALISTA_SUPORTE]: _A(
-    'tickets.view_all', 'tickets.assign', 'tickets.pause_sla', 'support.impersonate_audited', 'conversations.support',
+    'tickets.view_all', 'tickets.view_new', 'tickets.assign', 'tickets.pause_sla',
+    'support.ranking.view', 'support.impersonate_audited', 'conversations.support',
+    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
+    'reports.operational.view', 'audit.view',
+  ),
+  [TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI]: _A(
+    'tickets.view_all', 'tickets.pause_sla', 'conversations.support',
+    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
+    'reports.operational.view',
+  ),
+  [TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI]: _A(
+    'tickets.view_all', 'tickets.view_new', 'tickets.assign', 'tickets.pause_sla',
+    'support.ranking.view', 'support.impersonate_audited', 'conversations.support',
+    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
+    'reports.operational.view', 'audit.view',
+  ),
+  [TEMPLATE_KEYS.ANALISTA_SENIOR_GERENTE_SUPORTE_TI]: _A(
+    'tickets.view_all', 'tickets.view_new', 'tickets.view_team', 'tickets.assign', 'tickets.pause_sla',
+    'support.ranking.view', 'support.feedback.validate', 'support.team.manage',
+    'support.impersonate_audited', 'conversations.support',
     'company.settings.view', 'users.view',
     'freight.view', 'documents.view', 'drivers.view',
     'reports.operational.view', 'audit.view',
@@ -394,6 +442,8 @@ module.exports = {
   DRIVER_FINANCIAL_VISIBILITY,
   DRIVER_FINANCIAL_VISIBILITY_MODES,
   TEMPLATE_KEYS,
+  SUPPORT_TEMPLATE_KEYS,
+  SUPPORT_ASSIGNABLE_BY_SENIOR,
   UI_ENABLED_TEMPLATE_KEYS,
   LEGACY_TIPO_TO_TEMPLATE,
   TEMPLATE_META,

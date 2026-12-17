@@ -6,6 +6,47 @@ const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
+const { SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR } = require('../services/permissions/permissionRegistry');
+
+// Sênior de Suporte TI (support.team.manage, sem users.manage): só enxerga e
+// gerencia Júnior/Pleno da própria âncora. Cliente, Sênior e super-admin
+// ficam fora do alcance dele; exclusão continua fora (desativar = status).
+async function escopoSeniorSuporte(req) {
+  if (req.user?.is_super_admin === true) return { senior: false, super: true };
+  const eff = await ensureEffective(req).catch(() => ({ permissions: {} }));
+  const p = eff?.permissions || {};
+  return {
+    super: false,
+    senior: p['support.team.manage'] === true && p['users.manage'] !== true,
+  };
+}
+async function templateIdsSuporte(empresaId, chaves) {
+  const { data } = await supabase.from('permission_templates')
+    .select('id, stable_key').eq('empresa_id', empresaId).in('stable_key', chaves);
+  return data || [];
+}
+async function alvoEhPlataforma(req, usuarioId) {
+  const { data: alvo } = await supabase.from('usuarios')
+    .select('id, permission_template_id, is_super_admin')
+    .eq('id', usuarioId).eq('empresa_id', req.empresa_id).maybeSingle();
+  if (!alvo) return false;
+  if (alvo.is_super_admin === true) return true;
+  if (!alvo.permission_template_id) return false;
+  const { data: tpl } = await supabase.from('permission_templates')
+    .select('stable_key').eq('id', alvo.permission_template_id)
+    .eq('empresa_id', req.empresa_id).maybeSingle();
+  return SUPPORT_TEMPLATE_KEYS.includes(tpl?.stable_key);
+}
+async function alvoEhJuniorOuPleno(req, usuarioId) {
+  const { data: alvo } = await supabase.from('usuarios')
+    .select('id, permission_template_id, is_super_admin')
+    .eq('id', usuarioId).eq('empresa_id', req.empresa_id).maybeSingle();
+  if (!alvo || alvo.is_super_admin === true || !alvo.permission_template_id) return false;
+  const { data: tpl } = await supabase.from('permission_templates')
+    .select('stable_key').eq('id', alvo.permission_template_id)
+    .eq('empresa_id', req.empresa_id).maybeSingle();
+  return SUPPORT_ASSIGNABLE_BY_SENIOR.includes(tpl?.stable_key);
+}
 
 // Select estreito das colunas reais de `motoristas`: buscar `*` transferia
 // colunas futuras do banco só para descartar em memória (latência 2026-12-15).
@@ -552,6 +593,7 @@ exports.getUsuarios = async (req, res) => {
   try {
     const isSuperAdmin = req.user.is_super_admin === true;
     const empresaAlvo = isSuperAdmin ? (req.query.empresa_id || null) : req.empresa_id;
+    const escopo = await escopoSeniorSuporte(req);
 
     let query = supabase
       .from('usuarios')
@@ -564,8 +606,23 @@ exports.getUsuarios = async (req, res) => {
       query = query.eq('empresa_id', empresaAlvo);
     }
     // super-admin sem filtro → vê todos
-
-    const { data: usuariosDb, error } = await query;
+    if (escopo.senior) {
+      const tpls = await templateIdsSuporte(req.empresa_id, SUPPORT_ASSIGNABLE_BY_SENIOR);
+      const ids = tpls.map((t) => t.id);
+      query = ids.length
+        ? query.in('permission_template_id', ids).neq('is_super_admin', true)
+        : query.eq('id', '00000000-0000-0000-0000-000000000000');
+    }
+    const { data: usuariosBrutos, error } = await query;
+    // Cliente nunca vê suporte/super ancorados na empresa. Filtro em memória
+    // para não excluir quem está sem template (NOT IN descarta NULL no SQL).
+    let usuariosDb = usuariosBrutos || [];
+    if (!isSuperAdmin && !escopo.senior) {
+      const tpls = await templateIdsSuporte(req.empresa_id, SUPPORT_TEMPLATE_KEYS);
+      const idsSuporte = new Set(tpls.map((t) => t.id));
+      usuariosDb = usuariosDb.filter((u) => u.is_super_admin !== true
+        && !idsSuporte.has(u.permission_template_id));
+    }
 
     if (error) throw error;
 
@@ -670,6 +727,13 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
     const { data: alvo } = await supabase
       .from('usuarios').select('id').eq('id', id).eq('empresa_id', req.empresa_id).maybeSingle();
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
+    const escopo = await escopoSeniorSuporte(req);
+    if (escopo.senior && !(await alvoEhJuniorOuPleno(req, id))) {
+      return res.status(403).json({ message: 'Analista Sênior só gerencia Júnior e Pleno de Suporte TI.' });
+    }
+    if (!escopo.super && !escopo.senior && await alvoEhPlataforma(req, id)) {
+      return res.status(403).json({ message: 'Usuários de suporte da plataforma não são gerenciados pela empresa.' });
+    }
 
     const autorizacao = await autorizarAtribuicao(supabase, {
       actor: { ...req.user, empresa_id: req.empresa_id },
@@ -993,6 +1057,16 @@ exports.updateUsuario = async (req, res) => {
   try {
     // Validar ownership (super-admin pula)
     const isSuperAdmin = req.user.is_super_admin === true;
+    const escopo = await escopoSeniorSuporte(req);
+    if (escopo.senior && !(await alvoEhJuniorOuPleno(req, id))) {
+      return res.status(403).json({ message: 'Analista Sênior só gerencia Júnior e Pleno de Suporte TI.' });
+    }
+    if (!isSuperAdmin && !escopo.senior && await alvoEhPlataforma(req, id)) {
+      return res.status(403).json({ message: 'Usuários de suporte da plataforma não são gerenciados pela empresa.' });
+    }
+    if (escopo.senior && (permissoes !== undefined || tipo !== undefined)) {
+      return res.status(403).json({ message: 'Analista Sênior altera contato e status de Júnior/Pleno; perfil muda pela troca de perfil de acesso.' });
+    }
     let usuarioAtual = null;
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
@@ -1160,6 +1234,13 @@ exports.deleteUsuario = async (req, res) => {
   try {
     // Validar ownership (super-admin pula) — ANTES de qualquer delete
     const isSuperAdmin = req.user.is_super_admin === true;
+    const escopo = await escopoSeniorSuporte(req);
+    if (escopo.senior) {
+      return res.status(403).json({ message: 'Analista Sênior desativa Júnior/Pleno pelo status; exclusão é do super-admin.' });
+    }
+    if (!isSuperAdmin && await alvoEhPlataforma(req, id)) {
+      return res.status(403).json({ message: 'Usuários de suporte da plataforma não são gerenciados pela empresa.' });
+    }
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')

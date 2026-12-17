@@ -33,6 +33,7 @@ async function ensurePermissionTemplatesForEmpresa(supabase, empresaId) {
   await ensureGestorTemplateForEmpresa(supabase, empresaId);
   await ensureComercialTemplateForEmpresa(supabase, empresaId);
   await ensureShipperPortalTemplatePermissionsForEmpresa(supabase, empresaId);
+  await ensureSupportHierarchyTemplatesForEmpresa(supabase, empresaId);
   const baseline = await ensureBaselineTemplatePermissionsForEmpresa(supabase, empresaId);
   // Baseline incompleto esconde perfis na atribuição (contenção): o template
   // Comercial tinha finance.tax.view/partner_network.view e o Administrador
@@ -216,6 +217,25 @@ async function ensureShipperPortalTemplatePermissionsForEmpresa(supabase, empres
     }
   }
   return { ok: true };
+}
+
+// Hierarquia de suporte (migration 120): Júnior/Pleno/Sênior por empresa.
+// Tolerante a RPC ausente enquanto a 120 não é aplicada.
+async function ensureSupportHierarchyTemplatesForEmpresa(supabase, empresaId) {
+  if (!empresaId) return { ok: false, reason: 'no_empresa' };
+  try {
+    const { error } = await supabase.rpc('ensure_support_hierarchy_templates_for_empresa', {
+      p_empresa_id: empresaId,
+    });
+    if (!error) return { ok: true };
+    if (isMissingRpc(error)) return { ok: false, reason: 'support_hierarchy_rpc_absent' };
+    console.error('[permissionProvisioning.ensureSupportHierarchy]', error.message || error);
+    return { ok: false, reason: 'support_hierarchy_rpc_error', message: error.message || String(error) };
+  } catch (err) {
+    if (isMissingRpc(err)) return { ok: false, reason: 'support_hierarchy_rpc_absent' };
+    console.error('[permissionProvisioning.ensureSupportHierarchy]', err?.message || err);
+    return { ok: false, reason: 'support_hierarchy_rpc_error', message: err?.message || String(err) };
+  }
 }
 
 // Alias histórico (mesma semântica estrita/atômica).

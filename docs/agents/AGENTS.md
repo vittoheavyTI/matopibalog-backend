@@ -1783,3 +1783,36 @@ sem empresa seguir a conta.
   vê somente a própria fila (sem responsável para assumir + atribuídos
   a ele) na tela e na API (lista e detalhe/ações de ticket de outro
   analista retornam fora de escopo); super-admin mantém todos.
+
+## 87. Hierarquia de Suporte TI e invisibilidade da plataforma (2026-12-17)
+
+- Três níveis de suporte, todos sem billing, segredos, exclusão ou regra
+  de SLA: **Analista Júnior — Suporte TI** trabalha só a própria fila
+  (tickets atribuídos a ele; sem novos, transferir ou ranking);
+  **Analista Pleno — Suporte TI** vê a própria fila e tickets novos sem
+  responsável, atribui/transfere com motivo obrigatório e vê ranking
+  sem comentários; **Analista Sênior — Gerente de Suporte TI** vê todos
+  os responsáveis (combobox Todos os responsáveis), atribui/transfere
+  com motivo, valida feedbacks, acompanha ranking/SLA da fila e
+  cria/desativa somente Júnior e Pleno.
+- Super-admin cria Sênior; Sênior não cria Sênior nem super-admin e não
+  exclui ninguém (desativar é status). Cliente nunca vê usuários de
+  suporte/super ancorados na empresa dele — lista, detalhe de
+  permissões, edição, exclusão, troca de perfil, templates, registry e
+  overrides da plataforma são fechados para não-super. Templates de
+  suporte não aparecem para cliente; Sênior só lista Júnior/Pleno.
+- Escopo vale na tela e na API: lista/detalhe/ações de ticket e
+  conversa vinculada seguem o nível (Júnior dele, Pleno dele+novos,
+  Sênior todos). Transferir exige motivo e destino da equipe de
+  suporte. Ranking só Pleno/Sênior/super, sem comentários; validar
+  feedbacks só Sênior/super; Definições SLA e Configurações de e-mail
+  continuam só super-admin.
+- Chaves novas platformOnly: `tickets.view_new`, `tickets.view_team`,
+  `support.ranking.view`, `support.feedback.validate`,
+  `support.team.manage` (`tickets.view_all` = trabalha na fila, escopo
+  pelo nível). Migration 120 cria templates Júnior/Pleno/Sênior por
+  empresa, RPC de provisionamento para empresas novas e migra usuários
+  do legado `analista_suporte` para Pleno sem apagar ninguém nem
+  overrides. Código sem a 120 aplicada não cria os perfis novos no
+  banco: aplicar uma vez no SQL Editor com pré/pós-checagem e registrar
+  no livro-razão antes de declarar a hierarquia ativa em produção.

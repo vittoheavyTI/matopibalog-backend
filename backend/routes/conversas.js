@@ -19,8 +19,22 @@ async function contexto(req) {
   let p = {};
   if (!superAdmin) { try { p = (await ensureEffective(req))?.permissions || {}; } catch { p = {}; } }
   return { superAdmin, suporte: superAdmin || p['conversations.support'] === true || p['tickets.view_all'] === true,
+    viewNew: superAdmin || p['tickets.view_new'] === true || p['tickets.view_team'] === true,
+    viewTeam: superAdmin || p['tickets.view_team'] === true,
     empresa: superAdmin || p['conversations.view'] === true, gerenciar: superAdmin || p['conversations.manage'] === true,
     campanhas: superAdmin || p['conversations.campaigns.manage'] === true, empresaId: req.user?.empresa_id || null, uid: req.user?.uid || req.user?.id };
+}
+// Escopo da conversa segue o nível do ticket: Júnior só conversa do ticket
+// dele, Pleno dele + novos sem responsável, Sênior/super todas. Conversa sem
+// ticket (desconhecido/quarentena) é só Sênior/super.
+async function podeConversaSuporte(c, conversa) {
+  if (!c.suporte) return false;
+  if (c.viewTeam) return true;
+  if (!conversa?.ticket_id) return false;
+  const { data: ticket } = await supabase.from('support_tickets')
+    .select('responsavel_id').eq('id', conversa.ticket_id).maybeSingle();
+  if (!ticket) return false;
+  return ticket.responsavel_id === c.uid || (!ticket.responsavel_id && c.viewNew);
 }
 async function servico(empresaId) {
   if (!empresaId) return null;
@@ -52,12 +66,25 @@ router.get('/', verifyToken, verificarEmpresa, async (req, res) => {
   else q = q.eq('escopo', 'suporte');
   const { data, error } = await q;
   if (error) return res.status(ausente(error) ? 503 : 500).json({ message: ausente(error) ? 'Conversas aguardando migration 116.' : 'Erro ao listar conversas.' });
-  return res.json({ conversas: data || [] });
+  let conversas = data || [];
+  if (c.suporte && !c.viewTeam && req.query.escopo !== 'empresa') {
+    const ticketIds = [...new Set(conversas.map((x) => x.ticket_id).filter(Boolean))];
+    const { data: tickets } = ticketIds.length
+      ? await supabase.from('support_tickets').select('id, responsavel_id').in('id', ticketIds)
+      : { data: [] };
+    const resp = new Map((tickets || []).map((t) => [t.id, t.responsavel_id]));
+    conversas = conversas.filter((x) => x.ticket_id
+      && (resp.get(x.ticket_id) === c.uid || (!resp.get(x.ticket_id) && c.viewNew)));
+  }
+  return res.json({ conversas });
 });
 router.post('/abrir-ticket/:ticketId', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req); if (!c.suporte) return res.status(403).json({ message: 'Só a equipe de suporte inicia conversa pelo ticket.' });
-  const { data: ticket, error: te } = await supabase.from('support_tickets').select('id,empresa_id,solicitante_id,numero').eq('id', req.params.ticketId).maybeSingle();
+  const { data: ticket, error: te } = await supabase.from('support_tickets').select('id,empresa_id,solicitante_id,numero,responsavel_id').eq('id', req.params.ticketId).maybeSingle();
   if (te || !ticket) return res.status(404).json({ message: 'Chamado não encontrado.' });
+  if (!c.viewTeam && ticket.responsavel_id !== c.uid && !(!ticket.responsavel_id && c.viewNew)) {
+    return res.status(403).json({ message: 'Chamado fora do seu escopo.' });
+  }
   const { data: existente } = await supabase.from('conversas').select('*').eq('ticket_id', ticket.id).eq('escopo', 'suporte').maybeSingle();
   const [{ data: usuario }, { data: empresa }] = await Promise.all([
     (async () => { const q = (cols) => supabase.from('usuarios').select(cols).eq('id', ticket.solicitante_id).maybeSingle(); const r = await q('id,nome,email,telefone,celular,canal_preferido,whatsapp_confirmado,teams_upn'); return r.error ? q('id,nome,email,telefone,canal_preferido,whatsapp_confirmado,teams_upn') : r; })(),
@@ -92,7 +119,7 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
   const c = await contexto(req);
   const { data: conversa, error } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
   if (error || !conversa) return res.status(404).json({ message: 'Conversa não encontrada.' });
-  if (conversa.escopo === 'suporte' ? !c.suporte : (!c.empresa || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem acesso a esta conversa.' });
+  if (conversa.escopo === 'suporte' ? !(await podeConversaSuporte(c, conversa)) : (!c.empresa || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem acesso a esta conversa.' });
   const { data: mensagens } = await supabase.from('conversa_mensagens').select('*').eq('conversa_id', conversa.id).order('criado_em').limit(300);
   return res.json({ conversa, mensagens: mensagens || [] });
 });
@@ -101,7 +128,7 @@ router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) =>
   if (!corpo) return res.status(422).json({ message: 'Escreva a mensagem.' });
   const { data: conversa } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
   if (!conversa) return res.status(404).json({ message: 'Conversa não encontrada.' });
-  if (conversa.escopo === 'suporte' ? !c.suporte : (!c.gerenciar || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem permissão para responder.' });
+  if (conversa.escopo === 'suporte' ? !(await podeConversaSuporte(c, conversa)) : (!c.gerenciar || conversa.empresa_id !== c.empresaId)) return res.status(403).json({ message: 'Sem permissão para responder.' });
   const interna = req.body?.interna === true;
   if (!interna) {
     if (conversa.escopo !== 'suporte') {
@@ -155,6 +182,7 @@ router.post('/:id/mensagens/:mensagemId/reenfileirar', verifyToken, verificarEmp
   if (!c.suporte) return res.status(403).json({ message: 'Só a equipe de suporte reenvia mensagem.' });
   const { data: conversa } = await supabase.from('conversas').select('*').eq('id', req.params.id).maybeSingle();
   if (!conversa || conversa.escopo !== 'suporte') return res.status(404).json({ message: 'Conversa não encontrada.' });
+  if (!(await podeConversaSuporte(c, conversa))) return res.status(403).json({ message: 'Conversa fora do seu escopo.' });
   const statusQr = await qrRuntime.statusPublico();
   if (!statusQr.conectado) return res.status(409).json({ message: 'Canal WhatsApp de suporte desconectado. Nenhuma mensagem foi enviada.', codigo: 'canal_desconectado' });
   const { data: mensagem } = await supabase.from('conversa_mensagens').select('*')

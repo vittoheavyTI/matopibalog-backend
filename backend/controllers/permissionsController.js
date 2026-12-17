@@ -12,12 +12,26 @@ const {
   DRIVER_FINANCIAL_VISIBILITY_MODES,
   isValidPermissionKey,
   PLATFORM_ONLY_KEYS,
+  SUPPORT_TEMPLATE_KEYS,
 } = require('../services/permissions/permissionRegistry');
 
 // Chaves da plataforma (fila de suporte): só super-admin concede/edita/atribui.
 const ehSuper = (req) => req.user?.is_super_admin === true;
 const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
 const { loadEffectivePermissions } = require('../services/permissions/permissionResolver');
+
+async function alvoEhPlataforma(empresaId, usuarioId) {
+  const { data: alvo } = await supabase.from('usuarios')
+    .select('id, permission_template_id, is_super_admin')
+    .eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
+  if (!alvo) return false;
+  if (alvo.is_super_admin === true) return true;
+  if (!alvo.permission_template_id) return false;
+  const { data: tpl } = await supabase.from('permission_templates')
+    .select('stable_key').eq('id', alvo.permission_template_id)
+    .eq('empresa_id', empresaId).maybeSingle();
+  return SUPPORT_TEMPLATE_KEYS.includes(tpl?.stable_key);
+}
 
 // P2.9 — REPAIR PATH administrativo/idempotente (recovery/manutenção explícita).
 // Garante os templates baseline da PRÓPRIA empresa (tenant-scoped). NÃO é GET (não
@@ -42,8 +56,10 @@ exports.ensureTemplates = async (req, res) => {
 exports.getRegistry = async (req, res) => {
   res.status(200).json({
     permissions: PERMISSIONS.filter((p) => p.futureModule !== true && (ehSuper(req) || !p.platformOnly)),
-    templates_meta: TEMPLATE_META,
-    ui_enabled_templates: UI_ENABLED_TEMPLATE_KEYS,
+    templates_meta: ehSuper(req) ? TEMPLATE_META
+      : Object.fromEntries(Object.entries(TEMPLATE_META).filter(([k]) => !SUPPORT_TEMPLATE_KEYS.includes(k))),
+    ui_enabled_templates: ehSuper(req) ? UI_ENABLED_TEMPLATE_KEYS
+      : UI_ENABLED_TEMPLATE_KEYS.filter((k) => !SUPPORT_TEMPLATE_KEYS.includes(k)),
     financial_visibility_modes: DRIVER_FINANCIAL_VISIBILITY_MODES,
   });
 };
@@ -85,8 +101,10 @@ exports.listTemplates = async (req, res) => {
     const countByTpl = {};
     for (const row of counts) if (row.permission_template_id) countByTpl[row.permission_template_id] = (countByTpl[row.permission_template_id] || 0) + 1;
 
+    const visiveis = ehSuper(req) ? (templates || [])
+      : (templates || []).filter((t) => !SUPPORT_TEMPLATE_KEYS.includes(t.stable_key));
     res.status(200).json({
-      templates: (templates || []).map((t) => ({
+      templates: visiveis.map((t) => ({
         ...t,
         permissions: permByTpl[t.id] || {},
         user_count: countByTpl[t.id] || 0,
@@ -112,7 +130,7 @@ exports.updateTemplate = async (req, res) => {
     if (tplErr) throw tplErr;
     if (!tpl) return res.status(404).json({ message: 'Perfil não encontrado.' });
     if (tpl.editable === false) return res.status(409).json({ message: 'Perfil não editável.' });
-    if (!ehSuper(req) && tpl.stable_key === 'analista_suporte') {
+    if (!ehSuper(req) && SUPPORT_TEMPLATE_KEYS.includes(tpl.stable_key)) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
     }
     if (!ehSuper(req) && permissions && typeof permissions === 'object'
@@ -171,6 +189,9 @@ exports.getUserPermissions = async (req, res) => {
       .eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
     if (error) throw error;
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
+    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
 
     const { data: ovs } = await supabase
       .from('user_permission_overrides')
@@ -201,10 +222,13 @@ exports.assignTemplate = async (req, res) => {
     const usuarioId = req.params.id;
     const { template_id } = req.body || {};
     if (!template_id) return res.status(400).json({ message: 'template_id obrigatório.' });
+    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
     if (!ehSuper(req)) {
       const { data: tplAlvo } = await supabase.from('permission_templates')
         .select('id, stable_key').eq('id', template_id).eq('empresa_id', empresaId).maybeSingle();
-      if (tplAlvo?.stable_key === 'analista_suporte') {
+      if (SUPPORT_TEMPLATE_KEYS.includes(tplAlvo?.stable_key)) {
         return res.status(403).json({ message: MSG_PLATAFORMA });
       }
       const { data: chaves } = await supabase.from('permission_template_permissions')
@@ -233,6 +257,9 @@ exports.setOverride = async (req, res) => {
     if (!permission_key || !isValidPermissionKey(permission_key)) return res.status(400).json({ message: 'permission_key inválida.' });
     if (!['allow', 'deny', 'inherit'].includes(effect)) return res.status(400).json({ message: 'effect inválido (allow|deny|inherit).' });
     if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(permission_key)) {
+      return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
+    if (!ehSuper(req) && await alvoEhPlataforma(empresaId, usuarioId)) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
