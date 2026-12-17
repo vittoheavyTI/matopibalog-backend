@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { enviarEmail, habilitado } = require('../services/emailService');
+const { enviarEmail, habilitado, statusEmail } = require('../services/emailService');
 
 // http spy que registra chamadas — os testes NUNCA tocam a rede real.
 function spyHttp(resposta = { data: { id: 'email-123' } }) {
@@ -66,9 +66,27 @@ test('erro de rede → best-effort, não lança', async () => {
   assert.equal(r.motivo, 'erro_envio');
 });
 
-test('habilitado(): exige opt-in E api key', () => {
+test('habilitado(): exige opt-in, api key E remetente válido', () => {
   assert.equal(habilitado({}), false);
   assert.equal(habilitado({ EMAIL_ENVIO_HABILITADO: 'true' }), false);
   assert.equal(habilitado({ RESEND_API_KEY: 'k' }), false);
-  assert.equal(habilitado({ EMAIL_ENVIO_HABILITADO: 'true', RESEND_API_KEY: 'k' }), true);
+  assert.equal(habilitado({ EMAIL_ENVIO_HABILITADO: 'true', RESEND_API_KEY: 'k' }), false);
+  assert.equal(habilitado({ EMAIL_ENVIO_HABILITADO: ' true ', RESEND_API_KEY: 'k', EMAIL_REMETENTE: 'no-reply@matopibalog.com.br' }), true);
+});
+
+test('statusEmail: só booleanos, sem chave nem remetente', () => {
+  const st = statusEmail({ EMAIL_ENVIO_HABILITADO: 'true', RESEND_API_KEY: 'segredo', EMAIL_REMETENTE: 'no-reply@matopibalog.com.br' });
+  assert.deepEqual(st, { envio_habilitado: true, provedor_configurado: true, remetente_configurado: true, pronto: true });
+  assert.equal(JSON.stringify(st).includes('segredo'), false);
+  assert.equal(JSON.stringify(st).includes('no-reply'), false);
+});
+
+test('Resend 2xx sem id ou com error → enviado:false (sem falso sucesso)', async () => {
+  const env = { EMAIL_ENVIO_HABILITADO: 'true', RESEND_API_KEY: 'k', EMAIL_REMETENTE: 'x@y.com' };
+  const semId = await enviarEmail(MSG, { http: spyHttp({ data: {} }), env });
+  assert.equal(semId.enviado, false);
+  assert.equal(semId.motivo, 'erro_provedor');
+  const comErro = await enviarEmail(MSG, { http: spyHttp({ data: { error: { name: 'validation_error' } } }), env });
+  assert.equal(comErro.enviado, false);
+  assert.equal(comErro.codigo, 'validation_error');
 });

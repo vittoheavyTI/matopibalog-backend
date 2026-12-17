@@ -190,9 +190,13 @@ function gerarPdf(envelope, signatarios = [], eventos = []) {
   pdf += `trailer\n<< /Size ${objetos.length + 1} /Root ${catalogo} 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(pdf, 'latin1');
 }
+function resumoEnvioEmail(envio) {
+  const enviado = envio?.enviado === true;
+  return { enviado, motivo: enviado ? null : (envio?.motivo || 'falha_envio') };
+}
 module.exports = {
   TIPOS, NIVEIS, METODOS, PAPEIS, CONSENTIMENTO_VERSAO, CONSENTIMENTO_TEXTO,
   sha256, hashSegredo, novoToken, novoOtp, compararHash, normalizarModelo,
   normalizarEnvelope, signatarioAtual, statusEnvelope, hashEvento, objetoSeguro,
-  verificarWebhookDocuSeal, criarSubmissaoDocuSeal, gerarPdf,
+  verificarWebhookDocuSeal, criarSubmissaoDocuSeal, gerarPdf, resumoEnvioEmail,
 };

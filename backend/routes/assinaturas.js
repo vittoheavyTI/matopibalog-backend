@@ -6,7 +6,7 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { verificarPlano } = require('../middlewares/verificarPlano');
 const { requireAnyPermission } = require('../middlewares/requirePermission');
 const central = require('../services/assinaturas/central');
-const { enviarEmail } = require('../services/emailService');
+const { enviarEmail, statusEmail } = require('../services/emailService');
 const cryptoHelper = require('../utils/integrationsCrypto');
 
 const podeVer = requireAnyPermission(['documents.view', 'documents.manage', 'company.settings.manage']);
@@ -120,6 +120,12 @@ async function tentarDocuSeal(supabase, dados, modelo) {
   return carregarEnvelope(supabase, envelope.id, envelope.empresa_id);
 }
 
+// Diagnóstico seguro do canal de e-mail (OTP/convites): só booleanos.
+// Nunca expõe RESEND_API_KEY nem o remetente; serve para conferir no deploy
+// se EMAIL_ENVIO_HABILITADO + RESEND_API_KEY + EMAIL_REMETENTE estão prontos.
+router.get('/email-status', verifyToken, verificarEmpresa, podeGerenciar, async (req, res) => {
+  res.json({ email: statusEmail() });
+});
 router.get('/modelos', verifyToken, verificarEmpresa, podeVer, async (req, res) => {
   try {
     if (!req.empresa_id) return res.json({ modelos: [], empresa_id: null });
@@ -228,8 +234,10 @@ async function criarEnvelope(req, res, corpo) {
   return res.status(201).json({
     ...resposta(dados),
     links: dados.signatarios.map((s, i) => ({ signatario_id: s.id, nome: s.nome, email: s.email, ordem: s.ordem, link: linkAssinatura(tokens[i]) })),
-    envio,
-    message: 'Envelope criado. Compartilhe o link somente com cada signatário.',
+    envio: central.resumoEnvioEmail(envio),
+    message: envio?.enviado
+      ? 'Envelope criado e convite enviado ao signatário atual.'
+      : 'Envelope criado, mas o e-mail não foi enviado. Compartilhe o link manualmente somente com cada signatário.',
   });
 }
 router.post('/envelopes', verifyToken, verificarEmpresa, verificarPlano, podeGerenciar, async (req, res) => {
@@ -279,7 +287,11 @@ router.post('/envelopes/:id/lembrete', verifyToken, verificarEmpresa, verificarP
     await registrarEvento(supabase, dados.envelope, 'lembrete', envio.enviado ? 'Lembrete enviado ao signatário atual.' : 'Novo link de lembrete gerado para compartilhamento manual.', {
       signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null },
     });
-    res.json({ link: linkAssinatura(token), envio, ...resposta(await carregarEnvelope(supabase, dados.envelope.id, req.empresa_id)) });
+    res.json({
+      link: linkAssinatura(token), envio: central.resumoEnvioEmail(envio),
+      message: envio.enviado ? 'Lembrete enviado ao signatário atual.' : 'E-mail não enviado. Novo link gerado para compartilhamento manual.',
+      ...resposta(await carregarEnvelope(supabase, dados.envelope.id, req.empresa_id)),
+    });
   } catch (err) { falhar(res, err, 'Erro ao enviar lembrete.'); }
 });
 router.post('/envelopes/:id/cancelar', verifyToken, verificarEmpresa, verificarPlano, podeGerenciar, async (req, res) => {
@@ -419,9 +431,20 @@ router.post('/publico/:token/codigo', async (req, res) => {
     await registrarEvento(db(), dados.envelope, 'codigo_solicitado', envio.enviado ? 'Código enviado ao e-mail do signatário.' : 'Código gerado; e-mail não enviado.', {
       signatario_id: dados.signatario.id, ator_tipo: 'signatario', detalhes: { motivo: envio.motivo || null },
     });
+    const resumo = central.resumoEnvioEmail(envio);
+    if (!resumo.enviado && dados.envelope.ambiente !== 'homologacao') {
+      // Produção: falso sucesso proibido — 502 com enviado:false/motivo.
+      return res.status(502).json({
+        ...resumo,
+        message: 'Não foi possível enviar o código ao seu e-mail. Tente novamente ou peça ajuda à empresa.',
+      });
+    }
     res.json({
-      message: envio.enviado ? 'Código enviado ao seu e-mail.' : 'E-mail não enviado nesta configuração.',
-      ...(dados.envelope.ambiente === 'homologacao' && !envio.enviado ? { codigo_teste: codigo } : {}),
+      ...resumo,
+      message: resumo.enviado
+        ? 'Código enviado ao seu e-mail.'
+        : 'E-mail não enviado nesta configuração. Use o código de teste exibido abaixo.',
+      ...(dados.envelope.ambiente === 'homologacao' && !resumo.enviado ? { codigo_teste: codigo } : {}),
     });
   } catch (err) { falhar(res, err, 'Erro ao gerar código.'); }
 });
@@ -462,6 +485,7 @@ router.post('/publico/:token/assinar', async (req, res) => {
     });
     let atualizado = await carregarEnvelope(db(), dados.envelope.id, dados.envelope.empresa_id);
     const proximo = central.signatarioAtual(atualizado.signatarios);
+    let envioProximo = null;
     if (!proximo) {
       await db().from('assinatura_envelopes').update({ status: 'concluido', concluido_em: agora, atualizado_em: agora }).eq('id', dados.envelope.id);
       await registrarEvento(db(), dados.envelope, 'concluido', 'Todos os signatários e testemunhas concluíram.');
@@ -470,14 +494,22 @@ router.post('/publico/:token/assinar', async (req, res) => {
       await db().from('assinatura_signatarios').update({
         token_hash: central.hashSegredo(token), token_expira_em: dados.envelope.expira_em, atualizado_em: agora,
       }).eq('id', proximo.id);
-      const envio = await enviarLink(proximo, dados.envelope, token);
-      await registrarEvento(db(), dados.envelope, envio.enviado ? 'convite_enviado' : 'convite_manual',
-        envio.enviado ? 'Convite enviado ao próximo signatário.' : 'Próximo signatário aguardando compartilhamento manual do link.', {
-          signatario_id: proximo.id, detalhes: { motivo: envio.motivo || null },
+      envioProximo = await enviarLink(proximo, dados.envelope, token);
+      await registrarEvento(db(), dados.envelope, envioProximo.enviado ? 'convite_enviado' : 'convite_manual',
+        envioProximo.enviado ? 'Convite enviado ao próximo signatário.' : 'Próximo signatário aguardando compartilhamento manual do link.', {
+          signatario_id: proximo.id, detalhes: { motivo: envioProximo.motivo || null },
         });
     }
     atualizado = await carregarEnvelope(db(), dados.envelope.id, dados.envelope.empresa_id);
-    res.json({ message: proximo ? 'Assinatura registrada. O próximo signatário foi chamado.' : 'Documento concluído.', ...resposta(atualizado) });
+    res.json({
+      message: !proximo
+        ? 'Documento concluído.'
+        : (envioProximo?.enviado
+          ? 'Assinatura registrada. O próximo signatário foi chamado por e-mail.'
+          : 'Assinatura registrada. O próximo signatário aguarda compartilhamento manual do link (e-mail não enviado).'),
+      ...(proximo ? { proximo_envio: central.resumoEnvioEmail(envioProximo) } : {}),
+      ...resposta(atualizado),
+    });
   } catch (err) { falhar(res, err, 'Erro ao assinar documento.'); }
 });
 router.post('/publico/:token/recusar', async (req, res) => {

@@ -87,7 +87,9 @@ export const Assinaturas: React.FC = () => {
     try {
       const r = await api.post('/assinaturas/envelopes/teste', { nome: user?.nome, email: user?.email });
       setLinks(r.data?.links || []); setDetalhe(r.data);
-      setMensagem('Documento de teste criado. Abra o link do signatário para ver leitura, consentimento, código e assinatura.');
+      setMensagem(r.data?.envio?.enviado
+        ? 'Documento de teste criado e convite enviado por e-mail. Abra o link do signatário para ver o fluxo.'
+        : 'Documento de teste criado, mas o e-mail não foi enviado. Abra o link do signatário abaixo para ver leitura, consentimento, código e assinatura.');
       await carregar();
     } catch (e: any) { setMensagem(erroApi(e, 'Falha ao criar documento de teste.')); }
     finally { setSalvando(false); }
@@ -290,8 +292,15 @@ export const AssinarDocumento: React.FC = () => {
     setOcupado(true);
     try {
       const r = await api.post(`/assinaturas/publico/${encodeURIComponent(token)}/codigo`, {});
-      setMensagem(r.data?.codigo_teste ? `${r.data.message} Código de teste: ${r.data.codigo_teste}` : r.data?.message);
-      if (r.data?.codigo_teste) setCodigo(r.data.codigo_teste);
+      // Nunca afirmar envio sem enviado:true do backend (falso sucesso do OTP).
+      if (r.data?.codigo_teste) {
+        setMensagem(`E-mail não enviado nesta configuração. Código de teste: ${r.data.codigo_teste}`);
+        setCodigo(r.data.codigo_teste);
+      } else if (r.data?.enviado === true) {
+        setMensagem('Código enviado ao seu e-mail.');
+      } else {
+        setMensagem(r.data?.message || 'E-mail não enviado. Tente novamente ou peça ajuda à empresa.');
+      }
     } catch (e: any) { setMensagem(erroApi(e, 'Falha ao gerar código.')); }
     finally { setOcupado(false); }
   };

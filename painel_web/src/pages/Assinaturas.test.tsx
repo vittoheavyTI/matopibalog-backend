@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { Assinaturas } from './Assinaturas';
+import { Assinaturas, AssinarDocumento } from './Assinaturas';
 import api from '../api';
 
 vi.mock('../api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
@@ -36,5 +37,22 @@ describe('Central de Assinaturas', () => {
     expect(screen.getByText('Criar documento de teste')).toBeTruthy();
     expect(screen.getAllByText(/testemunha/).length).toBeGreaterThan(0);
     expect(screen.getByText('Sua vez')).toBeTruthy();
+  });
+});
+
+describe('AssinarDocumento OTP', () => {
+  it('enviado:false em homologação mostra código de teste, nunca falso sucesso', async () => {
+    (api.get as any).mockResolvedValue({ data: {
+      envelope: { titulo: 'Teste', documento_texto: 'Doc', documento_hash: 'a'.repeat(64), status: 'aguardando_assinaturas', ambiente: 'homologacao', expira_em: '2026-12-24T12:00:00Z' },
+      signatario: { id: 's1', nome: 'Ana', papel: 'signatario', ordem: 1, status: 'pendente', atual: true },
+      sua_vez: true, consentimento_texto: 'Consinto.',
+      signatarios: [{ id: 's1', nome: 'Ana', email: 'a@teste.local', papel: 'signatario', ordem: 1, status: 'pendente', atual: true }],
+    } });
+    (api.post as any).mockResolvedValue({ data: { enviado: false, motivo: 'desabilitado', codigo_teste: '123456', message: 'E-mail não enviado nesta configuração.' } });
+    render(<MemoryRouter initialEntries={['/assinar/token-teste']}><Routes><Route path="/assinar/:token" element={<AssinarDocumento />} /></Routes></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText('Enviar código ao meu e-mail')).toBeTruthy());
+    fireEvent.click(screen.getByText('Enviar código ao meu e-mail'));
+    await waitFor(() => expect(screen.getByText(/E-mail não enviado nesta configuração\. Código de teste: 123456/)).toBeTruthy());
+    expect(screen.queryByText('Código enviado ao seu e-mail.')).toBeNull();
   });
 });
