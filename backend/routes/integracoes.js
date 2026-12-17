@@ -5,6 +5,9 @@ const cryptoHelper = require('../utils/integrationsCrypto');
 const { resolveAsaasApiKey } = require('../utils/asaasConfig');
 const { headersAsaas } = require('../utils/asaasHeaders');
 const { z } = require('zod');
+const { verificarEmpresa } = require('../middlewares/tenant');
+const { ensureEffective } = require('../middlewares/requirePermission');
+const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig } = require('../services/integracoes/catalogoEmpresa');
 
 // Validação simples do corpo de /salvar (servico obrigatório + config objeto).
 const salvarIntegracaoSchema = z.object({
@@ -26,6 +29,157 @@ function mascararValor(valor) {
   return '****' + valor.slice(-4);
 }
 
+
+// --- Integrações de API da empresa (fundação fiscal/ERP/etc.) ---
+// Plataforma continua super-admin nas rotas globais abaixo. Empresa só enxerga
+// a própria configuração; segredo nunca volta, nem mascarado com sufixo.
+async function autorizarEmpresa(req, res, next) {
+  try {
+    if (req.user.is_super_admin === true) return next();
+    const eff = await ensureEffective(req);
+    const p = eff?.permissions || {};
+    if (p['company.settings.manage'] === true || p['finance.tax.manage'] === true) return next();
+    return res.status(403).json({ message: 'Permissão insuficiente para gerenciar integrações.' });
+  } catch (err) {
+    console.error('Erro ao autorizar integrações da empresa:', err.message);
+    return res.status(500).json({ message: 'Erro ao verificar permissão.' });
+  }
+}
+const empresaIntegracoes = [verifyToken, verificarEmpresa, autorizarEmpresa];
+
+function definicaoEmpresa(req, res) {
+  const def = porServico.get(String(req.params.servico || '').toLowerCase());
+  if (!def) { res.status(404).json({ message: 'Integração não encontrada.' }); return null; }
+  if (def.somenteSuperAdmin && req.user.is_super_admin !== true) {
+    res.status(403).json({ message: 'Esta integração é da plataforma.' }); return null;
+  }
+  if (!req.empresa_id) {
+    res.status(400).json({ message: 'Selecione uma empresa para configurar integrações dela.', codigo: 'empresa_obrigatoria' });
+    return null;
+  }
+  return def;
+}
+
+async function lerEmpresaIntegracao(supabase, empresaId, servico) {
+  const { data, error } = await supabase.from('empresa_integracoes_api')
+    .select('*').eq('empresa_id', empresaId).eq('servico', servico).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+function respostaEmpresa(def, linha) {
+  const { publica, mascarados } = mascararConfig(def, linha?.config || {});
+  return {
+    servico: def.servico, nome: def.nome, categoria: def.categoria, escopo: def.escopo,
+    descricao: def.descricao, campos: def.campos, somente_super_admin: !!def.somenteSuperAdmin,
+    configurado: !!linha, status: linha?.status || 'nao_configurado',
+    config_publica: publica, campos_mascarados: mascarados,
+    ultimo_teste_em: linha?.ultimo_teste_em || null,
+    ultimo_teste_status: linha?.ultimo_teste_status || null,
+    ultimo_teste_mensagem: linha?.ultimo_teste_mensagem || null,
+    atualizado_em: linha?.atualizado_em || null,
+  };
+}
+function erroMigration123(res, err) {
+  if (['42P01', 'PGRST202', 'PGRST205'].includes(err?.code) || /empresa_integracoes_api|salvar_empresa_integracao_api/.test(err?.message || '')) {
+    return res.status(503).json({ message: 'Integrações por empresa aguardam a migration 123.', codigo: 'migration_123_pendente' });
+  }
+  return null;
+}
+
+router.get('/empresa/catalogo', ...empresaIntegracoes, async (req, res) => {
+  const supabase = require('../config/supabase');
+  const defs = CATALOGO_EMPRESA.filter((d) => !d.somenteSuperAdmin || req.user.is_super_admin === true);
+  if (!req.empresa_id) return res.json({ empresa_id: null, integracoes: defs.map((d) => respostaEmpresa(d, null)) });
+  try {
+    const { data, error } = await supabase.from('empresa_integracoes_api')
+      .select('*').eq('empresa_id', req.empresa_id);
+    if (error) throw error;
+    const por = new Map((data || []).map((l) => [l.servico, l]));
+    return res.json({ empresa_id: req.empresa_id, integracoes: defs.map((d) => respostaEmpresa(d, por.get(d.servico))) });
+  } catch (err) {
+    if (erroMigration123(res, err)) return;
+    console.error('Erro ao listar integrações da empresa:', err.message);
+    return res.status(500).json({ message: 'Erro ao carregar integrações da empresa.' });
+  }
+});
+
+router.put('/empresa/:servico', ...empresaIntegracoes, async (req, res) => {
+  const def = definicaoEmpresa(req, res); if (!def) return;
+  const supabase = require('../config/supabase');
+  try {
+    const atual = await lerEmpresaIntegracao(supabase, req.empresa_id, def.servico);
+    const { config, erros } = validarConfig(def, req.body?.config || {}, atual?.config || {});
+    if (erros.length) return res.status(400).json({ message: erros.join(' '), erros });
+    const camposAlterados = def.campos.map((c) => c.chave).filter((k) => req.body?.config?.[k]);
+    const { data, error } = await supabase.rpc('salvar_empresa_integracao_api', {
+      p_empresa_id: req.empresa_id, p_servico: def.servico, p_config: config,
+      p_usuario_id: req.user.uid || req.user.id || null, p_acao: 'salvar',
+      p_resultado: 'sucesso', p_detalhes: { campos_alterados: camposAlterados },
+      p_status: 'configurado',
+    });
+    if (error) throw error;
+    return res.json({ message: 'Integração salva. Segredos ficam criptografados e não são exibidos.', integracao: respostaEmpresa(def, data) });
+  } catch (err) {
+    if (erroMigration123(res, err)) return;
+    console.error('Erro ao salvar integração da empresa:', err.message);
+    return res.status(500).json({ message: 'Erro ao salvar integração da empresa.' });
+  }
+});
+
+router.post('/empresa/:servico/testar', ...empresaIntegracoes, async (req, res) => {
+  const def = definicaoEmpresa(req, res); if (!def) return;
+  const supabase = require('../config/supabase');
+  try {
+    const atual = await lerEmpresaIntegracao(supabase, req.empresa_id, def.servico);
+    if (!atual) return res.status(400).json({ message: 'Salve a configuração antes de testar.' });
+    const { config, erros } = validarConfig(def, {}, atual.config || {});
+    let ok = erros.length === 0;
+    let mensagem = ok
+      ? 'Configuração válida. Teste externo ainda não executado: nenhum documento, cobrança ou mensagem foi enviado.'
+      : erros.join(' ');
+    if (ok && def.teste === 'asaas' && config.api_key) {
+      const apiKey = cryptoHelper.maybeDecryptIntegrationField('api_key', config.api_key, true);
+      const baseURL = config.ambiente === 'producao' ? 'https://api.asaas.com/v3' : 'https://sandbox.asaas.com/api/v3';
+      try {
+        await require('axios').get(`${baseURL}/customers`, { headers: headersAsaas(apiKey, config.ambiente === 'producao' ? 'production' : 'sandbox'), params: { limit: 1 }, timeout: 10000 });
+        mensagem = 'Conexão com o Asaas da empresa confirmada.';
+      } catch {
+        ok = false; mensagem = 'Asaas recusou a conexão. Confira ambiente e chave da empresa.';
+      }
+    }
+    const statusTeste = ok ? 'ok' : 'erro';
+    const { data, error } = await supabase.rpc('salvar_empresa_integracao_api', {
+      p_empresa_id: req.empresa_id, p_servico: def.servico, p_config: config,
+      p_usuario_id: req.user.uid || req.user.id || null, p_acao: 'testar',
+      p_resultado: statusTeste, p_detalhes: { tipo_teste: def.teste },
+      p_status: ok ? 'configurado' : 'erro', p_teste_status: statusTeste, p_teste_mensagem: mensagem,
+    });
+    if (error) throw error;
+    return res.status(ok ? 200 : 400).json({ status: statusTeste, message: mensagem, integracao: respostaEmpresa(def, data) });
+  } catch (err) {
+    if (erroMigration123(res, err)) return;
+    console.error('Erro ao testar integração da empresa:', err.message);
+    return res.status(500).json({ message: 'Erro ao testar integração da empresa.' });
+  }
+});
+
+router.get('/empresa/:servico/auditoria', ...empresaIntegracoes, async (req, res) => {
+  const def = definicaoEmpresa(req, res); if (!def) return;
+  const supabase = require('../config/supabase');
+  try {
+    const { data, error } = await supabase.from('empresa_integracoes_api_auditoria')
+      .select('id, servico, acao, resultado, detalhes, usuario_id, criado_em')
+      .eq('empresa_id', req.empresa_id).eq('servico', def.servico)
+      .order('criado_em', { ascending: false }).limit(50);
+    if (error) throw error;
+    return res.json({ auditoria: data || [] });
+  } catch (err) {
+    if (erroMigration123(res, err)) return;
+    console.error('Erro ao ler auditoria de integração:', err.message);
+    return res.status(500).json({ message: 'Erro ao carregar auditoria.' });
+  }
+});
+
 // --- Visibilidade de integrações na tela (Fase 3A) ---
 // Só estas podem ser ocultadas/reexibidas (opcionais, sem fluxo crítico consumindo-as).
 const INTEGRACOES_REMOVIVEIS = new Set(['clicksign', 'smtp']);
@@ -42,7 +196,7 @@ function normalizarServico(servico) {
 // Serviços conhecidos do sistema (têm handler de teste próprio e/ou automação).
 const SERVICOS_PADRAO = new Set(['asaas', 'clicksign', 'viacep', 'smtp', 'supabase']);
 // Nomes internos usados como caminhos de rota — não podem virar slug de custom.
-const NOMES_INTERNOS_RESERVADOS = new Set(['estado', 'catalogo', 'customizadas', 'salvar', 'testar', 'ocultar', 'exibir']);
+const NOMES_INTERNOS_RESERVADOS = new Set(['estado', 'catalogo', 'customizadas', 'salvar', 'testar', 'ocultar', 'exibir', 'empresa']);
 // Um slug é reservado se for um serviço padrão OU um nome interno de rota.
 function isServicoReservado(servico) {
   return SERVICOS_PADRAO.has(servico) || NOMES_INTERNOS_RESERVADOS.has(servico);

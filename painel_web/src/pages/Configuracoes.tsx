@@ -730,16 +730,17 @@ export const Configuracoes: React.FC = () => {
           <ShieldCheck size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Perfis e permissões</span>
         </Link>
         )}
-        {/* Integrações: saiu da sidebar (decisão de Jordão, 2026-12-14) e
-            vive aqui dentro de Configurações; exclusiva do super admin,
-            mesmo gate da rota /integracoes — cliente não vê a aba. */}
-        {user?.is_super_admin === true && (
+        {/* Integrações de API: empresa vê as próprias APIs; super-admin
+            também vê as da plataforma. Mesmo gate da rota /integracoes. */}
+        {(user?.is_super_admin === true
+          || user?.effective_permissions?.['company.settings.manage'] === true
+          || user?.effective_permissions?.['finance.tax.manage'] === true) && (
         <Link
           to="/integracoes"
-          title="Integrações"
+          title="Integrações de API"
           className="config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)]"
         >
-          <Plug size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Integrações</span>
+          <Plug size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Integrações de API</span>
         </Link>
         )}
         {/* Edição da Interface: exclusiva do super admin — cliente não vê a aba. */}

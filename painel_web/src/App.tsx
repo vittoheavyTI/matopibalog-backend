@@ -165,7 +165,7 @@ const AppRoutes = () => {
           <Route path="termos-lgpd" element={<SuperAdminRoute><PainelTermosLGPD /></SuperAdminRoute>} />
           <Route path="faturas" element={<Navigate to="../financeiro?aba=faturas" replace />} />
         </Route>
-        <Route path="integracoes" element={<SuperAdminRoute><Integracoes /></SuperAdminRoute>} />
+        <Route path="integracoes" element={<PermissionRoute permissions={['company.settings.manage', 'finance.tax.manage']}><Integracoes /></PermissionRoute>} />
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
         {/* Hub com duas autoridades (useAreaAuthority): finanças OU contratação.
             Autônomo recebe finance.saas.view no resolver; super-admin passa e a
