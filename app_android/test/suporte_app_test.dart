@@ -36,10 +36,12 @@ void main() {
       expect(payload['permissao_solicitada'], 'ver financeiro');
     });
 
-    test('SLA exibido em dias, inclusive fração e vencido', () {
+    test('SLA em números fechados conforme a magnitude', () {
       expect(SuporteRotulos.prazoDias(2880), 'vence em 2 dias');
-      expect(SuporteRotulos.prazoDias(720), 'vence em 0,50 dias');
-      expect(SuporteRotulos.prazoDias(-1440), 'vencido há 1 dias');
+      expect(SuporteRotulos.prazoDias(720), 'vence em 12 h');
+      expect(SuporteRotulos.prazoDias(42), 'vence em 42 min');
+      expect(SuporteRotulos.prazoDias(4147), 'vence em 2 dias e 21 h');
+      expect(SuporteRotulos.prazoDias(-1440), 'vencido há 1 dia');
       expect(SuporteRotulos.prazoDias(null), '');
     });
   });

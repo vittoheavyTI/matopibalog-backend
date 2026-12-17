@@ -1745,3 +1745,23 @@ sem empresa seguir a conta.
   prioridades (fundo/borda/altura, sem setinha); Responsável é
   combobox digitável (filtra pelo nome sem acento, teclado
   setas/Enter/Escape, limpar com X), preservando Todos/Sem responsável.
+
+## 85. SLA em numeros fechados, sem fracao (2026-12-17)
+
+- SLA de ticket nunca aparece como fracao de dia (nada de "0,17" na
+  resolucao S1 nem "2,88 dias" no card). Exibicao composta em numeros
+  inteiros conforme a magnitude: 42 min, 1 h e 30 min, 4 h, 12 h,
+  1 dia, 2 dias e 21 h. Vale para fila, detalhe, Meus chamados, baloes
+  e app do motorista. O prazo real nao muda: backend segue guardando e
+  contando minutos inteiros exatos (restante_min/resolucao_min).
+- Definicoes SLA (super-admin): 1a resposta E resolucao sao valor
+  inteiro + unidade (minutos/horas/dias), conversao exata para minutos
+  (4 horas = 240, 2 dias = 2880). A unidade padrao e a maior que divide
+  o prazo exatamente (240 abre como 4 horas; 90 abre como 90 minutos,
+  nao 1,5 hora). Trocar para unidade que nao divide o prazo nao altera
+  o prazo nem inventa fracao: o campo abre em branco para o novo valor
+  inteiro naquela unidade. Tabela de niveis usa a mesma formatacao.
+- Auditoria dos demais SLAs: Central de Pendencias ja era dias inteiros
+  (passou a recusar fracao ao salvar); ciencia da Torre e minutos
+  inteiros (passou a recusar fracao); ranking e percentual inteiro;
+  e-mail usa primeira_resposta_min inteiro em minutos.

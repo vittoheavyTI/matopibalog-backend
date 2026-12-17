@@ -15,6 +15,10 @@ import {
   limparRascunhoResolucao, rascunhoResolucao, salvarRascunhosResolucao,
   type RascunhosResolucao,
 } from './ticketResolucaoRascunho';
+import {
+  formatarDuracaoSla, minutosDeValorUnidade, unidadeExataSla,
+  valorInteiroNaUnidade, type UnidadeTempoSla,
+} from './ticketSlaTempo';
 import { acaoTeclaMensagem, inserirQuebraLinha } from './mensagemTeclado';
 
 // Fila de tickets — evolução aprovada por Jordão em 2026-12-14 (prévia
@@ -128,22 +132,11 @@ function slaTexto(t: any): string {
   if (sla.encerrado) return 'Resolvido';
   if (sla.pausado) return `Pausado — ${t.contexto?.pausa?.motivo || 'aguardando'}`;
   const min = sla.restante_min ?? 0;
-  const fmt = (m: number) => { const d = m / 1440; const txt = d.toLocaleString('pt-BR', { maximumFractionDigits: 2 }); return `${txt} ${d === 1 ? 'dia' : 'dias'}`; };
-  return sla.estourado ? `SLA: vencido há ${fmt(Math.abs(min))}` : `SLA: ${fmt(min)}`;
-}
-// 1ª resposta é prazo curto: legível em minutos/horas; só vira dias a
-// partir de um dia inteiro. Resolução continua sempre em dias.
-function formatarPrimeiraResposta(min: number): string {
-  if (min < 60) return `${min} min`;
-  if (min < 1440) return `${Number((min / 60).toFixed(2)).toLocaleString('pt-BR')} h`;
-  const d = Number((min / 1440).toFixed(2));
-  return `${d.toLocaleString('pt-BR')} ${d === 1 ? 'dia' : 'dias'}`;
-}
-const FATOR_UNIDADE_RESPOSTA: Record<string, number> = { minutos: 1, horas: 60, dias: 1440 };
-function unidadePadraoResposta(min: number): string {
-  if (min < 60) return 'minutos';
-  if (min < 1440) return 'horas';
-  return 'dias';
+  // Números fechados conforme a magnitude (42 min, 4 h, 2 dias e 21 h);
+  // nunca fração de dia. O prazo real segue exato em restante_min.
+  return sla.estourado
+    ? `SLA: vencido há ${formatarDuracaoSla(Math.abs(min))}`
+    : `SLA: ${formatarDuracaoSla(min)}`;
 }
 function slaClasse(t: any): string {
   if (t.etapa === 'resolvidos') return 'bg-green-50 text-green-800';
@@ -239,7 +232,8 @@ export const Tickets: React.FC = () => {
   const [mensagem, setMensagem] = useState('');
   const [interna, setInterna] = useState(false);
   const [slaDefs, setSlaDefs] = useState<any>(null);
-  const [unidadesResposta, setUnidadesResposta] = useState<Record<string, string>>({});
+  const [unidadesSla, setUnidadesSla] = useState<Record<string, UnidadeTempoSla>>({});
+  const [rascunhosSla, setRascunhosSla] = useState<Record<string, string>>({});
   const [emailConfig, setEmailConfig] = useState<any>(null);
   const [emailTipo, setEmailTipo] = useState('criado');
   const [emailDraft, setEmailDraft] = useState<any>(null);
@@ -1076,35 +1070,68 @@ export const Tickets: React.FC = () => {
     </form>
   );
 
+  // Campo de prazo SLA: valor inteiro + unidade (minutos/horas/dias),
+  // conversão exata para minutos. Trocar para unidade que não divide o
+  // prazo atual não inventa fração nem altera o prazo: o campo abre em
+  // branco para digitar o novo valor inteiro naquela unidade.
+  function campoPrazoSla(sev: string, campo: 'primeira_resposta_min' | 'resolucao_min', rotulo: string) {
+    const chave = `${sev}.${campo}`;
+    const minutos = slaDefs[sev]?.[campo];
+    const unidade = unidadesSla[chave] || unidadeExataSla(minutos || 60);
+    const inteiro = minutos != null ? valorInteiroNaUnidade(minutos, unidade) : null;
+    const valor = rascunhosSla[chave] ?? (inteiro != null ? String(inteiro) : '');
+    return (
+      <CampoParametro label={rotulo}>
+        <div className="flex gap-2">
+          <input type="number" min="1" step="1" inputMode="numeric" className={classeCampoParametro}
+            aria-label={`${rotulo} ${sev}`} value={valor}
+            placeholder={minutos != null ? formatarDuracaoSla(minutos) : ''}
+            onChange={(e) => {
+              setRascunhosSla({ ...rascunhosSla, [chave]: e.target.value });
+              const convertido = minutosDeValorUnidade(e.target.value, unidade);
+              if (convertido != null) {
+                setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], [campo]: convertido } });
+              }
+            }}
+            onBlur={() => {
+              const { [chave]: _descartado, ...resto } = rascunhosSla;
+              setRascunhosSla(resto);
+              if (minutos != null && valorInteiroNaUnidade(minutos, unidade) == null) {
+                setUnidadesSla({ ...unidadesSla, [chave]: unidadeExataSla(minutos) });
+              }
+            }} />
+          <select className={classeCampoParametro} aria-label={`Unidade de ${rotulo.toLowerCase()} ${sev}`}
+            value={unidade}
+            onChange={(e) => {
+              const nova = e.target.value as UnidadeTempoSla;
+              setUnidadesSla({ ...unidadesSla, [chave]: nova });
+              setRascunhosSla({
+                ...rascunhosSla,
+                [chave]: minutos != null && valorInteiroNaUnidade(minutos, nova) != null
+                  ? String(valorInteiroNaUnidade(minutos, nova))
+                  : '',
+              });
+            }}>
+            <option value="minutos">minutos</option>
+            <option value="horas">horas</option>
+            <option value="dias">dias</option>
+          </select>
+        </div>
+        {minutos != null && <span className="mt-0.5 block text-[11px] text-gray-400">= {formatarDuracaoSla(minutos)}</span>}
+      </CampoParametro>
+    );
+  }
+
   const definicoesSla = isSuperAdmin && slaDefs && (
     <section className={`${classeCartao} mb-3`} aria-label="Definições de SLA">
       <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-700">Definições administrativas — só super-admin</h2>
-      <p className="mb-3 text-xs text-gray-500">1ª resposta em minutos ou horas (dias quando passar de um dia); resolução em dias. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
+      <p className="mb-3 text-xs text-gray-500">1ª resposta e resolução em valor inteiro + unidade (minutos, horas ou dias), sem fração: 4 horas, não 0,17 dia. Valem para tickets novos; aberto mantém a regra com que nasceu. Toda mudança entra na auditoria.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {['S1', 'S2', 'S3', 'S4'].map((sev) => (
           <div key={sev} className="space-y-2 rounded-lg border border-gray-100 p-3">
             <strong className="text-sm">{sev}</strong>
-            <CampoParametro label="1ª resposta">
-              <div className="flex gap-2">
-                <input type="number" min="0.01" step="0.01" className={classeCampoParametro} aria-label={`1ª resposta ${sev}`}
-                  value={slaDefs[sev]?.primeira_resposta_min != null ? Number((slaDefs[sev].primeira_resposta_min / FATOR_UNIDADE_RESPOSTA[unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev].primeira_resposta_min)]).toFixed(2)) : ''}
-                  onChange={(e) => {
-                    const unidade = unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev]?.primeira_resposta_min || 60);
-                    setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], primeira_resposta_min: Math.max(1, Math.round(Number(e.target.value) * FATOR_UNIDADE_RESPOSTA[unidade])) } });
-                  }} />
-                <select className={classeCampoParametro} aria-label={`Unidade da 1ª resposta ${sev}`}
-                  value={unidadesResposta[sev] || unidadePadraoResposta(slaDefs[sev]?.primeira_resposta_min || 60)}
-                  onChange={(e) => setUnidadesResposta({ ...unidadesResposta, [sev]: e.target.value })}>
-                  <option value="minutos">minutos</option>
-                  <option value="horas">horas</option>
-                  <option value="dias">dias</option>
-                </select>
-              </div>
-            </CampoParametro>
-            <CampoParametro label="Resolução (dias)">
-              <input type="number" min="0.01" step="0.01" className={classeCampoParametro} value={slaDefs[sev]?.resolucao_min != null ? Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)) : ''}
-                onChange={(e) => setSlaDefs({ ...slaDefs, [sev]: { ...slaDefs[sev], resolucao_min: Math.max(1, Math.round(Number(e.target.value) * 1440)) } })} />
-            </CampoParametro>
+            {campoPrazoSla(sev, 'primeira_resposta_min', '1ª resposta')}
+            {campoPrazoSla(sev, 'resolucao_min', 'Resolução')}
           </div>
         ))}
       </div>
@@ -1130,7 +1157,7 @@ export const Tickets: React.FC = () => {
       <button type="button" className={`${classeBotaoPrimario} mt-3`} onClick={salvarSla} disabled={enviando}>Salvar definições</button>
       <div className="mt-4 overflow-x-auto">
         <h3 className="mb-1 text-sm font-bold text-gray-700">O que significa cada nível?</h3>
-        <p className="mb-2 text-xs text-gray-500">S1 a S4 são a gravidade do chamado. <strong>1ª resposta</strong> é o prazo do primeiro retorno ao cliente, contado em minutos ou horas (dias só quando passar de um dia); <strong>resolução</strong> é o prazo para resolver o problema, contado em dias.</p>
+        <p className="mb-2 text-xs text-gray-500">S1 a S4 são a gravidade do chamado. <strong>1ª resposta</strong> é o prazo do primeiro retorno ao cliente; <strong>resolução</strong> é o prazo para resolver o problema. Os dois aparecem em números fechados conforme a magnitude (minutos, horas ou dias).</p>
         <table className="w-full min-w-[640px] text-left text-xs text-gray-600">
           <thead>
             <tr className="border-b border-gray-200 text-gray-500">
@@ -1152,8 +1179,8 @@ export const Tickets: React.FC = () => {
                 <td className="py-1.5 pr-3 font-bold text-gray-700">{sev}</td>
                 <td className="py-1.5 pr-3">{gravidade}</td>
                 <td className="py-1.5 pr-3">{exemplo}</td>
-                <td className="py-1.5 pr-3">{slaDefs[sev]?.primeira_resposta_min != null ? formatarPrimeiraResposta(slaDefs[sev].primeira_resposta_min) : '—'}</td>
-                <td className="py-1.5">{slaDefs[sev]?.resolucao_min != null ? `${Number((slaDefs[sev].resolucao_min / 1440).toFixed(2)).toLocaleString('pt-BR')} dia(s)` : '—'}</td>
+                <td className="py-1.5 pr-3">{slaDefs[sev]?.primeira_resposta_min != null ? formatarDuracaoSla(slaDefs[sev].primeira_resposta_min) : '—'}</td>
+                <td className="py-1.5">{slaDefs[sev]?.resolucao_min != null ? formatarDuracaoSla(slaDefs[sev].resolucao_min) : '—'}</td>
               </tr>
             ))}
           </tbody>
