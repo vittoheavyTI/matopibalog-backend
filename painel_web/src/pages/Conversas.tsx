@@ -4,7 +4,17 @@ import { MessageSquare, QrCode, Search, Send, ShieldAlert, Users } from 'lucide-
 import api from '../api';
 
 type Conversa = { id: string; contato_nome?: string; telefone_mascarado?: string; status: string; canal_preferido?: string; ticket_id?: string; nao_lidas?: number; atualizado_em?: string };
-type Mensagem = { id: string; direcao: string; corpo?: string; status: string; erro?: string; criado_em: string };
+type Mensagem = { id: string; direcao: string; corpo?: string; status: string; erro?: string; criado_em: string; atualizado_em?: string };
+// Mesmo limite do backend: aguardando sem ack de entrega alem disso pode
+// reenviar; antes, nao, para nao duplicar entrega a caminho.
+const LIMITE_REENVIO_MS = 5 * 60 * 1000;
+const aguardandoAlemDoLimite = (m: Mensagem) => ['enfileirada', 'enviando', 'enviada'].includes(m.status)
+  && Date.now() - Date.parse(m.atualizado_em || m.criado_em) >= LIMITE_REENVIO_MS;
+const podeReenviar = (m: Mensagem) => m.direcao === 'saida'
+  && (m.status === 'falhou' || m.status === 'bloqueada' || aguardandoAlemDoLimite(m));
+const rotuloStatus = (m: Mensagem) => (aguardandoAlemDoLimite(m)
+  ? (m.status === 'enviada' ? 'Enviada ao WhatsApp — sem confirmação de entrega' : 'Aguardando há muito tempo — sem confirmação')
+  : ROTULO_STATUS[m.status] || m.status);
 const ROTULO_STATUS: Record<string, string> = {
   enfileirada: 'Na fila — aguardando envio',
   enviando: 'Enviando…',
@@ -33,7 +43,7 @@ export const Conversas: React.FC = () => {
   const [sel, setSel] = useState<Conversa | null>(null); const [msgs, setMsgs] = useState<Mensagem[]>([]);
   const [busca, setBusca] = useState(''); const [texto, setTexto] = useState(''); const [interna, setInterna] = useState(false);
   const [aba, setAba] = useState<'conversas' | 'campanhas' | 'conexao' | 'ativacao'>('conversas');
-  const [erro, setErro] = useState(''); const [aviso, setAviso] = useState(''); const [qr, setQr] = useState<any>(null); const [qrOcupado, setQrOcupado] = useState(false); const [quarentena, setQuarentena] = useState<any[]>([]); const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState(''); const [aviso, setAviso] = useState(''); const [qr, setQr] = useState<any>(null); const [qrOcupado, setQrOcupado] = useState(false); const [quarentena, setQuarentena] = useState<any[]>([]); const [enviando, setEnviando] = useState(false); const [reenviandoId, setReenviandoId] = useState('');
   // Uma unica fonte de estado do conector: status do QR (polling) vence o
   // capabilities inicial, e polling sem QR nao apaga um QR ainda valido.
   const aplicarQr = useCallback((novo: any) => {
@@ -83,12 +93,16 @@ export const Conversas: React.FC = () => {
     finally { setEnviando(false); }
   };
   const reenviar = async (mensagem: Mensagem) => {
-    if (!sel) return;
+    if (!sel || reenviandoId) return;
+    setReenviandoId(mensagem.id);
     try {
       const { data } = await api.post(`/conversas/${sel.id}/mensagens/${mensagem.id}/reenfileirar`);
       setMsgs((m) => m.map((x) => x.id === data.mensagem.id ? data.mensagem : x));
-      setAviso('Mensagem reenfileirada. Acompanhe o status abaixo.');
-    } catch (e: any) { setAviso(e?.response?.data?.message || 'Não foi possível reenviar.'); }
+      setAviso('Mensagem reenfileirada para o contato do ticket. Se a confirmação da tentativa anterior chegar, ela não será duplicada.');
+    } catch (e: any) {
+      if (e?.response?.data?.mensagem) setMsgs((m) => m.map((x) => x.id === e.response.data.mensagem.id ? e.response.data.mensagem : x));
+      setAviso(e?.response?.data?.message || 'Não foi possível reenviar.');
+    } finally { setReenviandoId(''); }
   };
   const carregarQr = useCallback(async () => {
     try {
@@ -168,7 +182,7 @@ export const Conversas: React.FC = () => {
           {!!c.nao_lidas && <span className="ml-2 rounded-full bg-[#175c3a] px-2 text-xs text-white">{c.nao_lidas}</span>}</button>)}
           {!filtrada.length && <p className="p-3 text-sm">Nenhuma conversa ainda. Abra pelo botão WhatsApp dentro de um ticket.</p>}</div></aside>
       <section className="flex min-w-0 flex-col"><div className="border-b border-[#e3dac4] p-3"><b>{sel?.contato_nome || 'Selecione uma conversa'}</b><p className="text-xs">{sel ? `${sel.status} · canal ${sel.canal_preferido || 'whatsapp'}` : ''}</p></div>
-        <div className="flex-1 space-y-2 overflow-auto bg-[#f7f1df] p-3">{msgs.map((m) => <article key={m.id} className={`max-w-[78%] rounded-xl p-3 text-sm ${m.direcao === 'saida' ? 'ml-auto bg-[#dce8dc]' : m.direcao === 'interna' ? 'bg-amber-100' : 'bg-white'}`}><p>{m.corpo}</p><small>{m.direcao === 'interna' ? 'Nota interna · ' : ''}{ROTULO_STATUS[m.status] || m.status}{m.status === 'falhou' && m.erro ? ` · ${ROTULO_ERRO[m.erro] || m.erro}` : ''}</small>{m.direcao === 'saida' && (m.status === 'falhou' || m.status === 'bloqueada') && <button className={`${btn} ml-2 min-h-8 px-2 py-1 text-xs`} onClick={() => reenviar(m)}>Reenviar</button>}</article>)}
+        <div className="flex-1 space-y-2 overflow-auto bg-[#f7f1df] p-3">{msgs.map((m) => <article key={m.id} className={`max-w-[78%] rounded-xl p-3 text-sm ${m.direcao === 'saida' ? 'ml-auto bg-[#dce8dc]' : m.direcao === 'interna' ? 'bg-amber-100' : 'bg-white'}`}><p>{m.corpo}</p><small>{m.direcao === 'interna' ? 'Nota interna · ' : ''}{rotuloStatus(m)}{m.status === 'falhou' && m.erro ? ` · ${ROTULO_ERRO[m.erro] || m.erro}` : ''}</small>{podeReenviar(m) && <button className={`${btn} ml-2 min-h-8 px-2 py-1 text-xs`} disabled={!!reenviandoId} onClick={() => reenviar(m)}>{reenviandoId === m.id ? 'Reenviando…' : 'Reenviar'}</button>}</article>)}
         {!msgs.length && <p className="text-sm">Sem mensagens registradas.</p>}</div>
         {aviso && <p role="alert" className="m-3 rounded-lg bg-amber-50 p-2 text-sm">{aviso}</p>}
         <div className="border-t border-[#e3dac4] p-3"><label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} /> Nota interna</label>
