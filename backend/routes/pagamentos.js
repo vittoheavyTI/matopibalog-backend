@@ -73,11 +73,12 @@ async function ambienteAsaas() {
     .select('dados')
     .eq('id', 1)
     .single();
-  // Fail-closed: erro de leitura ou configuração ausente NÃO presume sandbox.
-  // Sem ambiente confirmado, bloquearSeNaoSandbox barra a operação legada
-  // (mesma postura do job de faturas recorrentes).
+  // Fail-closed em erro de leitura: sem confirmar a configuração, a trava
+  // bloqueia em vez de presumir sandbox. Configuração presente sem
+  // `environment` mantém o default histórico 'sandbox' (a baseURL legada
+  // também é sandbox nesse caso, sem risco de cobrança real).
   if (error || !data) return null;
-  return data?.dados?.['integracao_asaas']?.environment || null;
+  return data?.dados?.['integracao_asaas']?.environment || 'sandbox';
 }
 
 // Trava HARD de sandbox (defense-in-depth — não confia só na UI). Se o ambiente
