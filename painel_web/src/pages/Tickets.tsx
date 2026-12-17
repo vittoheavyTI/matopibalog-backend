@@ -15,6 +15,7 @@ import {
   limparRascunhoResolucao, rascunhoResolucao, salvarRascunhosResolucao,
   type RascunhosResolucao,
 } from './ticketResolucaoRascunho';
+import { acaoTeclaMensagem, inserirQuebraLinha } from './mensagemTeclado';
 
 // Fila de tickets — evolução aprovada por Jordão em 2026-12-14 (prévia
 // Kanban): balões por etapa ou lista, setores com cor, balões de SLA
@@ -253,6 +254,8 @@ export const Tickets: React.FC = () => {
   const trocaSubmenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [arrastandoSobre, setArrastandoSobre] = useState('');
   const formRef = useRef<HTMLFormElement | null>(null);
+  const detalheScrollRef = useRef<HTMLDivElement | null>(null);
+  const mensagemRef = useRef<HTMLTextAreaElement | null>(null);
   const [form, setForm] = useState({
     parte_sistema: 'Mesa de Frete', tipo: 'problema', categoria: 'frete',
     urgencia: 'normal', assunto: '', descricao: '',
@@ -264,8 +267,10 @@ export const Tickets: React.FC = () => {
   const tokenAutorizacao = searchParams.get('autorizar') === '1' ? searchParams.get('token') : null;
   const decisaoAutorizacao = searchParams.get('decisao');
 
-  const carregarLista = useCallback(async () => {
-    setCarregando(true); setErro('');
+  const carregarLista = useCallback(async (opcoes: { silencioso?: boolean } = {}) => {
+    // Silencioso: atualiza a fila atrás do ticket aberto sem piscar a
+    // página (nota interna/mensagem não pode parecer recarregamento).
+    if (!opcoes.silencioso) { setCarregando(true); setErro(''); }
     try {
       const params: Record<string, string> = {};
       if (ehFila) params.fila = '1';
@@ -274,8 +279,8 @@ export const Tickets: React.FC = () => {
       setTickets(data?.tickets || []);
       setIndicadores(data?.indicadores || null);
     } catch (e: any) {
-      setErro(e?.response?.data?.message || 'Não foi possível carregar os chamados.');
-    } finally { setCarregando(false); }
+      if (!opcoes.silencioso) setErro(e?.response?.data?.message || 'Não foi possível carregar os chamados.');
+    } finally { if (!opcoes.silencioso) setCarregando(false); }
   }, [ehFila]);
 
   const carregarDetalhe = useCallback(async (ticketId?: string) => {
@@ -475,17 +480,47 @@ export const Tickets: React.FC = () => {
 
   async function enviarMensagem() {
     if (!detalhe || !mensagem.trim() || enviando) return;
+    const ticketId = detalhe.id;
+    const rolagem = detalheScrollRef.current;
+    const alturaAntes = rolagem?.scrollHeight ?? 0;
+    const topoAntes = rolagem?.scrollTop ?? 0;
     setEnviando(true); setErro('');
     try {
-      await api.post(`/tickets/${detalhe.id}/mensagens`, {
+      await api.post(`/tickets/${ticketId}/mensagens`, {
         corpo: mensagem.trim(), visibilidade: interna ? 'interna' : 'cliente',
       });
-      setMensagem(''); setInterna(false);
-      await carregarDetalhe();
-      await carregarLista();
+      // Sem recarregar a página nem fechar o ticket: limpa só o campo,
+      // mantém o modo (nota interna/resposta) e atualiza a linha do
+      // tempo no lugar. carregarDetalhe() sem id zerava o detalhe no
+      // modo ?ticket= (causa do "reinicia a página").
+      setMensagem('');
+      await carregarDetalhe(ticketId);
+      await carregarLista({ silencioso: true });
+      // Ancora a rolagem: a nota nova entra acima do campo e o campo
+      // fica onde estava na tela, com o foco de volta para digitar.
+      requestAnimationFrame(() => {
+        const atual = detalheScrollRef.current;
+        if (atual) atual.scrollTop = topoAntes + (atual.scrollHeight - alturaAntes);
+        mensagemRef.current?.focus();
+      });
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível enviar a mensagem.');
     } finally { setEnviando(false); }
+  }
+
+  // Enter envia; Ctrl+Enter/Shift+Enter quebra a linha sem enviar.
+  function aoTeclarMensagem(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    const acao = acaoTeclaMensagem(e);
+    if (acao === 'enviar') {
+      e.preventDefault();
+      void enviarMensagem();
+    } else if (acao === 'quebra' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      const campo = e.currentTarget;
+      const { texto, cursor } = inserirQuebraLinha(mensagem, campo.selectionStart, campo.selectionEnd);
+      setMensagem(texto);
+      requestAnimationFrame(() => campo.setSelectionRange(cursor, cursor));
+    }
   }
 
   async function adicionarAnexos(arquivos: FileList | null) {
@@ -497,8 +532,8 @@ export const Tickets: React.FC = () => {
       const { data } = await api.post(`/tickets/${detalhe.id}/anexos`, dados,
         { headers: { 'Content-Type': 'multipart/form-data' } });
       if (data.anexos_falharam > 0) setAviso(`${data.anexos_falharam} anexo(s) não subiram. Tente de novo.`);
-      await carregarDetalhe();
-      await carregarLista();
+      await carregarDetalhe(detalhe.id);
+      await carregarLista({ silencioso: true });
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível adicionar os anexos.');
     } finally { setEnviando(false); }
@@ -1387,7 +1422,7 @@ export const Tickets: React.FC = () => {
             </p>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-2">
+        <div ref={detalheScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-2">
           {t.tipo === 'acesso' && (
             <section className="mb-2 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-2 text-[12.5px]" aria-label="Fluxo de aprovação de permissão">
               <div className="flex flex-wrap items-center gap-2 font-bold text-gray-800">
@@ -1608,9 +1643,11 @@ export const Tickets: React.FC = () => {
             )}
             <div className="mt-2 space-y-2">
               <CampoParametro label={interna ? 'Nota interna (cliente não vê)' : 'Responder'}>
-                <textarea className={classeCampoParametro} rows={3} value={mensagem}
+                <textarea ref={mensagemRef} className={classeCampoParametro} rows={3} value={mensagem}
                   placeholder={interna ? 'Informações técnicas internas — não vai para o cliente nem por e-mail.' : 'Escreva a resposta ao cliente…'}
-                  onChange={(e) => setMensagem(e.target.value)} />
+                  onChange={(e) => setMensagem(e.target.value)}
+                  onKeyDown={aoTeclarMensagem} />
+                <span className="text-[12px] text-gray-500">Enter envia · Ctrl+Enter quebra a linha</span>
               </CampoParametro>
               <div className="flex flex-wrap items-center gap-3">
                 {ehFila && (
