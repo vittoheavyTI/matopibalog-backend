@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { CreditCard, FileSignature, MapPin, Mail, Database, Plug, X, Check, AlertTriangle, Loader2, Plus, Trash2 } from 'lucide-react';
 import api from '../api';
+import { useAuth } from '../contexts/AuthContext';
+import { IntegracoesEmpresa } from './IntegracoesEmpresa';
 
 interface Integracao {
   id: string;
@@ -167,6 +169,8 @@ const sanitizarConfig = (servicoId: string, config: Record<string, string>): Rec
 };
 
 export const Integracoes: React.FC = () => {
+  const { user } = useAuth();
+  const ehSuperAdmin = user?.is_super_admin === true;
   const [integracoes, setIntegracoes] = useState<Integracao[]>(integracoesPadrao);
   const [showModal, setShowModal] = useState(false);
   const [servicoSelecionado, setServicoSelecionado] = useState<Integracao | null>(null);
@@ -258,7 +262,7 @@ export const Integracoes: React.FC = () => {
     }
   };
 
-  useEffect(() => { carregarIntegracoesBackend(); }, []);
+  useEffect(() => { if (ehSuperAdmin) carregarIntegracoesBackend(); }, [ehSuperAdmin]);
 
   // Estado de visibilidade dos cards (GET /integracoes/estado). Sem segredos: só a lista
   // de serviços ocultos. 401/403/erro de rede mantêm a tela sem quebrar (nada oculto).
@@ -278,7 +282,7 @@ export const Integracoes: React.FC = () => {
     }
   };
 
-  useEffect(() => { carregarEstadoIntegracoes(); }, []);
+  useEffect(() => { if (ehSuperAdmin) carregarEstadoIntegracoes(); }, [ehSuperAdmin]);
 
   // Converte uma entrada do catálogo do backend em um card de integração personalizada.
   // Só metadados/definição de campos; nunca valores de credenciais.
@@ -321,7 +325,7 @@ export const Integracoes: React.FC = () => {
     }
   };
 
-  useEffect(() => { carregarCatalogoIntegracoes(); }, []);
+  useEffect(() => { if (ehSuperAdmin) carregarCatalogoIntegracoes(); }, [ehSuperAdmin]);
 
   // Campos de configuração de um serviço: dinâmicos p/ custom, fixos p/ padrão.
   const obterCamposServico = (servico: Integracao): CampoConfig[] =>
@@ -559,10 +563,17 @@ export const Integracoes: React.FC = () => {
       )}
 
       <div>
-        <h2 className="text-2xl font-bold text-gray-800">Integrações Externas</h2>
-        <p className="text-gray-600 text-sm">Gerencie as APIs e serviços conectados ao sistema</p>
+        <h2 className="text-2xl font-bold text-gray-800">Integrações de API</h2>
+        <p className="text-gray-600 text-sm">Todas as APIs necessárias ficam aqui, separadas entre conta da empresa e plataforma Matopiba.</p>
       </div>
 
+      <IntegracoesEmpresa />
+
+      {ehSuperAdmin && (<>
+      <div>
+        <h3 className="text-xl font-bold text-gray-800">APIs da plataforma</h3>
+        <p className="text-sm text-gray-600">Somente super-admin. Não confundir com as contas e credenciais da empresa cliente.</p>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         {integracoesVisiveis.map(servico => {
           const Icon = iconeMap[servico.icone] || Plug;
@@ -719,6 +730,7 @@ export const Integracoes: React.FC = () => {
           <p className="text-xs text-gray-400 mt-1">Cadastro de integração personalizada</p>
         </button>
       </div>
+      </>)}
 
       {showModal && servicoSelecionado && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 animate-fade-in">
