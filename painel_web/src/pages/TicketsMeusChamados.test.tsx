@@ -20,10 +20,11 @@ const detalhe = {
   contato: { whatsapp_disponivel: false }, permissoes: { super: false, fila: false },
 };
 let usuario: any;
+let ticketAtual: any = ticket;
 vi.mock('../api', () => ({
   default: {
     get: vi.fn((url: string) => {
-      if (url === '/tickets') return Promise.resolve({ data: { disponivel: true, tickets: [ticket], indicadores: {} } });
+      if (url === '/tickets') return Promise.resolve({ data: { disponivel: true, tickets: [ticketAtual], indicadores: {} } });
       if (url === '/tickets/t1') return Promise.resolve({ data: detalhe });
       if (url === '/tickets/fila/responsaveis') return Promise.resolve({ data: { responsaveis: [{ id: 'me', nome: 'Jordão Vittor' }] } });
       return Promise.resolve({ data: {} });
@@ -35,7 +36,7 @@ vi.mock('../api', () => ({
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: usuario }) }));
 
 describe('Meus chamados e movimentação sem recarregar', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); ticketAtual = ticket; });
 
   test('cliente: card inteiro abre, sem Outra aba, Status e analista visíveis', async () => {
     usuario = { uid: 'cli', nome: 'Janaína', effective_permissions: {} };
@@ -51,6 +52,7 @@ describe('Meus chamados e movimentação sem recarregar', () => {
   });
 
   test('fila: atribuir a mim pelo menu não abre detalhe nem mostra carregando', async () => {
+    ticketAtual = { ...ticket, status: 'novo', etapa: 'novos', responsavel_id: null, responsavel_nome: null };
     usuario = { uid: 'me', nome: 'Jordão Vittor', is_super_admin: true, effective_permissions: { 'tickets.view_all': true } };
     render(<MemoryRouter><Tickets /></MemoryRouter>);
     const botao = await screen.findByRole('button', { name: /Funções do ticket ML-1004/ });
