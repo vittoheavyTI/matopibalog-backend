@@ -24,13 +24,14 @@ export const IntegracoesEmpresa: React.FC = () => {
   const [salvando, setSalvando] = useState(false);
   const [testando, setTestando] = useState('');
   const [mensagem, setMensagem] = useState('');
+  const [empresaId, setEmpresaId] = useState<string | null | undefined>(undefined);
   const [docsFiscais, setDocsFiscais] = useState<DocFiscal[]>([]);
   const [erroFiscal, setErroFiscal] = useState('');
 
   const carregar = async () => {
     try {
       const resp = await api.get('/integracoes/empresa/catalogo');
-      setItens(resp.data?.integracoes || []); setErro('');
+      setItens(resp.data?.integracoes || []); setEmpresaId(resp.data?.empresa_id || null); setErro('');
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível carregar as integrações da empresa.');
     }
@@ -62,22 +63,28 @@ export const IntegracoesEmpresa: React.FC = () => {
 
   const salvar = async () => {
     if (!selecionado) return;
+    if (!empresaId) { setMensagem('Selecione uma empresa para configurar as integrações dela. Sem empresa no contexto, nada é salvo.'); return; }
     setSalvando(true); setMensagem('');
     try {
-      const resp = await api.put(`/integracoes/empresa/${selecionado.servico}`, { config: form });
+      const resp = await api.put(`/integracoes/empresa/${selecionado.servico}`, { config: form }, { timeout: 12000 });
       setMensagem(resp.data?.message || 'Configuração salva.');
       await carregar(); setSelecionado(resp.data?.integracao || selecionado);
-    } catch (e: any) { setMensagem(e?.response?.data?.message || 'Falha ao salvar.'); }
-    setSalvando(false);
+    } catch (e: any) {
+      setMensagem(e?.code === 'ECONNABORTED'
+        ? 'Salvar demorou demais e foi interrompido. Confira o card antes de tentar de novo — a escrita não foi confirmada.'
+        : (e?.response?.data?.message || 'Falha ao salvar.'));
+    } finally { setSalvando(false); }
   };
 
   const testar = async (item: Item) => {
+    if (!empresaId) { setMensagem('Selecione uma empresa para testar as integrações dela.'); return; }
     setTestando(item.servico); setMensagem('');
     try {
-      const resp = await api.post(`/integracoes/empresa/${item.servico}/testar`);
+      const resp = await api.post(`/integracoes/empresa/${item.servico}/testar`, undefined, { timeout: 12000 });
       setMensagem(`${item.nome}: ${resp.data?.message || 'Teste concluído.'}`);
-    } catch (e: any) { setMensagem(`${item.nome}: ${e?.response?.data?.message || 'Falha no teste.'}`); }
-    setTestando(''); carregar();
+    } catch (e: any) {
+      setMensagem(`${item.nome}: ${e?.code === 'ECONNABORTED' ? 'teste demorou demais e foi interrompido.' : (e?.response?.data?.message || 'Falha no teste.')}`);
+    } finally { setTestando(''); carregar(); }
   };
 
   return (
@@ -87,6 +94,7 @@ export const IntegracoesEmpresa: React.FC = () => {
         <p className="text-sm text-gray-600">Fiscal, ERP, cobrança, WhatsApp, mapas, e-mail e demais APIs ficam aqui. Segredos são criptografados, nunca exibidos; campo secreto em branco mantém o atual.</p>
       </div>
       {erro && <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle size={18} />{erro}</div>}
+      {empresaId === null && !erro && <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle size={18} />Sem empresa no contexto: os cards são só leitura. Selecione uma empresa para salvar ou testar.</div>}
       {mensagem && <div className="flex gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-800"><Check size={18} />{mensagem}</div>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {itens.map((item) => (
@@ -102,7 +110,7 @@ export const IntegracoesEmpresa: React.FC = () => {
             <p className="mb-4 text-xs text-gray-400">Último teste: {item.ultimo_teste_em ? new Date(item.ultimo_teste_em).toLocaleString('pt-BR') : 'nunca'}{item.ultimo_teste_mensagem ? ` — ${item.ultimo_teste_mensagem}` : ''}</p>
             <div className="flex gap-2">
               <button onClick={() => abrir(item)} className="flex-1 rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200">Configurar</button>
-              <button onClick={() => testar(item)} disabled={!item.configurado || testando === item.servico} className="flex flex-1 items-center justify-center rounded-lg bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
+              <button onClick={() => testar(item)} disabled={!empresaId || !item.configurado || testando === item.servico} className="flex flex-1 items-center justify-center rounded-lg bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">
                 {testando === item.servico ? <Loader2 size={16} className="animate-spin" /> : 'Testar conexão'}
               </button>
             </div>
@@ -165,7 +173,7 @@ export const IntegracoesEmpresa: React.FC = () => {
             )}
             <div className="mt-6 flex justify-end gap-2">
               <button onClick={() => setSelecionado(null)} className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium">Cancelar</button>
-              <button onClick={salvar} disabled={salvando} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{salvando ? 'Salvando…' : 'Salvar'}</button>
+              <button onClick={salvar} disabled={salvando || !empresaId} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </div>
