@@ -26,12 +26,17 @@ cat > "$BIN/rclone" <<'EOF'
 echo "rclone $*" >> "$RCLONE_LOG"
 exit 0
 EOF
-chmod +x "$BIN/age" "$BIN/rclone"
+cat > "$BIN/pg_restore" <<'EOF'
+#!/bin/sh
+out=""; while [ $# -gt 0 ]; do case "$1" in -f) out="$2"; shift 2;; *) shift;; esac; done
+printf '1; 1259 1 TABLE public empresas postgres\n' > "$out"
+EOF
+chmod +x "$BIN/age" "$BIN/rclone" "$BIN/pg_restore"
 
 run_backup() { # run_backup <log> ; usa env ja exportado
   PATH="$BIN:$PATH" RCLONE_LOG="$WORK/rclone.log" \
   PGHOST="aws-1-sa-east-1.pooler.supabase.com" PGUSER="postgres.ref" PGDATABASE="postgres" \
-  PGPASSWORD="segredo-teste-123" AGE_RECIPIENT="age1teste" RCLONE_REMOTE="gdrive:Teste/backups" \
+  PGPASSWORD="segredo-teste-123" AGE_RECIPIENT="${AGE_RECIPIENT:-age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq}" RCLONE_REMOTE="gdrive:Teste/backups" \
   BACKUP_RETRY_DELAY_SECONDS=1 \
   sh "$DIR/backup.sh" > "$1" 2>&1
   echo $?
@@ -55,6 +60,7 @@ check "stderr capturado no log" contains "$WORK/log1" "erro conexao"
 check "segredo redigido do stderr" not_contains "$WORK/log1" "segredo-teste-123"
 check "backup concluido logado" contains "$WORK/log1" "backup concluido"
 check "upload chamado" contains "$WORK/rclone.log" "rclone copy"
+check "TOC validado antes de criptografar" contains "$WORK/log1" "etapa=pg_restore-list objetos=1"
 
 # 2) pg_dump sempre falha: sai com codigo do pg_dump e ERRO explicito (nunca silencioso).
 cat > "$BIN/pg_dump" <<'EOF'
@@ -82,6 +88,11 @@ check "timeout explicado no log" contains "$WORK/log3" "124=timeout"
 code="$(PATH="$BIN:$PATH" sh "$DIR/backup.sh" > "$WORK/log4" 2>&1; echo $?)"
 check "sem config sai nao-zero" test "$code" != "0"
 check "sem config nomeia a etapa" contains "$WORK/log4" "ERRO etapa=config-"
+
+# 5) AGE_RECIPIENT malformado falha cedo (backup indescriptografavel nao sobe).
+code="$(AGE_RECIPIENT="age1curta" run_backup "$WORK/log5")"
+check "recipient invalido sai nao-zero" test "$code" != "0"
+check "recipient invalido nomeia a etapa" contains "$WORK/log5" "config-AGE_RECIPIENT-formato"
 
 echo "---"
 if [ "$FAILURES" = "0" ]; then echo "todos os testes passaram"; else echo "$FAILURES teste(s) falharam"; exit 1; fi

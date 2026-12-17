@@ -1,6 +1,8 @@
 # Backup Supabase -> Google Drive (Railway cron)
 
-Preparado, **sem deploy** ate Jordao escolher o Drive/pasta.
+Em produção desde 2026-12-12: pares `.dump.age` + `.sha256` diários no Drive
+conferidos em 2026-12-17 (6 pares, 12–17/12, início ~06:19 UTC = 03:19 -03;
+expressão exata do cron vive no dashboard do Railway, não neste repo).
 
 ## Como funciona
 Servico cron no Railway (sem porta, roda e sai): `pg_dump` (formato custom)
@@ -32,12 +34,21 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
 3. Novo servico no projeto Railway do Matopiba: root `infra/backup`, Dockerfile,
    cron diario (ex. `17 6 * * *` UTC = 03:17 -03), variaveis acima.
 4. Rodar uma vez manualmente e conferir arquivo + `.sha256` no Drive.
-5. **Teste de restauracao** (`restore-test.sh`) com a chave privada, fora do
-   servico de backup; repetir mensalmente. Backup sem restauracao testada
-   nao conta como backup.
+5. **Teste de restauração** (`restore-test.sh`) com a chave privada, fora do
+   serviço de backup; repetir mensalmente. Backup sem restauração testada
+   não conta como backup. Em 2026-12-17 o checksum do par mais recente foi
+   conferido e um drill sintético descartável (dump→age→restore→integridade)
+   passou, mas o restore da cópia real segue pendente da chave privada, que
+   fica fora do Railway/repo com o Jordão — sem ela, ninguém descriptografa.
 
 ## Limites honestos
-- Cobre o banco PostgreSQL. Arquivos do Supabase Storage nao entram neste dump.
+- Cobre o banco PostgreSQL. Arquivos do Supabase Storage não entram neste dump
+  (6 buckets no código: `comprovantes` c/ prefixo `avatars/`, `fretes-documentos`,
+  `fretes-evidencias`, `fretes-odometro`, `contratos-comerciais`, `support-tickets`;
+  backup de Storage ainda manual/pendente — ver `docs/backup_storage_env_vars.md`).
+- Retenção: `RETENTION_DAYS` padrão 30, piso 7 no script; a limpeza só roda após
+  upload com sucesso, então falha prolongada preserva a última cópia boa. Não há
+  camadas semanal/mensal nem verificação pós-upload no Drive.
 - Custo Railway: execucao curta diaria, dentro do uso incluido do Hobby na
   pratica; acompanhar na fatura.
 - Ao assinar Supabase pago, manter este backup externo como segunda copia.
@@ -56,4 +67,7 @@ por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
 `PG_DUMP_ATTEMPTS` (3), `UPLOAD_TIMEOUT_SECONDS` (600), `UPLOAD_ATTEMPTS` (3),
 `BACKUP_RETRY_DELAY_SECONDS` (20), `PGCONNECT_TIMEOUT` (30).
 
-Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh`.
+Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh` e
+`sh infra/backup/test-restore.sh`. O `backup.sh` valida o formato do
+`AGE_RECIPIENT` (62 caracteres, logado por ser chave pública) e o TOC do dump
+(`pg_restore --list`) antes de criptografar.
