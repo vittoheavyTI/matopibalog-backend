@@ -221,10 +221,14 @@ function hashToken(token) {
 
 // WhatsApp/Teams do solicitante (analista abre direto, sem adivinhar).
 function linksContato({ telefone, email, teamsUpn, canalPreferido, assunto } = {}) {
-  const digitos = String(telefone || '').replace(/\D/g, '');
-  const numero = digitos.length >= 10 ? (digitos.startsWith('55') ? digitos : `55${digitos}`) : null;
+  let digitos = String(telefone || '').replace(/\D/g, '').replace(/^0+/, '');
+  if ((digitos.length === 10 || digitos.length === 11) && !digitos.startsWith('55')) digitos = `55${digitos}`;
+  const assinante = digitos.slice(4);
+  const numero = /^55[1-9]\d\d{8,9}$/.test(digitos) && (assinante.length === 8 || assinante.startsWith('9')) ? digitos : null;
   return {
     whatsapp: numero ? `https://wa.me/${numero}?text=${encodeURIComponent(`Olá! Sou do suporte Matopiba Log sobre o chamado ${assunto || ''}.`)}` : null,
+    whatsapp_disponivel: Boolean(numero),
+    whatsapp_motivo: numero ? null : (String(telefone || '').trim() ? 'telefone_invalido' : 'sem_telefone'),
     teams: (teamsUpn || email) ? `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(teamsUpn || email)}` : null,
     canal_preferido: ['whatsapp','teams','email'].includes(canalPreferido) ? canalPreferido : 'whatsapp',
   };

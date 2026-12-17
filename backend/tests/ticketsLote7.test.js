@@ -81,7 +81,13 @@ test('contato WhatsApp/Teams do solicitante', () => {
   const links = linksContato({ telefone: '(77) 99999-0000', email: 'a@b.com', assunto: 'ML-1041' });
   assert.match(links.whatsapp, /^https:\/\/wa\.me\/5577999990000/);
   assert.match(links.teams, /teams\.microsoft\.com/);
+  assert.equal(links.whatsapp_disponivel, true);
+  assert.equal(links.whatsapp_motivo, null);
   assert.equal(linksContato({}).whatsapp, null);
+  assert.equal(linksContato({}).whatsapp_disponivel, false);
+  assert.equal(linksContato({}).whatsapp_motivo, 'sem_telefone');
+  assert.equal(linksContato({ telefone: '123' }).whatsapp_motivo, 'telefone_invalido');
+  assert.equal(linksContato({ telefone: '(77) 89999-0000' }).whatsapp_disponivel, false);
 });
 
 test('migration 109 aditiva com bucket privado; rotas com gates', () => {

@@ -31,7 +31,11 @@ export const Conversas: React.FC = () => {
       const { data } = await api.get('/conversas/capabilities'); setCap(data);
       if (!data.disponivel) return;
       if (ticketId && data.suporte) {
-        const r = await api.post(`/conversas/abrir-ticket/${ticketId}`); setSel(r.data.conversa);
+        try {
+          const r = await api.post(`/conversas/abrir-ticket/${ticketId}`); setSel(r.data.conversa);
+        } catch (e: any) {
+          setErro(e?.response?.data?.message || 'Não foi possível abrir a conversa deste chamado.');
+        }
       }
       const r = await api.get('/conversas'); setLista(r.data.conversas || []);
       if (!sel && r.data.conversas?.[0]) setSel(r.data.conversas[0]);
