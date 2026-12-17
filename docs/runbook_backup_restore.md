@@ -1,6 +1,6 @@
 # Runbook de Backup e Restore — Matopiba Log
 
-> **Revisão:** 2026-10-16
+> **Revisão:** 2026-12-17
 > **Versão:** 1.2
 > **Status:** existe uma evidência **histórica** de restore do banco, executada em
 > 2026-06-29 numa instância PostgreSQL 18 temporária. O restore do estado atual,
@@ -48,10 +48,13 @@ não automatizados.
 | `fretes-documentos` (privado) | Documentos fiscais e documentos da frota | Documentos operacionais ficam indisponíveis. |
 | `fretes-evidencias` (privado) | Evidências de ePOD e ocorrências | Comprovação de entrega e evidências operacionais ficam indisponíveis. |
 | `fretes-odometro` (privado) | Fotos inicial/final do odômetro | Evidência de KM e ativação/finalização ficam incompletas. |
+| `contratos-comerciais` | Contratos comerciais/assinaturas | Contratos e assinaturas ficam indisponíveis. |
+| `support-tickets` (privado) | Anexos de tickets de suporte | Anexos de suporte ficam indisponíveis. |
 
-O inventário acima foi confirmado no código e nas migrations versionadas em
-2026-10-16. `avatars` é um **prefixo** dentro de `comprovantes`, não um bucket
-separado no contrato atual.
+O inventário acima foi confirmado no código em 2026-12-17 (seis buckets;
+`contratos-comerciais` e `support-tickets` entraram depois da revisão de
+2026-10-16). `avatars` é um **prefixo** dentro de `comprovantes`, não um bucket
+separado no contrato atual. Confirmar a lista viva no Dashboard antes de coletar.
 
 ### 2.3 Configuração (crítico)
 
@@ -186,8 +189,9 @@ Script PowerShell (`backup_matopiba.ps1`, fora do repo) + tarefa agendada do Win
 > 📋 **Rotina manual recorrente (checklist) + verificação mensal:** ver
 > [backup_storage_env_vars.md](backup_storage_env_vars.md). Os comandos detalhados ficam abaixo.
 
-Exportar separadamente os quatro buckets do inventário: `comprovantes`,
-`fretes-documentos`, `fretes-evidencias` e `fretes-odometro`. Preservar o caminho
+Exportar separadamente os seis buckets do inventário: `comprovantes`,
+`fretes-documentos`, `fretes-evidencias`, `fretes-odometro`,
+`contratos-comerciais` e `support-tickets`. Preservar o caminho
 completo de cada objeto, MIME, tamanho e um checksum/manifesto fora do repositório.
 
 Use o Dashboard ou uma ferramenta cuja sintaxe tenha sido confirmada com
@@ -376,7 +380,7 @@ curl https://matopibalog-backend-production.up.railway.app/health
 
 | Item | Como verificar |
 |------|----------------|
-| Quatro buckets existem | `comprovantes`, `fretes-documentos`, `fretes-evidencias`, `fretes-odometro` no Dashboard/API administrativa |
+| Seis buckets existem | `comprovantes`, `fretes-documentos`, `fretes-evidencias`, `fretes-odometro`, `contratos-comerciais`, `support-tickets` no Dashboard/API administrativa |
 | Evidência pública acessível | URL de fixture sintética em `comprovantes` → 200 |
 | Buckets privados protegidos | acesso anônimo negado; signed URL autenticada e curta funciona |
 | Integridade dos objetos | manifesto de paths, tamanhos e checksums confere com a origem sintética |
@@ -406,8 +410,8 @@ curl https://matopibalog-backend-production.up.railway.app/health
 | Exportação de env vars | A cada alteração | Sempre a última versão |
 | Teste de restore | Mensal | — |
 
-**Nota:** backup diário = dump SQL + storage. Pode ser automatizado com cron
-ou GitHub Actions após validação manual do processo.
+**Nota:** hoje só o banco é diário/automatizado (Drive, §10.2); Storage segue
+manual semanal e sem cópia evidenciada em 2026-12-17 — não presumir cobertura.
 
 ---
 
@@ -481,12 +485,28 @@ policies/ACLs atuais e restauração de `auth.users` — ver riscos na seção 9
   a funcionar; o backend (`/health`) respondeu `status: UP` após a troca da senha. Nenhuma
   connection string com senha fica exposta nas env vars do Railway.
 
-### 10.2 O que ainda fica para automação futura
+### 10.2 Implementado — backup do banco para o Drive (Railway cron + age)
+
+- **Serviço:** `infra/backup/` (Dockerfile `postgres:17-alpine` + `age` + `rclone`),
+  cron diário no Railway (expressão no dashboard; evidência no Drive: início
+  ~06:19 UTC = 03:19 -03, duração ~1min45 até o upload completo).
+- **Fluxo:** `pg_dump` custom → validação do TOC (`pg_restore --list`) → criptografia
+  `age` (só a chave **pública** no Railway) → upload `.dump.age` + `.sha256` →
+  retenção (padrão 30 dias, piso 7; limpeza só após sucesso) → alerta opcional.
+- **Evidência 2026-12-17:** 6 pares completos (12–17/12), tamanhos 1,9→3,4 MB;
+  checksum SHA-256 do par mais recente conferido após download. **Restore da
+  cópia real ainda não exercitado**: exige a chave privada age, guardada fora do
+  Railway/repo com o Jordão. Drill sintético descartável (sem dado real) passou
+  em 2026-12-17: dump→age→sha256→decrypt→restore→integridade em ~2 s, incluindo
+  o erro esperado `schema "extensions" already exists` sem perda de tabelas.
+- **Não cobre:** Storage (seis buckets), `auth.users`/senhas, env vars.
+
+### 10.3 O que ainda fica para automação futura
 
 | Item | Prioridade |
 |------|-----------|
-| Backup automatizado dos quatro buckets de **Storage** | Alta |
-| GitHub Action semanal de backup (off-site, fora da máquina local) | Alta |
+| Backup automatizado dos seis buckets de **Storage** | Alta |
+| Restore mensal da cópia real do Drive (com a chave privada, ambiente descartável) | Alta |
 | GitHub Action mensal de restore test | Média |
 | Migration runner automatizado | Média |
 | Export automático de env vars | Baixa |

@@ -35,6 +35,10 @@ Este arquivo é **versionado no Git**. Por isso, registre **apenas metadados**:
 | _(preencher)_ | Env vars Railway | `railway_envvars_AAAA-MM-DD.txt` | — | — | ☐ |
 | _(preencher)_ | Lista de migrations | `migrations_aplicadas_AAAA-MM-DD.txt` | — | — | ☐ |
 | 2026-12-12 | Banco (automatizado p/ Drive, criptografado) | `.dump.age` + `.sha256` (nomes no Drive) | — | Drive de backups (ref. genérica) | Upload+checksum ✅; restore do estado atual ☐ |
+| 2026-12-17 | Banco (cron Drive, conferência) | `matopiba-20261217T061758Z.dump.age` + `.sha256` | ~3,4 MB | Drive de backups (ref. genérica) | 6 pares diários 12–17/12; checksum do mais recente ✅; restore real ☐ (aguarda chave privada) |
+| 2026-12-17 | Drill sintético descartável | dump/age sintéticos (sem dado real) | ~276 KB | — (descartado) | ✅ dump→age→sha256→decrypt→restore→integridade em ~2 s |
+| _(preencher)_ | Storage `contratos-comerciais` | `backup_contratos-comerciais_AAAA-MM-DD.zip` | — | — | ☐ |
+| _(preencher)_ | Storage `support-tickets` | `backup_support-tickets_AAAA-MM-DD.zip` | — | — | ☐ |
 
 > Copie o bloco de linhas acima a cada novo backup, com a data preenchida.
 
@@ -84,7 +88,9 @@ partir dessa cópia remota** continua pendente e é o critério de conclusão
 (`docs/INFRA_VPS_BACKUP_BACKLOG.md`). O painel Saúde da Operação ainda não
 recebe sinal automático de sucesso/falha do backup.
 
-Pendentes (itens separados, ainda manuais): backup dos quatro buckets de **Storage**
+Pendentes (itens separados, ainda manuais): backup dos seis buckets de **Storage**
+(`comprovantes`, `fretes-documentos`, `fretes-evidencias`, `fretes-odometro`,
+`contratos-comerciais`, `support-tickets` — sem evidência de cópia no Drive em 2026-12-17)
 e exportação das **env vars do Railway** para o cofre. A rotina manual (checklist + verificação
 mensal) está em [backup_storage_env_vars.md](backup_storage_env_vars.md). A validação de restore
 em um **projeto Supabase separado** com Storage continua recomendada quando esses itens forem

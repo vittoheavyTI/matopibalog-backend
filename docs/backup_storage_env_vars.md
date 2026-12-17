@@ -11,8 +11,9 @@
 O backup automático diário cobre **apenas o banco** (Supabase PostgreSQL — ver runbook §10.1).
 Dois itens críticos ficam **de fora** e dependem de rotina manual:
 
-- **Arquivos do Storage** (`comprovantes`, `fretes-documentos`,
-  `fretes-evidencias` e `fretes-odometro`). Fotos de perfil usam o prefixo
+- **Arquivos do Storage** (seis buckets no código em 2026-12-17: `comprovantes`,
+  `fretes-documentos`, `fretes-evidencias`, `fretes-odometro`,
+  `contratos-comerciais` e `support-tickets`). Fotos de perfil usam o prefixo
   `avatars/` dentro de `comprovantes`.
 - **Variáveis de ambiente** do Railway (configuração de produção).
 
@@ -39,9 +40,10 @@ Dois itens críticos ficam **de fora** e dependem de rotina manual:
 Frequência recomendada: **semanal** (retenção ~90 dias) — ver runbook §7.
 
 - [ ] Conferir quais buckets existem hoje (`supabase storage list` — runbook, apêndice A).
-- [ ] Baixar **`comprovantes`**, **`fretes-documentos`**, **`fretes-evidencias`** e
-      **`fretes-odometro`** para pastas datadas fora do repo. Confirmar a lista
-      real de buckets antes da coleta.
+- [ ] Baixar **`comprovantes`**, **`fretes-documentos`**, **`fretes-evidencias`**,
+      **`fretes-odometro`**, **`contratos-comerciais`** e **`support-tickets`**
+      para pastas datadas fora do repo. Confirmar a lista real de buckets
+      (Dashboard/API) antes da coleta — o código pode ganhar bucket novo.
 - [ ] Confirmar que o prefixo **`comprovantes/avatars/`** foi incluído; não tratá-lo
       como bucket independente.
 - [ ] Conferir que a pasta baixada **não está vazia** (quantidade de arquivos > 0, tamanho coerente).
@@ -73,9 +75,9 @@ Frequência recomendada: **a cada alteração** (manter sempre a última versão
 
 Uma vez por mês, confirmar que todas as frentes estão protegidas:
 
-- [ ] **Banco:** existe backup recente (último `.dump`) e a automação está rodando
-      (tarefa `Backup MatopibaLog` — runbook §10.1).
-- [ ] **Storage:** existe backup recente dos quatro buckets, com manifesto de paths,
+- [ ] **Banco:** existe par `.dump.age` + `.sha256` recente no Drive (cron diário
+      ~03:19 -03, runbook §10.2) e o checksum do mais recente confere.
+- [ ] **Storage:** existe backup recente dos seis buckets, com manifesto de paths,
       tamanhos e checksums.
 - [ ] **Env vars:** o cofre tem a versão **atual** das variáveis do Railway.
 - [ ] **Teste de restore:** restore foi exercitado **periodicamente** (banco já validado em

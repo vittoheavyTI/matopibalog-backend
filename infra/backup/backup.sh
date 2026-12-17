@@ -39,7 +39,7 @@ alert() {
 redact_file() {
   awk '
     BEGIN {
-      n = split("PGPASSWORD DATABASE_URL RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET", keys, " ")
+      n = split("PGPASSWORD DATABASE_URL DATABASE_URL_PASSWORD RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET", keys, " ")
       for (i = 1; i <= n; i++) { v = ENVIRON[keys[i]]; if (length(v) >= 4) secrets[++c] = v }
     }
     {
@@ -126,11 +126,26 @@ if [ -n "${PGPASSWORD:-}" ]; then
 else
   [ -n "${DATABASE_URL:-}" ] || fail "config-sem-PGPASSWORD-nem-DATABASE_URL" 1
   DUMP_TARGET="$DATABASE_URL"
+  # Senha isolada da URL tambem entra na redacao (stderr pode ecoa-la sozinha).
+  DATABASE_URL_PASSWORD="$(printf '%s' "$DATABASE_URL" | sed -n 's#^[a-zA-Z][a-zA-Z0-9+.-]*://[^:/@]*:\([^@/]*\)@.*#\1#p')"
+  export DATABASE_URL_PASSWORD
   log "config modo=DATABASE_URL (valor nao logado)"
 fi
 [ -n "${AGE_RECIPIENT:-}" ] || fail "config-AGE_RECIPIENT-ausente" 1
+# Destinatario errado = backup indescriptografavel descoberto so no restore.
+# A chave publica nao e segredo: logar inteira p/ conferir com o detentor da privada.
+case "$AGE_RECIPIENT" in
+  age1[0-9a-z]*)
+    [ "${#AGE_RECIPIENT}" = "62" ] || fail "config-AGE_RECIPIENT-formato" 1 ;;
+  *) fail "config-AGE_RECIPIENT-formato" 1 ;;
+esac
+log "config age_recipient=$AGE_RECIPIENT"
 [ -n "${RCLONE_REMOTE:-}" ] || fail "config-RCLONE_REMOTE-ausente" 1
 RETENTION_DAYS="$(pos_int "${RETENTION_DAYS:-}" 30)"
+if [ "$RETENTION_DAYS" -lt 7 ]; then
+  log "aviso RETENTION_DAYS=$RETENTION_DAYS abaixo do piso; usando 7"
+  RETENTION_DAYS=7
+fi
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 NAME="matopiba-${STAMP}.dump.age"
 log "inicio backup arquivo=$NAME destino=$RCLONE_REMOTE retencao=${RETENTION_DAYS}d"
@@ -151,6 +166,12 @@ DUMP_SIZE="$(wc -c < "$TMP/dump.custom" 2>/dev/null || echo 0)"
 log "etapa=pg_dump tamanho_dump=${DUMP_SIZE} bytes"
 [ "$DUMP_SIZE" -gt 1024 ] || fail "dump-suspeito-${DUMP_SIZE}-bytes" 1
 
+# Dump legivel antes de criptografar: TOC do formato custom precisa abrir.
+if command -v pg_restore >/dev/null 2>&1; then
+  run_step "pg_restore-list" 300 1 pg_restore --list -f "$TMP/list.txt" "$TMP/dump.custom" \
+    || fail "pg_restore-list" "$?"
+  log "etapa=pg_restore-list objetos=$(wc -l < "$TMP/list.txt") tabelas_public=$(grep -c 'TABLE public' "$TMP/list.txt" || true)"
+fi
 run_step "age" 300 1 age -r "$AGE_RECIPIENT" -o "$TMP/$NAME" "$TMP/dump.custom" || fail "age" "$?"
 rm -f "$TMP/dump.custom"
 
