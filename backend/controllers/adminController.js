@@ -6,6 +6,28 @@ const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
+const {
+  idsUsuariosPlataforma,
+  usuarioAlvoEhPlataforma,
+} = require('../services/permissions/platformUsers');
+
+// §87 — contas da plataforma (super-admin/suporte) ancoradas numa empresa são
+// invisíveis e intocáveis para não-super-admin. O alvo responde como
+// inexistente para não confirmar existência ao cliente.
+async function alvoPlataformaParaCliente(req, usuario) {
+  return req.user?.is_super_admin !== true
+    && await usuarioAlvoEhPlataforma(supabase, usuario);
+}
+
+async function filtrarMotoristasPlataforma(req, motoristas) {
+  if (req.user?.is_super_admin === true) return motoristas || [];
+  const usuarios = (motoristas || []).map((m) => {
+    const u = Array.isArray(m.usuarios) ? m.usuarios[0] : m.usuarios;
+    return u ? { ...u, id: m.id } : { id: m.id };
+  });
+  const idsPlataforma = await idsUsuariosPlataforma(supabase, usuarios);
+  return (motoristas || []).filter((m) => !idsPlataforma.has(m.id));
+}
 
 // Select estreito das colunas reais de `motoristas`: buscar `*` transferia
 // colunas futuras do banco só para descartar em memória (latência 2026-12-15).
@@ -98,7 +120,7 @@ exports.getPendentes = async (req, res) => {
 
     let query = supabase
       .from('motoristas')
-      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, empresa_id)`)
+      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, empresa_id, is_super_admin, permission_template_id)`)
       .eq('status_cadastro', 'pendente');
 
     if (empresaAlvo) {
@@ -110,8 +132,9 @@ exports.getPendentes = async (req, res) => {
 
     if (error) throw error;
 
+    const visiveis = await filtrarMotoristasPlataforma(req, data || []);
     const camadas = await camadasPii(req);
-    res.status(200).json((data || []).map((m) => projetarMotorista(m, {
+    res.status(200).json(visiveis.map((m) => projetarMotorista(m, {
       completo: camadas.completoMotoristas, financeiro: camadas.financeiro,
     })));
   } catch (error) {
@@ -132,13 +155,13 @@ exports.approveMotorista = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .eq('tipo', 'motorista')
         .single();
 
-      if (pertenceError || !pertence) {
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
     }
@@ -194,7 +217,7 @@ exports.getAllMotoristas = async (req, res) => {
   try {
     let query = supabase
       .from('motoristas')
-      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, status, empresa_id, telefone, cep, endereco, bairro, cidade, foto_url), empresas!left(nome, tipo)`);
+      .select(`${MOTORISTA_COLUNAS}, usuarios!inner(nome, email, status, empresa_id, telefone, cep, endereco, bairro, cidade, foto_url, is_super_admin, permission_template_id), empresas!left(nome, tipo)`);
 
     if (!req.user.is_super_admin) {
       // Admin comum: filtra SEMPRE pela empresa dele, ignora qualquer ?empresa_id= passado
@@ -211,8 +234,9 @@ exports.getAllMotoristas = async (req, res) => {
     // Achata o tipo da empresa por motorista (mesmo padrão de getUsuarios).
     // Necessário para o painel diferenciar autônomo de vinculado nos cálculos
     // financeiros (PRs seguintes). Não altera nenhum cálculo aqui.
+    const visiveis = await filtrarMotoristasPlataforma(req, data || []);
     const camadas = await camadasPii(req);
-    const motoristasComTipo = (data || []).map(m => projetarMotorista({
+    const motoristasComTipo = visiveis.map(m => projetarMotorista({
       ...m,
       empresa_tipo: Array.isArray(m.empresas)
         ? m.empresas[0]?.tipo || null
@@ -414,13 +438,13 @@ exports.updateComissao = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id, empresa_id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .eq('tipo', 'motorista')
         .single();
 
-      if (pertenceError || !pertence) {
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
       empresaMotorista = pertence.empresa_id;
@@ -500,13 +524,13 @@ exports.blockMotorista = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .eq('tipo', 'motorista')
         .single();
 
-      if (pertenceError || !pertence) {
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
     }
@@ -569,11 +593,18 @@ exports.getUsuarios = async (req, res) => {
 
     if (error) throw error;
 
+    // §87: cliente nunca lista super-admin/analista ancorados na empresa.
+    let usuariosVisiveis = usuariosDb || [];
+    if (!isSuperAdmin) {
+      const idsPlataforma = await idsUsuariosPlataforma(supabase, usuariosDb || []);
+      usuariosVisiveis = usuariosVisiveis.filter((u) => !idsPlataforma.has(u.id));
+    }
+
     // Nome do perfil de acesso, para a lista responder "quem tem qual acesso?"
     // sem obrigar quem lê a decorar UUID de template (§59/§107). Uma consulta só,
     // não uma por linha.
-    const templateIds = [...new Set((usuariosDb || []).map((u) => u.permission_template_id).filter(Boolean))];
-    const idsUsuarios = (usuariosDb || []).map((u) => u.id).filter(Boolean);
+    const templateIds = [...new Set(usuariosVisiveis.map((u) => u.permission_template_id).filter(Boolean))];
+    const idsUsuarios = usuariosVisiveis.map((u) => u.id).filter(Boolean);
     // Templates, overrides e órfãos do Auth são independentes: em paralelo
     // (antes eram 3 camadas sequenciais depois da lista).
     const [tplsRes, overridesRes, authRes] = await Promise.all([
@@ -598,14 +629,14 @@ exports.getUsuarios = async (req, res) => {
     {
       // Casa pelo par (usuário, empresa): o super-admin lista várias empresas, e um
       // override só conta para o tenant a que pertence.
-      const empresaDoUsuario = new Map((usuariosDb || []).map((u) => [u.id, u.empresa_id]));
+      const empresaDoUsuario = new Map(usuariosVisiveis.map((u) => [u.id, u.empresa_id]));
       for (const o of overridesRes.data || []) {
         if (empresaDoUsuario.get(o.usuario_id) !== o.empresa_id) continue;
         ajustesPorUsuario.set(o.usuario_id, (ajustesPorUsuario.get(o.usuario_id) || 0) + 1);
       }
     }
 
-    const usuariosComEmpresa = (usuariosDb || []).map(u => ({
+    const usuariosComEmpresa = usuariosVisiveis.map(u => ({
       ...u,
       empresa_tipo: Array.isArray(u.empresas)
         ? u.empresas[0]?.tipo || null
@@ -668,8 +699,12 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
     // Tenant: o alvo precisa ser desta empresa. Sem isto, um id de outra empresa
     // chegaria à RPC — que também recusa, mas a negativa correta é aqui.
     const { data: alvo } = await supabase
-      .from('usuarios').select('id').eq('id', id).eq('empresa_id', req.empresa_id).maybeSingle();
-    if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
+      .from('usuarios')
+      .select('id, empresa_id, is_super_admin, permission_template_id')
+      .eq('id', id).eq('empresa_id', req.empresa_id).maybeSingle();
+    if (!alvo || await alvoPlataformaParaCliente(req, alvo)) {
+      return res.status(404).json({ message: 'Usuário não encontrado.' });
+    }
 
     const autorizacao = await autorizarAtribuicao(supabase, {
       actor: { ...req.user, empresa_id: req.empresa_id },
@@ -801,11 +836,16 @@ exports.createUsuario = async (req, res) => {
   const emailNormalizado = String(email).trim().toLowerCase();
   const { data: jaExiste } = await supabase
     .from('usuarios')
-    .select('id, nome, email')
+    .select('id, nome, email, empresa_id, is_super_admin, permission_template_id')
     .eq('empresa_id', req.empresa_id)
     .ilike('email', emailNormalizado)
     .maybeSingle();
   if (jaExiste) {
+    // §87: e-mail de conta da plataforma não devolve UID nem confirma perfil
+    // ao cliente, nem mesmo com client_request_id de idempotência.
+    if (await alvoPlataformaParaCliente(req, jaExiste)) {
+      return res.status(409).json({ message: 'Já existe um usuário com este e-mail nesta empresa.' });
+    }
     // Repetição do MESMO envio (mesmo client_request_id) converge para o usuário
     // já criado. Um e-mail repetido sem esse marcador é erro do operador, e é
     // dito como tal.
@@ -941,17 +981,16 @@ exports.resetSenhaUsuario = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id, tipo, status')
+        .select('id, tipo, status, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .single();
 
-      if (pertenceError || !pertence) {
-        return res.status(403).json({ message: 'Acesso negado: usuário não pertence a esta empresa.' });
-      }
-      // Admin de empresa NÃO pode resetar senha de outro admin ou super-admin.
-      if (pertence.tipo !== 'motorista') {
-        return res.status(403).json({ message: 'Acesso negado: você só pode resetar senha de motoristas.' });
+      // Admin de empresa só reseta motorista comum da própria empresa.
+      // Plataforma, outro admin e inexistente respondem igual: não encontrado.
+      if (pertenceError || !pertence || pertence.tipo !== 'motorista'
+        || await alvoPlataformaParaCliente(req, pertence)) {
+        return res.status(404).json({ message: 'Usuário não encontrado.' });
       }
     }
 
@@ -997,13 +1036,13 @@ exports.updateUsuario = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id, tipo, status')
+        .select('id, tipo, status, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .single();
 
-      if (pertenceError || !pertence) {
-        return res.status(403).json({ message: 'Acesso negado: usuário não pertence a esta empresa.' });
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
+        return res.status(404).json({ message: 'Usuário não encontrado.' });
       }
       usuarioAtual = pertence;
     }
@@ -1098,11 +1137,14 @@ exports.getEmViagem = async (req, res) => {
     if (empresaAlvo) {
       const { data: uids, error: uidsError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('empresa_id', empresaAlvo)
         .eq('tipo', 'motorista');
       if (uidsError) throw uidsError;
-      idsPermitidos = uids.map(u => u.id);
+      const idsPlataforma = isSuperAdmin
+        ? new Set()
+        : await idsUsuariosPlataforma(supabase, uids || []);
+      idsPermitidos = (uids || []).map(u => u.id).filter((uid) => !idsPlataforma.has(uid));
     }
 
     // Inclui foto/empresa/tipo: o Dashboard monta os cards/lista só com
@@ -1111,7 +1153,7 @@ exports.getEmViagem = async (req, res) => {
     // o que sai por perfil — foto/empresa nome+tipo já estão na whitelist.
     let query = supabase
       .from('fretes')
-      .select(`motorista_id, motoristas(${MOTORISTA_COLUNAS}, usuarios(nome, email, status, empresa_id, foto_url), empresas!left(nome, tipo))`)
+      .select(`motorista_id, motoristas(${MOTORISTA_COLUNAS}, usuarios(nome, email, status, empresa_id, foto_url, is_super_admin, permission_template_id), empresas!left(nome, tipo))`)
       .in('status', ['ativo', 'pendente']);
 
     if (idsPermitidos !== null) {
@@ -1132,8 +1174,9 @@ exports.getEmViagem = async (req, res) => {
       }
     });
 
+    const visiveis = await filtrarMotoristasPlataforma(req, uniqueMotoristas);
     const camadas = await camadasPii(req);
-    res.status(200).json(uniqueMotoristas.map((m) => projetarMotorista({
+    res.status(200).json(visiveis.map((m) => projetarMotorista({
       ...m,
       empresa_tipo: Array.isArray(m.empresas)
         ? m.empresas[0]?.tipo || null
@@ -1163,13 +1206,13 @@ exports.deleteUsuario = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .single();
 
-      if (pertenceError || !pertence) {
-        return res.status(403).json({ message: 'Acesso negado: usuário não pertence a esta empresa.' });
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
+        return res.status(404).json({ message: 'Usuário não encontrado.' });
       }
     }
 
@@ -1257,13 +1300,13 @@ exports.deleteMotorista = async (req, res) => {
     if (!isSuperAdmin) {
       const { data: pertence, error: pertenceError } = await supabase
         .from('usuarios')
-        .select('id')
+        .select('id, empresa_id, is_super_admin, permission_template_id')
         .eq('id', id)
         .eq('empresa_id', req.empresa_id)
         .eq('tipo', 'motorista')
         .single();
 
-      if (pertenceError || !pertence) {
+      if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
     }
