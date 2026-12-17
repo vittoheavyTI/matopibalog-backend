@@ -126,8 +126,28 @@ router.post('/:id/mensagens', verifyToken, verificarEmpresa, async (req, res) =>
     return res.status(500).json({ message: 'Erro ao registrar mensagem.' });
   }
   await supabase.from('conversas').update({ atualizado_em: new Date().toISOString(), ultima_mensagem_em: new Date().toISOString() }).eq('id', conversa.id);
+  let notaTicket = null;
+  if (interna && conversa.ticket_id) {
+    // Nota interna da conversa vinculada aparece na timeline do ticket
+    // (visibilidade interna: cliente nunca ve) com evento auditavel.
+    // Antes gravava so em conversa_mensagens e o ticket nao mostrava nada.
+    const { data: nota, error: notaErro } = await supabase.from('support_ticket_messages').insert({
+      ticket_id: conversa.ticket_id, autor_id: c.uid, visibilidade: 'interna', corpo,
+    }).select('*').single();
+    if (notaErro) {
+      console.error('[conversas/nota-ticket]', notaErro.message || notaErro);
+      return res.status(500).json({ message: 'Nota salva na conversa, mas não foi registrada no ticket. Tente de novo.', codigo: 'nota_ticket_falhou', mensagem: data });
+    }
+    notaTicket = nota;
+    await supabase.from('support_ticket_events').insert({
+      ticket_id: conversa.ticket_id, empresa_id: conversa.empresa_id, tipo: 'nota_interna',
+      autor_id: c.uid, detalhe: { origem: 'conversas', conversa_id: conversa.id, mensagem_id: data.id },
+    }).then(() => {}, () => {});
+    await supabase.from('support_tickets').update({ atualizado_em: new Date().toISOString() })
+      .eq('id', conversa.ticket_id).then(() => {}, () => {});
+  }
   if (!interna) qrRuntime.agendarFila(0);
-  return res.status(201).json({ mensagem: data });
+  return res.status(201).json({ mensagem: data, nota_ticket: notaTicket });
 });
 
 router.post('/:id/mensagens/:mensagemId/reenfileirar', verifyToken, verificarEmpresa, async (req, res) => {

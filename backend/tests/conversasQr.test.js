@@ -237,3 +237,14 @@ test('ack de erro marca falhou sem rebaixar entregue', async () => {
   await runtime.aoAtualizarRecibos([{ key: { id: 'ext1' }, receipt: { receiptTimestamp: 123 } }]);
   assert.equal(chamadas[1].patch.status, 'entregue');
 });
+
+test('nota interna de conversa vinculada grava no ticket e cliente nao ve', () => {
+  const rotas = fs.readFileSync(path.join(__dirname, '..', 'routes', 'conversas.js'), 'utf8');
+  assert.match(rotas, /interna && conversa\.ticket_id/);
+  assert.match(rotas, /support_ticket_messages'\)\.insert\(\{[\s\S]*?visibilidade: 'interna'/);
+  assert.match(rotas, /support_ticket_events'\)\.insert\(\{[\s\S]*?tipo: 'nota_interna'/);
+  assert.match(rotas, /nota_ticket_falhou/);
+  const tickets = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  assert.match(tickets, /perm\.super \|\| perm\.fila \|\| m\.visibilidade !== 'interna'/);
+  assert.match(tickets, /perm\.super \|\| perm\.fila \|\| e\.tipo !== 'nota_interna'/);
+});

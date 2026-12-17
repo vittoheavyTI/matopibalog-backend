@@ -77,7 +77,7 @@ export const Conversas: React.FC = () => {
   const enviar = async () => {
     if (!sel || !texto.trim() || enviando) return;
     setEnviando(true);
-    try { const { data } = await api.post(`/conversas/${sel.id}/mensagens`, { corpo: texto, interna, idempotency_key: crypto.randomUUID() }); setMsgs((m) => m.some((x) => x.id === data.mensagem.id) ? m : [...m, data.mensagem]); setTexto(''); setAviso(interna ? '' : 'Mensagem na fila. O status abaixo mostra quando o WhatsApp confirmar a entrega.'); }
+    try { const { data } = await api.post(`/conversas/${sel.id}/mensagens`, { corpo: texto, interna, idempotency_key: crypto.randomUUID() }); setMsgs((m) => m.some((x) => x.id === data.mensagem.id) ? m : [...m, data.mensagem]); setTexto(''); setAviso(interna ? (sel.ticket_id ? 'Nota interna registrada na conversa e no ticket.' : 'Nota interna registrada na conversa.') : 'Mensagem na fila. O status abaixo mostra quando o WhatsApp confirmar a entrega.'); }
     catch (e: any) { setAviso(e?.response?.data?.message || 'Mensagem não enviada.'); }
     finally { setEnviando(false); }
   };

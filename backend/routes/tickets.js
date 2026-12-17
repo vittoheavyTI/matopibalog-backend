@@ -521,7 +521,10 @@ router.get('/:id', verifyToken, verificarEmpresa, async (req, res) => {
       ...comRelogio(ticket),
       mensagens,
       anexos: anexosR.data || [],
-      eventos: eventosR.data || [],
+      // Cliente nao ve nem o rastro de nota interna na timeline.
+      eventos: (eventosR.data || []).filter(
+        (e) => perm.super || perm.fila || e.tipo !== 'nota_interna',
+      ),
       emails: (emailsR.data || []).map((e) => ({ ...e, corpo: redigirTokenAutorizacao(e.corpo) })),
       solicitante: (perm.super || perm.fila) ? solicitante : { id: solicitante?.id, nome: solicitante?.nome },
       empresa: empresaR.data || null,
