@@ -73,6 +73,40 @@ function jidDoTelefone(telefone) {
   const numero = d.normalizarTelefoneBR(telefone);
   return numero ? `${numero}@s.whatsapp.net` : null;
 }
+function candidatosJid(telefone) {
+  const numero = d.normalizarTelefoneBR(telefone);
+  if (!numero) return [];
+  const candidatos = [numero];
+  // Celular BR: o JID registrado pode ser com ou sem o nono digito,
+  // conforme DDD/idade da conta. Enviar para a forma errada nao entrega
+  // e o servidor pode nao devolver erro claro: quem decide e o onWhatsApp.
+  if (numero.length === 13 && numero[4] === '9') candidatos.push(numero.slice(0, 4) + numero.slice(5));
+  if (numero.length === 12) candidatos.push(`${numero.slice(0, 4)}9${numero.slice(4)}`);
+  return [...new Set(candidatos)].map((n) => `${n}@s.whatsapp.net`);
+}
+async function resolverJidDestino(sock, telefone) {
+  const candidatos = candidatosJid(telefone);
+  if (!candidatos.length) throw Object.assign(new Error('telefone'), { codigo: 'telefone_invalido' });
+  if (typeof sock?.onWhatsApp !== 'function') return candidatos[0];
+  let resultados;
+  try {
+    resultados = await sock.onWhatsApp(...candidatos);
+  } catch (e) {
+    throw Object.assign(new Error('verificacao_destino'), { codigo: 'verificacao_destino', causa: codigoErro(e) });
+  }
+  const achado = (resultados || []).find((r) => r?.exists && r?.jid);
+  if (!achado) throw Object.assign(new Error('sem_whatsapp'), { codigo: 'sem_whatsapp' });
+  return achado.jid;
+}
+function statusDoAck(statusNumero) {
+  // proto.WebMessageInfo.Status: ERROR=0 PENDING=1 SERVER_ACK=2
+  // DELIVERY_ACK=3 READ=4 PLAYED=5. Sem ack do servidor nao e "enviada".
+  if (statusNumero === 0) return 'falhou';
+  if (statusNumero === 2) return 'enviada';
+  if (statusNumero === 3) return 'entregue';
+  if (statusNumero >= 4) return 'lida';
+  return null;
+}
 function extrairTexto(mensagem) {
   const m = mensagem?.message || {};
   const conteudo = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m;
@@ -369,6 +403,10 @@ class ConversasQrRuntime {
           // Shutdown da instancia antiga nao pode deixar o canal como
           // desconectado se esta instancia segue dona e conectada.
           await this.atualizarCanalSeDono({ status: 'conectado', ultimo_erro: null });
+          // A rota que enfileira pode cair em outra instancia (sem socket):
+          // a dona do lease varre a fila no heartbeat, sem depender de
+          // quem recebeu o POST nem de cadeia de timers viva.
+          this.agendarFila(0);
         }
       } catch {
         await this.fecharSocket('lease_erro', { liberar: false });
@@ -456,6 +494,9 @@ class ConversasQrRuntime {
       });
       sock.ev.on('messages.update', (updates) => {
         this.aoAtualizarMensagens(updates).catch(() => {});
+      });
+      sock.ev.on('message-receipt.update', (recibos) => {
+        this.aoAtualizarRecibos(recibos).catch(() => {});
       });
       await this.evento('qr_conexao_iniciada', { registrada: auth.registrada });
       return this.statusPublico({ incluirQr: true });
@@ -687,13 +728,28 @@ class ConversasQrRuntime {
         const { data: conversa } = await this.supabase.from('conversas')
           .select('*').eq('id', mensagem.conversa_id).maybeSingle();
         if (!conversa || conversa.escopo !== 'suporte') throw Object.assign(new Error('escopo'), { codigo: 'escopo_bloqueado' });
-        const { data: usuario } = conversa.contato_usuario_id
-          ? await this.supabase.from('usuarios').select('id,telefone,conversas_optout_em').eq('id', conversa.contato_usuario_id).maybeSingle()
-          : { data: null };
+        let usuario = null;
+        if (conversa.contato_usuario_id) {
+          const q = (cols) => this.supabase.from('usuarios').select(cols).eq('id', conversa.contato_usuario_id).maybeSingle();
+          const r = await q('id,telefone,celular,conversas_optout_em');
+          usuario = r.error ? (await q('id,telefone,conversas_optout_em')).data : r.data;
+        }
         if (usuario?.conversas_optout_em) throw Object.assign(new Error('optout'), { codigo: 'optout' });
-        const jid = jidDoTelefone(usuario?.telefone);
-        if (!jid) throw Object.assign(new Error('telefone'), { codigo: 'telefone_invalido' });
-        const resultado = await this.sock.sendMessage(jid, { text: mensagem.corpo }, { messageId: externalId });
+        // Mesmo numero do abrir-ticket: celular valido vence telefone.
+        // Antes a fila lia so `telefone` e podia enviar para fixo/antigo
+        // enquanto a conversa mostrava o celular recem-cadastrado.
+        const numero = require('../utils/perfilContato').telefoneWhatsApp(usuario || {});
+        if (!numero) throw Object.assign(new Error('telefone'), { codigo: 'telefone_invalido' });
+        const jid = await resolverJidDestino(this.sock, numero);
+        const resultado = await Promise.race([
+          this.sock.sendMessage(jid, { text: mensagem.corpo }, { messageId: externalId }),
+          new Promise((_, reject) => {
+            const timer = setTimeout(
+              () => reject(Object.assign(new Error('timeout_envio'), { codigo: 'timeout_envio' })), 30000);
+            timer.unref?.();
+          }),
+        ]);
+        if (!resultado?.key?.id) throw Object.assign(new Error('sem_confirmacao'), { codigo: 'sem_confirmacao' });
         this.ultimoEnvioEm = Date.now();
         await this.supabase.from('conversa_mensagens').update({
           status: 'enviada',
@@ -705,12 +761,14 @@ class ConversasQrRuntime {
         }).eq('id', mensagem.id);
         await this.supabase.from('conversas').update({
           canal_id: this.canal.id,
+          telefone_mascarado: d.mascararTelefone(numero),
+          telefone_hash: d.hashTelefone(numero),
           atualizado_em: new Date().toISOString(),
           ultima_mensagem_em: new Date().toISOString(),
         }).eq('id', conversa.id);
       } catch (e) {
         const tentativas = (mensagem.tentativas || 0) + 1;
-        const definitivo = tentativas >= 3 || ['escopo_bloqueado', 'optout', 'telefone_invalido'].includes(e.codigo);
+        const definitivo = tentativas >= 3 || ['escopo_bloqueado', 'optout', 'telefone_invalido', 'sem_whatsapp'].includes(e.codigo);
         await this.supabase.from('conversa_mensagens').update({
           status: definitivo ? 'falhou' : 'enfileirada',
           processando_por: null,
@@ -816,15 +874,40 @@ class ConversasQrRuntime {
     return null;
   }
 
+  async aplicarAck(externalId, status) {
+    if (!externalId || !status) return;
+    // Nunca rebaixa: ack fora de ordem nao desfaz entregue/lida, e erro
+    // tardio nao apaga uma entrega ja confirmada.
+    const anteriores = {
+      enviada: ['enfileirada', 'enviando'],
+      entregue: ['enfileirada', 'enviando', 'enviada'],
+      lida: ['enfileirada', 'enviando', 'enviada', 'entregue'],
+      falhou: ['enfileirada', 'enviando', 'enviada'],
+    }[status];
+    if (!anteriores) return;
+    await this.supabase.from('conversa_mensagens')
+      .update({
+        status,
+        erro: status === 'falhou' ? 'ack_erro' : null,
+        processando_por: null,
+        processando_ate: null,
+        atualizado_em: new Date().toISOString(),
+      })
+      .eq('external_id', externalId).eq('direcao', 'saida').in('status', anteriores);
+  }
+
   async aoAtualizarMensagens(updates) {
     for (const update of updates || []) {
-      const externalId = update?.key?.id;
-      const statusNumero = Number(update?.update?.status || 0);
-      const status = statusNumero >= 4 ? 'lida' : statusNumero === 3 ? 'entregue' : null;
-      if (!externalId || !status) continue;
-      await this.supabase.from('conversa_mensagens')
-        .update({ status, atualizado_em: new Date().toISOString() })
-        .eq('external_id', externalId).eq('direcao', 'saida');
+      const status = statusDoAck(Number(update?.update?.status));
+      await this.aplicarAck(update?.key?.id, status);
+    }
+  }
+
+  async aoAtualizarRecibos(recibos) {
+    for (const recibo of recibos || []) {
+      const status = recibo?.receipt?.readTimestamp ? 'lida'
+        : recibo?.receipt?.receiptTimestamp ? 'entregue' : null;
+      await this.aplicarAck(recibo?.key?.id, status);
     }
   }
 }
@@ -837,6 +920,9 @@ module.exports = {
   descriptografar,
   telefoneDoJid,
   jidDoTelefone,
+  candidatosJid,
+  resolverJidDestino,
+  statusDoAck,
   extrairTexto,
   classificarFechamento,
   sessaoRegistrada,

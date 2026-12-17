@@ -25,3 +25,18 @@ restrição/denúncia e auditoria sem corpo em logs.
 3. Jordão lê QR do número dedicado de suporte.
 4. Piloto uma empresa, limites baixos, validação visual por perfil.
 5. Só então campanhas reais pequenas e consentidas.
+
+## Envio QR suporte: ack e destino (2026-12-16)
+- A fila usa o mesmo numero do abrir-ticket: celular valido vence
+  telefone. Conversa existente acompanha cadastro atualizado.
+- Antes de enviar, `onWhatsApp` confirma que o numero tem WhatsApp e
+  resolve o JID canonico (com/sem nono digito). Sem WhatsApp, a
+  mensagem falha com motivo visivel, nao some como "enviada".
+- Status honesto: enfileirada -> enviando -> enviada (confirmacao do
+  servidor) -> entregue -> lida; ack de erro marca falhou com motivo.
+  A tela faz polling do status e oferece Reenviar para falhou/bloqueada.
+- A dona do lease varre a fila no heartbeat: POST que cai em outra
+  instancia nao deixa mensagem presa esperando timer local.
+- Nota interna em conversa vinculada grava tambem no ticket
+  (support_ticket_messages visibilidade interna + evento nota_interna);
+  cliente nao ve a nota nem o evento na timeline.

@@ -147,3 +147,104 @@ test('shutdown de instancia antiga nao marca desconectado canal da nova dona', a
   assert.equal(updates, 0);
   assert.equal(canal.status, 'conectado');
 });
+
+test('destino WhatsApp resolve nono digito e recusa numero sem WhatsApp', async () => {
+  assert.deepEqual(qr.candidatosJid('(77) 99999-0000'), [
+    '5577999990000@s.whatsapp.net', '557799990000@s.whatsapp.net',
+  ]);
+  const sock = {
+    async onWhatsApp(...jids) {
+      return jids.map((jid) => ({ jid, exists: jid === '557799990000@s.whatsapp.net' }));
+    },
+  };
+  assert.equal(await qr.resolverJidDestino(sock, '5577999990000'), '557799990000@s.whatsapp.net');
+  await assert.rejects(
+    qr.resolverJidDestino({ onWhatsApp: async () => [{ jid: 'x', exists: false }] }, '5577999990000'),
+    (e) => e.codigo === 'sem_whatsapp',
+  );
+  assert.equal(qr.statusDoAck(0), 'falhou');
+  assert.equal(qr.statusDoAck(1), null);
+  assert.equal(qr.statusDoAck(2), 'enviada');
+  assert.equal(qr.statusDoAck(3), 'entregue');
+  assert.equal(qr.statusDoAck(4), 'lida');
+});
+
+test('fila envia para o celular (nao telefone fixo) e marca enviada so com confirmacao', async () => {
+  const updates = [];
+  const mensagem = {
+    id: 'm1', conversa_id: 'c1', direcao: 'saida', corpo: 'oi', status: 'enfileirada', tentativas: 0,
+  };
+  const supabase = {
+    from(tabela) {
+      const b = {
+        _update: null, _count: false,
+        select(cols, opts) { b._count = !!opts?.head; return b; },
+        eq() { return b; }, in() { return b; }, or() { return b; },
+        lt() { return b; }, gte() { return b; }, order() { return b; },
+        limit() { return Promise.resolve({ data: [mensagem], error: null }); },
+        update(patch) { b._update = patch; updates.push({ tabela, patch }); return b; },
+        async maybeSingle() {
+          if (b._update && tabela === 'conversa_mensagens') return { data: { ...mensagem, ...b._update }, error: null };
+          if (tabela === 'conversas') return { data: { id: 'c1', escopo: 'suporte', contato_usuario_id: 'u1' }, error: null };
+          if (tabela === 'usuarios') return { data: { id: 'u1', telefone: '(77) 3611-0000', celular: '(77) 99999-0000', conversas_optout_em: null }, error: null };
+          return { data: null, error: null };
+        },
+        then(resolve) {
+          return Promise.resolve(b._count ? { count: 0, error: null } : { data: null, error: null }).then(resolve);
+        },
+      };
+      return b;
+    },
+    async rpc() { return { data: true, error: null }; },
+  };
+  const runtime = new qr.ConversasQrRuntime({ supabase, logger: { error() {} } });
+  runtime.canal = { id: 'canal1' };
+  runtime.status = 'conectado';
+  const enviados = [];
+  runtime.sock = {
+    onWhatsApp: async (...jids) => jids.map((jid) => ({ jid, exists: jid.startsWith('5577999990000') })),
+    sendMessage: async (jid, conteudo, opcoes) => {
+      enviados.push({ jid, conteudo, opcoes });
+      return { key: { id: opcoes.messageId, remoteJid: jid } };
+    },
+  };
+  await runtime.processarFila();
+  clearTimeout(runtime.queueTimer);
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0].jid, '5577999990000@s.whatsapp.net');
+  const final = updates.filter((u) => u.tabela === 'conversa_mensagens').at(-1);
+  assert.equal(final.patch.status, 'enviada');
+  assert.equal(final.patch.erro, null);
+});
+
+test('ack de erro marca falhou sem rebaixar entregue', async () => {
+  const chamadas = [];
+  const supabase = {
+    from() {
+      const b = {
+        update(patch) { b._patch = patch; return b; },
+        eq() { return b; },
+        in(col, valores) { chamadas.push({ patch: b._patch, valores }); return Promise.resolve({ error: null }); },
+      };
+      return b;
+    },
+  };
+  const runtime = new qr.ConversasQrRuntime({ supabase, logger: { error() {} } });
+  await runtime.aoAtualizarMensagens([{ key: { id: 'ext1' }, update: { status: 0 } }]);
+  assert.equal(chamadas[0].patch.status, 'falhou');
+  assert.equal(chamadas[0].patch.erro, 'ack_erro');
+  assert.equal(chamadas[0].valores.includes('entregue'), false);
+  await runtime.aoAtualizarRecibos([{ key: { id: 'ext1' }, receipt: { receiptTimestamp: 123 } }]);
+  assert.equal(chamadas[1].patch.status, 'entregue');
+});
+
+test('nota interna de conversa vinculada grava no ticket e cliente nao ve', () => {
+  const rotas = fs.readFileSync(path.join(__dirname, '..', 'routes', 'conversas.js'), 'utf8');
+  assert.match(rotas, /interna && conversa\.ticket_id/);
+  assert.match(rotas, /support_ticket_messages'\)\.insert\(\{[\s\S]*?visibilidade: 'interna'/);
+  assert.match(rotas, /support_ticket_events'\)\.insert\(\{[\s\S]*?tipo: 'nota_interna'/);
+  assert.match(rotas, /nota_ticket_falhou/);
+  const tickets = fs.readFileSync(path.join(__dirname, '..', 'routes', 'tickets.js'), 'utf8');
+  assert.match(tickets, /perm\.super \|\| perm\.fila \|\| m\.visibilidade !== 'interna'/);
+  assert.match(tickets, /perm\.super \|\| perm\.fila \|\| e\.tipo !== 'nota_interna'/);
+});
