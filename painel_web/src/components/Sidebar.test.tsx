@@ -244,6 +244,8 @@ describe('Histórico volta ao menu do super-admin; Acerto segue fora (2026-12-14
   test('super-admin vê Histórico abaixo de Auditoria e não vê Acerto', () => {
     authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
     renderSidebar('/');
+    // Sidebar enxuta: Histórico vive no submenu Relatórios (fechado por padrão).
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir submenu Relatórios' }));
     const historico = screen.getByRole('link', { name: /histórico de fretes/i });
     expect(historico).toBeInTheDocument();
     expect(historico.getAttribute('href')).toBe('/relatorios/resumo');
@@ -303,7 +305,8 @@ describe('Sidebar super-admin sem título Visão (2026-12-16)', () => {
     expect(screen.queryByRole('link', { name: /^vis[aã]o geral$/i })).toBeNull();
     const empresas = screen.getByRole('link', { name: /empresas e autônomos/i });
     expect(dashboard.compareDocumentPosition(empresas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/empresas & operação/i)).toBeInTheDocument();
+    // Sidebar enxuta do super-admin: sem títulos de seção.
+    expect(screen.queryByText(/empresas & operação/i)).toBeNull();
   });
 });
 
@@ -326,5 +329,54 @@ describe('Perfis e Permissões somente dentro de Configurações (2026-12-17)', 
     expect(screen.queryByRole('link', { name: /^perfis e permissões$/i })).toBeNull();
     expect(Array.from(document.querySelectorAll('.sidebar-titulo-matopiba')).map((e) => e.textContent)).not.toContain('Configurações');
     expect(screen.getByRole('link', { name: /^configurações$/i })).toBeInTheDocument();
+  });
+});
+
+describe('Sidebar enxuta só super-admin/plataforma (2026-12-17)', () => {
+  test('super-admin: famílias viram submenu fechado; diretos e Configurações seguem', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/');
+    for (const nome of ['Relatórios', 'Comercial', 'Financeiro', 'Sistema']) {
+      expect(screen.getByRole('button', { name: `Expandir submenu ${nome}` })).toBeInTheDocument();
+    }
+    // Filhos ocultos até expandir; nenhuma função removida.
+    expect(screen.queryByRole('link', { name: /^planos$/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^billing$/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^usuários$/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir submenu Comercial' }));
+    expect(screen.getByRole('link', { name: /^planos$/i }).getAttribute('href')).toBe('/painel-administrativo/planos');
+    expect(screen.getByRole('link', { name: /funcionalidades e add-ons/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^contratos$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^promoções$/i })).toBeInTheDocument();
+    // Diretos do dia a dia + Configurações (Perfis vive dentro dela, não na sidebar).
+    for (const nome of [/^dashboard$/i, /empresas e autônomos/i, /^fila de tickets$/i, /^conversas$/i, /saúde da operação/i, /^configurações$/i]) {
+      expect(screen.getByRole('link', { name: nome })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('link', { name: /^perfis e permissões$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /submenu configurações/i })).toBeNull();
+    // Sem títulos de seção no super-admin.
+    expect(document.querySelectorAll('.sidebar-titulo-matopiba')).toHaveLength(0);
+  });
+
+  test('super-admin em rota de filho: submenu abre sozinho e filho acende', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/painel-administrativo/billing');
+    expect(screen.getByRole('button', { name: 'Recolher submenu Financeiro' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^billing$/i }).className).toContain(CLASSE_ATIVA);
+  });
+
+  test('cliente inalterado: títulos de seção e itens diretos, sem submenu enxuto', () => {
+    authState.user = adminComFinanceiro({
+      effective_permissions: {
+        'finance.saas.view': true, 'reports.financial.view': true,
+        'company.settings.view': true, 'permissions.manage': true,
+      },
+    });
+    renderSidebar('/');
+    expect(screen.getByText('Operação')).toBeInTheDocument();
+    expect(screen.getByText('Financeiro')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^relatórios$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /histórico de fretes/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /expandir submenu (relatórios|comercial|sistema)/i })).toBeNull();
   });
 });

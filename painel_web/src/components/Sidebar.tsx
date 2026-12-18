@@ -205,7 +205,10 @@ export const Sidebar: React.FC = () => {
   // via duas respostas para "onde estou". Sinalização é propriedade do item, não
   // item novo.
   type ItemNav = { to: string; icon: typeof LayoutDashboard; label: string; badge?: string; trabalho?: boolean; acao?: 'abrir-chamado' };
-  type GrupoNav = { titulo: string; itens: ItemNav[] };
+  // `submenu` (só super-admin/plataforma, Jordão 2026-12-17): o grupo vira
+  // um item-pai expansível na sidebar enxuta; cliente nunca usa — os grupos
+  // do cliente seguem com título de seção, inalterados.
+  type GrupoNav = { titulo: string; itens: ItemNav[]; submenu?: boolean; icon?: typeof LayoutDashboard };
 
   // P2.9 — gate de menu por permissão efetiva V9 (backend é a autoridade real; isto só
   // esconde itens). Fallback: admin legado enxerga tudo até o efetivo ser populado.
@@ -313,16 +316,19 @@ export const Sidebar: React.FC = () => {
     ] },
   ];
 
-  // Super-admin: mesmas páginas de antes, agora em seções claras (Empresas
-  // & Operação, Comercial, Financeiro, Pessoas & Sistema, Configurações). Sem
-  // duplicidade e sem remover acesso a nada. Dashboard abre o menu sem
-  // título de seção; Visão Geral saiu por redundante (Jordão, 2026-12-16) e
-  // a rota antiga redireciona para o Dashboard.
+  // Super-admin / administradores da plataforma (is_super_admin — único
+  // perfil de plataforma no painel): sidebar ENXUTA aprovada por Jordão em
+  // 2026-12-17 (prévia sidebar-enxuta). Trabalho diário direto, sem títulos
+  // de seção; famílias de consulta/gestão esporádica viram item-pai com
+  // submenu (Relatórios, Comercial, Financeiro, Sistema). Nenhuma rota ou
+  // função removida — só agrupamento visual. O CLIENTE NÃO muda: gruposCliente
+  // segue como está, pois cada perfil de cliente terá funções diferentes
+  // (definição posterior, decisão dele na mesma data).
+  // Perfis e Permissões do super-admin vive dentro de Configurações, como
+  // aba igual às demais subpáginas — nunca item/submenu da sidebar.
   const gruposSuper: GrupoNav[] = [
     { titulo: '', itens: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-    ] },
-    { titulo: 'Empresas & Operação', itens: [
       { to: '/painel-administrativo/empresas', icon: Building2, label: 'Empresas e Autônomos' },
       { to: '/painel-administrativo/operacional', icon: Network, label: 'Estrutura Operacional' },
       { to: '/painel-administrativo/motoristas', icon: Users, label: 'Motoristas / Autônomos' },
@@ -330,34 +336,33 @@ export const Sidebar: React.FC = () => {
       { to: '/relatorios/torre-controle', icon: TowerControl, label: 'Torre de Controle' },
       { to: '/tickets', icon: LifeBuoy, label: 'Fila de tickets', trabalho: true },
       { to: '/conversas', icon: MessageSquare, label: 'Conversas' },
-      // Saúde da Operação logo abaixo da Fila de tickets (decisão de
+      // Saúde da Operação logo abaixo de Fila/Conversas (decisão de
       // Jordão, 2026-12-15): continua exclusiva do super-admin.
       { to: '/saude-operacao', icon: Activity, label: 'Saúde da Operação' },
       // Mesa de Frete oculta do super-admin: é página de trabalho da empresa
       // (Comercial/Gestor com freight.create, nos gruposCliente).
-      // Decisão de Jordão (2026-12-14 18:17, revoga em parte o Lote 3):
-      // Histórico de Fretes VOLTA à sidebar do super-admin, abaixo de
-      // Auditoria de Operadores — controle total buscando por empresa
-      // (seletor com Todas as empresas) e continua também na subpágina da
-      // empresa, travado (?empresa=). Acerto de Motoristas SEGUE fora da
-      // sidebar do super-admin (só na subpágina da empresa, travado; rota
-      // viva, menu do cliente intacto). Não reverter sem decisão dele.
+    ] },
+    // Histórico de Fretes continua acessível ao super-admin (decisão de
+    // 2026-12-14), agora dentro do submenu Relatórios, abaixo de Auditoria.
+    // Acerto de Motoristas SEGUE fora da sidebar do super-admin (só na
+    // subpágina da empresa, travado; rota viva, menu do cliente intacto).
+    { titulo: 'Relatórios', submenu: true, icon: FileText, itens: [
       { to: '/relatorios', icon: FileText, label: 'Relatórios' },
       { to: '/relatorios/auditoria-operadores', icon: ShieldCheck, label: 'Auditoria de Operadores' },
       { to: '/relatorios/resumo', icon: History, label: 'Histórico de Fretes' },
     ] },
-    { titulo: 'Comercial', itens: [
+    { titulo: 'Comercial', submenu: true, icon: ClipboardList, itens: [
       { to: '/painel-administrativo/planos', icon: ClipboardList, label: 'Planos' },
       { to: '/painel-administrativo/funcionalidades', icon: Boxes, label: 'Funcionalidades e Add-ons' },
       { to: '/painel-administrativo/contratos', icon: FileSignature, label: 'Contratos' },
       { to: '/painel-administrativo/promocoes', icon: Ticket, label: 'Promoções' },
     ] },
-    { titulo: 'Financeiro', itens: [
+    { titulo: 'Financeiro', submenu: true, icon: DollarSign, itens: [
       { to: '/painel-administrativo/billing', icon: CreditCard, label: 'Billing' },
       { to: '/painel-administrativo/financeiro', icon: DollarSign, label: 'Financeiro' },
       { to: '/financeiro/reforma-tributaria', icon: Landmark, label: 'Tributação' },
     ] },
-    { titulo: 'Pessoas & Sistema', itens: [
+    { titulo: 'Sistema', submenu: true, icon: UserCircle, itens: [
       { to: '/painel-administrativo/usuarios', icon: UserCircle, label: 'Usuários' },
       { to: '/painel-administrativo/termos-lgpd', icon: FileText, label: 'Termos LGPD' },
       { to: '/painel-administrativo/notificacoes', icon: Bell, label: 'Notificações' },
@@ -476,11 +481,14 @@ export const Sidebar: React.FC = () => {
           <nav className="space-y-3" style={{ fontFamily: 'var(--tema-sidebar-fonte, inherit)', fontSize: 'var(--tema-sidebar-fonte-tamanho, 14px)' }}>
             {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo, grupoIndice) => {
               // Grupo sem título não tem cabeçalho para alternar: sempre aberto.
-              const expansivel = !compact && !!grupo.titulo && tema.sidebarSubmenus === 'expansivel';
-              const grupoAtivo = grupo.itens.some((i) => location.pathname === i.to || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`)));
+              // Submenu da sidebar enxuta (super-admin) é sempre expansível e
+              // fechado por padrão; grupos do cliente seguem a regra do tema.
+              const expansivel = !compact && !!grupo.titulo && (grupo.submenu === true || tema.sidebarSubmenus === 'expansivel');
+              // Torre (/relatorios/torre-controle) é item direto: não acende/abre o submenu Relatórios.
+              const grupoAtivo = grupo.itens.some((i) => location.pathname === i.to || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`) && !(grupo.submenu && location.pathname.startsWith('/relatorios/torre-controle'))));
               const aberto = !expansivel || (!gruposFechados.includes(grupo.titulo)
                 && (gruposAbertos.includes(grupo.titulo)
-                  || (grupoAtivo && (tema.sidebarSubmenuModo === 'multiplo' || gruposAbertos.length === 0))));
+                  || (grupoAtivo && (grupo.submenu === true || tema.sidebarSubmenuModo === 'multiplo' || gruposAbertos.length === 0))));
               const alternarGrupo = () => {
                 if (aberto) {
                   // Recolher manual vale mesmo no grupo da página atual.
@@ -506,7 +514,22 @@ export const Sidebar: React.FC = () => {
               };
               return (
               <div key={`${grupoIndice}-${grupo.titulo}`} className="space-y-1">
-                {!compact && grupo.titulo && (expansivel ? (
+                {!compact && grupo.titulo && grupo.submenu ? (
+                  <button
+                    type="button"
+                    onClick={alternarGrupo}
+                    aria-expanded={aberto}
+                    aria-label={`${aberto ? 'Recolher' : 'Expandir'} submenu ${grupo.titulo}`}
+                    className={`${linkClass({ isActive: grupoAtivo })} w-full text-left`}
+                    style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
+                  >
+                    <span className="relative flex-shrink-0">
+                      {grupo.icon && <grupo.icon size={20} strokeWidth={1.8} aria-hidden="true" />}
+                    </span>
+                    <span className="flex-1">{grupo.titulo}</span>
+                    <ChevronDown size={16} aria-hidden="true" style={{ transform: aberto ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s ease' }} />
+                  </button>
+                ) : !compact && grupo.titulo && (expansivel ? (
                   <button
                     type="button"
                     onClick={alternarGrupo}
@@ -522,7 +545,7 @@ export const Sidebar: React.FC = () => {
                   <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>{grupo.titulo}</p>
                 ))}
                 {aberto && grupo.itens.map((item) => (
-                  <span key={item.acao || item.to} className="relative flex items-center">
+                  <span key={item.acao || item.to} className="relative flex items-center" style={grupo.submenu && !compact ? { marginLeft: 18 } : undefined}>
                   {item.acao === 'abrir-chamado' ? (
                     <button
                       type="button"
