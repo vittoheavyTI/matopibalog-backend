@@ -188,7 +188,7 @@ export const Operacional: React.FC = () => {
         isSuper ? api.get('/operacional/grupos') : Promise.resolve({ data: [] }),
         api.get('/operacional/centros-custo', params).catch(() => ({ data: { available: false, itens: [] } })),
         api.get('/operacional/setup', params).catch(() => ({ data: null })),
-        api.get('/admin/usuarios').catch(() => ({ data: [] })),
+        api.get('/admin/usuarios', params).catch(() => ({ data: [] })),
       ]);
       setContexto(contextoRes.data && typeof contextoRes.data === 'object' ? contextoRes.data.scope || null : null);
       setUnidades(comoLista<Unidade>(unidadesRes.data));
@@ -753,7 +753,7 @@ export const Operacional: React.FC = () => {
           ) : (
             <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-500">Todas as unidades</div>
           )}
-          <input value={membershipForm.papel} onChange={(e) => setMembershipForm({ ...membershipForm, papel: e.target.value })} placeholder="Papel" className="rounded-lg border border-gray-300 px-3 py-3 text-base" />
+          <select value={membershipForm.papel} onChange={(e) => setMembershipForm({ ...membershipForm, papel: e.target.value })} aria-label="Papel do acesso" className="rounded-lg border border-gray-300 px-3 py-3 text-base"><option value="operador">Operador</option><option value="gestor">Gestor</option><option value="admin">Administrador</option></select>
           <button disabled={saving || !empresaId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><ShieldCheck size={16} /> Conceder</button>
         </form>
         <div className="mt-5 overflow-hidden rounded-lg border border-gray-200">

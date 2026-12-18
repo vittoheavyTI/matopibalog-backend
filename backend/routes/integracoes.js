@@ -9,7 +9,7 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { verificarPlano } = require('../middlewares/verificarPlano');
 const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig, chaveLinhaEmpresa, normalizarLinhaEmpresa } = require('../services/integracoes/catalogoEmpresa');
-const { responderErroSchema } = require('../utils/schemaErro');
+const { responderErroSchema, classificarErroSchema } = require('../utils/schemaErro');
 const { comTimeout } = require('../utils/comTimeout');
 const TIMEOUT_BANCO_MS = 8000;
 const TIMEOUT_TESTE_EXTERNO_MS = 8000;
@@ -200,14 +200,25 @@ router.get('/empresa/:servico/auditoria', ...empresaIntegracoes, async (req, res
   const supabase = require('../config/supabase');
   try {
     const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api_auditoria')
-      .select('id, servico, acao, resultado, detalhes, usuario_id, criado_em')
-      .eq('empresa_id', req.empresa_id).eq('servico', def.servico)
-      .order('criado_em', { ascending: false }).limit(50), TIMEOUT_BANCO_MS, 'carregar auditoria de integração');
+      .select('*').eq('empresa_id', req.empresa_id).limit(200), TIMEOUT_BANCO_MS, 'carregar auditoria de integração');
     if (error) throw error;
-    return res.json({ auditoria: data || [] });
+    const auditoria = (data || []).map((l) => ({
+      id: l.id, servico: l.servico || l.provedor || null,
+      acao: l.acao || l.evento || l.tipo || 'registro',
+      resultado: l.resultado || l.status || 'registrado',
+      detalhes: l.detalhes || l.metadata || {},
+      usuario_id: l.usuario_id || l.ator_id || null,
+      criado_em: l.criado_em || l.created_at || null,
+    })).filter((l) => !l.servico || l.servico === def.servico)
+      .sort((a, b) => String(b.criado_em || '').localeCompare(String(a.criado_em || ''))).slice(0, 50);
+    return res.json({ auditoria });
   } catch (err) {
     if (erroTimeoutIntegracao(res, err)) return;
-    if (erroMigration123(res, err)) return;
+    const classe = classificarErroSchema(err, 'integracoes');
+    if (classe) {
+      console.error(`[schema:integracoes] auditoria indisponível tipo=${classe.tipo} codigo_banco=${err.code || 'sem_codigo'}`);
+      return res.json({ auditoria: [], indisponivel: true, codigo: classe.codigo, message: 'Histórico de auditoria indisponível até a reconciliação do banco (migration 128). A configuração não é afetada.' });
+    }
     console.error('Erro ao ler auditoria de integração:', err.message);
     return res.status(500).json({ message: 'Erro ao carregar auditoria.' });
   }
