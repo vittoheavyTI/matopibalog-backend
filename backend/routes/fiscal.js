@@ -11,6 +11,8 @@ const notificacaoService = require('../services/notificacaoService');
 const fiscalPacote = require('../services/fiscal/pacoteMotorista');
 const emailService = require('../services/emailService');
 const cryptoHelper = require('../utils/integrationsCrypto');
+const { responderErroSchema, comDominioSchema } = require('../utils/schemaErro');
+const { normalizarLinhaEmpresa } = require('../services/integracoes/catalogoEmpresa');
 
 // Reforma Tributária (preparo jan/2027). Permissões próprias
 // finance.tax.view/manage (migration 096); fallback pré-migration sem
@@ -47,9 +49,10 @@ router.post('/reforma-tributaria/destaque-documento', verifyToken, verificarEmpr
 const podeVerDocs = requireAny(['finance.tax.view', 'finance.operational.view']);
 const podeGerenciarDocs = requireAny(['finance.tax.manage', 'company.settings.manage']);
 function erro124(res, err) {
-  if (['42P01','PGRST202','PGRST205'].includes(err?.code) || /fiscal_documentos|criar_fiscal_documento|transicionar_fiscal_documento/.test(err?.message || '')) {
-    res.status(503).json({ message: 'Documentos fiscais aguardam a migration 124.', codigo: 'migration_124_pendente' }); return true;
-  }
+  // Tabela ausente = migration pendente; coluna/assinatura divergente =
+  // schema aplicado em outro formato. Ver utils/schemaErro. O domínio pode
+  // vir marcado no erro (ex.: configFiscal é da 123, mesmo em rota da 124).
+  if (responderErroSchema(res, err, 'fiscal_documentos', 'documentos fiscais')) return true;
   if (/chave_idempotencia_reutilizada/.test(err?.message || '')) {
     res.status(409).json({ message: 'Chave de idempotência já usada com dados diferentes.' }); return true;
   }
@@ -57,9 +60,16 @@ function erro124(res, err) {
 }
 async function configFiscal(supabase, empresaId, tipo) {
   const servico = tipo === 'nfse' ? 'nfse_nacional' : 'fiscal_transporte';
-  const { data } = await supabase.from('empresa_integracoes_api').select('*')
-    .eq('empresa_id', empresaId).eq('servico', servico).maybeSingle();
-  return { servico, linha: data || null, config: data?.config || {} };
+  // Sem engolir erro: schema divergente vira 503 honesto da 123, não
+  // "não configurado" silencioso. select por empresa enxerga também a linha
+  // legada (provedor/ambiente/segredo_hash) antes da reconciliação 128;
+  // segredo só-hash marca requer_reentrada_segredo e nunca é usado.
+  const { data, error } = await supabase.from('empresa_integracoes_api').select('*')
+    .eq('empresa_id', empresaId);
+  if (error) throw comDominioSchema(error, 'integracoes');
+  const bruta = (data || []).find((l) => l.servico === servico || (!l.servico && l.provedor === servico)) || null;
+  const linha = normalizarLinhaEmpresa(null, bruta);
+  return { servico, linha, config: linha?.config || {} };
 }
 async function transicionar(supabase, req, doc, status, evento, mensagem, retorno = {}, detalhes = {}) {
   if (!fiscalDocs.podeTransicionar(doc.status, status)) {
@@ -71,7 +81,7 @@ async function transicionar(supabase, req, doc, status, evento, mensagem, retorn
     p_detalhes: fiscalDocs.objetoSeguro(detalhes), p_usuario_id: req.user?.uid || req.user?.id || null,
     p_retorno: fiscalDocs.objetoSeguro(retorno),
   });
-  if (error) throw error;
+  if (error) throw comDominioSchema(error, 'fiscal_documentos');
   return data;
 }
 
@@ -101,7 +111,7 @@ router.post('/documentos', verifyToken, verificarEmpresa, verificarPlano, podeGe
       p_empresa_id: req.empresa_id, p_documento: documento,
       p_usuario_id: req.user.uid || req.user.id || null,
     });
-    if (error) throw error;
+    if (error) throw comDominioSchema(error, 'fiscal_documentos');
     if (pendencias.length && JSON.stringify(data.pendencias || []) !== JSON.stringify(pendencias)) {
       await supabase.from('fiscal_documentos').update({ pendencias }).eq('id', data.id).eq('empresa_id', req.empresa_id);
       data.pendencias = pendencias;
@@ -199,9 +209,7 @@ router.post('/documentos/:id/retorno-manual', verifyToken, verificarEmpresa, ver
 
 // --- Página operacional fiscal ligada ao frete (migration 126) ---
 function erro126(res, err) {
-  if (['42P01','PGRST202','PGRST205'].includes(err?.code) || /frete_fiscal_dados|salvar_frete_fiscal/.test(err?.message || '')) {
-    res.status(503).json({ message: 'Página fiscal operacional aguarda a migration 126.', codigo: 'migration_126_pendente' }); return true;
-  }
+  if (responderErroSchema(res, err, 'fiscal_operacional', 'fiscal operacional')) return true;
   return erro124(res, err);
 }
 async function carregarFreteFiscal(supabase, empresaId, freteId) {
@@ -237,12 +245,14 @@ router.get('/operacional', verifyToken, verificarEmpresa, podeVerDocs, async (re
       .select('id, placa, origem, destino, valor_frete, status, data, criado_em, motoristas(usuarios(nome))')
       .eq('empresa_id', req.empresa_id).order('data', { ascending: false }).limit(50);
     if (req.query.busca) q = q.or(`origem.ilike.%${String(req.query.busca).slice(0,60)}%,destino.ilike.%${String(req.query.busca).slice(0,60)}%,placa.ilike.%${String(req.query.busca).slice(0,20)}%`);
-    const [{ data: fretes, error }, { data: docs }, { data: dados }] = await Promise.all([
+    const [{ data: fretes, error }, { data: docs, error: erroDocs }, { data: dados, error: erroDados }] = await Promise.all([
       q,
       supabase.from('fiscal_documentos').select('*').eq('empresa_id', req.empresa_id).order('criado_em', { ascending: false }).limit(200),
       supabase.from('frete_fiscal_dados').select('*').eq('empresa_id', req.empresa_id),
     ]);
     if (error) throw error;
+    if (erroDocs) throw comDominioSchema(erroDocs, 'fiscal_documentos');
+    if (erroDados) throw comDominioSchema(erroDados, 'fiscal_operacional');
     return res.json({ fretes: fretes || [], documentos: docs || [], dados_fiscais: dados || [],
       resumo: fiscalOp.resumoEstados(docs || []),
       emissao_real_habilitada: process.env.FISCAL_EMISSAO_REAL_ENABLED === 'true' });
@@ -254,11 +264,14 @@ router.get('/operacional/fretes/:id', verifyToken, verificarEmpresa, podeVerDocs
   try {
     const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
     if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
-    const [{ data: dados }, { data: docs }, { data: eventosDados }] = await Promise.all([
+    const [{ data: dados, error: erroDados }, { data: docs, error: erroDocs }, { data: eventosDados, error: erroEventos }] = await Promise.all([
       supabase.from('frete_fiscal_dados').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).maybeSingle(),
       supabase.from('fiscal_documentos').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).order('criado_em', { ascending: false }),
       supabase.from('frete_fiscal_dados_eventos').select('*').eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).order('criado_em', { ascending: false }).limit(20),
     ]);
+    if (erroDados) throw comDominioSchema(erroDados, 'fiscal_operacional');
+    if (erroEventos) throw comDominioSchema(erroEventos, 'fiscal_operacional');
+    if (erroDocs) throw comDominioSchema(erroDocs, 'fiscal_documentos');
     const pendencias = {};
     for (const tipo of fiscalDocs.TIPOS) {
       const { contexto } = await contextoFiscal(supabase, req.empresa_id, tipo, frete);
@@ -295,8 +308,9 @@ router.post('/operacional/fretes/:id/documentos/:tipo', verifyToken, verificarEm
     if (!fiscalDocs.TIPOS.includes(tipo)) return res.status(400).json({ message: 'Tipo deve ser nfe, cte, mdfe ou nfse.' });
     const frete = await carregarFreteFiscal(supabase, req.empresa_id, req.params.id);
     if (!frete) return res.status(404).json({ message: 'Frete não encontrado nesta empresa.' });
-    const { data: dados } = await supabase.from('frete_fiscal_dados').select('*')
+    const { data: dados, error: erroDados } = await supabase.from('frete_fiscal_dados').select('*')
       .eq('empresa_id', req.empresa_id).eq('frete_id', frete.id).maybeSingle();
+    if (erroDados) throw comDominioSchema(erroDados, 'fiscal_operacional');
     const { config, empresa, contexto } = await contextoFiscal(supabase, req.empresa_id, tipo, frete);
     const payload = fiscalOp.montarPayload(tipo, frete, dados || {}, empresa || {});
     const { documento, erros } = fiscalDocs.normalizarSolicitacao({
@@ -311,7 +325,7 @@ router.post('/operacional/fretes/:id/documentos/:tipo', verifyToken, verificarEm
       p_empresa_id: req.empresa_id, p_documento: documento,
       p_usuario_id: req.user.uid || req.user.id || null,
     });
-    if (error) throw error;
+    if (error) throw comDominioSchema(error, 'fiscal_documentos');
     await supabase.from('fiscal_documentos').update({ pendencias }).eq('id', data.id).eq('empresa_id', req.empresa_id);
     data.pendencias = pendencias;
     notificarFiscal(req, `Documento fiscal ${tipo.toUpperCase()} criado`,
@@ -334,8 +348,9 @@ router.post('/documentos/:id/revalidar', verifyToken, verificarEmpresa, verifica
     let pendencias = doc.pendencias || [];
     if (doc.frete_id) {
       const frete = await carregarFreteFiscal(supabase, req.empresa_id, doc.frete_id);
-      const { data: dados } = await supabase.from('frete_fiscal_dados').select('*')
+      const { data: dados, error: erroDados } = await supabase.from('frete_fiscal_dados').select('*')
         .eq('empresa_id', req.empresa_id).eq('frete_id', doc.frete_id).maybeSingle();
+      if (erroDados) throw comDominioSchema(erroDados, 'fiscal_operacional');
       const { contexto, empresa } = await contextoFiscal(supabase, req.empresa_id, doc.tipo, frete);
       pendencias = fiscalOp.pendenciasPorTipo(doc.tipo, dados || {}, { ...contexto, modo: doc.modo });
       // Revalidar também atualiza o payload: sem isso, corrigir os dados do
@@ -508,8 +523,18 @@ router.post('/webhooks/:empresaId/:servico', async (req, res) => {
   const supabase = require('../config/supabase');
   try {
     if (!['fiscal_transporte','nfse_nacional','erp_empresa'].includes(req.params.servico)) return res.status(404).json({ message: 'Webhook não encontrado.' });
-    const { data: linha } = await supabase.from('empresa_integracoes_api').select('*')
-      .eq('empresa_id', req.params.empresaId).eq('servico', req.params.servico).maybeSingle();
+    const { data: linhas, error: erroLinha } = await supabase.from('empresa_integracoes_api').select('*')
+      .eq('empresa_id', req.params.empresaId);
+    if (erroLinha) throw comDominioSchema(erroLinha, 'integracoes');
+    const bruta = (linhas || []).find((l) => l.servico === req.params.servico
+      || (!l.servico && l.provedor === req.params.servico)) || null;
+    const linha = normalizarLinhaEmpresa(null, bruta);
+    if (bruta?.segredo_hash && !linha?.config?.webhook_secret) {
+      return res.status(503).json({
+        message: 'Segredo do webhook gravado só como hash não pode validar assinatura. Reinforme o segredo em Integrações de API.',
+        codigo: 'segredo_integracao_requer_reentrada',
+      });
+    }
     const segredo = linha?.config?.webhook_secret
       ? cryptoHelper.maybeDecryptIntegrationField('webhook_secret', linha.config.webhook_secret, true) : null;
     const assinatura = req.get('x-matopiba-signature') || req.get('x-signature');

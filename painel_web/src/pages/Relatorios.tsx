@@ -6,7 +6,7 @@ import { ptBR } from 'date-fns/locale';
 import { formatCurrency } from '../utils';
 import { Calendar, FileText, User, Download, Truck, ChevronDown, ChevronRight, RotateCcw, AlertTriangle } from 'lucide-react';
 import api from '../api';
-import { freteContaComoReceitaRealizada } from '../utils/fretesFinanceiro';
+import { freteContaComoReceitaRealizada, calcularComissaoCanonica, totalGastosCanonico } from '../utils/fretesFinanceiro';
 import { desenharBrandingRelatorio } from '../utils/relatorioBranding';
 import { resolverPeriodoRelatorio } from '../utils/periodoRelatorio';
 import { useAuth } from '../contexts/AuthContext';
@@ -157,6 +157,15 @@ export const Relatorios: React.FC = () => {
   const [despesas, setDespesas] = useState<any[]>([]);
   const [abastecimentos, setAbastecimentos] = useState<any[]>([]);
   const [vales, setVales] = useState<any[]>([]);
+  // PR G/H (G4): ids de fretes cancelados SEM filtro de período (mesmo
+  // escopo motorista/empresa). Lançamento do período vinculado a frete
+  // cancelado de outro período também fica fora — igual ao dashboard
+  // backend. Antes o conjunto nascia só dos fretes do período e vazava.
+  const [fretesCanceladosIdsGlobais, setFretesCanceladosIdsGlobais] = useState<string[]>([]);
+  const idsCanceladosComGlobais = (lista: any[]) => new Set<string>([
+    ...fretesCanceladosIdsGlobais,
+    ...(lista || []).filter(f => f.status === 'cancelado').map(f => f.id),
+  ]);
   
   const [isGenerating, setIsGenerating] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
@@ -253,12 +262,23 @@ export const Relatorios: React.FC = () => {
         vUrl += empresaParam;
       }
 
-      const [resF, resD, resA, resV] = await Promise.all([
+      // Cancelados de qualquer período, mesmo recorte de motorista/empresa
+      // (sem data_inicio/data_fim): é o conjunto que exclui lançamentos
+      // vinculados a frete cancelado fora do período (regra canônica).
+      let cUrl = '/fretes?status=cancelado';
+      if (selectedMot !== 'todos') cUrl += '&motorista_id=' + selectedMot;
+      if (isSuperAdmin && selectedEmpresaId !== 'todas') {
+        cUrl += '&empresa_id=' + encodeURIComponent(selectedEmpresaId);
+      }
+
+      const [resF, resD, resA, resV, resC] = await Promise.all([
         api.get(fUrl),
         api.get(dUrl),
         api.get(aUrl),
-        api.get(vUrl)
+        api.get(vUrl),
+        api.get(cUrl)
       ]);
+      setFretesCanceladosIdsGlobais((resC.data || []).map((f: any) => f.id));
 
       setFretes((resF.data || []).map((f: any) => ({
         id: f.id,
@@ -369,16 +389,19 @@ export const Relatorios: React.FC = () => {
       const mDesp = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim());
       const mAbs = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim());
       const mVales = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim());
-      const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
+      const fretesCanceladosIds = idsCanceladosComGlobais(mFretes);
       const despesasParaCalculo = mDesp.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
       const abastecimentosParaCalculo = mAbs.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
       const valesParaCalculo = mVales.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
 
       const totalFrete = mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.valorFrete || 0), 0);
-      const comissao = totalFrete * ((m.percentualComissao || 0) / 100);
-      const totalGastos = despesasParaCalculo.reduce((s, d) => s + (d.valor || 0), 0) +
-                          abastecimentosParaCalculo.reduce((s, a) => s + (a.valorTotal || 0), 0) +
-                          valesParaCalculo.reduce((s, v) => s + (v.valor || 0), 0);
+      // Comissão e gastos pela regra canônica (G4): tipo desconhecido não
+      // comissiona; vinculado deduz só quem_pagou='proprietario'.
+      const comissao = calcularComissaoCanonica(totalFrete, m.percentualComissao, m.empresaTipo, m.pagaComissao);
+      const totalGastos = totalGastosCanonico(
+        [...despesasParaCalculo, ...abastecimentosParaCalculo, ...valesParaCalculo],
+        { isAutonomo: m.empresaTipo === 'autonomo' },
+      );
       const saldoLiq = comissao - totalGastos;
       
       const totalKm = mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.km_final && f.km_inicial ? f.km_final - f.km_inicial : 0), 0);
@@ -440,7 +463,7 @@ export const Relatorios: React.FC = () => {
       const mDespAll = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim());
       const mAbsAll = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim());
       const mValAll = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim());
-      const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
+      const fretesCanceladosIds = idsCanceladosComGlobais(mFretes);
       const mDespAllParaCalculo = mDespAll.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
       const mAbsAllParaCalculo = mAbsAll.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
       const mValAllParaCalculo = mValAll.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
@@ -644,16 +667,19 @@ export const Relatorios: React.FC = () => {
       const mDesp = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim() && ids.includes(d.frete_id));
       const mAbs = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim() && ids.includes(a.frete_id));
       const mVales = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim() && ids.includes(v.frete_id));
-      const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
+      const fretesCanceladosIds = idsCanceladosComGlobais(mFretes);
       const despesasParaCalculo = mDesp.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
       const abastecimentosParaCalculo = mAbs.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
       const valesParaCalculo = mVales.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
 
       const totalFrete = mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.valorFrete || 0), 0);
-      const comissao = totalFrete * ((m.percentualComissao || 0) / 100);
-      const totalGastos = despesasParaCalculo.reduce((s, d) => s + (d.valor || 0), 0) +
-                          abastecimentosParaCalculo.reduce((s, a) => s + (a.valorTotal || 0), 0) +
-                          valesParaCalculo.reduce((s, v) => s + (v.valor || 0), 0);
+      // Comissão e gastos pela regra canônica (G4): tipo desconhecido não
+      // comissiona; vinculado deduz só quem_pagou='proprietario'.
+      const comissao = calcularComissaoCanonica(totalFrete, m.percentualComissao, m.empresaTipo, m.pagaComissao);
+      const totalGastos = totalGastosCanonico(
+        [...despesasParaCalculo, ...abastecimentosParaCalculo, ...valesParaCalculo],
+        { isAutonomo: m.empresaTipo === 'autonomo' },
+      );
       const saldoLiq = comissao - totalGastos;
 
       const totalKm = mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s, f) => s + (f.km_final && f.km_inicial ? f.km_final - f.km_inicial : 0), 0);
@@ -703,7 +729,7 @@ export const Relatorios: React.FC = () => {
       const mDespAll = despesas.filter(d => String(d.motoristaUid).trim() === String(m.uid).trim() && selectedIds.includes(d.frete_id));
       const mAbsAll = abastecimentos.filter(a => String(a.motoristaUid).trim() === String(m.uid).trim() && selectedIds.includes(a.frete_id));
       const mValAll = vales.filter(v => String(v.motoristaUid).trim() === String(m.uid).trim() && selectedIds.includes(v.frete_id));
-      const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
+      const fretesCanceladosIds = idsCanceladosComGlobais(mFretes);
       const mDespAllParaCalculo = mDespAll.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
       const mAbsAllParaCalculo = mAbsAll.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
       const mValAllParaCalculo = mValAll.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
@@ -1053,12 +1079,15 @@ export const Relatorios: React.FC = () => {
                   // `|| 0` em todos os somatórios evita NaN.
                   const selObj = selectedMot !== 'todos' ? motoristas.find(m => m.uid === selectedMot) : null;
                   const isAutSel = selObj?.empresaTipo === 'autonomo';
-                  const fretesCanceladosIds = new Set(fretes.filter(f => f.status === 'cancelado').map(f => f.id));
+                  const fretesCanceladosIds = idsCanceladosComGlobais(fretes);
                   const despesasParaCalculo = despesas.filter(d => !estaVinculadoAFreteCancelado(d, fretesCanceladosIds));
                   const abastecimentosParaCalculo = abastecimentos.filter(a => !estaVinculadoAFreteCancelado(a, fretesCanceladosIds));
                   const valesParaCalculo = vales.filter(v => !estaVinculadoAFreteCancelado(v, fretesCanceladosIds));
                   const totalFrete = fretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s,f)=>s+(f.valorFrete||0), 0);
-                  const gastosTotais = despesasParaCalculo.reduce((s,d)=>s+(d.valor||0),0) + abastecimentosParaCalculo.reduce((s,a)=>s+(a.valorTotal||0),0) + valesParaCalculo.reduce((s,v)=>s+(v.valor||0),0);
+                  const gastosTotais = totalGastosCanonico(
+                    [...despesasParaCalculo, ...abastecimentosParaCalculo, ...valesParaCalculo],
+                    { isAutonomo: !!isAutSel },
+                  );
                   // Card clicável (padrão da macrofrente): seleciona as viagens do
                   // grupo para o relatório ou leva à lista para conferir/resolver.
                   const irParaLista = () => document.getElementById('relatorios-lista-viagens')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1096,15 +1125,17 @@ export const Relatorios: React.FC = () => {
                     let tfVinc=0, comVinc=0, gVinc=0, tfAut=0, gAut=0, nVinc=0, nAut=0;
                     motoristas.forEach(m => {
                       const mTodosFretes = fretes.filter(f => f.motoristaUid === m.uid);
-                      const mFretesCanceladosIds = new Set(mTodosFretes.filter(f => f.status === 'cancelado').map(f => f.id));
+                      const mFretesCanceladosIds = idsCanceladosComGlobais(mTodosFretes);
                       const mF = mTodosFretes.filter(f => freteContaComoReceitaRealizada(f));
-                      const g = despesas.filter(d => d.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(d, mFretesCanceladosIds)).reduce((s,d)=>s+(d.valor||0),0)
-                        + abastecimentos.filter(a => a.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(a, mFretesCanceladosIds)).reduce((s,a)=>s+(a.valorTotal||0),0)
-                        + vales.filter(v => v.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(v, mFretesCanceladosIds)).reduce((s,v)=>s+(v.valor||0),0);
+                      const g = totalGastosCanonico([
+                        ...despesas.filter(d => d.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(d, mFretesCanceladosIds)),
+                        ...abastecimentos.filter(a => a.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(a, mFretesCanceladosIds)),
+                        ...vales.filter(v => v.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(v, mFretesCanceladosIds)),
+                      ], { isAutonomo: m.empresaTipo === 'autonomo' });
                       if (mF.length === 0 && g === 0) return;
                       const tot = mF.filter(f => freteContaComoReceitaRealizada(f)).reduce((s,f)=>s+(f.valorFrete||0),0);
                       if (m.empresaTipo === 'autonomo') { tfAut+=tot; gAut+=g; nAut++; }
-                      else { tfVinc+=tot; comVinc += tot*((m.percentualComissao||0)/100); gVinc+=g; nVinc++; }
+                      else { tfVinc+=tot; comVinc += calcularComissaoCanonica(tot, m.percentualComissao, m.empresaTipo, m.pagaComissao); gVinc+=g; nVinc++; }
                     });
                     const resAut = tfAut - gAut;
                     return (
@@ -1139,7 +1170,7 @@ export const Relatorios: React.FC = () => {
                   // 3) Vinculado selecionado → comportamento atual (Total Frete / Comissões / Despesas / Viagens)
                   const comissaoVinc = fretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s,f) => {
                     const m = motoristas.find(mot => mot.uid === f.motoristaUid);
-                    return s + (m?.empresaTipo === 'autonomo' ? 0 : (f.valorFrete||0) * ((m?.percentualComissao || 0)/100));
+                    return s + calcularComissaoCanonica(f.valorFrete || 0, m?.percentualComissao, m?.empresaTipo, m?.pagaComissao);
                   }, 0);
                   return (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -1254,14 +1285,16 @@ export const Relatorios: React.FC = () => {
                         const renderGrupoMotorista = (m: any) => {
                         const mFretes = fretes.filter(f => f.motoristaUid === m.uid);
                         if (mFretes.length === 0) return null;
-                        const fretesCanceladosIds = new Set(mFretes.filter(f=>f.status==='cancelado').map(f=>f.id));
+                        const fretesCanceladosIds = idsCanceladosComGlobais(mFretes);
                         const total = mFretes.filter(f => freteContaComoReceitaRealizada(f)).reduce((s,f)=>s+f.valorFrete,0);
-                        // PR3A: autônomo = Faturamento − Gastos (sem comissão). Gastos = desp+abast+vales
-                        // (já filtrados aprovado/finalizado no load), ignorando quem_pagou. `|| 0` evita NaN.
+                        // PR3A + PR G/H: autônomo = Faturamento − Gastos (sem comissão).
+                        // Gastos pela regra canônica de quem_pagou (totalGastosCanonico).
                         const isAut = m.empresaTipo === 'autonomo';
-                        const mGastos = despesas.filter(d => d.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(d, fretesCanceladosIds)).reduce((s,d)=>s+(d.valor||0),0)
-                          + abastecimentos.filter(a => a.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(a, fretesCanceladosIds)).reduce((s,a)=>s+(a.valorTotal||0),0)
-                          + vales.filter(v => v.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(v, fretesCanceladosIds)).reduce((s,v)=>s+(v.valor||0),0);
+                        const mGastos = totalGastosCanonico([
+                          ...despesas.filter(d => d.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(d, fretesCanceladosIds)),
+                          ...abastecimentos.filter(a => a.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(a, fretesCanceladosIds)),
+                          ...vales.filter(v => v.motoristaUid === m.uid && !estaVinculadoAFreteCancelado(v, fretesCanceladosIds)),
+                        ], { isAutonomo: isAut });
                         const resultado = total - mGastos;
                         return (
                           <React.Fragment key={m.uid}>
@@ -1282,7 +1315,7 @@ export const Relatorios: React.FC = () => {
                                     <p className="text-[9px] font-bold text-gray-400 uppercase">Resultado · Gastos {formatCurrency(mGastos)}</p>
                                   </div>
                                 ) : (
-                                  <span className="text-green-700">{formatCurrency(total * ((m.percentualComissao || 0)/100))}</span>
+                                  <span className="text-green-700">{formatCurrency(calcularComissaoCanonica(total, m.percentualComissao, m.empresaTipo, m.pagaComissao))}</span>
                                 )}
                               </td>
                             </tr>

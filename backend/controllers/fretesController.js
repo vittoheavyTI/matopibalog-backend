@@ -1287,6 +1287,18 @@ exports.update = async (req, res) => {
       }
     }
 
+    // PR G/H (H2.1): a trava de cancelamento vale também neste PATCH —
+    // frete finalizado não sai de 'finalizado' por edição genérica
+    // (cancelar/reabrir reescreveria receita/comissão/acerto fechados).
+    if (checkData.status === 'finalizado'
+      && req.body?.status !== undefined
+      && req.body.status !== 'finalizado') {
+      return res.status(409).json({
+        message: 'Frete finalizado não pode ser cancelado. Use a correção financeira auditada.',
+        codigo: 'FRETE_FINALIZADO_NAO_CANCELA',
+      });
+    }
+
     if (req.body?.status !== 'finalizado' && contemCampoFinanceiro(req.body || {})) {
       return res.status(422).json({
         error: 'frete_financial_correction_endpoint_required',
@@ -1764,13 +1776,36 @@ exports.delete = async (req, res) => {
     if (frete.status === 'cancelado') {
       return res.status(200).json({ message: 'Frete já estava cancelado.' });
     }
+    // PR G/H (H2.1): frete FINALIZADO não cancela — para ninguém, nem
+    // super-admin. Já entrou em receita/comissão/acerto de período
+    // fechado; cancelar reescreveria o passado sem estorno. Correção de
+    // frete finalizado é pela correção financeira auditada; um eventual
+    // estorno com permissão elevada + motivo é decisão de produto à parte.
+    if (frete.status === 'finalizado') {
+      return res.status(409).json({
+        message: 'Frete finalizado não pode ser cancelado. Use a correção financeira auditada.',
+        codigo: 'FRETE_FINALIZADO_NAO_CANCELA',
+      });
+    }
     const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 500) : '';
-    const { error } = await supabase
+    // Guarda anti-corrida: só cancela se o status ainda não for
+    // finalizado/cancelado no momento do UPDATE (outra requisição pode ter
+    // finalizado entre a leitura acima e esta escrita).
+    const { data: cancelados, error } = await supabase
       .from('fretes')
       .update({ status: 'cancelado' })
-      .eq('id', id);
+      .eq('id', id)
+      .neq('status', 'finalizado')
+      .neq('status', 'cancelado')
+      .select('id');
 
     if (error) throw error;
+    if (!cancelados || cancelados.length === 0) {
+      return res.status(409).json({
+        message: 'Frete finalizado ou já cancelado não pode ser cancelado.',
+        codigo: 'FRETE_FINALIZADO_NAO_CANCELA',
+      });
+    }
     req.auditContext = {
       entityType: 'frete', entityId: id, action: 'cancelar',
       before: { status: frete.status }, after: { status: 'cancelado' },

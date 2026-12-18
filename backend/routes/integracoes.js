@@ -8,7 +8,8 @@ const { z } = require('zod');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { verificarPlano } = require('../middlewares/verificarPlano');
-const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig } = require('../services/integracoes/catalogoEmpresa');
+const { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig, chaveLinhaEmpresa, normalizarLinhaEmpresa } = require('../services/integracoes/catalogoEmpresa');
+const { responderErroSchema } = require('../utils/schemaErro');
 const { comTimeout } = require('../utils/comTimeout');
 const TIMEOUT_BANCO_MS = 8000;
 const TIMEOUT_TESTE_EXTERNO_MS = 8000;
@@ -69,12 +70,19 @@ function definicaoEmpresa(req, res) {
 }
 
 async function lerEmpresaIntegracao(supabase, empresaId, servico) {
+  // select por empresa (poucas linhas) em vez de filtrar por servico: assim a
+  // leitura também enxerga linha legada sem a coluna servico/config (formato
+  // provedor/ambiente/segredo_hash) antes da reconciliação 128. A escrita
+  // continua pela RPC do contrato; se ela divergir, o erro é honesto (503
+  // schema_integracoes_divergente), não "migration pendente".
   const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api')
-    .select('*').eq('empresa_id', empresaId).eq('servico', servico).maybeSingle(), TIMEOUT_BANCO_MS, 'ler integração da empresa');
+    .select('*').eq('empresa_id', empresaId), TIMEOUT_BANCO_MS, 'ler integração da empresa');
   if (error) throw error;
-  return data;
+  const linha = (data || []).find((l) => chaveLinhaEmpresa(l) === servico) || null;
+  return normalizarLinhaEmpresa(porServico.get(servico), linha);
 }
-function respostaEmpresa(def, linha) {
+function respostaEmpresa(def, linhaBruta) {
+  const linha = normalizarLinhaEmpresa(def, linhaBruta);
   const { publica, mascarados } = mascararConfig(def, linha?.config || {});
   return {
     servico: def.servico, nome: def.nome, categoria: def.categoria, escopo: def.escopo,
@@ -85,13 +93,13 @@ function respostaEmpresa(def, linha) {
     ultimo_teste_status: linha?.ultimo_teste_status || null,
     ultimo_teste_mensagem: linha?.ultimo_teste_mensagem || null,
     atualizado_em: linha?.atualizado_em || null,
+    requer_reentrada_segredo: !!linha?.requer_reentrada_segredo,
   };
 }
 function erroMigration123(res, err) {
-  if (['42P01', 'PGRST202', 'PGRST205'].includes(err?.code) || /empresa_integracoes_api|salvar_empresa_integracao_api/.test(err?.message || '')) {
-    return res.status(503).json({ message: 'Integrações por empresa aguardam a migration 123.', codigo: 'migration_123_pendente' });
-  }
-  return null;
+  // Só tabela ausente é "migration pendente"; coluna/assinatura divergente é
+  // schema aplicado em outro formato (reconciliação 128). Ver utils/schemaErro.
+  return responderErroSchema(res, err, 'integracoes', 'integrações da empresa');
 }
 
 function erroTimeoutIntegracao(res, err) {
@@ -111,7 +119,7 @@ router.get('/empresa/catalogo', ...empresaIntegracoes, async (req, res) => {
     const { data, error } = await comTimeout(supabase.from('empresa_integracoes_api')
       .select('*').eq('empresa_id', req.empresa_id), TIMEOUT_BANCO_MS, 'carregar catálogo de integrações');
     if (error) throw error;
-    const por = new Map((data || []).map((l) => [l.servico, l]));
+    const por = new Map((data || []).map((l) => [chaveLinhaEmpresa(l), l]).filter(([k]) => k));
     return res.json({ empresa_id: req.empresa_id, integracoes: defs.map((d) => respostaEmpresa(d, por.get(d.servico))) });
   } catch (err) {
     if (erroTimeoutIntegracao(res, err)) return;
@@ -129,11 +137,15 @@ router.put('/empresa/:servico', verifyToken, verificarEmpresa, verificarPlano, a
     const { config, erros } = validarConfig(def, req.body?.config || {}, atual?.config || {});
     if (erros.length) return res.status(400).json({ message: erros.join(' '), erros });
     const camposAlterados = def.campos.map((c) => c.chave).filter((k) => req.body?.config?.[k]);
+    // Segredo legado só como hash não volta: salvar campos públicos sem
+    // informar segredo novo não pode fingir "configurado".
+    const requerReentrada = !!atual?.requer_reentrada_segredo
+      && !def.campos.some((c) => c.tipo === 'password' && req.body?.config?.[c.chave]);
     const { data, error } = await comTimeout(supabase.rpc('salvar_empresa_integracao_api', {
       p_empresa_id: req.empresa_id, p_servico: def.servico, p_config: config,
       p_usuario_id: req.user.uid || req.user.id || null, p_acao: 'salvar',
       p_resultado: 'sucesso', p_detalhes: { campos_alterados: camposAlterados },
-      p_status: 'configurado',
+      p_status: requerReentrada ? 'requer_reentrada_segredo' : 'configurado',
     }), TIMEOUT_BANCO_MS, 'salvar integração da empresa');
     if (error) throw error;
     return res.json({ message: 'Integração salva. Segredos ficam criptografados e não são exibidos.', integracao: respostaEmpresa(def, data) });
