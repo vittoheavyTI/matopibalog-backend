@@ -303,14 +303,11 @@ export const Sidebar: React.FC = () => {
           ...(can('conversations.view') ? [{ to: '/conversas', icon: MessageSquare, label: 'Conversas' }] : []),
           { to: '/tickets', icon: LifeBuoy, label: 'Suporte Técnico' },
         ] }]),
-    { titulo: 'Configurações', itens: [
+    { titulo: '', itens: [
       // Configurações da empresa → company.settings.view.
+      // Perfis e Permissões vive somente como aba dentro de Configurações
+      // (Jordão, 2026-12-17); sem item próprio na sidebar.
       ...(can('company.settings.view') ? [{ to: '/configuracoes', icon: Settings, label: 'Configurações' }] : []),
-      // Perfis e Permissões é governança: vive em Configurações (decisão
-      // 2026-12-13). Exige permissions.manage (distinto de users.manage);
-      // rota e gate inalterados.
-      ...(can('permissions.manage')
-        ? [{ to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' }] : []),
       ...((estruturaLiberada && can('estrutura_operacional.gerenciar')) ? [{ to: '/operacional', icon: Network, label: 'Estrutura Operacional' }] : []),
       // Saúde da Operação é exclusiva do super-admin (gruposSuper); nunca no menu da empresa.
     ] },
@@ -367,9 +364,8 @@ export const Sidebar: React.FC = () => {
       // Integrações saiu da sidebar (decisão de Jordão, 2026-12-14):
       // vive como aba dentro de Configurações, só super-admin, rota viva.
     ] },
-    { titulo: 'Configurações', itens: [
+    { titulo: '', itens: [
       { to: '/configuracoes', icon: Settings, label: 'Configurações' },
-      { to: '/perfis-permissoes', icon: ShieldCheck, label: 'Perfis e Permissões' },
     ] },
   ];
 
@@ -478,7 +474,7 @@ export const Sidebar: React.FC = () => {
           }}
         >
           <nav className="space-y-3" style={{ fontFamily: 'var(--tema-sidebar-fonte, inherit)', fontSize: 'var(--tema-sidebar-fonte-tamanho, 14px)' }}>
-            {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo) => {
+            {grupos.filter((grupo) => grupo.itens.length > 0).map((grupo, grupoIndice) => {
               // Grupo sem título não tem cabeçalho para alternar: sempre aberto.
               const expansivel = !compact && !!grupo.titulo && tema.sidebarSubmenus === 'expansivel';
               const grupoAtivo = grupo.itens.some((i) => location.pathname === i.to || (i.to !== '/' && location.pathname.startsWith(`${i.to}/`)));
@@ -509,7 +505,7 @@ export const Sidebar: React.FC = () => {
                 }
               };
               return (
-              <div key={grupo.titulo} className="space-y-1">
+              <div key={`${grupoIndice}-${grupo.titulo}`} className="space-y-1">
                 {!compact && grupo.titulo && (expansivel ? (
                   <button
                     type="button"

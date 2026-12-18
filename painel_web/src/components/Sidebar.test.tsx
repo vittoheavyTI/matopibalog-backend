@@ -306,3 +306,25 @@ describe('Sidebar super-admin sem título Visão (2026-12-16)', () => {
     expect(screen.getByText(/empresas & operação/i)).toBeInTheDocument();
   });
 });
+
+describe('Perfis e Permissões somente dentro de Configurações (2026-12-17)', () => {
+  test('cliente com permissions.manage não vê item nem título de seção na sidebar', () => {
+    authState.user = adminComFinanceiro({
+      effective_permissions: { 'company.settings.view': true, 'permissions.manage': true },
+    });
+    renderSidebar('/configuracoes');
+    expect(screen.queryByRole('link', { name: /^perfis e permissões$/i })).toBeNull();
+    expect(document.querySelectorAll('.sidebar-titulo-matopiba')).not.toContainEqual(
+      expect.objectContaining({ textContent: 'Configurações' }),
+    );
+    expect(screen.getByRole('link', { name: /^configurações$/i })).toBeInTheDocument();
+  });
+
+  test('super-admin também não vê item nem título de seção na sidebar', () => {
+    authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
+    renderSidebar('/');
+    expect(screen.queryByRole('link', { name: /^perfis e permissões$/i })).toBeNull();
+    expect(Array.from(document.querySelectorAll('.sidebar-titulo-matopiba')).map((e) => e.textContent)).not.toContain('Configurações');
+    expect(screen.getByRole('link', { name: /^configurações$/i })).toBeInTheDocument();
+  });
+});
