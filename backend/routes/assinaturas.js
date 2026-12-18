@@ -6,7 +6,7 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { verificarPlano } = require('../middlewares/verificarPlano');
 const { requireAnyPermission } = require('../middlewares/requirePermission');
 const central = require('../services/assinaturas/central');
-const { enviarEmail, statusEmail } = require('../services/emailService');
+const { enviarEmail, statusEmailAssinaturas } = require('../services/emailService');
 const cryptoHelper = require('../utils/integrationsCrypto');
 
 const podeVer = requireAnyPermission(['documents.view', 'documents.manage', 'company.settings.manage']);
@@ -79,7 +79,7 @@ async function enviarLink(signatario, envelope, token, assuntoPrefixo = 'Documen
   return enviarEmail({
     para: signatario.email, assunto: `${assuntoPrefixo}: ${envelope.titulo}`,
     texto: `Olá, ${signatario.nome}.\n\nVocê tem um documento para revisar e assinar: ${envelope.titulo}.\nAcesse: ${linkAssinatura(token)}\nPrazo: ${new Date(envelope.expira_em).toLocaleString('pt-BR')}.\n\nSe não reconhece este pedido, recuse pelo link ou ignore esta mensagem.`,
-  });
+  }, { usarSmtpSalvo: true, empresaId: envelope.empresa_id });
 }
 async function rotacionarToken(supabase, signatario, expiraEm, extras = {}) {
   const token = central.novoToken();
@@ -132,11 +132,10 @@ async function tentarDocuSeal(supabase, dados, modelo) {
   return carregarEnvelope(supabase, envelope.id, envelope.empresa_id);
 }
 
-// Diagnóstico seguro do canal de e-mail (OTP/convites): só booleanos.
-// Nunca expõe RESEND_API_KEY nem o remetente; serve para conferir no deploy
-// se EMAIL_ENVIO_HABILITADO + RESEND_API_KEY + EMAIL_REMETENTE estão prontos.
+// Diagnóstico seguro do canal de e-mail (OTP/convites): só booleanos/canal.
+// Reutiliza Resend do ambiente/empresa ou SMTP salvo em Integrações.
 router.get('/email-status', verifyToken, verificarEmpresa, podeGerenciar, async (req, res) => {
-  res.json({ email: statusEmail() });
+  res.json({ email: await statusEmailAssinaturas({ empresaId: req.empresa_id || null }) });
 });
 router.get('/modelos', verifyToken, verificarEmpresa, podeVer, async (req, res) => {
   try {
@@ -239,7 +238,7 @@ async function criarEnvelope(req, res, corpo) {
     envio = await enviarLink(atual, dados.envelope, tokens[indice]);
     await registrarEvento(supabase, dados.envelope, envio.enviado ? 'convite_enviado' : 'convite_manual',
       envio.enviado ? 'Convite enviado ao signatário atual.' : 'Convite pronto para compartilhamento manual (e-mail não enviado).', {
-        signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null },
+        signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null, canal: envio.canal || null },
       });
     dados = await carregarEnvelope(supabase, criado.id, req.empresa_id);
   }
@@ -294,7 +293,7 @@ router.post('/envelopes/:id/lembrete', verifyToken, verificarEmpresa, verificarP
     });
     const envio = await enviarLink(atual, dados.envelope, token, 'Lembrete de assinatura');
     await registrarEvento(supabase, dados.envelope, 'lembrete', envio.enviado ? 'Lembrete enviado ao signatário atual.' : 'Novo link de lembrete gerado para compartilhamento manual.', {
-      signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null },
+      signatario_id: atual.id, ator_tipo: 'usuario', ator_id: atorId(req), detalhes: { motivo: envio.motivo || null, canal: envio.canal || null },
     });
     res.json({
       link: linkAssinatura(token), link_signatario: { signatario_id: atual.id, nome: atual.nome, email: atual.email, ordem: atual.ordem, papel: atual.papel, link: linkAssinatura(token) }, envio: central.resumoEnvioEmail(envio),
@@ -443,9 +442,9 @@ router.post('/publico/:token/codigo', async (req, res) => {
     const envio = await enviarEmail({
       para: dados.signatario.email, assunto: `Código de assinatura: ${dados.envelope.titulo}`,
       texto: `Seu código de assinatura é ${codigo}. Ele vale por 10 minutos.\nDocumento: ${dados.envelope.titulo}\nHash: ${dados.envelope.documento_hash}`,
-    });
+    }, { usarSmtpSalvo: true, empresaId: dados.envelope.empresa_id });
     await registrarEvento(db(), dados.envelope, 'codigo_solicitado', envio.enviado ? 'Código enviado ao e-mail do signatário.' : 'Código gerado; e-mail não enviado.', {
-      signatario_id: dados.signatario.id, ator_tipo: 'signatario', detalhes: { motivo: envio.motivo || null },
+      signatario_id: dados.signatario.id, ator_tipo: 'signatario', detalhes: { motivo: envio.motivo || null, canal: envio.canal || null },
     });
     const resumo = central.resumoEnvioEmail(envio);
     if (!resumo.enviado && dados.envelope.ambiente !== 'homologacao') {

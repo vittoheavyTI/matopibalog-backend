@@ -386,7 +386,19 @@ router.post('/testar/viacep', verifyToken, isSuperAdmin, async (req, res) => {
 
 router.post('/testar/smtp', verifyToken, isSuperAdmin, async (req, res) => {
   try {
-    const { host, port, user, pass } = req.body;
+    let { host, port, user, pass } = req.body || {};
+    // A tela nunca recebe a senha salva. Teste pelo card/modal sem reinserir
+    // deve reutilizar a configuração criptografada já existente.
+    if (!host || !user || !pass) {
+      const supabase = require('../config/supabase');
+      const { data } = await supabase.from('configuracoes').select('dados').eq('id', 1).maybeSingle();
+      const salvo = data?.dados?.integracao_smtp || {};
+      host = host || salvo.host; port = port || salvo.port; user = user || salvo.user;
+      pass = pass || (salvo.pass ? cryptoHelper.maybeDecryptIntegrationField('pass', salvo.pass, true) : '');
+    }
+    if (!host || !user || !pass) {
+      return res.status(400).json({ status: 'erro', message: 'SMTP não configurado: informe host, usuário e senha.' });
+    }
     const nodemailer = require('nodemailer');
 
     const transporter = nodemailer.createTransport({
@@ -460,7 +472,12 @@ router.post('/salvar', verifyToken, isSuperAdmin, async (req, res) => {
     let configCriptografado;
     try {
       configCriptografado = {};
+      const configAtual = dadosAtuais[`integracao_${servicoNorm}`] || {};
       for (const [chave, valor] of Object.entries(config)) {
+        if (isCampoSensivel(chave) && !String(valor || '').trim() && configAtual[chave]) {
+          configCriptografado[chave] = configAtual[chave];
+          continue;
+        }
         const sensivel = isCampoSensivel(chave);
         configCriptografado[chave] = cryptoHelper.maybeEncryptIntegrationField(chave, valor, sensivel);
       }
