@@ -16,6 +16,7 @@ import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 import { LOGIN_TEMPLATES, TelaLoginVisual, TITULO_LOGIN_PADRAO, SUBTITULO_LOGIN_PADRAO } from '../components/LoginVisual';
 import { carregarTema, DISPOSITIVOS, type Dispositivo } from '../theme/interfaceTheme';
+import { PerfisPermissoes } from './PerfisPermissoes';
 
 const PREFIX = 'matopibalog_';
 
@@ -77,7 +78,7 @@ export const Configuracoes: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const abaInicial = new URLSearchParams(location.search).get('aba');
-  const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'estrutura' | 'erp' | 'sso' | 'sistema' | 'aparencia'>(
+  const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'perfis' | 'estrutura' | 'erp' | 'sso' | 'sistema' | 'aparencia'>(
     abaInicial === 'perfil' ? 'perfil' : 'empresa'
   );
   const { user } = useAuth();
@@ -717,18 +718,22 @@ export const Configuracoes: React.FC = () => {
               </button>
             );
           })}
-        {/* Perfis e permissões (governança): aba de Configurações apontando
-            para a tela canônica; visível só com permissions.manage (ou
-            super-admin), mesmo gate da rota — sem ampliar acesso. */}
+        {/* Perfis e permissões (governança): aba interna de Configurações,
+            como as demais — troca o conteúdo sem navegar/recarregar a
+            página. Visível só com permissions.manage (ou super-admin),
+            mesmo gate da rota /perfis-permissoes, que segue existindo
+            para links diretos — sem ampliar acesso. */}
         {(user?.is_super_admin === true
           || user?.effective_permissions?.['permissions.manage'] === true) && (
-        <Link
-          to="/perfis-permissoes"
+        <button
+          type="button"
+          onClick={() => selecionarAba('perfis')}
+          aria-current={activeTab === 'perfis' ? 'page' : undefined}
           title="Perfis e permissões"
-          className="config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)]"
+          className={`config-aba-matopiba flex min-h-11 flex-[1_1_calc(50%-0.25rem)] items-center justify-center px-3 py-2.5 text-center font-bold text-sm leading-tight transition-colors sm:flex-[1_1_calc(33.333%-0.375rem)] lg:flex-[1_1_calc(20%-0.4rem)] ${activeTab === 'perfis' ? 'config-aba-ativa-matopiba' : ''}`}
         >
           <ShieldCheck size={18} className="mr-2 shrink-0" aria-hidden="true" /><span>Perfis e permissões</span>
-        </Link>
+        </button>
         )}
         {/* Integrações de API: empresa vê as próprias APIs; super-admin
             também vê as da plataforma. Mesmo gate da rota /integracoes. */}
@@ -754,6 +759,12 @@ export const Configuracoes: React.FC = () => {
         </Link>
         )}
       </nav>
+
+      {activeTab === 'perfis'
+        && (user?.is_super_admin === true
+          || user?.effective_permissions?.['permissions.manage'] === true) && (
+        <PerfisPermissoes />
+      )}
 
       {activeTab === 'perfil' && (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 max-w-3xl space-y-5">
