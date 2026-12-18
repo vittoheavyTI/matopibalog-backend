@@ -42,8 +42,21 @@ export const ImportarMotoristasModal: React.FC<{ aberto:boolean; aoFechar:()=>vo
     const novo=[...mapeamento];novo[i]=valor;setMapeamento(novo);
     if(arquivo&&base64) await buscarPrevia(arquivo.name,base64,novo);
   };
+  const cpfValido=(v:string)=>{const d=v.replace(/\D/g,'');if(d.length!==11||/^(\d)\1+$/.test(d))return false;
+    for(const tt of [9,10]){let soma=0;for(let i=0;i<tt;i++)soma+=Number(d[i])*(tt+1-i);if(((soma*10)%11)%10!==Number(d[tt]))return false;}return true;};
+  const revalidar=(ls:Linha[]):Linha[]=>{const emails=new Set<string>(),cpfs=new Set<string>();
+    return ls.map(x=>{const erros:string[]=[];const email=String(x.dados.email||'').trim().toLowerCase();
+      const cpf=String(x.dados.cpf||'').replace(/\D/g,'');
+      if(!String(x.dados.nome||'').trim())erros.push('Nome é obrigatório.');
+      if(!email)erros.push('E-mail de acesso é obrigatório para criar o usuário do app.');
+      else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))erros.push('E-mail inválido.');
+      if(cpf&&!cpfValido(cpf))erros.push('CPF inválido.');
+      if(email&&emails.has(email))erros.push('E-mail duplicado no lote ou já cadastrado.');
+      if(cpf&&cpfs.has(cpf))erros.push('CPF duplicado no lote ou já cadastrado.');
+      if(email)emails.add(email);if(cpf)cpfs.add(cpf);
+      return {...x,erros,valida:erros.length===0};});};
   const editarLinha=(linha:number,campo:string,valor:string)=>{
-    setLinhas(prev=>prev.map(x=>x.linha===linha?{...x,dados:{...x.dados,[campo]:valor}}:x));
+    setLinhas(prev=>revalidar(prev.map(x=>x.linha===linha?{...x,dados:{...x.dados,[campo]:valor}}:x)));
   };
   const confirmar=async()=>{
     const escolhidas=linhas.filter(x=>selecionadas.has(x.linha));
