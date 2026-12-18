@@ -349,7 +349,7 @@ describe('Sidebar enxuta só super-admin/plataforma (2026-12-17)', () => {
     expect(screen.getByRole('link', { name: /^contratos$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^promoções$/i })).toBeInTheDocument();
     // Diretos do dia a dia + Configurações (Perfis vive dentro dela, não na sidebar).
-    for (const nome of [/^dashboard$/i, /empresas e autônomos/i, /fila de tickets/i, /^conversas$/i, /saúde da operação/i, /^configurações$/i]) {
+    for (const nome of [/^dashboard$/i, /empresas e autônomos/i, /^fila de tickets$/i, /^conversas$/i, /saúde da operação/i, /^configurações$/i]) {
       expect(screen.getByRole('link', { name: nome })).toBeInTheDocument();
     }
     expect(screen.queryByRole('link', { name: /^perfis e permissões$/i })).toBeNull();

@@ -543,7 +543,7 @@ export const Sidebar: React.FC = () => {
                   </button>
                 ) : (
                   <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>{grupo.titulo}</p>
-                )))}
+                ))}
                 {aberto && grupo.itens.map((item) => (
                   <span key={item.acao || item.to} className="relative flex items-center" style={grupo.submenu && !compact ? { marginLeft: 18 } : undefined}>
                   {item.acao === 'abrir-chamado' ? (
