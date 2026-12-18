@@ -15,8 +15,10 @@ const { criarDepsSupabase } = require('./billingSupabaseDeps');
 // Processa até `limite` eventos. Recebe:
 //   supabase, provider (injetado), policyOverrides, deps (opcional; default supabase),
 //   outboxRepo (opcional; default repositório Supabase — testes injetam in-memory),
-//   limite, agora.
-async function processarOutbox({ supabase, provider, policyOverrides = {}, deps, outboxRepo, limite = 10, agora = new Date() } = {}) {
+//   limite, agora, asaasConfig/http/env (PR-C: sem repassar, o provider sandbox
+//   era inalcançável pelo worker — selecionarProvider recusava por falta de
+//   prova de sandbox mesmo com o ambiente configurado).
+async function processarOutbox({ supabase, provider, policyOverrides = {}, deps, outboxRepo, limite = 10, agora = new Date(), asaasConfig, http, env } = {}) {
   const outbox = outboxRepo || outboxReal;
   const usarDeps = deps || criarDepsSupabase(supabase);
   const resumo = { processados: 0, falhados: 0, mortos: 0, vazios: 0, detalhes: [] };
@@ -34,6 +36,9 @@ async function processarOutbox({ supabase, provider, policyOverrides = {}, deps,
         provider,
         policyOverrides,
         agora,
+        asaasConfig,
+        http,
+        env,
       });
       await outbox.marcarProcessado(supabase, evento.id, { agora });
       resumo.processados += 1;

@@ -18,10 +18,12 @@ const {
 function ehSandbox({ environment, baseURL } = {}) {
   const envOk = String(environment || '').toLowerCase() === 'sandbox';
   let host = '';
-  try { host = new URL(baseURL || '').hostname; } catch { host = ''; }
+  let protocolo = '';
+  try { const u = new URL(baseURL || ''); host = u.hostname; protocolo = u.protocol; } catch { host = ''; }
   const hostOk = host === HOST_SANDBOX || host === LEGACY_HOST_SANDBOX;
   const pareceProducao = host === 'api.asaas.com' || /\.api\.asaas\.com$/.test(host);
-  return envOk && hostOk && !pareceProducao;
+  // PR-C: https obrigatório — http puro vazaria a credencial sandbox em claro.
+  return envOk && hostOk && !pareceProducao && protocolo === 'https:';
 }
 
 class AsaasSandboxProvider {

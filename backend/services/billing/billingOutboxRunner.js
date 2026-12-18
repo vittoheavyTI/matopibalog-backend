@@ -16,11 +16,11 @@ const { processarOutbox } = require('./billingOutboxWorker');
 const { resolveRunnerConfig } = require('./billingRunnerConfig');
 
 // Executa UMA rodada. Nunca lança (captura e reporta). Retorna o resumo.
-async function executarUmaRodada({ supabase, provider, policyOverrides, deps, outboxRepo, batchSize, agora } = {}) {
+async function executarUmaRodada({ supabase, provider, policyOverrides, deps, outboxRepo, batchSize, agora, asaasConfig, http, env } = {}) {
   try {
     const cfg = resolveRunnerConfig();
     const limite = batchSize || cfg.batchSize;
-    return await processarOutbox({ supabase, provider, policyOverrides, deps, outboxRepo, limite, agora });
+    return await processarOutbox({ supabase, provider, policyOverrides, deps, outboxRepo, limite, agora, asaasConfig, http, env });
   } catch (err) {
     // Sanitização mínima: não vaza segredo/stack.
     const msg = String(err && err.message ? err.message : err).slice(0, 200);
@@ -34,7 +34,7 @@ async function executarUmaRodada({ supabase, provider, policyOverrides, deps, ou
 //     supabase, provider, policyOverrides, deps, outboxRepo
 //   Utilitários de teste: setIntervalFn/clearIntervalFn/onTick.
 //   O default de PRODUÇÃO permanece: deps reais (supabase) + outbox real.
-function iniciarRunner({ supabase, provider, policyOverrides, deps, outboxRepo, config, setIntervalFn = setInterval, clearIntervalFn = clearInterval, onTick } = {}) {
+function iniciarRunner({ supabase, provider, policyOverrides, deps, outboxRepo, asaasConfig, http, env, config, setIntervalFn = setInterval, clearIntervalFn = clearInterval, onTick } = {}) {
   const cfg = config || resolveRunnerConfig();
   if (!cfg.enabled) {
     return { ativo: false, parar: () => {}, motivo: 'runner_desabilitado' };
@@ -46,7 +46,7 @@ function iniciarRunner({ supabase, provider, policyOverrides, deps, outboxRepo, 
     try {
       // O TICK processa via executarUmaRodada com as MESMAS dependências injetadas —
       // é o próprio timer que dispara o processamento (sem atalho manual no teste).
-      const resumo = await executarUmaRodada({ supabase, provider, policyOverrides, deps, outboxRepo, batchSize: cfg.batchSize });
+      const resumo = await executarUmaRodada({ supabase, provider, policyOverrides, deps, outboxRepo, batchSize: cfg.batchSize, asaasConfig, http, env });
       if (onTick) onTick(resumo);
     } finally {
       rodando = false;

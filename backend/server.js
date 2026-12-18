@@ -319,9 +319,19 @@ if (fs.existsSync(distIndex)) {
 }
 
 const PORT = process.env.PORT || 3000;
+// PR-C: runner do outbox de billing ligado ao boot, DESLIGADO por padrão
+// (BILLING_OUTBOX_ENABLED). Gate fechado/config inválida/provider recusado
+// não derrubam o servidor; sandbox só com prova inequívoca (ver
+// services/billing/billingRunnerBootstrap.js). Produção não é ligada aqui.
+let billingOutboxRunner = { ativo: false, parar: () => {} };
 const servidor = app.listen(PORT, () => {
   console.log('[auth] config', authConfig.summary());
   console.log(`🚀 Servidor Matopiba Log rodando na porta ${PORT}`);
+  try {
+    billingOutboxRunner = require('./services/billing/billingRunnerBootstrap').iniciarBillingOutboxRunner();
+  } catch (e) {
+    console.error('[billing-outbox] bootstrap', e && e.message);
+  }
   // QR de suporte: so reconecta se ja houver sessao registrada. Nunca gera
   // QR nem conecta numero novo no boot; cliente/campanha seguem bloqueados.
   require('./services/conversasQr').runtime.iniciarSeSessaoExistente()
@@ -333,6 +343,7 @@ for (const sinal of ['SIGTERM', 'SIGINT']) {
   process.on(sinal, () => {
     if (encerrando) return;
     encerrando = true;
+    try { billingOutboxRunner.parar(); } catch { /* noop */ }
     const limite = setTimeout(() => process.exit(0), 10000);
     limite.unref?.();
     require('./services/conversasQr').runtime.desconectar({ apagarSessao: false })
