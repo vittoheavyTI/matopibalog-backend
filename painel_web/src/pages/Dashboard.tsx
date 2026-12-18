@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import { formatCurrency } from '../utils';
+import { calcularComissaoCanonica } from '../utils/fretesFinanceiro';
 import {
   DollarSign, AlertCircle, FileText, Check, X,
   Save, Edit, Unlock, Lock, ChevronLeft, Plus, Fuel, TrendingUp,
@@ -410,7 +411,9 @@ export const Dashboard: React.FC = () => {
   // financeiras (Faturamento/Comissão/Saldo/Resultado) e operacionais (KM total, média de consumo).
   const fretesParaCalculo = mFretes.filter(f => f.status !== 'cancelado');
   const opTotalFretes = fretesParaCalculo.reduce((acc, f) => acc + parseFloat(f.valorFrete), 0);
-  const opComissao = opTotalFretes * ((selectedMot?.percentualComissao || 0) / 100);
+  // PR G/H (G4): comissão PREVISTA (rótulo "Em andamento (previsto)") pela
+  // regra canônica — tipo de empresa desconhecido/autônomo não comissiona.
+  const opComissao = calcularComissaoCanonica(opTotalFretes, selectedMot?.percentualComissao, selectedMot?.empresaTipo, selectedMot?.pagaComissao);
   const fretesCanceladosIds = new Set(mFretes.filter(f => f.status === 'cancelado').map(f => f.id));
   const isLancamentoDeFreteCancelado = (item: any) =>
     item.frete_id !== null && item.frete_id !== undefined && fretesCanceladosIds.has(item.frete_id);
