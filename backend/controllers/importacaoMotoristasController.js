@@ -36,10 +36,14 @@ exports.confirmar=async(req,res)=>{
  if(!linhasEntrada.length||linhasEntrada.length>500)return res.status(400).json({message:'Selecione de 1 a 500 motoristas.'});
  const {data:anterior}=await supabase.from('importacao_motoristas_lotes').select('resultado').eq('empresa_id',req.empresa_id).eq('lote_key',loteKey).maybeSingle();
  if(anterior?.resultado)return res.json({...anterior.resultado,idempotente:true});
+ if(anterior)return res.status(409).json({message:'Este lote já está em processamento ou foi interrompido. Reabra a importação para conferir os motoristas já criados antes de tentar de novo.',codigo:'lote_em_processamento'});
+ if(opcoes.paga_comissao!==false&&!(Number(opcoes.percentual_comissao??12)>0&&Number(opcoes.percentual_comissao??12)<=100))return res.status(400).json({message:'Informe comissão do lote entre 1% e 100% ou desligue “Paga comissão”.'});
  const validadas=imp.validarLinhas(linhasEntrada.map(x=>x.dados||x),await existentes(req.empresa_id));
+ validadas.forEach((x,i)=>{const original=Number(linhasEntrada[i]?.linha);if(Number.isInteger(original)&&original>0)x.linha=original;});
  const validas=validadas.filter(x=>x.valida);
  const plano=await planoLimiteService.avaliarLimiteMotoristas(supabase,req.empresa_id).catch(()=>null);
- if(plano&&!plano.ilimitado&&plano.vagasDisponiveis!=null&&validas.length>plano.vagasDisponiveis)
+ if(!plano)return res.status(503).json({message:'Não foi possível conferir a capacidade do plano. Tente novamente em instantes.'});
+ if(!plano.ilimitado&&plano.vagasDisponiveis!=null&&validas.length>plano.vagasDisponiveis)
   return res.status(409).json({message:`O lote tem ${validas.length} motoristas válidos, mas restam ${plano.vagasDisponiveis} vaga(s) na capacidade contratada. Desmarque linhas ou aumente a capacidade.`,limiteMotoristasAtingido:true,...plano});
  const documentosApp={};for(const d of DOCS)documentosApp[d]=opcoes.documentos?.[d]==='dispensado'?'dispensado':'exigir';
  const {data:lote,error:loteErr}=await supabase.from('importacao_motoristas_lotes').insert({
