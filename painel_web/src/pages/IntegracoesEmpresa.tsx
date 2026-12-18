@@ -21,6 +21,7 @@ export const IntegracoesEmpresa: React.FC = () => {
   const [selecionado, setSelecionado] = useState<Item | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [auditoria, setAuditoria] = useState<Auditoria[]>([]);
+  const [auditoriaAviso, setAuditoriaAviso] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [testando, setTestando] = useState('');
   const [mensagem, setMensagem] = useState('');
@@ -54,10 +55,10 @@ export const IntegracoesEmpresa: React.FC = () => {
   };
 
   const abrir = async (item: Item) => {
-    setSelecionado(item); setForm({ ...item.config_publica }); setMensagem(''); setAuditoria([]);
+    setSelecionado(item); setForm({ ...item.config_publica }); setMensagem(''); setAuditoria([]); setAuditoriaAviso('');
     try {
       const resp = await api.get(`/integracoes/empresa/${item.servico}/auditoria`);
-      setAuditoria(resp.data?.auditoria || []);
+      setAuditoria(resp.data?.auditoria || []); setAuditoriaAviso(resp.data?.indisponivel ? (resp.data?.message || 'Histórico de auditoria indisponível.') : '');
     } catch { /* auditoria vazia não bloqueia configuração */ }
   };
 
@@ -166,6 +167,7 @@ export const IntegracoesEmpresa: React.FC = () => {
               ))}
             </div>
             <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Não envie arquivo de certificado A1 nem senha do certificado nesta etapa. A emissão fiscal real só será ligada após validação fiscal, homologação e orientação do responsável.</p>
+            {auditoriaAviso && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">{auditoriaAviso}</p>}
             {auditoria.length > 0 && (
               <div className="mt-4"><h5 className="mb-2 text-sm font-bold text-gray-700">Auditoria recente</h5>
                 <ul className="space-y-1 text-xs text-gray-500">{auditoria.slice(0, 8).map((a) => <li key={a.id}>{new Date(a.criado_em).toLocaleString('pt-BR')} — {a.acao}: {a.resultado}{a.detalhes?.campos_alterados?.length ? ` (${a.detalhes.campos_alterados.join(', ')})` : ''}</li>)}</ul>

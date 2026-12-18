@@ -54,8 +54,15 @@ function targetEmpresaId(req) {
     : req.empresa_id;
 }
 
+const PAPEIS_MEMBERSHIP = ['operador', 'gestor', 'admin'];
+function papelMembershipValido(papel) { return PAPEIS_MEMBERSHIP.includes(papel); }
 function rpcErrorResponse(res, error, fallback) {
   const msg = String(error?.message || error || '');
+  const code = String(error?.code || '');
+  if (code === '23505') return res.status(409).json({ message: 'Este acesso já existe para o usuário neste escopo.', codigo: 'membership_duplicada' });
+  if (code === '23503') return res.status(422).json({ message: 'Usuário, unidade ou região não existe nesta empresa.', codigo: 'referencia_invalida' });
+  if (code === '23514') return res.status(400).json({ message: 'Dados do acesso inválidos. Papel deve ser operador, gestor ou admin.', codigo: 'membership_invalida' });
+  if (code === '22P02') return res.status(400).json({ message: 'Identificador inválido.', codigo: 'identificador_invalido' });
   if (msg.includes('not_found')) return res.status(404).json({ message: 'Registro não encontrado.' });
   if (msg.includes('cross_company') || msg.includes('outside') || msg.includes('archived')) return res.status(422).json({ message: msg });
   if (msg.includes('admins_without_operational_membership')) return res.status(409).json({ message: msg });
@@ -360,6 +367,8 @@ exports.criarGrupoMembership = async (req, res) => {
     if (!usuarioId) return res.status(400).json({ message: 'Informe o usuário.' });
     const usuario = await fetchUsuario(usuarioId);
     if (!usuario?.empresa_id) return res.status(422).json({ message: 'Usuario alvo sem empresa vinculada.' });
+    const papel = sanitizeText(req.body?.papel)?.toLowerCase() || 'admin';
+    if (!papelMembershipValido(papel)) return res.status(400).json({ message: 'Papel inválido. Use operador, gestor ou admin.', codigo: 'papel_invalido' });
     if (!(await grupoEmpresaAtivo(grupo.id, usuario.empresa_id))) {
       return res.status(422).json({ message: 'Usuario alvo fora das empresas ativas do grupo.' });
     }
@@ -370,7 +379,7 @@ exports.criarGrupoMembership = async (req, res) => {
       p_scope_level: 'GLOBAL',
       p_unidade_id: null,
       p_regiao_id: null,
-      p_papel: sanitizeText(req.body?.papel) || 'admin',
+      p_papel: papel,
       p_is_primary: req.body?.is_primary === true,
       p_actor_user_id: actorId(req),
       p_motivo: req.body?.motivo || req.body?.reason || null,
@@ -626,6 +635,8 @@ exports.criarMembership = async (req, res) => {
     };
     if (scopeLevel === 'LOCAL' && !payload.unidade_operacional_id) return res.status(400).json({ message: 'Informe a unidade do escopo local.' });
     if (scopeLevel === 'REGIONAL' && !payload.regiao_operacional_id) return res.status(400).json({ message: 'Informe a região do escopo regional.' });
+    const papel = sanitizeText(req.body?.papel)?.toLowerCase() || 'operador';
+    if (!papelMembershipValido(papel)) return res.status(400).json({ message: 'Papel inválido. Use operador, gestor ou admin.', codigo: 'papel_invalido' });
     if (await alvoPlataformaParaCliente(req, usuarioId)) {
       return res.status(404).json({ message: 'Usuário não encontrado.' });
     }
@@ -638,7 +649,7 @@ exports.criarMembership = async (req, res) => {
       p_scope_level: scopeLevel,
       p_unidade_id: payload.unidade_operacional_id,
       p_regiao_id: payload.regiao_operacional_id,
-      p_papel: sanitizeText(req.body?.papel) || 'operador',
+      p_papel: papel,
       p_is_primary: req.body?.is_primary === true,
       p_actor_user_id: actorId(req),
       p_motivo: req.body?.motivo || req.body?.reason || null,
@@ -676,12 +687,14 @@ exports.atualizarMembership = async (req, res) => {
     }
     const status = sanitizeText(req.body?.status);
     if (status && !['ativo', 'revogado', 'arquivado'].includes(status)) return res.status(400).json({ message: 'Status inválido.' });
+    const papel = sanitizeText(req.body?.papel)?.toLowerCase() || null;
+    if (papel && !papelMembershipValido(papel)) return res.status(400).json({ message: 'Papel inválido. Use operador, gestor ou admin.', codigo: 'papel_invalido' });
     const data = await callRpc('p1_atualizar_membership', {
       p_membership_id: atual.id,
       p_scope_level: isCorporateMembership ? 'GLOBAL' : scopeLevel,
       p_unidade_id: isCorporateMembership ? null : payload.unidade_operacional_id,
       p_regiao_id: isCorporateMembership ? null : payload.regiao_operacional_id,
-      p_papel: sanitizeText(req.body?.papel),
+      p_papel: papel,
       p_status: status,
       p_actor_user_id: actorId(req),
       p_motivo: req.body?.motivo || req.body?.reason || null,
