@@ -90,3 +90,25 @@ test('Resend 2xx sem id ou com error → enviado:false (sem falso sucesso)', asy
   assert.equal(comErro.enviado, false);
   assert.equal(comErro.codigo, 'validation_error');
 });
+
+const { statusEmailAssinaturas } = require('../services/emailService');
+function supabaseFake(smtp) {
+  return { from: (tabela) => ({ select: () => ({ eq: () => tabela === 'configuracoes'
+    ? { maybeSingle: async () => ({ data: { dados: { integracao_smtp: smtp } }, error: null }) }
+    : { eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) } }) }) };
+}
+test('assinaturas reutiliza SMTP salvo sem expor segredo no status', async () => {
+  const smtp = { host: 'smtp.exemplo.com', port: '587', user: 'no-reply@exemplo.com', pass: 'segredo-smtp' };
+  const st = await statusEmailAssinaturas({ env: {}, supabase: supabaseFake(smtp), empresaId: 'e1' });
+  assert.equal(st.pronto, true); assert.equal(st.canal, 'smtp');
+  assert.equal(JSON.stringify(st).includes('segredo-smtp'), false);
+  let enviado;
+  const r = await enviarEmail(MSG, { env: {}, supabase: supabaseFake(smtp), empresaId: 'e1', usarSmtpSalvo: true,
+    transporteSmtp: { sendMail: async (m) => { enviado = m; return { messageId: 'smtp-1', accepted: [MSG.para], rejected: [] }; } } });
+  assert.equal(r.enviado, true); assert.equal(r.canal, 'smtp'); assert.equal(enviado.from, 'no-reply@exemplo.com');
+});
+test('SMTP salvo incompleto não envia nem finge sucesso', async () => {
+  const r = await enviarEmail(MSG, { env: {}, supabase: supabaseFake({ host: 'smtp.exemplo.com' }), usarSmtpSalvo: true,
+    transporteSmtp: { sendMail: async () => { throw new Error('não deveria chamar'); } } });
+  assert.deepEqual(r, { enviado: false, motivo: 'email_nao_configurado' });
+});
