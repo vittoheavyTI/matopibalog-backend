@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,6 +74,21 @@ function destinosVisiveis(): string[] {
     .filter((href) => !href.includes('modo=trabalho'));
 }
 
+/** Sidebar enxuta do super-admin (2026-12-17): famílias vivem em submenu
+ * fechado. A matriz continua valendo para TODOS os destinos: expande um
+ * submenu por vez (modo único recolhe o anterior) e une os destinos. */
+function destinosSuperExpandindo(): string[] {
+  const todos = new Set(destinosVisiveis());
+  for (const nome of ['Relatórios', 'Comercial', 'Financeiro', 'Sistema']) {
+    const botao = screen.queryByRole('button', { name: `Expandir submenu ${nome}` });
+    if (botao) {
+      fireEvent.click(botao);
+      for (const d of destinosVisiveis()) todos.add(d);
+    }
+  }
+  return [...todos];
+}
+
 // Personas por PERMISSÃO EFETIVA (a autoridade V9), não por `role` legado.
 const PERSONAS: Record<string, Record<string, boolean>> = {
   Administrador: {
@@ -117,7 +132,7 @@ describe('coerência menu × rota', () => {
     const rotas = rotasDeclaradas();
     authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
     renderSidebar();
-    for (const destino of destinosVisiveis()) {
+    for (const destino of destinosSuperExpandindo()) {
       const pathname = destino.split('?')[0];
       expect(rotas.has(pathname) || pathname === '/', `menu super aponta para rota inexistente: ${pathname}`).toBe(true);
     }
@@ -179,7 +194,7 @@ describe('coerência permissão × visibilidade', () => {
   test('super-admin não recebe o menu do cliente e vice-versa', () => {
     authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
     const { unmount } = renderSidebar();
-    const destinosSuper = destinosVisiveis();
+    const destinosSuper = destinosSuperExpandindo();
     expect(destinosSuper).not.toContain('/minhas-faturas');
     expect(destinosSuper.some((d) => d.startsWith('/painel-administrativo/'))).toBe(true);
     unmount();
@@ -242,16 +257,17 @@ describe('matriz inversa — escondido no menu não pode ficar sem guarda (Frent
   test('super-admin sem Visão Geral no menu; rota antiga e PainelRelatorios redirecionam', () => {
     authState.user = { uid: 's-1', role: 'admin', is_super_admin: true };
     renderSidebar();
-    expect(destinosVisiveis()).not.toContain('/painel-administrativo/visao-geral');
+    const destinosSuper = destinosSuperExpandindo();
+    expect(destinosSuper).not.toContain('/painel-administrativo/visao-geral');
     expect(APP_TSX).not.toContain("import('./pages/PainelVisaoGeral')");
     expect(APP_TSX).toContain('path="visao-geral" element={<Navigate to="/" replace />}');
     // Lote 2: super-admin tem Relatórios e Auditoria de Operadores no menu.
-    expect(destinosVisiveis()).toContain('/relatorios');
-    expect(destinosVisiveis()).toContain('/relatorios/auditoria-operadores');
+    expect(destinosSuper).toContain('/relatorios');
+    expect(destinosSuper).toContain('/relatorios/auditoria-operadores');
     // 2026-12-14: Histórico de Fretes volta ao menu do super-admin;
     // Acerto de Motoristas segue fora (só subpágina da empresa).
-    expect(destinosVisiveis()).toContain('/relatorios/resumo');
-    expect(destinosVisiveis()).not.toContain('/relatorios/acerto-motoristas');
+    expect(destinosSuper).toContain('/relatorios/resumo');
+    expect(destinosSuper).not.toContain('/relatorios/acerto-motoristas');
     expect(APP_TSX).not.toContain("import('./pages/PainelRelatorios')");
     expect(APP_TSX).toContain('path="relatorios" element={<Navigate to="/relatorios" replace />}');
   });
