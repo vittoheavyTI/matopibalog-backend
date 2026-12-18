@@ -12,7 +12,9 @@ const TRANSICOES = {
   rascunho: ['aguardando_responsavel', 'na_fila', 'bloqueado'],
   aguardando_responsavel: ['na_fila', 'rascunho', 'bloqueado'],
   na_fila: ['enviando', 'bloqueado', 'contingencia'],
-  enviando: ['aguardando_retorno', 'autorizado', 'rejeitado', 'erro_temporario', 'erro_definitivo', 'contingencia'],
+  // 'bloqueado': gate de produção/manual/direto responde bloqueado depois do
+  // envio_iniciado; sem esta transição o documento travava em 'enviando'.
+  enviando: ['aguardando_retorno', 'autorizado', 'rejeitado', 'erro_temporario', 'erro_definitivo', 'contingencia', 'bloqueado'],
   aguardando_retorno: ['autorizado', 'rejeitado', 'cancelado', 'erro_temporario', 'erro_definitivo', 'contingencia'],
   autorizado: ['cancelamento_solicitado'],
   rejeitado: ['rascunho', 'na_fila'],
