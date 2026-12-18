@@ -167,4 +167,44 @@ function mascararConfig(definicao, config = {}) {
   return { publica, mascarados };
 }
 
-module.exports = { CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig };
+// Leitura tolerante transitória (reconciliação 123/128): o banco pode ter a
+// linha no formato legado (colunas provedor/ambiente/rotulo/escopo/
+// segredo_hash) em vez do contrato do repo (servico/config/status). Monta a
+// visão do contrato sem inventar dado: provedor/ambiente viram config
+// pública; segredo gravado só como hash é irreversível — nunca é exposto nem
+// convertido, só marca requer_reentrada_segredo para a tela pedir a chave de
+// novo. rotulo/escopo legados ficam nas colunas, fora da config do catálogo.
+const SEGREDOS_PADRAO = ['api_key', 'token', 'webhook_secret'];
+function chaveLinhaEmpresa(linha) {
+  if (!linha) return null;
+  if (linha.servico) return linha.servico;
+  // Legado: só casa se o provedor for exatamente um serviço do catálogo.
+  return porServico.has(linha.provedor) ? linha.provedor : null;
+}
+function normalizarLinhaEmpresa(definicao, linha) {
+  if (!linha) return null;
+  const config = { ...(linha.config && typeof linha.config === 'object' ? linha.config : {}) };
+  const campos = definicao?.campos || null;
+  for (const chave of ['provedor', 'ambiente']) {
+    const permitida = !campos || campos.some((c) => c.chave === chave);
+    if (permitida && (config[chave] === undefined || config[chave] === '') && linha[chave]) {
+      config[chave] = linha[chave];
+    }
+  }
+  const segredos = campos ? campos.filter(sensivel).map((c) => c.chave) : SEGREDOS_PADRAO;
+  const requerReentrada = !!linha.segredo_hash && !segredos.some((k) => config[k]);
+  const normalizada = {
+    ...linha,
+    servico: linha.servico || definicao?.servico || chaveLinhaEmpresa(linha),
+    config,
+    status: requerReentrada ? 'requer_reentrada_segredo' : (linha.status || 'configurado'),
+    requer_reentrada_segredo: requerReentrada,
+  };
+  delete normalizada.segredo_hash;
+  return normalizada;
+}
+
+module.exports = {
+  CATALOGO_EMPRESA, porServico, validarConfig, mascararConfig,
+  chaveLinhaEmpresa, normalizarLinhaEmpresa,
+};
