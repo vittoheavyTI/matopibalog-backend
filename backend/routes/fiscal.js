@@ -163,7 +163,9 @@ router.post('/documentos/:id/processar', verifyToken, verificarEmpresa, verifica
         if (frete) pacote = await enviarPacoteMotorista(supabase, req, frete, { app: true });
       } catch (_) { /* pacote pode ser enviado manualmente na página fiscal */ }
     }
-    return res.json({ documento: atualizado, pacote_motorista: pacote });
+    return res.json({ documento: atualizado, pacote_motorista: pacote,
+      message: atualizado.mensagem || (pacote ? 'Documento autorizado e pacote enviado ao motorista (app/push).'
+        : 'Documento processado; confira o status e os eventos.') });
   } catch (err) { if (!erro124(res, err)) res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : 'Erro ao processar documento fiscal.' }); }
 });
 
@@ -334,9 +336,18 @@ router.post('/documentos/:id/revalidar', verifyToken, verificarEmpresa, verifica
       const frete = await carregarFreteFiscal(supabase, req.empresa_id, doc.frete_id);
       const { data: dados } = await supabase.from('frete_fiscal_dados').select('*')
         .eq('empresa_id', req.empresa_id).eq('frete_id', doc.frete_id).maybeSingle();
-      const { contexto } = await contextoFiscal(supabase, req.empresa_id, doc.tipo, frete);
+      const { contexto, empresa } = await contextoFiscal(supabase, req.empresa_id, doc.tipo, frete);
       pendencias = fiscalOp.pendenciasPorTipo(doc.tipo, dados || {}, { ...contexto, modo: doc.modo });
-      await supabase.from('fiscal_documentos').update({ pendencias }).eq('id', doc.id).eq('empresa_id', req.empresa_id);
+      // Revalidar também atualiza o payload: sem isso, corrigir os dados do
+      // frete zerava as pendências mas o adaptador recebia o payload antigo.
+      // Documento já autorizado/cancelado não muda (espelho do retorno).
+      const atualizacao = { pendencias };
+      if (!['autorizado', 'cancelado', 'cancelamento_solicitado'].includes(doc.status)) {
+        atualizacao.payload = fiscalOp.montarPayload(doc.tipo, frete, dados || {}, empresa || {});
+        atualizacao.payload_hash = fiscalDocs.hashCanonico(atualizacao.payload);
+        atualizacao.responsavel = dados?.responsavel || doc.responsavel || null;
+      }
+      await supabase.from('fiscal_documentos').update(atualizacao).eq('id', doc.id).eq('empresa_id', req.empresa_id);
     }
     return res.json({ documento: { ...doc, pendencias }, pendencias,
       message: pendencias.length ? `${pendencias.length} pendência(s) restante(s).` : 'Sem pendências: pode enfileirar.' });

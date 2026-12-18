@@ -266,7 +266,7 @@ const ListaDocs: React.FC<{ docs: Doc[]; acao: (d: Doc, a: string) => void; verE
           <button onClick={() => acao(d, 'revalidar')} className="rounded-lg bg-gray-200 px-3 py-1 font-medium">Revalidar</button>
           {d.status === 'aguardando_responsavel' && <button onClick={() => acao(d, 'enfileirar')} className="rounded-lg bg-gray-200 px-3 py-1 font-medium">Enfileirar</button>}
           {d.status === 'na_fila' && <button onClick={() => acao(d, 'processar')} className="rounded-lg bg-blue-100 px-3 py-1 font-medium text-blue-800">Processar</button>}
-          {['erro_temporario', 'rejeitado', 'contingencia'].includes(d.status) && <button onClick={() => acao(d, 'reenfileirar')} className="rounded-lg bg-blue-100 px-3 py-1 font-medium text-blue-800">Reenfileirar</button>}
+          {['erro_temporario', 'rejeitado', 'contingencia', 'bloqueado'].includes(d.status) && <button onClick={() => acao(d, 'reenfileirar')} className="rounded-lg bg-blue-100 px-3 py-1 font-medium text-blue-800">Reenfileirar</button>}
           {['na_fila', 'aguardando_retorno', 'erro_temporario'].includes(d.status) && <button onClick={() => acao(d, 'contingencia')} className="rounded-lg bg-amber-100 px-3 py-1 font-medium text-amber-800">Contingência</button>}
           {d.status === 'autorizado' && <button onClick={() => acao(d, 'cancelamento')} className="rounded-lg bg-red-50 px-3 py-1 font-medium text-red-700">Solicitar cancelamento</button>}
         </span>
