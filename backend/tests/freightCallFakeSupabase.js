@@ -68,6 +68,7 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
   function builder(tabela) {
     const estado = {
       op: 'select', filtros: [], patch: null, linhas: null, limite: null, comSelect: false,
+      ordens: [],
     };
     const b = {
       select() { estado.comSelect = true; return b; },
@@ -76,7 +77,13 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
       in(col, vals) { estado.filtros.push((r) => vals.includes(r[col])); return b; },
       is(col, val) { estado.filtros.push((r) => (r[col] ?? null) === val); return b; },
       lte(col, val) { estado.filtros.push((r) => r[col] <= val); return b; },
-      order() { return b; },
+      // Honra a ordenação como o PostgREST (Frente O: varredura do job de
+      // expiração ordena por expires_at; sem isso o teto pegaria a ordem
+      // de inserção e o teste provaria o fake, não o job).
+      order(col, { ascending = true, nullsFirst = false } = {}) {
+        estado.ordens.push({ col, ascending, nullsFirst });
+        return b;
+      },
       limit(n) { estado.limite = n; return b; },
       insert(linhas) {
         estado.op = 'insert';
@@ -105,6 +112,20 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
           return { data: null, error: null };
         }
         let resultado = filtradas();
+        if (estado.ordens.length) {
+          resultado = [...resultado].sort((a, b2) => {
+            for (const { col, ascending, nullsFirst } of estado.ordens) {
+              const va = a[col] ?? null;
+              const vb = b2[col] ?? null;
+              if (va === vb) continue;
+              if (va === null) return nullsFirst ? -1 : 1;
+              if (vb === null) return nullsFirst ? 1 : -1;
+              const cmp = va < vb ? -1 : 1;
+              return ascending ? cmp : -cmp;
+            }
+            return 0;
+          });
+        }
         if (estado.limite) resultado = resultado.slice(0, estado.limite);
         return { data: resultado, error: null };
       },
