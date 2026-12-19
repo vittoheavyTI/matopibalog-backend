@@ -1,0 +1,21 @@
+[build]
+builder = "nixpacks"
+buildCommand = "npm install"
+
+[deploy]
+# CRON de expiração de chamadas de frete (Frente O, 2026-12-19). One-shot:
+# roda UMA vez e sai (restartPolicyType = never). Expira chamadas 'aberta'
+# vencidas (claim CAS, escopo por empresa) e avisa o gestor
+# (freight_call_expirada, dedupe por chamada) — sem redistribuição
+# automática: o gestor abre uma nova chamada para as vagas restantes.
+#
+# Configurar no Railway como SERVIÇO DE CRON separado (root: backend),
+# apontando este arquivo como "Config File Path", expressão "*/5 * * * *"
+# (a cada 5 min, UTC — validade padrão da chamada é 30 min; cadência menor
+# é decisão/custo do Jordão) e as mesmas variáveis do serviço principal
+# (SUPABASE_URL, SUPABASE_SERVICE_KEY e as de push por referência, sem
+# copiar valor). Registrar o serviço é passo externo (gate de
+# custo/navegador): até lá o job não roda em produção e a expiração segue
+# preguiçosa nas listagens, já com aviso ao gestor quando ela acontecer.
+startCommand = "node jobs/expirarChamadasFrete.js"
+restartPolicyType = "never"

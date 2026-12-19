@@ -935,10 +935,66 @@ function resumirChamada(chamada, ofertas, nomesPorMotorista = null) {
   };
 }
 
-// Expiração preguiçosa (sem cron): chamada 'aberta' vencida vira 'expirada' e
-// as ofertas pendentes viram 'expirada'. UPDATEs condicionais — se um aceite
-// concorrente preencher a chamada no meio, o WHERE status='aberta' não casa
-// mais e nada é sobrescrito. Retorna os ids efetivamente expirados.
+// Aviso ao gestor da expiração (Frente O, 2026-12-19): centralizado no
+// claim de expirarChamadasVencidas para cobrir job one-shot E expiração
+// preguiçosa (listar/minhasOfertas/replay) com um caminho só — quem vence
+// o CAS 'aberta'→'expirada' avisa; reexecução não encontra 'aberta'
+// vencida e a corrida residual cai no dedupe_key único por usuário.
+// Best-effort: falha aqui nunca derruba a expiração nem a listagem.
+// Autor NÃO excluído de propósito: o autor do evento é o tempo/job, não o
+// gestor que criou a chamada — excluí-lo (created_by) deixaria empresa de
+// gestor único sem aviso nenhum. Mesma permissão/unidade do aviso de
+// aceite. Sem redistribuição automática (decisão do Jordão 2026-12-19):
+// o gestor abre uma nova chamada para as vagas restantes.
+async function notificarExpiracoesGestor(supabase, chamadasExpiradas) {
+  let confirmadosPorChamada;
+  try {
+    const { data: aceitas, error } = await supabase
+      .from('freight_call_offers')
+      .select('call_id')
+      .eq('status', 'aceita')
+      .in('call_id', chamadasExpiradas.map((c) => c.id));
+    if (error) throw error;
+    confirmadosPorChamada = new Map();
+    for (const oferta of aceitas || []) {
+      confirmadosPorChamada.set(oferta.call_id, (confirmadosPorChamada.get(oferta.call_id) || 0) + 1);
+    }
+  } catch (erro) {
+    console.error('[freight-calls:aviso-expiracao]', erro?.message || erro);
+    return;
+  }
+  for (const chamada of chamadasExpiradas) {
+    const confirmados = confirmadosPorChamada.get(chamada.id) || 0;
+    const necessarios = Number(chamada.caminhoes_necessarios) || 1;
+    try {
+      // Aguardado (não fire-and-forget): no job one-shot o processo sai
+      // logo depois e um aviso pendente morreria com ele.
+      await notificacaoService.criarParaEmpresa(chamada.empresa_id, {
+        tipo: 'freight_call_expirada',
+        titulo: confirmados
+          ? 'Chamada de frete expirou parcialmente'
+          : 'Chamada de frete expirou sem motoristas',
+        mensagem: `A chamada de ${chamada.origem} para ${chamada.destino} expirou com ${confirmados}/${necessarios} caminhões confirmados. Abra uma nova chamada para as vagas restantes.`,
+        entidade_id: chamada.id,
+        entidade_tipo: 'freight_call',
+        dedupe_key: `freight_call_expirada:${chamada.id}`,
+      }, {
+        permissao: 'freight.create',
+        unidade_operacional_id: chamada.unidade_operacional_id || null,
+      });
+    } catch (erro) {
+      console.error('[freight-calls:aviso-expiracao]', erro?.message || erro);
+    }
+  }
+}
+
+// Expiração de chamada 'aberta' vencida → 'expirada' e ofertas pendentes →
+// 'expirada'. Roda preguiçosamente nas listagens/replay e pelo job one-shot
+// jobs/expirarChamadasFrete.js (cron externo; sem registro no Railway, só a
+// preguiçosa converge o estado — mas já com aviso ao gestor). UPDATEs
+// condicionais — se um aceite concorrente preencher a chamada no meio, o
+// WHERE status='aberta' não casa mais e nada é sobrescrito. Retorna os ids
+// efetivamente expirados por esta execução (o claim que dispara o aviso).
 // Escopo obrigatório (defeito A2/Frente G): com empresaId, só expira chamadas
 // dessa empresa (listar/replay do gestor nunca escreve em outra empresa);
 // sem empresaId, só os callIds explícitos (minhasOfertas do motorista, que
@@ -949,7 +1005,7 @@ async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
   if (!empresaId && !idsEscopo) return [];
   let query = supabase
     .from('freight_calls')
-    .select('id')
+    .select('id, empresa_id, origem, destino, caminhoes_necessarios, unidade_operacional_id, created_by')
     .eq('status', 'aberta')
     .lte('expires_at', new Date().toISOString());
   if (empresaId) query = query.eq('empresa_id', empresaId);
@@ -978,6 +1034,12 @@ async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
     if (empresaId) updateOfertas = updateOfertas.eq('empresa_id', empresaId);
     const { error: ofertasError } = await updateOfertas;
     throwDb(ofertasError, 'expirar ofertas vencidas');
+    // Só os ids que ESTA execução expirou (claim CAS) geram aviso.
+    const expiradasSet = new Set(expiradasIds);
+    await notificarExpiracoesGestor(
+      supabase,
+      (vencidas || []).filter((c) => expiradasSet.has(c.id)),
+    );
   }
   return expiradasIds;
 }
