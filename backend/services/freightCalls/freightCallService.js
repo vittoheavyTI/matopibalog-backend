@@ -911,32 +911,44 @@ function resumirChamada(chamada, ofertas) {
 // as ofertas pendentes viram 'expirada'. UPDATEs condicionais — se um aceite
 // concorrente preencher a chamada no meio, o WHERE status='aberta' não casa
 // mais e nada é sobrescrito. Retorna os ids efetivamente expirados.
+// Escopo obrigatório (defeito A2/Frente G): com empresaId, só expira chamadas
+// dessa empresa (listar/replay do gestor nunca escreve em outra empresa);
+// sem empresaId, só os callIds explícitos (minhasOfertas do motorista, que
+// pode ter oferta externa de outra chamadora). Sem nenhum dos dois, nada é
+// expirado — nunca uma varredura global cross-tenant.
 async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
+  const idsEscopo = Array.isArray(callIds) && callIds.length ? callIds : null;
+  if (!empresaId && !idsEscopo) return [];
   let query = supabase
     .from('freight_calls')
     .select('id')
     .eq('status', 'aberta')
     .lte('expires_at', new Date().toISOString());
-  if (callIds && callIds.length) query = query.in('id', callIds);
+  if (empresaId) query = query.eq('empresa_id', empresaId);
+  if (idsEscopo) query = query.in('id', idsEscopo);
   const { data: vencidas, error } = await query;
   throwDb(error, 'expirar chamadas vencidas');
   const ids = (vencidas || []).map((c) => c.id);
   if (!ids.length) return [];
 
-  const { data: expiradas, error: updateError } = await supabase
+  let updateChamadas = supabase
     .from('freight_calls')
     .update({ status: 'expirada' })
     .eq('status', 'aberta')
-    .in('id', ids)
-    .select('id');
+    .in('id', ids);
+  if (empresaId) updateChamadas = updateChamadas.eq('empresa_id', empresaId);
+  const { data: expiradas, error: updateError } = await updateChamadas.select('id');
   throwDb(updateError, 'expirar chamadas vencidas');
   const expiradasIds = (expiradas || []).map((c) => c.id);
   if (expiradasIds.length) {
-    const { error: ofertasError } = await supabase
+    let updateOfertas = supabase
       .from('freight_call_offers')
       .update({ status: 'expirada', responded_at: new Date().toISOString() })
       .eq('status', 'pendente')
       .in('call_id', expiradasIds);
+    // oferta.empresa_id é a empresa chamadora (inclusive p/ externo).
+    if (empresaId) updateOfertas = updateOfertas.eq('empresa_id', empresaId);
+    const { error: ofertasError } = await updateOfertas;
     throwDb(ofertasError, 'expirar ofertas vencidas');
   }
   return expiradasIds;
@@ -1344,9 +1356,17 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
     const statusOferta = oferta.status === 'pendente' && expiradas.has(oferta.call_id)
       ? 'expirada'
       : oferta.status;
+    // Regra de exibição (defeito A2/Frente G): externo vê o bruto integral;
+    // vinculado com comissão vê SÓ a comissão (valor_motorista_estimado) —
+    // bruto, valor_unitario e valor_por_caminhao ficam null, senão o bruto
+    // vaza pela chamada mesmo com a comissão certa. Sem mostrar_valor,
+    // nenhum valor. vinculo_tipo ausente (pré-132) é tratado como vinculado
+    // (fail-closed: não expõe bruto sem prova de que é externo).
+    const mostrarBruto = oferta.mostrar_valor === true
+      && oferta.vinculo_tipo === 'externo_autonomo';
     return {
       ...oferta,
-      valor_bruto_estimado: oferta.mostrar_valor ? oferta.valor_bruto_estimado : null,
+      valor_bruto_estimado: mostrarBruto ? oferta.valor_bruto_estimado : null,
       valor_motorista_estimado: oferta.mostrar_valor ? oferta.valor_motorista_estimado : null,
       status: statusOferta,
       capacidade_kg: oferta.capacidade_kg === null || oferta.capacidade_kg === undefined
@@ -1362,8 +1382,8 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
         equipamento: chamada.equipamento ?? null,
         peso_total_kg: Number(chamada.peso_total_kg),
         modalidade_valor: chamada.modalidade_valor || 'valor_fixo_caminhao',
-        valor_unitario: oferta.mostrar_valor && chamada.valor_unitario !== null && chamada.valor_unitario !== undefined ? Number(chamada.valor_unitario) : null,
-        valor_por_caminhao: oferta.mostrar_valor && chamada.valor_por_caminhao !== null ? Number(chamada.valor_por_caminhao) : null,
+        valor_unitario: mostrarBruto && chamada.valor_unitario !== null && chamada.valor_unitario !== undefined ? Number(chamada.valor_unitario) : null,
+        valor_por_caminhao: mostrarBruto && chamada.valor_por_caminhao !== null && chamada.valor_por_caminhao !== undefined ? Number(chamada.valor_por_caminhao) : null,
         escopo_motoristas: chamada.escopo_motoristas || 'frota_propria',
         caminhoes_necessarios: chamada.caminhoes_necessarios,
         confirmados: confirmadosPorChamada.get(chamada.id) || 0,

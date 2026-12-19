@@ -159,14 +159,9 @@ test('recusa de oferta vencida ainda pendente é aceita como limpeza e não reab
   assert.equal(itens[0].ofertas[0].status, 'recusada'); // motivo/desfecho preservados
 });
 
-// DEFEITO (documentado na Frente A2, correção é de outra frente):
-// expirarChamadasVencidas recebe empresaId mas NÃO filtra por empresa — a
-// listagem da empresa A expira chamadas vencidas da empresa B (escrita
-// cross-tenant, ainda que para o estado correto). O teste desejado fica
-// pulado até a correção; não travar o defeito como comportamento esperado.
-test('listarChamadas da empresa A não expira chamada vencida da empresa B', {
-  skip: 'defeito A2: expirarChamadasVencidas ignora empresaId (escrita cross-tenant)',
-}, async () => {
+// Defeito A2 corrigido na Frente G: expirarChamadasVencidas filtra por
+// empresaId — a listagem da empresa A não expira chamada vencida da B.
+test('listarChamadas da empresa A não expira chamada vencida da empresa B', async () => {
   const supabase = makeSupabase({
     ...seedMotoristas([{ id: 'm1', capacidade: 20000 }]),
     freight_calls: [{
@@ -183,4 +178,13 @@ test('listarChamadas da empresa A não expira chamada vencida da empresa B', {
   await service.listarChamadas(supabase, { empresaId: EMPRESA });
   assert.equal(supabase._db.freight_calls[0].status, 'aberta');
   assert.equal(supabase._db.freight_call_offers[0].status, 'pendente');
+
+  // Sem empresa nem callIds explícitos, nenhuma varredura global acontece.
+  assert.deepEqual(await service.expirarChamadasVencidas(supabase, null), []);
+  assert.equal(supabase._db.freight_calls[0].status, 'aberta');
+
+  // A própria empresa B expira a dela normalmente na listagem dela.
+  const itensB = await service.listarChamadas(supabase, { empresaId: EMPRESA_B });
+  assert.equal(itensB[0].status, 'expirada');
+  assert.equal(supabase._db.freight_call_offers[0].status, 'expirada');
 });

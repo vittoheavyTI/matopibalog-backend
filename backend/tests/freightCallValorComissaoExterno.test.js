@@ -253,21 +253,32 @@ test('composição bitrem: carretas ativas somam, carreta inativa e cavalo não 
   assert.equal(preview.suficiente, true);
 });
 
-// DEFEITO (documentado na Frente A2, correção é de outra frente): a regra do
-// service é "vinculado com comissão vê a comissão, não o bruto", mas
-// minhasOfertas devolve valor_bruto_estimado sempre que mostrar_valor=true —
-// o comissionado enxerga o bruto integral na resposta da API. Teste desejado
-// pulado até a correção.
-test('minhasOfertas do comissionado não expõe o valor bruto, só a comissão', {
-  skip: 'defeito A2: minhasOfertas expõe valor_bruto_estimado ao vinculado com comissão',
-}, async () => {
+// Defeito A2 corrigido na Frente G: minhasOfertas do vinculado com comissão
+// devolve só a comissão; o externo continua vendo o bruto integral.
+test('minhasOfertas do comissionado não expõe o valor bruto, só a comissão', async () => {
   const supabase = makeSupabase(seedMisto());
   await service.criarChamada(supabase, {
     empresaId: EMPRESA, user: GESTOR, origem: 'Origem A', destino: 'Destino B',
-    pesoTotalKg: 30000, valorPorCaminhao: 3000, escopoMotoristas: 'frota_propria',
+    pesoTotalKg: 30000, valorPorCaminhao: 3000, escopoMotoristas: 'frota_e_externo',
   });
   const minhas = await service.minhasOfertas(supabase, { empresaId: EMPRESA, motoristaId: 'vin-com' });
   assert.equal(minhas[0].valor_motorista_estimado, 300);
+  assert.equal(minhas[0].comissao_percentual, 10);
   assert.equal(minhas[0].valor_bruto_estimado, null);
   assert.equal(minhas[0].chamada.valor_unitario, null);
+  assert.equal(minhas[0].chamada.valor_por_caminhao, null);
+
+  // Vinculado sem comissão: nenhum valor.
+  const sem = await service.minhasOfertas(supabase, { empresaId: EMPRESA, motoristaId: 'vin-sem' });
+  assert.equal(sem[0].valor_motorista_estimado, null);
+  assert.equal(sem[0].valor_bruto_estimado, null);
+  assert.equal(sem[0].chamada.valor_unitario, null);
+  assert.equal(sem[0].chamada.valor_por_caminhao, null);
+
+  // Externo: bruto integral visível (é o valor que ele recebe).
+  const ext = await service.minhasOfertas(supabase, { empresaId: 'empresa-autonomo-1', motoristaId: 'ext-1' });
+  assert.equal(ext[0].valor_motorista_estimado, 3000);
+  assert.equal(ext[0].valor_bruto_estimado, 3000);
+  assert.equal(ext[0].chamada.valor_unitario, 3000);
+  assert.equal(ext[0].chamada.valor_por_caminhao, 3000);
 });
