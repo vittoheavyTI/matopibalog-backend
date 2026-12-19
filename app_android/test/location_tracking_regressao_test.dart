@@ -16,7 +16,7 @@ void main() {
 
       expect(home.contains("Text('Ultima localizacao enviada'"), isFalse);
       expect(detalhe.contains("Text('Ultima localizacao enviada'"), isFalse);
-      expect(home.contains('Localizacao precisa de atencao'), isTrue);
+      expect(home.contains('Localização precisa de atenção'), isTrue);
       expect(detalhe.contains('Localizacao precisa de atencao'), isTrue);
     });
 
