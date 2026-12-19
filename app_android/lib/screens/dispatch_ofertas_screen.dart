@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
-import '../services/push_service.dart';
 
 /// Ofertas recebidas pelo motorista: despacho de campanha (Dispatch V1) e
 /// chamadas de frete estilo Uber. Só mostra o que o PRÓPRIO motorista recebeu
@@ -32,8 +31,6 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
   void initState() {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'dispatch_ofertas'});
-    // Motorista viu a chamada: para o toque em loop.
-    PushService.pararChamada();
     _fetch();
     // Polling leve enquanto a tela está aberta: vagas de chamada são
     // disputadas, o motorista precisa ver confirmações/expirações sem puxar.
