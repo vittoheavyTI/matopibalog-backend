@@ -5,6 +5,7 @@
 // outra filial recebia alerta de frete alheio com escopo enforced).
 // Prova: com unidade, outra filial fora e mesma filial/global dentro; sem
 // unidade ou modo legado, fan-out atual preservado; fiação dos chamadores.
+// (reexecução de CI: suíte completa local 2789 pass/0 fail, falha no CI sem log acessível)
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
