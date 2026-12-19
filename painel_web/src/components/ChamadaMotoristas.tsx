@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, MapPin, Megaphone, Plus, RefreshCw, Trash2, Truck, XCircle } from 'lucide-react';
 import api, { newClientRequestId } from '../api';
 import { usePermissions } from '../hooks/usePermissions';
-import { empresaDoDeepLink } from '../utils/empresaDeepLink';
+import { empresaMesaExisteNaLista, empresaMesaInicial, persistirEmpresaMesa } from '../utils/empresaDeepLink';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
 // o sistema calcula quantos caminhões são necessários a partir da capacidade
@@ -163,8 +163,12 @@ export const ChamadaMotoristas: React.FC = () => {
   // do super-admin e o motorista da empresa assumida nunca aparecia.
   const { isSuper } = usePermissions();
   const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
+  const [empresasCarregadas, setEmpresasCarregadas] = useState(false);
+  // ?empresa= vence e grava; sem parâmetro, restaura a empresa persistida
+  // do super-admin (recarregar a Mesa não volta a "Minha empresa" nem
+  // esvazia as chamadas recentes). Cliente: sempre a própria (token).
   const [empresaId, setEmpresaId] = useState(
-    () => empresaDoDeepLink(window.location.search, true) || '',
+    () => empresaMesaInicial(window.location.search, isSuper),
   );
   const empresaParams = isSuper && empresaId ? { empresa_id: empresaId } : undefined;
   const [origem, setOrigem] = useState('');
@@ -203,9 +207,14 @@ export const ChamadaMotoristas: React.FC = () => {
   useEffect(() => {
     if (!isSuper) return;
     api.get('/painel-admin/empresas')
-      .then(({ data }) => setEmpresas((Array.isArray(data) ? data : [])
-        .map((e: { id: string; nome?: string | null }) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
-        .sort((a, b) => a.nome.localeCompare(b.nome))))
+      .then(({ data }) => {
+        setEmpresas((Array.isArray(data) ? data : [])
+          .map((e: { id: string; nome?: string | null }) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
+          .sort((a, b) => a.nome.localeCompare(b.nome)));
+        setEmpresasCarregadas(true);
+      })
+      // Falha de rede não apaga a seleção persistida: só lista carregada
+      // com sucesso pode declarar o id inexistente.
       .catch(() => setEmpresas([]));
   }, [isSuper]);
 
@@ -248,6 +257,17 @@ export const ChamadaMotoristas: React.FC = () => {
   // Qualquer mudança que afete o cálculo invalida o preview exibido, para o
   // operador nunca chamar motoristas com base em um cálculo desatualizado.
   const invalidarPreview = () => { setPreview(null); setSucesso(''); };
+
+  // Empresa persistida/deep-link que não existe mais na lista carregada:
+  // limpa seleção e persistência, volta a "Minha empresa" — nunca preso
+  // numa seleção invisível com chamadas recentes vazias.
+  useEffect(() => {
+    if (!isSuper || !empresasCarregadas || !empresaId) return;
+    if (empresaMesaExisteNaLista(empresaId, empresas)) return;
+    persistirEmpresaMesa('', true);
+    setEmpresaId('');
+    invalidarPreview();
+  }, [isSuper, empresasCarregadas, empresas, empresaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Pontos validados para o contrato; null se algum estiver incompleto. */
   const pontosPayload = (): PontoColetaPayload[] | null => {
@@ -431,7 +451,7 @@ export const ChamadaMotoristas: React.FC = () => {
           <select
             id="chamada-empresa"
             value={empresaId}
-            onChange={(event) => { setEmpresaId(event.target.value); invalidarPreview(); }}
+            onChange={(event) => { setEmpresaId(event.target.value); persistirEmpresaMesa(event.target.value, isSuper); invalidarPreview(); }}
             className={inputCls}
           >
             <option value="">Minha empresa (plataforma)</option>

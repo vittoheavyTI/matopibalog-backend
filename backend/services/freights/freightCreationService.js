@@ -144,7 +144,11 @@ function buildFreightInsertPayload({
     km_inicial: body.km_inicial,
     valor_frete: valorFreteFinal,
     modalidade_calculo: modalidade,
-    toneladas: ['tonelada_km', 'por_tonelada'].includes(modalidade) && body.toneladas !== undefined ? Number(body.toneladas) : null,
+    // Peso da carga é dado operacional em qualquer modalidade (Frente F):
+    // valor fixo/por km também preservam toneladas positivas informadas —
+    // descartar aqui fazia o aceite da Mesa nascer sem peso no
+    // Gerenciamento/Torre. Limites já validados acima.
+    toneladas: body.toneladas !== undefined && Number(body.toneladas) > 0 ? Number(body.toneladas) : null,
     valor_tonelada_km: modalidade === 'tonelada_km' && body.valor_tonelada_km !== undefined ? Number(body.valor_tonelada_km) : null,
     valor_km: modalidade === 'por_km' && body.valor_km !== undefined ? Number(body.valor_km) : null,
     valor_tonelada: modalidade === 'por_tonelada' && body.valor_tonelada !== undefined ? Number(body.valor_tonelada) : null,

@@ -1070,7 +1070,44 @@ test('aprovado e ativo sem toggle é candidato, recebe a chamada e aceita (fluxo
     empresaId: EMPRESA, offerId: chamada.ofertas[0].id, motoristaId: 'm1', user: { uid: 'm1' },
   });
   assert.equal(aceite.chamada_status, 'preenchida');
-  assert.equal(fretesCriados[0].body.toneladas, 20); // capacidade da carreta cadastrada
+  // Frente F: peso atribuído = min(capacidade 20 t, peso total 10 t) —
+  // capacidade maior que a carga não é o peso dela.
+  assert.equal(fretesCriados[0].body.toneladas, 10);
+});
+
+test('aceite valor fixo sem capacidade conhecida: materializa com o peso total (35 t, Frente F)', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: null },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Luís Eduardo Magalhães', destino: 'Barreiras',
+    pesoTotalKg: 35000, valorPorCaminhao: 5000,
+  });
+  assert.equal(chamada.caminhoes_necessarios, 1);
+  const aceite = await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: chamada.ofertas[0].id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  assert.equal(aceite.chamada_status, 'preenchida');
+  assert.equal(fretesCriados[0].body.modalidade_calculo, 'valor_fixo');
+  assert.equal(fretesCriados[0].body.toneladas, 35);
+});
+
+test('aceite valor fixo com capacidade menor que o peso: materializa min(capacidade, total) (Frente F)', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+    { id: 'm2', disponivel: true, capacidade: 20000 },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 35000, valorPorCaminhao: 5000,
+  });
+  await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: chamada.ofertas[0].id, motoristaId: chamada.ofertas[0].motorista_id,
+    user: { uid: chamada.ofertas[0].motorista_id },
+  });
+  assert.equal(fretesCriados[0].body.toneladas, 20);
 });
 
 test('capacidade declarada no motorista NÃO é usada; sem cadastro na carreta é desconhecida e a chamada abre com 1 vaga', async () => {

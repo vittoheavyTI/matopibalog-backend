@@ -13,6 +13,7 @@ const {
   aplicarEscopoOperacionalQuery,
 } = require('./operationalScopeService');
 const { montarTorreControle, resumirItensTorre } = require('../utils/torreControle');
+const { enriquecerToneladasFretesLegados } = require('./freights/pesoFreteLegado');
 const { listCampaigns } = require('./campaign/campaignService');
 const { getCampaignProgress } = require('./campaign/campaignProgressService');
 
@@ -58,7 +59,7 @@ async function carregarCommandCenter(supabase, {
 
   const montarQueryFretes = (comContagem = false) => {
     let q = supabase.from('fretes').select(
-      'id, empresa_id, motorista_id, data, origem, destino, placa, status, valor_frete',
+      'id, empresa_id, motorista_id, data, origem, destino, placa, status, valor_frete, toneladas',
       comContagem ? { count: 'exact', head: true } : undefined,
     );
     q = aplicarEscopoOperacionalQuery(q, operationalScope);
@@ -96,7 +97,13 @@ async function carregarCommandCenter(supabase, {
     motoristasPorId = new Map((motoristasRaw || []).map((m) => [m.id, m]));
   }
 
-  const fretes = fretesBase.map((f) => ({ ...f, motoristas: motoristasPorId.get(f.motorista_id) || null }));
+  // Frete legado sem toneladas (aceite anterior à Frente F): deriva o
+  // peso da oferta aceita, somente leitura. Só com visibilidade
+  // financeira — sem ela o campo nem é exposto, então nem consulta.
+  const fretesComPeso = financialVisibility
+    ? await enriquecerToneladasFretesLegados(supabase, fretesBase)
+    : fretesBase;
+  const fretes = fretesComPeso.map((f) => ({ ...f, motoristas: motoristasPorId.get(f.motorista_id) || null }));
   const ids = fretes.map((f) => f.id).filter(Boolean);
 
   let ocorrencias = []; let epods = []; let evidencias = []; let localizacoes = []; let localizacaoEstados = [];

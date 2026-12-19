@@ -47,6 +47,7 @@ async function carregarContextoRemuneracao(motoristaId, empresaTipoHint) {
 const { normalizarModalidade, calcularValorFrete, estimarValorFrete, MODALIDADES_DERIVADAS, MODALIDADES_EXIGEM_KM_FINAL } = require('../utils/calculoFrete');
 const { validarLimitesFrete } = require('../utils/limitesFrete');
 const { createFreight, FreightCreationError } = require('../services/freights/freightCreationService');
+const { enriquecerToneladasFretesLegados } = require('../services/freights/pesoFreteLegado');
 const {
   prepararCorrecaoFinanceira,
   contemCampoFinanceiro,
@@ -390,8 +391,13 @@ exports.getAll = async (req, res) => {
     if (data_fim) query = query.lt('data', normalizarDataFimExclusiva(data_fim));
     if (status) query = query.eq('status', status);
 
-    const { data, error } = await query.order('data', { ascending: false });
+    let { data, error } = await query.order('data', { ascending: false });
     if (error) throw error;
+
+    // Frente F: frete legado sem toneladas deriva o peso da oferta
+    // aceita (somente leitura), ANTES da redação financeira abaixo —
+    // quem não pode ver peso continua sem ver.
+    data = await enriquecerToneladasFretesLegados(supabase, data);
 
     // P2 — redação financeira: motorista pela visibility policy; interno
     // (classe admin) sem finance.operational.view NÃO vê valor do frete —

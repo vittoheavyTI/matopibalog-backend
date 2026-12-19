@@ -33,6 +33,7 @@ import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoP
 import { ComboboxParametro } from '../components/CardParametros';
 import { CampoBusca } from '../components/CampoBusca';
 import { correspondeBusca } from '../utils/busca';
+import { exibicaoKmFrete, seloPesoFrete } from '../utils/freteKmPeso';
 
 const gvFmt = (d: any, fmt: string) => {
   if (!d) return '-';
@@ -351,6 +352,9 @@ export const GerenciamentoViagens: React.FC = () => {
         kmInicial: f.km_inicial, kmFinal: f.km_final,
         modalidade_calculo: f.modalidade_calculo || 'valor_fixo',
         toneladas: f.toneladas, valor_tonelada_km: f.valor_tonelada_km,
+        // Estimativa da Mesa: sem preservar, a coluna KM perde o
+        // fallback "≈ X km (estimativa)" na visão por motorista.
+        rota_estimativa: f.rota_estimativa || null,
         data: f.data, criadoEm: f.data,
         // Paths de odômetro: sem eles o pré-check de finalização (foto final
         // obrigatória no novo fluxo) fica sempre desligado. Preserva ambos.
@@ -1528,9 +1532,9 @@ export const GerenciamentoViagens: React.FC = () => {
                           ? <span className="text-xs text-orange-400 italic">a calcular</span>
                           : ((frete.valor_frete ?? frete.valorFrete) != null ? formatCurrency(frete.valor_frete ?? frete.valorFrete) : <span className="text-xs text-orange-400 italic">a calcular</span>)}
                       </span>
-                      {frete.modalidade_calculo === 'tonelada_km' && (
+                      {seloPesoFrete(frete) && (
                         <span className="mt-0.5 inline-block text-[10px] font-bold uppercase tracking-wide text-blue-600 bg-blue-50 rounded px-1.5 py-0.5">
-                          Ton/km{frete.toneladas ? ` · ${frete.toneladas}t` : ''}
+                          {seloPesoFrete(frete)}
                         </span>
                       )}
                       {freteTonKmIncompativelAtual(frete) && (
@@ -1540,12 +1544,12 @@ export const GerenciamentoViagens: React.FC = () => {
                       )}
                     </td>
                     <td className="p-4">
-                      {(frete.km_final || frete.kmFinal) && (frete.km_inicial || frete.kmInicial) ? (
+                      {exibicaoKmFrete(frete).tipo !== 'nenhum' ? (
                         <span className="text-sm text-gray-600 flex items-center">
                           <Gauge size={14} className="mr-1 text-blue-500" />
-                          {((frete.km_final || frete.kmFinal) - (frete.km_inicial || frete.kmInicial)).toLocaleString()} km
+                          {exibicaoKmFrete(frete).texto}
                         </span>
-                      ) : (<span className="text-xs text-orange-400 italic">Em curso</span>)}
+                      ) : (<span className="text-sm text-gray-400">—</span>)}
                     </td>
                     <td className="p-4">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest ${getStatusBadge(frete.status)}`}>{frete.status}</span>
