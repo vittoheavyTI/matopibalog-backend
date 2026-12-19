@@ -748,10 +748,73 @@ async function listarAuthUsersComCache() {
   }
 }
 
+// Frente Q (paginação de Usuários, 2026-12-19): resíduo da Frente M. Sem
+// nenhum parâmetro de paginação a resposta continua sendo o array completo
+// de sempre (outros consumidores: Operacional, PainelEmpresas, Termos LGPD,
+// Usuários/Permissões). Com `pagina`/`limite`/`busca`/`categoria`/
+// `empresa_filtro` a resposta vira envelope { dados, total, pagina, limite,
+// total_paginas, contagem } e busca/filtro/contadores/página acontecem no
+// servidor — DEPOIS do recorte por membership (Frente I), da invisibilidade
+// de plataforma e dos órfãos do super-admin, para a página nunca furar
+// escopo. O enriquecimento (templates/overrides/selo/contexto) só roda
+// sobre a página pedida. Busca e categoria replicam exatamente o painel
+// (nome/e-mail sem acento/caixa; mesma ordem de prioridade da categoria).
+const CATEGORIAS_USUARIOS_LISTA = ['todos', 'admins', 'vinculados', 'autonomos', 'superadmins', 'outros'];
+function normalizarBuscaUsuario(valor) {
+  return String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+function categoriaUsuarioLista(u) {
+  if (u.is_super_admin === true) return 'superadmins';
+  const empresaTipo = u.empresa_tipo
+    ?? (Array.isArray(u.empresas) ? u.empresas[0]?.tipo || null : u.empresas?.tipo || null);
+  if (empresaTipo === 'autonomo') return 'autonomos';
+  if (u.tipo === 'admin') return 'admins';
+  if (u.tipo === 'motorista') return 'vinculados';
+  return 'outros';
+}
+function lerPaginacaoUsuarios(query) {
+  const chaves = ['pagina', 'limite', 'busca', 'categoria', 'empresa_filtro'];
+  if (!chaves.some((k) => query?.[k] !== undefined)) return null;
+  const pagina = query.pagina === undefined ? 1 : Number(query.pagina);
+  const limiteBruto = query.limite === undefined ? 25 : Number(query.limite);
+  const categoria = query.categoria === undefined ? 'todos' : String(query.categoria);
+  if (!Number.isInteger(pagina) || pagina < 1
+    || !Number.isInteger(limiteBruto) || limiteBruto < 1
+    || !CATEGORIAS_USUARIOS_LISTA.includes(categoria)) {
+    return { erro: 'Parâmetros de paginação inválidos. Confira página, limite e categoria.' };
+  }
+  const empresaFiltro = query.empresa_filtro && query.empresa_filtro !== 'todas'
+    ? String(query.empresa_filtro) : null;
+  return {
+    pagina,
+    limite: Math.min(100, limiteBruto),
+    busca: normalizarBuscaUsuario(query.busca).slice(0, 120),
+    categoria,
+    empresaFiltro,
+  };
+}
+function montarOrfaosAuth(authUsers, dbIds) {
+  return (authUsers || [])
+    .filter((au) => !dbIds.has(au.id))
+    .map((au) => ({
+      id: au.id,
+      nome: au.user_metadata?.nome || au.email?.split('@')[0] || 'Sem nome',
+      email: au.email,
+      tipo: au.user_metadata?.role || 'admin',
+      status: 'ativo',
+      telefone: null,
+      endereco: null,
+      permissoes: { dashboard: true, motoristas: true, relatorios: true, usuarios: false, configuracoes: false },
+      _orphan: true,
+    }));
+}
+
 // ─── Listar Administradores ───────────────────────────────────────────────────
 exports.getUsuarios = async (req, res) => {
   console.log('[adminController:getUsuarios] Listando todos os usuários...');
   try {
+    const paginacao = lerPaginacaoUsuarios(req.query || {});
+    if (paginacao?.erro) return res.status(400).json({ message: paginacao.erro });
     const isSuperAdmin = req.user.is_super_admin === true;
     const empresaAlvo = isSuperAdmin ? (req.query.empresa_id || null) : req.empresa_id;
     const escopo = await escopoSeniorSuporte(req);
@@ -795,12 +858,53 @@ exports.getUsuarios = async (req, res) => {
       usuariosDb = recortados.filter((u) => !idsPlataforma.has(u.id));
     }
 
+    // Frente Q: com paginação, busca/empresa/categoria/contadores/página
+    // são aplicados sobre a lista JÁ recortada (escopo I + plataforma) e,
+    // para o super-admin, com os órfãos do Auth no fim — mesma ordem e
+    // mesmo conjunto que o painel filtrava em memória. Sem paginação,
+    // nada muda: base do enriquecimento é a lista inteira.
+    let authUsersPaginacao = null;
+    let itensPagina = null; // itens da página (linhas do banco + órfãos)
+    let metaPaginacao = null;
+    if (paginacao) {
+      let orfaos = [];
+      if (isSuperAdmin) {
+        authUsersPaginacao = await listarAuthUsersComCache();
+        orfaos = montarOrfaosAuth(authUsersPaginacao, new Set((usuariosDb || []).map((u) => u.id)));
+      }
+      const buscados = [...(usuariosDb || []), ...orfaos].filter((u) =>
+        (!paginacao.busca
+          || normalizarBuscaUsuario(u.nome).includes(paginacao.busca)
+          || normalizarBuscaUsuario(u.email).includes(paginacao.busca))
+        && (!paginacao.empresaFiltro || u.empresa_id === paginacao.empresaFiltro));
+      // Contadores por categoria sobre a busca (antes do filtro de
+      // categoria), como os cards do painel sempre mostraram.
+      const contagem = { todos: buscados.length, admins: 0, vinculados: 0, autonomos: 0, superadmins: 0, outros: 0 };
+      for (const u of buscados) contagem[categoriaUsuarioLista(u)] += 1;
+      const filtrados = paginacao.categoria === 'todos'
+        ? buscados
+        : buscados.filter((u) => categoriaUsuarioLista(u) === paginacao.categoria);
+      const total = filtrados.length;
+      const totalPaginas = Math.max(1, Math.ceil(total / paginacao.limite));
+      // Página além do fim (ex.: exclusões com a tela aberta) volta para a
+      // última página válida em vez de mostrar lista vazia enganosa.
+      const paginaEfetiva = Math.min(paginacao.pagina, totalPaginas);
+      itensPagina = filtrados.slice((paginaEfetiva - 1) * paginacao.limite, paginaEfetiva * paginacao.limite);
+      metaPaginacao = {
+        total, pagina: paginaEfetiva, limite: paginacao.limite,
+        total_paginas: totalPaginas, contagem,
+      };
+    }
+    const baseEnriquecimento = paginacao
+      ? itensPagina.filter((u) => !u._orphan)
+      : (usuariosDb || []);
+
     // Nome do perfil de acesso, para a lista responder "quem tem qual acesso?"
     // sem obrigar quem lê a decorar UUID de template (§59/§107). Uma consulta só,
     // não uma por linha.
-    const templateIds = [...new Set((usuariosDb || []).map((u) => u.permission_template_id).filter(Boolean))];
-    const idsUsuarios = (usuariosDb || []).map((u) => u.id).filter(Boolean);
-    const empresasDistintas = [...new Set((usuariosDb || []).map((u) => u.empresa_id).filter(Boolean))];
+    const templateIds = [...new Set(baseEnriquecimento.map((u) => u.permission_template_id).filter(Boolean))];
+    const idsUsuarios = baseEnriquecimento.map((u) => u.id).filter(Boolean);
+    const empresasDistintas = [...new Set(baseEnriquecimento.map((u) => u.empresa_id).filter(Boolean))];
     // Selo honesto de escopo (matriz plano/estrutura): empresa inteira,
     // Filial X, Região Y, Nacional — e impacto de downgrade quando o
     // isolamento ficou congelado sem apagar/rebaixar ninguém.
@@ -822,9 +926,13 @@ exports.getUsuarios = async (req, res) => {
       idsUsuarios.length
         ? supabase.from('user_permission_overrides').select('usuario_id, empresa_id').in('usuario_id', idsUsuarios)
         : Promise.resolve({ data: [] }),
-      isSuperAdmin
-        ? listarAuthUsersComCache()
-        : Promise.resolve([]),
+      // Com paginação os órfãos já foram lidos para montar a página;
+      // reusar evita uma segunda leitura do Auth (cache desligado).
+      authUsersPaginacao
+        ? Promise.resolve(authUsersPaginacao)
+        : isSuperAdmin
+          ? listarAuthUsersComCache()
+          : Promise.resolve([]),
       rotuloEscopo && idsUsuarios.length
         ? supabase
           .from('usuario_operacional_memberships')
@@ -860,14 +968,14 @@ exports.getUsuarios = async (req, res) => {
     {
       // Casa pelo par (usuário, empresa): o super-admin lista várias empresas, e um
       // override só conta para o tenant a que pertence.
-      const empresaDoUsuario = new Map((usuariosDb || []).map((u) => [u.id, u.empresa_id]));
+      const empresaDoUsuario = new Map(baseEnriquecimento.map((u) => [u.id, u.empresa_id]));
       for (const o of overridesRes.data || []) {
         if (empresaDoUsuario.get(o.usuario_id) !== o.empresa_id) continue;
         ajustesPorUsuario.set(o.usuario_id, (ajustesPorUsuario.get(o.usuario_id) || 0) + 1);
       }
     }
 
-    const usuariosComEmpresa = (usuariosDb || []).map(u => ({
+    const usuariosComEmpresa = baseEnriquecimento.map(u => ({
       ...u,
       empresa_tipo: Array.isArray(u.empresas)
         ? u.empresas[0]?.tipo || null
@@ -888,25 +996,23 @@ exports.getUsuarios = async (req, res) => {
     // vazar e-mails de outras empresas).
     if (!isSuperAdmin) {
       const camadas = await camadasPii(req);
-      return res.status(200).json((usuariosComEmpresa || []).map((u) =>
-        projetarUsuario(u, { completo: camadas.completoUsuarios })));
+      const dados = (usuariosComEmpresa || []).map((u) =>
+        projetarUsuario(u, { completo: camadas.completoUsuarios }));
+      if (!paginacao) return res.status(200).json(dados);
+      return res.status(200).json({ dados, ...metaPaginacao });
+    }
+
+    if (paginacao) {
+      // Página na ordem montada (banco ordenado por nome, órfãos no fim);
+      // linha do banco sai enriquecida, órfão sai como sempre saiu.
+      const enriquecidoPorId = new Map((usuariosComEmpresa || []).map((u) => [u.id, u]));
+      const dados = itensPagina.map((u) =>
+        projetarUsuario(u._orphan ? u : enriquecidoPorId.get(u.id), { completo: true }));
+      return res.status(200).json({ dados, ...metaPaginacao });
     }
 
     const dbIds = new Set((usuariosComEmpresa || []).map(u => u.id));
-
-    const orphans = authUsers
-      .filter(au => !dbIds.has(au.id))
-      .map(au => ({
-        id: au.id,
-        nome: au.user_metadata?.nome || au.email?.split('@')[0] || 'Sem nome',
-        email: au.email,
-        tipo: au.user_metadata?.role || 'admin',
-        status: 'ativo',
-        telefone: null,
-        endereco: null,
-        permissoes: { dashboard: true, motoristas: true, relatorios: true, usuarios: false, configuracoes: false },
-        _orphan: true
-      }));
+    const orphans = montarOrfaosAuth(authUsers, dbIds);
 
     res.status(200).json([...(usuariosComEmpresa || []), ...orphans].map((u) => projetarUsuario(u, { completo: true })));
   } catch (error) {

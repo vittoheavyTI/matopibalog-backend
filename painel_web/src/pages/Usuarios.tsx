@@ -8,7 +8,6 @@ import { useCarregamento } from '../hooks/useCarregamento';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone } from '../utils/masks';
 import { CampoBusca } from '../components/CampoBusca';
-import { correspondeBusca } from '../utils/busca';
 import { PLACEHOLDER_TELEFONE, exibirTelefone } from '../utils/telefone';
 import { useAuth } from '../contexts/AuthContext';
 import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRIMARIO, CLASSE_BOTAO_SECUNDARIO, CLASSE_GRADE_2 } from '../components/ModalFormulario';
@@ -36,29 +35,77 @@ export const Usuarios: React.FC = () => {
       ? currentUser.effective_permissions['permissions.manage'] === true
       : currentUser?.role === 'admin');
 
+  // Frente Q (paginação, 2026-12-19): busca, filtro de conta, categoria e
+  // página são pedidos ao servidor; o painel não filtra mais a lista
+  // inteira em memória. Busca com respiro de 300 ms para não disparar uma
+  // requisição por tecla; qualquer filtro novo volta para a primeira página.
+  const [searchTerm, setSearchTerm] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
+  const [empresaFiltro, setEmpresaFiltro] = useState('todas');
+  const [categoriaFiltro, setCategoriaFiltro] = useState<'todos' | 'admins' | 'vinculados' | 'autonomos' | 'superadmins' | 'outros'>('todos');
+  const [pagina, setPagina] = useState(1);
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscaAplicada(searchTerm); setPagina(1); }, 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
   // Carga da lista com estados distintos + AbortController + stale-guard + retry
   // (mesmo hook usado no Planos — cancelamento não vira erro; erro ≠ lista vazia).
   const { estado: estUsuarios, view: viewUsuarios, recarregar: loadUsuarios } = useCarregamento<any>(
-    (signal) => api.get('/admin/usuarios', { signal }).then((r) => (r.data || []).map((u: any) => ({
-      uid: u.id, nome: u.nome, email: u.email, celular: u.telefone || '', cep: u.cep || '',
-      endereco: u.endereco || '', bairro: u.bairro || '', cidade: u.cidade || '', fotoUrl: u.foto_url || '',
-      nivel: u.tipo || 'admin', empresaId: u.empresa_id || null,
-      // Perfil de acesso é a AUTORIDADE; 'nivel'/'tipo' é só a classe da conta e
-      // hoje vale 'admin' para todo usuário interno (D-069). Sem este campo a
-      // lista chamaria de 'Administrador' até quem é Operador.
-      perfilAcessoNome: u.perfil_acesso_nome || null,
-      perfilAcessoId: u.permission_template_id || null,
-      escopoRotulo: u.escopo_rotulo || null,
-      ajustesDeAcesso: Number(u.ajustes_de_acesso) || 0,
-      empresaTipo: Array.isArray(u.empresas) ? u.empresas[0]?.tipo || null : u.empresas?.tipo || null,
-      is_super_admin: !!u.is_super_admin,
-      permissoes: u.permissoes || { dashboard: true, motoristas: true, relatorios: true, usuarios: false, configuracoes: false },
-      status: u.status,
-    }))),
-    [],
+    (signal) => (api.get('/admin/usuarios', {
+      signal,
+      params: {
+        pagina, limite: 25,
+        ...(buscaAplicada ? { busca: buscaAplicada } : {}),
+        ...(categoriaFiltro !== 'todos' ? { categoria: categoriaFiltro } : {}),
+        ...(empresaFiltro !== 'todas' ? { empresa_filtro: empresaFiltro } : {}),
+      },
+    }).then((r) => {
+      // Envelope paginado do servidor; array puro (backend ainda propagando)
+      // é tratado como página única, sem quebrar a tela no meio do deploy.
+      const envelope = Array.isArray(r.data)
+        ? { dados: r.data, total: r.data.length, pagina: 1, limite: r.data.length || 25, total_paginas: 1, contagem: null }
+        : (r.data || { dados: [], total: 0, pagina: 1, limite: 25, total_paginas: 1, contagem: null });
+      return {
+        ...envelope,
+        dados: (envelope.dados || []).map((u: any) => ({
+          uid: u.id, nome: u.nome, email: u.email, celular: u.telefone || '', cep: u.cep || '',
+          endereco: u.endereco || '', bairro: u.bairro || '', cidade: u.cidade || '', fotoUrl: u.foto_url || '',
+          nivel: u.tipo || 'admin', empresaId: u.empresa_id || null,
+          // Perfil de acesso é a AUTORIDADE; 'nivel'/'tipo' é só a classe da conta e
+          // hoje vale 'admin' para todo usuário interno (D-069). Sem este campo a
+          // lista chamaria de 'Administrador' até quem é Operador.
+          perfilAcessoNome: u.perfil_acesso_nome || null,
+          perfilAcessoId: u.permission_template_id || null,
+          escopoRotulo: u.escopo_rotulo || null,
+          ajustesDeAcesso: Number(u.ajustes_de_acesso) || 0,
+          empresaTipo: Array.isArray(u.empresas) ? u.empresas[0]?.tipo || null : u.empresas?.tipo || null,
+          is_super_admin: !!u.is_super_admin,
+          permissoes: u.permissoes || { dashboard: true, motoristas: true, relatorios: true, usuarios: false, configuracoes: false },
+          status: u.status,
+        })),
+      };
+    }) as Promise<any>),
+    [pagina, buscaAplicada, empresaFiltro, categoriaFiltro],
     { pollingMs: 30000 }, // atualização automática a cada 30s (pausa oculto/offline/em-voo)
   );
-  const usuarios = estUsuarios.dados || [];
+  // O hook de carregamento é tipado para listas; aqui o dado é o envelope
+  // paginado { dados, total, pagina, total_paginas, contagem }.
+  const envelopeUsuarios = estUsuarios.dados as unknown as {
+    dados: any[]; total: number; pagina: number; total_paginas: number;
+    contagem: Record<string, number> | null;
+  } | null;
+  const usuarios: any[] = envelopeUsuarios?.dados || [];
+  const totalUsuarios = envelopeUsuarios?.total ?? usuarios.length;
+  const totalPaginas = envelopeUsuarios?.total_paginas ?? 1;
+  const paginaAtual = envelopeUsuarios?.pagina ?? pagina;
+  // Se o servidor devolveu página menor (exclusões com a tela aberta),
+  // sincroniza o estado para Anterior/Próxima partirem da página real.
+  useEffect(() => {
+    const p = envelopeUsuarios?.pagina;
+    if (p && p < pagina) setPagina(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [envelopeUsuarios]);
   const loading = viewUsuarios.mostrarLoading;
   const erroCarga = viewUsuarios.mostrarErro ? viewUsuarios.mensagemErro : null;
   // Contadores só são "resultado" quando há dados confiáveis (resposta válida).
@@ -67,9 +114,6 @@ export const Usuarios: React.FC = () => {
   const [showModal, setShowModal] = useState(false);
   const [somenteLeitura, setSomenteLeitura] = useState(false);
   const [editingUser, setEditingUser] = useState<any | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [empresaFiltro, setEmpresaFiltro] = useState('todas');
-  const [categoriaFiltro, setCategoriaFiltro] = useState<'todos' | 'admins' | 'vinculados' | 'autonomos' | 'superadmins' | 'outros'>('todos');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Perfil de acesso escolhido no modal. É o que decide o que a pessoa poderá
@@ -457,26 +501,20 @@ export const Usuarios: React.FC = () => {
     return 'outros';
   };
 
-  // Estágio 1: busca por nome/email (base para os contadores).
-  const buscados = usuarios.filter(u =>
-    correspondeBusca(searchTerm, [u.nome, u.email]) &&
-    (empresaFiltro === 'todas' || u.empresaId === empresaFiltro)
-  );
-
-  // Contadores por categoria, sempre refletindo a busca atual.
-  const contagem = {
-    todos: buscados.length,
-    admins: buscados.filter(u => getCategoriaUsuario(u) === 'admins').length,
-    vinculados: buscados.filter(u => getCategoriaUsuario(u) === 'vinculados').length,
-    autonomos: buscados.filter(u => getCategoriaUsuario(u) === 'autonomos').length,
-    superadmins: buscados.filter(u => getCategoriaUsuario(u) === 'superadmins').length,
-    outros: buscados.filter(u => getCategoriaUsuario(u) === 'outros').length,
+  // Frente Q: busca, empresa, categoria e página já vieram aplicadas do
+  // servidor; `usuarios` é só a página atual. Contadores por categoria
+  // refletem a busca atual (antes do filtro de categoria), como sempre.
+  // Sem contagem do servidor (array legado em propagação), conta a lista
+  // recebida — que nesse caso é a lista inteira.
+  const contagem = envelopeUsuarios?.contagem || {
+    todos: usuarios.length,
+    admins: usuarios.filter(u => getCategoriaUsuario(u) === 'admins').length,
+    vinculados: usuarios.filter(u => getCategoriaUsuario(u) === 'vinculados').length,
+    autonomos: usuarios.filter(u => getCategoriaUsuario(u) === 'autonomos').length,
+    superadmins: usuarios.filter(u => getCategoriaUsuario(u) === 'superadmins').length,
+    outros: usuarios.filter(u => getCategoriaUsuario(u) === 'outros').length,
   };
-
-  // Estágio 2: aplica o filtro de categoria por cima da busca.
-  const filtered = categoriaFiltro === 'todos'
-    ? buscados
-    : buscados.filter(u => getCategoriaUsuario(u) === categoriaFiltro);
+  const filtered = usuarios;
 
   const categorias: Array<readonly [typeof categoriaFiltro, string, string]> = [
     ['todos', 'Todos', 'Todas as pessoas da busca'],
@@ -520,18 +558,18 @@ export const Usuarios: React.FC = () => {
           aoMudar={setSearchTerm}
           rotulo="Pesquisar usuário"
           placeholder="Buscar por nome ou e-mail..."
-          contagem={filtered.length}
+          contagem={totalUsuarios}
           rotuloContagem="usuário(s)"
         />
         {currentUser?.is_super_admin && (
-          <select value={empresaFiltro} onChange={e => setEmpresaFiltro(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white">
+          <select value={empresaFiltro} onChange={e => { setEmpresaFiltro(e.target.value); setPagina(1); }} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white">
             <option value="todas">Todas as contas</option>
             {empresas.map(e => <option key={e.id} value={e.id}>{e.nome}{e.tipo === 'autonomo' ? ' — Autônomo' : ''}</option>)}
           </select>
         )}
       </div>
 
-      {/* Cards de resumo por categoria (client-side, sobre a busca). Usuários é
+      {/* Cards de resumo por categoria (contagem do servidor, sobre a busca). Usuários é
           contas/acessos/perfis; cadastro operacional do motorista vive só em
           Motoristas — o card de motoristas navega para lá em vez de filtrar
           duplicando a pesquisa operacional aqui (decisão 2026-12-13). */}
@@ -550,7 +588,7 @@ export const Usuarios: React.FC = () => {
             onClick={() => {
               if (key === 'vinculados') navigate('/motoristas');
               else if (key === 'autonomos') navigate('/painel-administrativo/motoristas');
-              else setCategoriaFiltro(key);
+              else { setCategoriaFiltro(key); setPagina(1); }
             }}
           />
         ))}
@@ -677,6 +715,31 @@ export const Usuarios: React.FC = () => {
             </table>
           )}
         </div>
+        {totalPaginas > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3">
+            <p className="text-sm text-gray-500">
+              Página {paginaAtual} de {totalPaginas} · {totalUsuarios} usuário(s)
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={paginaAtual <= 1}
+                onClick={() => setPagina(paginaAtual - 1)}
+                className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                disabled={paginaAtual >= totalPaginas}
+                onClick={() => setPagina(paginaAtual + 1)}
+                className="min-h-[44px] rounded-lg border border-gray-200 px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Próxima
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* MODAL DE USUÁRIO — padrão UX_FORM_001 (FREIGHT_MODAL_PATTERN_V1).
