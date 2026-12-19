@@ -266,3 +266,22 @@ test('admin com template administrador mantém governança independentemente de 
   assert.equal(hasPermission(eff, 'users.manage'), true);
   assert.equal(hasPermission(eff, 'permissions.manage'), true);
 });
+
+
+test('embarcador: fronteira externa nega tudo, mesmo template/override antigos concedendo', () => {
+  // Vínculo legado/de teste: template no banco ainda com freight.view e
+  // override allow — nada disso pode abrir o sistema interno.
+  const legado = tpl('embarcador', {
+    permissions: { 'freight.view': true, 'documents.view': true, 'reports.operational.view': true },
+  });
+  const eff = computeEffectivePermissions({
+    user: { tipo: 'admin', empresa_id: 'empresa-teste' },
+    template: legado,
+    overrides: { 'freight.view': 'allow' },
+  });
+  for (const k of ['freight.view', 'documents.view', 'reports.operational.view', 'users.view']) {
+    assert.equal(hasPermission(eff, k), false, `sem ${k}`);
+    assert.equal(eff.source[k], 'external_boundary');
+  }
+  assert.equal(eff.templateStableKey, 'embarcador');
+});

@@ -11,7 +11,7 @@ test('etapa 1: perfis existentes habilitados na UI', () => {
   for (const k of ['gerente_filial', 'gerente_regional', 'gerente_nacional', 'embarcador', 'comercial']) {
     assert.ok(UI_ENABLED_TEMPLATE_KEYS.includes(k), `${k} habilitado`);
     assert.ok(TEMPLATE_META[k], `${k} tem metadados`);
-    assert.ok(TEMPLATE_BASELINE_ALLOW[k]?.length, `${k} tem baseline`);
+    assert.ok(Array.isArray(TEMPLATE_BASELINE_ALLOW[k]), `${k} tem baseline`);
   }
 });
 
@@ -26,12 +26,11 @@ test('comercial: fecha frete sem administração/financeiro/usuários', () => {
   }
 });
 
-test('embarcador interno: fronteira sem criação direta nem financeiro', () => {
+test('embarcador: identidade externa, baseline interno vazio (sem vazar fretes da empresa)', () => {
   const e = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.EMBARCADOR];
-  assert.ok(e.includes('freight.view'));
-  for (const k of ['freight.create', 'freight.manage', 'finance.operational.view', 'users.view']) {
-    assert.ok(!e.includes(k), `sem ${k}`);
-  }
+  // freight.view aqui fazia um vínculo legado/de teste em `usuarios`
+  // listar todos os fretes da empresa no Gerenciamento de Fretes.
+  assert.deepEqual([...e], []);
 });
 
 test('migration 094 paridade com baseline comercial', () => {
