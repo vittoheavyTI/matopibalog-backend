@@ -8,8 +8,17 @@
 // depois, regra desligada fora da janela. Fake mínimo do PostgREST honra
 // is/eq/not/or/in/order/limit/update/insert como o banco, sem rede.
 
-process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://test.supabase.co';
-process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-service-key';
+// Intercepta config/supabase antes de carregar o job: createClient real
+// derruba o Node 20 do CI (realtime-js sem WebSocket nativo) e o banco
+// aqui é sempre o fake injetado.
+const Module = require('node:module');
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (/[\\/]config[\\/]supabase$/.test(request) || request.endsWith('config/supabase')) {
+    return { from: () => { throw new Error('stub: use o db injetado'); } };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -17,6 +26,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { avaliarAlertas } = require('../jobs/torreAlertas');
+
+Module._load = originalLoad;
 
 const AGORA = new Date('2026-12-19T17:00:00.000Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -267,5 +278,3 @@ test('fiação: rotação ordenada, regra desligada fora da query, teto de 500 m
   assert.match(fonte, /\.limit\(LIMITE_RODADA\)/);
   assert.match(fonte, /const LIMITE_RODADA = 500;/);
 });
-
-// Reexecução de CI (Frente P): suíte completa local 2802 pass/0 fail.
