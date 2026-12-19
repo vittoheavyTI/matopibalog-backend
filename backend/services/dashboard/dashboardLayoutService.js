@@ -31,7 +31,7 @@ const TIPOS_WIDGET = Object.freeze([
 ]);
 const METRICAS = Object.freeze([
   'pendencias-abertas', 'sla-vencido', 'vencem-7-dias', 'agendadas-adiadas',
-  'motoristas-em-viagem', 'motoristas-bloqueados', 'empresas-em-frete', 'relogio',
+  'motoristas-em-viagem', 'motoristas-bloqueados', 'empresas-em-frete', 'incidentes-saude', 'relogio',
 ]);
 const COLUNAS = 12;
 const MAX_WIDGETS = 40;

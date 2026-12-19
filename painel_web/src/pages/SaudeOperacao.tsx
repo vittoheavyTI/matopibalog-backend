@@ -80,6 +80,8 @@ export const SaudeOperacao: React.FC = () => {
   const [resumo, setResumo] = useState<any>(null);
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [atualizando, setAtualizando] = useState(false);
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<Date | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<'aberto' | 'resolvido' | 'todos'>('aberto');
@@ -96,7 +98,8 @@ export const SaudeOperacao: React.FC = () => {
   const [reconciliando, setReconciliando] = useState<string | null>(null);
   const [tetosEmpresa, setTetosEmpresa] = useState<Record<string, string>>({});
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (manual = false) => {
+    if (manual) setAtualizando(true);
     try {
       const [r, i, a] = await Promise.all([
         api.get('/observabilidade/resumo'),
@@ -135,16 +138,19 @@ export const SaudeOperacao: React.FC = () => {
       setAuthResumo(a.data?.resumo || null);
       setAuthAviso(a.data && a.data.disponivel === false ? (a.data.aviso || null) : null);
       setErro(null);
+      setUltimaAtualizacao(new Date());
+      if (manual) setFeedback('Saúde da Operação atualizada agora.');
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível carregar a saúde da operação.');
     } finally {
       setCarregando(false);
+      if (manual) setAtualizando(false);
     }
   }, [filtro, authFiltro, user?.is_super_admin]);
 
   useEffect(() => {
     carregar();
-    const t = setInterval(carregar, 30000);
+    const t = setInterval(() => { void carregar(); }, 30000);
     return () => clearInterval(t);
   }, [carregar]);
 
@@ -283,11 +289,12 @@ export const SaudeOperacao: React.FC = () => {
           <p className="mt-1 text-sm text-gray-600">
             Erros e lentidão em tempo quase real, para agir antes de o cliente ligar.
             {resumo?.escopo === 'empresa' ? ' Mostrando apenas a sua empresa.' : ' Mostrando a plataforma inteira.'}
+            {ultimaAtualizacao && <> Atualizado às {ultimaAtualizacao.toLocaleTimeString('pt-BR')}.</>}
           </p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={carregar} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60">
-            <RefreshCw className="h-4 w-4" aria-hidden /> Atualizar
+          <button type="button" onClick={() => { void carregar(true); }} disabled={atualizando} aria-busy={atualizando} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60 disabled:cursor-wait disabled:opacity-70">
+            <RefreshCw className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} aria-hidden /> {atualizando ? 'Atualizando…' : 'Atualizar'}
           </button>
           {user?.is_super_admin === true && (
             <button type="button" onClick={gerarTeste} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-800 px-4 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:ring-2 focus-visible:ring-green-600/60">
@@ -317,7 +324,7 @@ export const SaudeOperacao: React.FC = () => {
       <section aria-label="Resumo de 24 horas" className="grid gap-3 sm:grid-cols-4">
         {[
           ['Incidentes (24 h)', ultimas.total],
-          ['Abertos', ultimas.abertos],
+          ['Abertos (desses)', ultimas.abertos],
           ['Críticos/alta abertos', (ultimas.porSeveridade?.critica || 0) + (ultimas.porSeveridade?.alta || 0)],
           ['Alertas enviados (24 h)', ultimas.alertasEnviados],
         ].map(([rotulo, valor]) => (

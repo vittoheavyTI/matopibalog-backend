@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget, dicaMetrica, classeNumeroContador } from './DashboardEditavel';
+import { DashboardEditavel, layoutPadrao, posicaoLivre, MODELOS, escalaGauge, corrigirTituloWidget, normalizarTitulosWidgets, dicaMetrica, classeNumeroContador } from './DashboardEditavel';
 
 const { getMock, putMock, deleteMock } = vi.hoisted(() => ({
   getMock: vi.fn((url: string) => Promise.resolve({
@@ -61,6 +61,16 @@ describe('Dashboard editável', () => {
     expect(corrigirTituloWidget('EMPRESAS COM FRTES ATIVOS')).toBe('EMPRESAS COM FRETES ATIVOS');
     expect(corrigirTituloWidget('Empresas com frtes ativos')).toBe('Empresas com fretes ativos');
     expect(corrigirTituloWidget('Fretes ativos')).toBe('Fretes ativos');
+  });
+
+  it('converte card salvo "Pendências do sistema" para incidentes da Saúde', () => {
+    const [w] = normalizarTitulosWidgets([{
+      id: 'w-saude', tipo: 'contador', metrica: 'pendencias-abertas',
+      titulo: 'PENDÊNCIAS DO SISTEMA', cor: '#185428', x: 6, y: 2, w: 3, h: 3,
+    }]);
+    expect(w.metrica).toBe('incidentes-saude');
+    expect(w.titulo).toBe('Incidentes abertos · Saúde (24 h)');
+    expect(w.x).toBe(6);
   });
 
   it('modelos incluem relógios, gráficos, medidor e contadores', () => {

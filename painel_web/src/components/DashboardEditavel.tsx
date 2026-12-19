@@ -42,7 +42,7 @@ export const CATEGORIAS_WIDGET: { id: CategoriaWidget; label: string }[] = [
 
 export type MetricaId =
   | 'pendencias-abertas' | 'sla-vencido' | 'vencem-7-dias' | 'agendadas-adiadas'
-  | 'motoristas-em-viagem' | 'motoristas-bloqueados' | 'empresas-em-frete' | 'relogio';
+  | 'motoristas-em-viagem' | 'motoristas-bloqueados' | 'empresas-em-frete' | 'incidentes-saude' | 'relogio';
 
 export interface WidgetDash {
   id: string;
@@ -73,6 +73,7 @@ export const METRICAS: { id: MetricaId; label: string }[] = [
   { id: 'motoristas-em-viagem', label: 'Motoristas em viagem' },
   { id: 'motoristas-bloqueados', label: 'Motoristas bloqueados' },
   { id: 'empresas-em-frete', label: 'Empresas em frete' },
+  { id: 'incidentes-saude', label: 'Incidentes abertos · Saúde (24 h)' },
   { id: 'relogio', label: 'Relógio (hora atual)' },
 ];
 
@@ -106,7 +107,18 @@ export const corrigirTituloWidget = (titulo: string): string =>
   titulo.replace(/\bfrtes\b/gi, (m) => (m === m.toUpperCase() ? 'FRETES' : 'fretes'));
 
 export const normalizarTitulosWidgets = (widgets: WidgetDash[]): WidgetDash[] =>
-  widgets.map((w) => ({ ...w, titulo: corrigirTituloWidget(w.titulo || '') }));
+  widgets.map((w) => {
+    const titulo = corrigirTituloWidget(w.titulo || '');
+    // Card salvo como "Pendências do sistema" lia a fila de chamados
+    // (9) e era lido como Saúde da Operação (incidentes abertos nas
+    // 24 h) — divergência relatada em 2026-12-19. Converte fonte e
+    // nome para a métrica real da Saúde, preservando posição/estilo.
+    const semAcento = titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    if (w.metrica === 'pendencias-abertas' && semAcento === 'pendencias do sistema') {
+      return { ...w, metrica: 'incidentes-saude' as MetricaId, titulo: 'Incidentes abertos · Saúde (24 h)' };
+    }
+    return { ...w, titulo };
+  });
 
 export const layoutPadrao = (): WidgetDash[] => [
   { id: 'padrao-1', tipo: 'contador-cor', metrica: 'pendencias-abertas', titulo: 'Chamados abertos', cor: CORES_SERIE[0], x: 0, y: 0, w: 3, h: 2 },
@@ -136,7 +148,8 @@ export type ValoresDash = Record<MetricaId, number>;
 const serieDe = (metrica: MetricaId, valores: ValoresDash) => {
   const grupoPend: MetricaId[] = ['pendencias-abertas', 'sla-vencido', 'vencem-7-dias', 'agendadas-adiadas'];
   const grupoMot: MetricaId[] = ['motoristas-em-viagem', 'motoristas-bloqueados', 'empresas-em-frete'];
-  const grupo = grupoPend.includes(metrica) ? grupoPend : grupoMot;
+  const grupo = grupoPend.includes(metrica) ? grupoPend
+    : metrica === 'incidentes-saude' ? ['incidentes-saude', ...grupoPend] as MetricaId[] : grupoMot;
   return grupo.map((id) => ({ id, label: METRICAS.find((m) => m.id === id)!.label, valor: valores[id] }));
 };
 
@@ -186,6 +199,7 @@ export const dicaMetrica = (metrica: MetricaId, valor: number): string => {
   if (metrica === 'sla-vencido') return valor === 0 ? 'Sem vencimento crítico' : 'Exige ação imediata';
   if (metrica === 'vencem-7-dias') return valor === 0 ? 'Janela da semana limpa' : 'Planeje antes de vencer';
   if (metrica === 'agendadas-adiadas') return valor === 0 ? 'Nada represado' : 'Retomar no prazo agendado';
+  if (metrica === 'incidentes-saude') return valor === 0 ? 'Nenhum incidente aberto nas 24 h' : 'Clique para abrir a Saúde da Operação';
   if (metrica === 'empresas-em-frete') return valor === 0 ? 'Sem frete ativo agora' : 'Operação em movimento';
   if (metrica === 'motoristas-em-viagem') return valor === 0 ? 'Ninguém em viagem agora' : 'Acompanhar na Torre';
   if (metrica === 'motoristas-bloqueados') return valor === 0 ? 'Nenhum bloqueio ativo' : 'Verificar o motivo do bloqueio';
@@ -697,6 +711,7 @@ export const DashboardEditavel: React.FC<Props> = ({
     'motoristas-em-viagem': metricas?.motoristas_em_viagem ?? motoristasEmViagem,
     'motoristas-bloqueados': metricas?.motoristas_bloqueados ?? motoristasBloqueados,
     'empresas-em-frete': metricas?.empresas_em_frete ?? empresasEmFrete,
+    'incidentes-saude': metricas?.incidentes_saude_abertos_24h ?? 0,
     relogio: new Date().getHours(),
   }), [metricas, motoristasEmViagem, motoristasBloqueados, empresasEmFrete]);
 

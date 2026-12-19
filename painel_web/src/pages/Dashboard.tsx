@@ -492,7 +492,9 @@ export const Dashboard: React.FC = () => {
           empresasEmFrete={empresasEmFrete.length}
           onAbrirPendencias={abrirPendencias}
           onNavegarMetrica={(metrica) => {
-            if (metrica === 'empresas-em-frete') {
+            if (metrica === 'incidentes-saude') {
+              navigate('/saude-operacao');
+            } else if (metrica === 'empresas-em-frete') {
               navigate(isSuperAdmin ? '/painel-administrativo/empresas' : '/relatorios/viagens');
             } else if (metrica === 'motoristas-bloqueados') {
               navigate(isSuperAdmin ? '/painel-administrativo/motoristas' : '/motoristas');
