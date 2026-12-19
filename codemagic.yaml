@@ -39,7 +39,7 @@ workflows:
           flutter clean
           flutter pub get
           flutter analyze --no-fatal-infos || true
-          flutter build apk --debug
+          flutter build apk --debug --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://api.matopibalog.com.br
 
     artifacts:
       - app_android/build/app/outputs/flutter-apk/app-debug.apk
@@ -83,7 +83,7 @@ workflows:
           flutter clean
           flutter pub get
           flutter analyze --no-fatal-infos || true
-          flutter build apk --release
+          flutter build apk --release --dart-define=APP_ENV=production --dart-define=API_BASE_URL=https://api.matopibalog.com.br
 
     artifacts:
       - app_android/build/app/outputs/flutter-apk/app-release.apk

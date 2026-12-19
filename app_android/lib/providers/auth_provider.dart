@@ -132,6 +132,19 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> tryAutoLogin() async {
+    try {
+      await _tryAutoLoginInner();
+    } catch (e) {
+      // Dado local de versao anterior/assinatura diferente pode invalidar o
+      // secure storage (Keystore) ou as prefs. Abertura nunca fecha nem
+      // trava na splash por isso: cai para o login.
+      AppLogger.error('AuthProvider', 'tryAutoLogin falhou; indo para login', e);
+      _status = AuthStatus.unauthenticated;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _tryAutoLoginInner() async {
     AppLogger.action('try_auto_login');
     _status = AuthStatus.loading;
     notifyListeners();
