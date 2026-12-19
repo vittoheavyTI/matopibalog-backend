@@ -1,9 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { LIMITE_AVISO_VALIDACAO_LENTA_MS, useAuth } from '../contexts/AuthContext';
 
 export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading, logout, sessionValidationUnavailable, revalidarSessao } = useAuth();
+  const [validacaoLenta, setValidacaoLenta] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      setValidacaoLenta(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setValidacaoLenta(true), LIMITE_AVISO_VALIDACAO_LENTA_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   if (loading) {
     // Shell skeleton (sidebar + conteúdo) em vez de null/tela branca enquanto
@@ -13,7 +23,25 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
         <div className="m-3 flex w-[88px] flex-col items-center rounded-[34px] pt-5 md:w-[272px]" style={{ background: 'linear-gradient(160deg, rgba(16,59,52,0.96), rgba(7,38,34,0.94))' }}>
           <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-full bg-emerald-500/20 text-base font-extrabold tracking-tight text-emerald-300 ring-1 ring-emerald-300/30">ML</span>
         </div>
-        <div className="flex-1 p-6"><div className="animate-pulse space-y-4"><div className="h-8 w-56 rounded-lg bg-black/10" /><div className="h-64 rounded-2xl bg-black/10" /></div></div>
+        <div className="flex-1 p-6">
+          {validacaoLenta ? (
+            <div className="max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950" role="alert">
+              <h2 className="text-lg font-bold">A validação da sessão está demorando</h2>
+              <p className="mt-2 text-sm leading-6">
+                O servidor ainda não respondeu. Você não precisa atualizar a página: tente validar novamente e o painel se recupera sozinho quando a resposta chegar.
+              </p>
+              <button
+                type="button"
+                onClick={() => void revalidarSessao()}
+                className="mt-4 inline-flex items-center justify-center rounded-lg bg-green-700 px-5 py-2.5 font-semibold text-white transition hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-600 focus:ring-offset-2 cursor-pointer"
+              >
+                Tentar novamente agora
+              </button>
+            </div>
+          ) : (
+            <div className="animate-pulse space-y-4"><div className="h-8 w-56 rounded-lg bg-black/10" /><div className="h-64 rounded-2xl bg-black/10" /></div>
+          )}
+        </div>
       </div>
     );
   }
