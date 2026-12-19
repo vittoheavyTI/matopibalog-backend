@@ -28,6 +28,7 @@ function notificarFrota(req, { tipo, titulo, mensagem, entidadeTipo, item, motor
     entidade_tipo: entidadeTipo,
     entidade_id: entidadeId,
     event_key: `${tipo}:${entidadeTipo}:${entidadeId}:${versao}`,
+    unidade_operacional_id: item?.unidade_operacional_id || null,
   }).catch(() => {});
 }
 
