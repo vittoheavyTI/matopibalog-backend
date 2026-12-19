@@ -5,7 +5,13 @@
 // Regras editáveis SÓ pelo super-admin (rota); padrões nascem prontos.
 // Ciência ≠ resolução ≠ lida: ciência para a repetição daquele degrau;
 // resolução real encerra. Autor nunca é notificado da própria ação.
-// Funções puras de decisão; I/O fica na rota/job.
+// Funções puras de decisão; I/O fica na rota/job. Exceção: a listagem de
+// alertas abertos recebe o client do banco injetado (listarAlertasAbertos),
+// para a paginação com recorte de unidade ser testável sem ambiente.
+
+const {
+  precisaRecorteUnidade, podeAcessarUnidadeNoRecorte,
+} = require('./operationalScopeDomainService');
 
 const SEVERIDADES = Object.freeze(['S1', 'S2', 'S3', 'S4']);
 
@@ -143,8 +149,78 @@ function simularRegra({ estados = [], regra, agora = new Date() } = {}) {
   return { regra: regra.regra, alertas_abertos: daRegra.length, escalariam_agora: escalariam };
 }
 
+// Frente D (D2): alerta não tem unidade própria; o recorte vem do frete
+// (entidade_id). Sem frete/unidade, vale include_legacy_unscoped do escopo.
+async function unidadesDosFretes(db, empresaId, freteIds) {
+  const ids = [...new Set((freteIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data, error } = await db.from('fretes')
+    .select('id, unidade_operacional_id').eq('empresa_id', empresaId).in('id', ids);
+  if (error) throw error;
+  return new Map((data || []).map((f) => [String(f.id), f.unidade_operacional_id || null]));
+}
+
+async function filtrarAlertasPorEscopo(db, alertas, empresaId, scope) {
+  if (!precisaRecorteUnidade(scope)) return alertas;
+  const unidades = await unidadesDosFretes(db, empresaId,
+    alertas.filter((a) => a.entidade_tipo === 'frete').map((a) => a.entidade_id));
+  return alertas.filter((a) => podeAcessarUnidadeNoRecorte(
+    scope, a.entidade_tipo === 'frete' ? (unidades.get(String(a.entidade_id)) ?? null) : null,
+  ));
+}
+
+// Frente K (2026-12-19): o limite de 500 valia ANTES do recorte de unidade
+// (filtro em memória, pois torre_alert_states não tem unidade nem FK para
+// fretes), então alerta da própria filial além dos 500 abertos mais antigos
+// da empresa nunca aparecia para o gerente restrito. Empresa/escalação já
+// iam na query; agora a listagem pagina em lotes (ordem estável
+// first_seen_at + id), recorta cada lote e só para ao juntar `limite`
+// alertas visíveis, esgotar os abertos ou bater o teto de varredura —
+// nesse caso devolve truncado=true em vez de esconder o corte em silêncio.
+// Sem recorte, é um lote só, como antes.
+const LIMITE_ALERTAS_TORRE = 500;
+const TETO_VARREDURA_ALERTAS_TORRE = 10000;
+
+async function listarAlertasAbertos(db, {
+  empresaId = null, escaladosSuper = false, scope = null,
+  limite = LIMITE_ALERTAS_TORRE, tamanhoLote = LIMITE_ALERTAS_TORRE,
+  tetoVarredura = TETO_VARREDURA_ALERTAS_TORRE,
+} = {}) {
+  const recorte = Boolean(empresaId && scope && precisaRecorteUnidade(scope));
+  const alertas = [];
+  let varridos = 0;
+  let truncado = false;
+  while (alertas.length < limite && varridos < tetoVarredura) {
+    const lote = Math.min(
+      tamanhoLote, tetoVarredura - varridos,
+      recorte ? tamanhoLote : limite - alertas.length,
+    );
+    let query = db.from('torre_alert_states').select('*').is('resolved_at', null);
+    if (empresaId) query = query.eq('empresa_id', empresaId);
+    if (escaladosSuper) query = query.gte('escalation_level', 3);
+    query = query.order('first_seen_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(varridos, varridos + lote - 1);
+    const { data, error } = await query;
+    if (error) throw error;
+    const pagina = data || [];
+    varridos += pagina.length;
+    const visiveis = recorte
+      ? await filtrarAlertasPorEscopo(db, pagina, empresaId, scope)
+      : pagina;
+    for (const alerta of visiveis) {
+      if (alertas.length < limite) alertas.push(alerta);
+    }
+    if (pagina.length < lote) break; // esgotou os abertos do filtro da query
+    if (alertas.length >= limite || varridos >= tetoVarredura) truncado = true;
+  }
+  return { alertas, truncado, varridos };
+}
+
 module.exports = {
   SEVERIDADES, REGRAS_PADRAO, degrauMaximo, emHorarioSilencioso,
   avaliarEscalonamento, canaisDoDegrau, chaveDedupeAlerta,
   validarAdiamento, validarRegra, simularRegra,
+  unidadesDosFretes, filtrarAlertasPorEscopo, listarAlertasAbertos,
+  LIMITE_ALERTAS_TORRE, TETO_VARREDURA_ALERTAS_TORRE,
 };

@@ -18,6 +18,9 @@ const {
 const { criarParaEmpresa } = require('../services/notificacaoService');
 const {
   REGRAS_PADRAO, avaliarEscalonamento, validarAdiamento, validarRegra, simularRegra, chaveDedupeAlerta,
+  listarAlertasAbertos,
+  unidadesDosFretes: unidadesDosFretesDb,
+  filtrarAlertasPorEscopo: filtrarAlertasPorEscopoDb,
 } = require('../services/torreAlertService');
 
 function tabelaAusente(error) {
@@ -26,25 +29,10 @@ function tabelaAusente(error) {
   return /torre_alert/i.test(error.message || '') && /does not exist|schema cache|relation/i.test(error.message || '');
 }
 
-// Frente D (D2): alerta não tem unidade própria; o recorte vem do frete
-// (entidade_id). Sem frete/unidade, vale include_legacy_unscoped do escopo.
-async function unidadesDosFretes(empresaId, freteIds) {
-  const ids = [...new Set((freteIds || []).filter(Boolean).map(String))];
-  if (!ids.length) return new Map();
-  const { data, error } = await supabase.from('fretes')
-    .select('id, unidade_operacional_id').eq('empresa_id', empresaId).in('id', ids);
-  if (error) throw error;
-  return new Map((data || []).map((f) => [String(f.id), f.unidade_operacional_id || null]));
-}
-
-async function filtrarAlertasPorEscopo(alertas, empresaId, scope) {
-  if (!precisaRecorteUnidade(scope)) return alertas;
-  const unidades = await unidadesDosFretes(empresaId,
-    alertas.filter((a) => a.entidade_tipo === 'frete').map((a) => a.entidade_id));
-  return alertas.filter((a) => podeAcessarUnidadeNoRecorte(
-    scope, a.entidade_tipo === 'frete' ? (unidades.get(String(a.entidade_id)) ?? null) : null,
-  ));
-}
+// Frente D (D2) + K: recorte de unidade e listagem paginada moram em
+// torreAlertService (client injetado, testável); aqui só o client real.
+const unidadesDosFretes = (empresaId, freteIds) => unidadesDosFretesDb(supabase, empresaId, freteIds);
+const filtrarAlertasPorEscopo = (alertas, empresaId, scope) => filtrarAlertasPorEscopoDb(supabase, alertas, empresaId, scope);
 
 function empresaAlvo(req) {
   return req.user.is_super_admin === true ? (req.query.empresa_id || req.body?.empresa_id || null) : req.empresa_id;
@@ -64,32 +52,34 @@ async function carregarRegras() {
 }
 
 // GET /torre/alertas — abertos do escopo (super: empresa_id ou escalados p/ ele)
+// Frente K: pagina recortando por unidade lote a lote, para o limite de
+// 500 valer sobre os alertas visíveis, não sobre os abertos da empresa.
 router.get('/alertas', verifyToken, verificarEmpresa, requirePermission('reports.operational.view'), async (req, res) => {
   try {
     const alvo = empresaAlvo(req);
-    let query = supabase.from('torre_alert_states').select('*')
-      .is('resolved_at', null).order('first_seen_at', { ascending: true }).limit(500);
-    if (alvo) query = query.eq('empresa_id', alvo);
-    else if (req.user.is_super_admin !== true) return res.status(400).json({ message: 'Empresa não identificada.' });
-    if (String(req.query.escalados_super || '') === '1') {
-      if (req.user.is_super_admin !== true) return res.status(403).json({ message: 'Fila de escalados é do super-admin.' });
-      query = query.gte('escalation_level', 3);
+    const escaladosSuper = String(req.query.escalados_super || '') === '1';
+    if (escaladosSuper && req.user.is_super_admin !== true) {
+      return res.status(403).json({ message: 'Fila de escalados é do super-admin.' });
     }
-    const { data, error } = await query;
-    if (error) {
-      if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Motor de alertas ainda não provisionado (migration 108 pendente).', alertas: [] });
-      throw error;
+    if (!alvo && req.user.is_super_admin !== true) {
+      return res.status(400).json({ message: 'Empresa não identificada.' });
     }
-    let alertas = data || [];
     // D2: escopo restrito (filial/regional) só vê alerta da própria unidade.
-    if (alvo && String(req.query.escalados_super || '') !== '1') {
-      const scope = await resolverEscopoOperacional(req, { empresaId: alvo });
+    let scope = null;
+    if (alvo && !escaladosSuper) {
+      scope = await resolverEscopoOperacional(req, { empresaId: alvo });
       if (scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') {
         return res.status(403).json({ message: 'Escopo operacional não autorizado.' });
       }
-      alertas = await filtrarAlertasPorEscopo(alertas, alvo, scope);
     }
-    return res.json({ disponivel: true, alertas });
+    let resultado;
+    try {
+      resultado = await listarAlertasAbertos(supabase, { empresaId: alvo, escaladosSuper, scope });
+    } catch (error) {
+      if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Motor de alertas ainda não provisionado (migration 108 pendente).', alertas: [] });
+      throw error;
+    }
+    return res.json({ disponivel: true, alertas: resultado.alertas, truncado: resultado.truncado });
   } catch (err) {
     console.error('[torre/alertas]', err.message || err);
     return res.status(500).json({ message: 'Erro ao listar alertas da Torre.' });

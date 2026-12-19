@@ -79,7 +79,10 @@ function fonte(rel) {
 test('D1/D2 Torre: sincronizar resolve só pleno; leitura/ação recortadas', () => {
   const torre = fonte('routes/torre.js');
   assert.match(torre, /escopoPleno\(operationalScope\)/);
-  assert.match(torre, /filtrarAlertasPorEscopo\(alertas, alvo, scope\)/);
+  // Frente K: listagem paginada recorta por unidade lote a lote (o limite
+  // de 500 não vale mais antes do filtro); recorte segue em torreAlertService.
+  assert.match(torre, /listarAlertasAbertos\(supabase, \{ empresaId: alvo, escaladosSuper, scope \}\)/);
+  assert.match(fonte('services/torreAlertService.js'), /filtrarAlertasPorEscopo\(db, pagina, empresaId, scope\)/);
   assert.match(torre, /podeAcessarUnidadeNoRecorte\(scope, unidade\)/);
   // Notificação S1/S2 carrega a unidade do frete (D4).
   assert.match(torre, /unidade_operacional_id: unidadesFretes\.get/);
