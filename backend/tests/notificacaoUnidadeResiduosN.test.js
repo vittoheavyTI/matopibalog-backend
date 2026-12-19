@@ -179,7 +179,8 @@ test('N fiação: os 4 chamadores passam a unidade que já têm em mãos', () =>
   assert.match(admin, /excluir_usuario_id: actorId, unidade_operacional_id/);
 
   const frota = ler('controllers/fleetController.js');
-  assert.match(frota, /unidade_operacional_id: item\?\.unidade_operacional_id \|\| null/);
+  assert.match(frota, /resolverUnidadeAtivoPai\(supabase, req\.empresa_id, item\)/); // Frente S: unidade do pai
+  assert.match(frota, /unidade_operacional_id: unidade,/);
 
   const codigo = ler('services/motoristaCodigoService.js');
   assert.match(codigo, /select\('id, empresa_id, cpf, status_cadastro, unidade_operacional_id'\)/);
