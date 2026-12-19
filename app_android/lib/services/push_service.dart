@@ -26,7 +26,11 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 class PushService {
   PushService._();
 
-  static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  // Lazy e so apos Firebase.initializeApp() ter sucesso: acessar
+  // FirebaseMessaging.instance sem app default (build sem
+  // google-services.json) lanca [core/no-app] na inicializacao estatica
+  // da classe, antes de qualquer try/catch do init().
+  static FirebaseMessaging get _messaging => FirebaseMessaging.instance;
   static final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
 
