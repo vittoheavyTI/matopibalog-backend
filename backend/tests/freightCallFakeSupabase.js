@@ -17,12 +17,13 @@ const notificacoesEmpresa = [];
 const fretesCriados = [];
 const sinaisRealtime = [];
 let falharMaterializacao = false;
+let falharNotificacaoEmpresa = false;
 
 Module._load = function (request, parent, isMain) {
   if (request === '../notificacaoService' || /[\\/]services[\\/]notificacaoService$/.test(request)) {
     return {
       criarParaUsuario: async (usuarioId, dados) => { notificacoesUsuario.push({ usuarioId, dados }); return null; },
-      criarParaEmpresa: async (empresaId, dados, opcoes) => { notificacoesEmpresa.push({ empresaId, dados, opcoes }); return []; },
+      criarParaEmpresa: async (empresaId, dados, opcoes) => { if (falharNotificacaoEmpresa) throw new Error('falha simulada de notificação'); notificacoesEmpresa.push({ empresaId, dados, opcoes }); return []; },
     };
   }
   if (/freights[\\/]freightCreationService$/.test(request)) {
@@ -55,6 +56,7 @@ function limparRegistros() {
   fretesCriados.length = 0;
   sinaisRealtime.length = 0;
   falharMaterializacao = false;
+  falharNotificacaoEmpresa = false;
 }
 
 function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
@@ -315,4 +317,5 @@ module.exports = {
   EMPRESA_B,
   GESTOR,
   setFalharMaterializacao: (v) => { falharMaterializacao = v === true; },
+  setFalharNotificacaoEmpresa: (v) => { falharNotificacaoEmpresa = v === true; },
 };

@@ -988,6 +988,32 @@ async function notificarExpiracoesGestor(supabase, chamadasExpiradas) {
   }
 }
 
+
+// Aviso ao gestor do fechamento sem_motoristas (Frente R, 2026-12-19):
+// quem fecha avisa — RPC 133 (decisao recusada+sem_motoristas), CAS do
+// backend pré-133 ou condição derivada no 23514. dedupe_key por chamada é
+// a segunda trava contra corrida/repetição. Autor NÃO excluído: o autor é
+// a recusa total, não o gestor criador. Sem redistribuição automática.
+async function notificarSemMotoristasGestor(chamada, confirmados, necessarios) {
+  try {
+    await notificacaoService.criarParaEmpresa(chamada.empresa_id, {
+      tipo: 'freight_call_sem_motoristas',
+      titulo: confirmados
+        ? 'Chamada de frete encerrou parcialmente'
+        : 'Chamada de frete encerrou sem motoristas',
+      mensagem: `Todos os motoristas chamados recusaram a chamada de ${chamada.origem} para ${chamada.destino} (${confirmados}/${necessarios} caminhões confirmados). Abra uma nova chamada para as vagas restantes.`,
+      entidade_id: chamada.id,
+      entidade_tipo: 'freight_call',
+      dedupe_key: `freight_call_sem_motoristas:${chamada.id}`,
+    }, {
+      permissao: 'freight.create',
+      unidade_operacional_id: chamada.unidade_operacional_id || null,
+    });
+  } catch (erro) {
+    console.error('[freight-calls:aviso-sem-motoristas]', erro?.message || erro);
+  }
+}
+
 // Expiração de chamada 'aberta' vencida → 'expirada' e ofertas pendentes →
 // 'expirada'. Roda preguiçosamente nas listagens/replay e pelo job one-shot
 // jobs/expirarChamadasFrete.js (cron externo; sem registro no Railway, só a
@@ -1699,6 +1725,7 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
   // da 129 rejeita o valor (23514): a recusa já está gravada e o estado é
   // derivado na leitura (status_efetivo), então não falha a resposta.
   let chamadaStatus = decisao.chamada_status || chamada?.status || null;
+  let fechouSemMotoristasNestaRecusa = decisao.code === 'recusada' && decisao.chamada_status === 'sem_motoristas';
   let pendentes = null;
   let recusadas = null;
   if (chamada) {
@@ -1719,6 +1746,7 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
         .select('id');
       if (!fecharError && fechadas?.length) {
         chamadaStatus = 'sem_motoristas';
+        fechouSemMotoristasNestaRecusa = true;
       } else if (fecharError && fecharError.code !== '23514') {
         console.error('[freight-calls:fechar-sem-motoristas]', fecharError.message || fecharError);
       }
@@ -1727,9 +1755,13 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
         // relê o estado real; se segue aberta, o efetivo derivado encerra.
         const atual = await buscarChamada(supabase, chamada.empresa_id, chamada.id);
         chamadaStatus = atual?.status === 'aberta' ? 'sem_motoristas' : (atual?.status || chamadaStatus);
+        if (fecharError?.code === '23514' && atual?.status === 'aberta') fechouSemMotoristasNestaRecusa = true;
       }
     }
     publicarRealtime({ ...chamada, status: chamadaStatus }, 'freight_call.offer_declined');
+    if (fechouSemMotoristasNestaRecusa) {
+      await notificarSemMotoristasGestor(chamada, confirmados, necessarios || 1);
+    }
   }
   return {
     oferta,
