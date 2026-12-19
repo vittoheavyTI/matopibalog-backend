@@ -8,12 +8,70 @@ const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
 const {
   resolverEscopoOperacional, precisaRecorteUnidade, podeAcessarUnidadeNoRecorte,
+  usuarioAlcancavelNoRecorte,
 } = require('../services/operationalScopeService');
 const { SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR } = require('../services/permissions/permissionRegistry');
 const {
   idsUsuariosPlataforma,
   usuarioAlvoEhPlataforma,
 } = require('../services/permissions/platformUsers');
+
+// Frente I (2026-12-19): alcance de Usuários por membership. Só morde em
+// escopo enforced restrito (filial/regional LIMITED ou NO_ACCESS): usuário
+// sem membership alcançável fica fora da lista e update/delete respondem
+// 403 antes de qualquer escrita/exclusão, salvo o próprio ator.
+// Super-admin, empresa inteira/global, legado/não-enforced e Sênior de
+// Suporte (superfície própria, já recortada) seguem como antes.
+function escopoRestritoEnforced(scope) {
+  return Boolean(scope) && (scope.mode === 'LIMITED' || scope.mode === 'NO_ACCESS');
+}
+async function membershipsDosUsuarios(idsUsuarios) {
+  const porUsuario = new Map();
+  if (!idsUsuarios.length) return porUsuario;
+  const { data, error } = await supabase
+    .from('usuario_operacional_memberships')
+    .select('usuario_id, empresa_id, grupo_id, scope_level, unidade_operacional_id, regiao_operacional_id, status')
+    .in('usuario_id', idsUsuarios).eq('status', 'ativo');
+  if (error) throw error;
+  for (const m of data || []) {
+    if (!porUsuario.has(m.usuario_id)) porUsuario.set(m.usuario_id, []);
+    porUsuario.get(m.usuario_id).push(m);
+  }
+  return porUsuario;
+}
+async function regioesUnidadesDaEmpresa(empresaId) {
+  const { data, error } = await supabase
+    .from('regiao_operacional_unidades')
+    .select('regiao_id, unidade_operacional_id, status')
+    .eq('empresa_id', empresaId).eq('status', 'ativo');
+  if (error) throw error;
+  return data || [];
+}
+async function filtrarUsuariosPorEscopo(req, usuarios, empresaId) {
+  const scope = await resolverEscopoOperacional(req, { empresaId });
+  if (!escopoRestritoEnforced(scope)) return usuarios;
+  const [memberships, regioes] = await Promise.all([
+    membershipsDosUsuarios((usuarios || []).map((u) => u.id).filter(Boolean)),
+    regioesUnidadesDaEmpresa(empresaId),
+  ]);
+  return (usuarios || []).filter((u) => usuarioAlcancavelNoRecorte(
+    scope, memberships.get(u.id) || [], regioes,
+    { atorId: req.user?.uid, alvoId: u.id, empresaId },
+  ));
+}
+async function usuarioForaDoEscopo(req, usuarioId) {
+  if (usuarioId && req.user?.uid && String(usuarioId) === String(req.user.uid)) return false;
+  const scope = await resolverEscopoOperacional(req, { empresaId: req.empresa_id });
+  if (!escopoRestritoEnforced(scope)) return false;
+  const [memberships, regioes] = await Promise.all([
+    membershipsDosUsuarios([usuarioId]),
+    regioesUnidadesDaEmpresa(req.empresa_id),
+  ]);
+  return !usuarioAlcancavelNoRecorte(
+    scope, memberships.get(usuarioId) || [], regioes,
+    { atorId: req.user?.uid, alvoId: usuarioId, empresaId: req.empresa_id },
+  );
+}
 
 // Sênior de Suporte TI (support.team.manage, sem users.manage): só enxerga e
 // gerencia Júnior/Pleno da própria âncora. Cliente, Sênior e super-admin
@@ -688,6 +746,11 @@ exports.getUsuarios = async (req, res) => {
       const idsPlataforma = await idsUsuariosPlataforma(supabase, usuariosDb || []);
       usuariosDb = usuariosDb.filter((u) => !idsPlataforma.has(u.id));
     }
+    // Frente I: escopo restrito só lista usuário alcançável por membership
+    // (e o próprio ator); sem membership alcançável fica fora da lista.
+    if (!isSuperAdmin && !escopo.senior && empresaAlvo) {
+      usuariosDb = await filtrarUsuariosPorEscopo(req, usuariosDb, empresaAlvo);
+    }
 
     // Nome do perfil de acesso, para a lista responder "quem tem qual acesso?"
     // sem obrigar quem lê a decorar UUID de template (§59/§107). Uma consulta só,
@@ -1228,6 +1291,10 @@ exports.updateUsuario = async (req, res) => {
         return res.status(404).json({ message: 'Usuário não encontrado.' });
       }
       usuarioAtual = pertence;
+      // Frente I: guarda de escopo antes de qualquer escrita.
+      if (!escopo.senior && await usuarioForaDoEscopo(req, id)) {
+        return res.status(403).json({ message: 'Acesso negado: usuário fora do seu escopo de unidade.' });
+      }
     }
 
     const tipoProtegidoSolicitado = tipo === 'motorista' || tipo === 'operador';
@@ -1400,6 +1467,10 @@ exports.deleteUsuario = async (req, res) => {
 
       if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(404).json({ message: 'Usuário não encontrado.' });
+      }
+      // Frente I: guarda de escopo antes de qualquer exclusão.
+      if (await usuarioForaDoEscopo(req, id)) {
+        return res.status(403).json({ message: 'Acesso negado: usuário fora do seu escopo de unidade.' });
       }
     }
 
