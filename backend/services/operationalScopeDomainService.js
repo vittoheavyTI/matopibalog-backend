@@ -320,6 +320,37 @@ function membershipAlcancaUnidade(memberships, regionalUnitRows, unidadeOperacio
   });
 }
 
+// Frente I (2026-12-19): usuário não tem unidade direta — o alcance vem das
+// memberships. Em escopo restrito, alvo só é alcançável se alguma membership
+// ativa dele alcança o recorte do ator: GLOBAL (empresa ou corporativa de
+// grupo) alcança; LOCAL precisa cair numa unidade do recorte; REGIONAL
+// precisa conter alguma unidade do recorte. Sem membership nesta empresa =
+// legado sem unidade (só com include_legacy_unscoped, via unidade nula).
+// O próprio ator é sempre alcançável. Escopo pleno alcança todos.
+function usuarioAlcancavelNoRecorte(scope, memberships, regionalUnitRows, { atorId = null, alvoId = null, empresaId = null } = {}) {
+  if (atorId && alvoId && String(atorId) === String(alvoId)) return true;
+  if (!scope || scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') return false;
+  if (escopoPleno(scope)) return true;
+  const relevantes = activeRows(memberships || []).filter((membership) => {
+    if (!empresaId) return true;
+    if (membership.empresa_id && String(membership.empresa_id) === String(empresaId)) return true;
+    return !membership.empresa_id && Boolean(membership.grupo_id)
+      && normalizeScopeLevel(membership.scope_level) === 'GLOBAL';
+  });
+  if (!relevantes.length) return podeAcessarUnidadeNoRecorte(scope, null);
+  const regionalUnitMap = buildRegionalUnitMap(regionalUnitRows || []);
+  return relevantes.some((membership) => {
+    const level = normalizeScopeLevel(membership.scope_level);
+    if (level === 'GLOBAL') return true;
+    if (level === 'LOCAL') return podeAcessarUnidadeNoRecorte(scope, membership.unidade_operacional_id || null);
+    if (level === 'REGIONAL' && membership.regiao_operacional_id) {
+      return (regionalUnitMap.get(String(membership.regiao_operacional_id)) || [])
+        .some((unidadeId) => podeAcessarUnidadeNoRecorte(scope, unidadeId));
+    }
+    return false;
+  });
+}
+
 function canDelegateScope(actorScope, requested = {}, regionUnitRows = []) {
   if (!actorScope || !actorScope.can_manage_operational_structure) {
     return { ok: false, reason: 'operational_admin_required' };
@@ -378,6 +409,7 @@ module.exports = {
   precisaRecorteUnidade,
   podeAcessarUnidadeNoRecorte,
   membershipAlcancaUnidade,
+  usuarioAlcancavelNoRecorte,
   canDelegateScope,
   deriveUnitForWrite,
 };

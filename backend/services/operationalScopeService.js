@@ -10,6 +10,7 @@ const {
   precisaRecorteUnidade,
   podeAcessarUnidadeNoRecorte,
   membershipAlcancaUnidade,
+  usuarioAlcancavelNoRecorte,
   canDelegateScope,
   deriveUnitForWrite,
 } = require('./operationalScopeDomainService');
@@ -223,6 +224,7 @@ module.exports = {
   precisaRecorteUnidade,
   podeAcessarUnidadeNoRecorte,
   membershipAlcancaUnidade,
+  usuarioAlcancavelNoRecorte,
   canDelegateScope,
   deriveUnitForWrite,
 };
