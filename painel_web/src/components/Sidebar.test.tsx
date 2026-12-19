@@ -361,8 +361,13 @@ describe('Sidebar enxuta só super-admin/plataforma (2026-12-17)', () => {
   test('super-admin em rota de filho: submenu abre sozinho e filho acende', () => {
     authState.user = { uid: 's-1', nome: 'Super', role: 'admin', is_super_admin: true, effective_permissions: {} };
     renderSidebar('/painel-administrativo/billing');
-    expect(screen.getByRole('button', { name: 'Recolher submenu Financeiro' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^billing$/i }).className).toContain(CLASSE_ATIVA);
+    const pai = screen.getByRole('button', { name: 'Recolher submenu Financeiro' });
+    expect(pai).toBeInTheDocument();
+    // Uma seleção só (prévia aprovada): pai com fundo forte, filho só no filete.
+    expect(pai.className).toContain(CLASSE_ATIVA);
+    const filho = screen.getByRole('link', { name: /^billing$/i });
+    expect(filho.className).toContain('sidebar-subitem-ativo-matopiba');
+    expect(filho.className).not.toContain(CLASSE_ATIVA);
   });
 
   test('cliente inalterado: títulos de seção e itens diretos, sem submenu enxuto', () => {
