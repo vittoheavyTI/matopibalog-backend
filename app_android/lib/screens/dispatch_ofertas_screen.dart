@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
+import '../services/push_service.dart';
 
 /// Ofertas recebidas pelo motorista: despacho de campanha (Dispatch V1) e
 /// chamadas de frete estilo Uber. Só mostra o que o PRÓPRIO motorista recebeu
@@ -31,6 +32,8 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
   void initState() {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'dispatch_ofertas'});
+    // Motorista viu a chamada: para o toque em loop.
+    PushService.pararChamada();
     _fetch();
     // Polling leve enquanto a tela está aberta: vagas de chamada são
     // disputadas, o motorista precisa ver confirmações/expirações sem puxar.
@@ -244,7 +247,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'Nenhuma oferta de viagem por enquanto.',
-                      style: TextStyle(color: Colors.grey.shade600),
+                      style: TextStyle(color: Colors.grey.shade900),
                     ),
                   ],
                 ),
@@ -283,9 +286,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
     child: Text(
       texto,
       style: TextStyle(
-        fontSize: 12,
+        fontSize: 15,
         fontWeight: FontWeight.bold,
-        color: Colors.grey.shade600,
+        color: Colors.grey.shade900,
       ),
     ),
   );
@@ -324,7 +327,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     origem != null && destino != null
                         ? '$origem → $destino'
                         : 'Viagem de escoamento',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.black),
                   ),
                 ),
                 _statusChip(status),
@@ -338,7 +341,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     if (cargaNome != null) cargaNome,
                     if (quantidade != null) '${quantidade.toString()} $unidade',
                   ].join(' · '),
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                  style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
                 ),
               ),
             if (pendente && expiraEm != null)
@@ -346,7 +349,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Válida até ${DateFormat('dd/MM HH:mm').format(expiraEm.toLocal())}',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
                 ),
               ),
             if (pendente) ...[
@@ -356,6 +359,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: emAcao ? null : () => _recusar(id),
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       child: emAcao
                           ? const SizedBox(
                               height: 16,
@@ -371,6 +375,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF1B5E20),
                         foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        textStyle: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       onPressed: emAcao ? null : () => _aceitar(id),
                       child: emAcao
@@ -443,9 +450,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             'Coletas em sequência (${pontos.length} '
             '${pontos.length == 1 ? 'ponto' : 'pontos'}):',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
-              color: Colors.grey.shade800,
+              color: Colors.black87,
             ),
           ),
           const SizedBox(height: 2),
@@ -453,14 +460,14 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             Text(
               '${ponto['sequencia'] ?? ''}. ${ponto['nome'] ?? 'Ponto de coleta'}'
               '${ponto['peso_kg'] != null ? ' — ${_fmtToneladas(ponto['peso_kg'])}' : ''}',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
             ),
             if ((ponto['endereco']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 16),
                 child: Text(
                   ponto['endereco'].toString(),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
                 ),
               ),
           ],
@@ -488,7 +495,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
           const Text(
             'Você carrega:',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
               color: Color(0xFF1B5E20),
             ),
@@ -498,14 +505,14 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             Text(
               '${fracao['sequencia'] ?? ''}. ${fracao['ponto_nome'] ?? 'Ponto de coleta'}'
               ' — ${_fmtToneladas(fracao['peso_kg'])}',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+              style: TextStyle(fontSize: 16, color: Colors.black87),
             ),
             if ((fracao['endereco']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 16),
                 child: Text(
                   fracao['endereco'].toString(),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
                 ),
               ),
           ],
@@ -515,7 +522,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
               child: Text(
                 'Total do seu caminhão: ${_fmtToneladas(totalKg)}',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -560,7 +567,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     origem != null && destino != null
                         ? '$origem → $destino'
                         : 'Chamada de frete',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.black),
                   ),
                 ),
                 _statusChip(status),
@@ -576,7 +583,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
               child: const Text(
                 'Chamada de frete',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1B5E20),
                 ),
@@ -591,7 +598,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                   if (chamada['valor_por_caminhao'] != null)
                     '${_fmtReais(chamada['valor_por_caminhao'])} por caminhão',
                 ].join(' · '),
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
               ),
             ),
             if (necessarios != null)
@@ -599,7 +606,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Vagas: ${confirmados ?? 0} de $necessarios caminhões confirmados',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                  style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
                 ),
               ),
             if (chamada['capacidade_kg'] != null)
@@ -607,7 +614,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Capacidade do seu caminhão: ${_fmtToneladas(chamada['capacidade_kg'])}',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
                 ),
               ),
             if (equipamento != null && equipamento.isNotEmpty)
@@ -618,11 +625,11 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                       ? 'Equipamento exigido: $equipamento'
                       : 'Equipamento: $equipamento',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 16,
                     fontWeight: exigirEquipamento
                         ? FontWeight.bold
                         : FontWeight.normal,
-                    color: Colors.grey.shade700,
+                    color: Colors.grey.shade900,
                   ),
                 ),
               ),
@@ -636,7 +643,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 child: Text(
                   '${_contagemValidade(expiraEm)} '
                   '(até ${DateFormat('dd/MM HH:mm').format(expiraEm.toLocal())})',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
                 ),
               ),
             if (pendente) ...[
@@ -646,6 +653,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: emAcao ? null : () => _recusarChamada(id),
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       child: emAcao
                           ? const SizedBox(
                               height: 16,
@@ -661,6 +669,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF1B5E20),
                         foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        textStyle: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       onPressed: emAcao ? null : () => _aceitarChamada(id),
                       child: emAcao
@@ -703,7 +714,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
       child: Text(
         texto,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 14,
           fontWeight: FontWeight.bold,
           color: cor.shade700,
         ),

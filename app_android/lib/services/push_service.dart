@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -15,7 +16,16 @@ import 'app_logger.dart';
 /// eventual tratamento de data-only messages no futuro.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Sem acao: o FCM ja exibe a notificacao. Nao logamos conteudo aqui.
+  // Chamada de frete chega data-only (sem notification): o sistema NAO exibe
+  // nada sozinho — quem acorda a tela e toca em loop e este handler, rodando
+  // em isolate proprio com app minimizado, terminado ou tela bloqueada.
+  if (!PushService._ehChamadaFrete(message.data)) return;
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    return; // sem google-services.json: nada a fazer
+  }
+  await PushService._mostrarChamadaTocando(message.data);
 }
 
 /// Push (FCM) integrado as notificacoes internas.
@@ -50,6 +60,85 @@ class PushService {
     importance: Importance.high,
   );
 
+  /// Canal da chamada de frete estilo Uber: importância máxima, som de
+  /// toque de chamada (ringtone do aparelho) e vibração. Canal separado
+  /// porque som/importância de canal são imutáveis após a criação.
+  static final AndroidNotificationChannel _canalChamada =
+      AndroidNotificationChannel(
+    'matopibalog_chamadas_frete',
+    'Chamadas de frete',
+    description: 'Chamada de frete tocando até aceitar ou recusar.',
+    importance: Importance.max,
+    playSound: true,
+    sound: const UriAndroidNotificationSound(
+        'content://settings/system/ringtone'),
+    enableVibration: true,
+    vibrationPattern: Int64List.fromList([0, 600, 400, 600, 400, 600]),
+    audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+  );
+
+  static const int _idChamada = 777001;
+
+  static bool _ehChamadaFrete(Map<String, dynamic> dados) =>
+      (dados['type'] ?? dados['tipo'] ?? '').toString() ==
+      'freight_call_offer';
+
+  /// Exibe a chamada tocando em loop (FLAG_INSISTENT), em tela cheia sobre
+  /// a tela bloqueada (fullScreenIntent + categoria call), até o motorista
+  /// abrir/aceitar/recusar ou o timeout de 2 minutos. Id fixo: nova chamada
+  /// substitui a anterior em vez de empilhar toques.
+  static Future<void> _mostrarChamadaTocando(
+      Map<String, dynamic> dados) async {
+    const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+    await _local.initialize(
+      const InitializationSettings(android: initAndroid),
+      onDidReceiveNotificationResponse: (response) =>
+          _abrirDestino(_dadosDoPayload(response.payload)),
+    );
+    final android = _local.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(_canalChamada);
+    await _local.show(
+      _idChamada,
+      (dados['titulo'] ?? 'Nova chamada de frete').toString(),
+      (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.').toString(),
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _canalChamada.id,
+          _canalChamada.name,
+          channelDescription: _canalChamada.description,
+          importance: Importance.max,
+          priority: Priority.max,
+          category: AndroidNotificationCategory.call,
+          fullScreenIntent: true,
+          ongoing: true,
+          autoCancel: false,
+          playSound: true,
+          sound: const UriAndroidNotificationSound(
+              'content://settings/system/ringtone'),
+          enableVibration: true,
+          vibrationPattern:
+              Int64List.fromList([0, 600, 400, 600, 400, 600]),
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+          // FLAG_INSISTENT (4): repete o toque até interagir, igual Uber.
+          additionalFlags: Int32List.fromList([4]),
+          timeoutAfter: 2 * 60 * 1000,
+          visibility: NotificationVisibility.public,
+        ),
+      ),
+      payload: jsonEncode(dados),
+    );
+  }
+
+  /// Para o toque da chamada (motorista abriu as ofertas/aceitou/recusou).
+  static Future<void> pararChamada() async {
+    try {
+      await _local.cancel(_idChamada);
+    } catch (_) {
+      /* best-effort */
+    }
+  }
+
   static bool get configurado => _configurado;
 
   /// Inicializa o Firebase e o pipeline de mensagens. Retorna false (sem lançar)
@@ -75,9 +164,11 @@ class PushService {
         onDidReceiveNotificationResponse: (response) =>
             _abrirDestino(_dadosDoPayload(response.payload)),
       );
-      await _local
-          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(_canal);
+      final androidPlugin = _local
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlugin?.createNotificationChannel(_canal);
+      await androidPlugin?.createNotificationChannel(_canalChamada);
 
       // Foreground: o FCM não exibe automaticamente — mostramos via plugin local.
       FirebaseMessaging.onMessage.listen(_onForegroundMessage);
@@ -102,6 +193,16 @@ class PushService {
     if (!_configurado) return;
     try {
       await _messaging.requestPermission(alert: true, badge: true, sound: true);
+      // Android 14+: fullScreenIntent de chamada precisa de liberação do
+      // usuário nas configurações; pede uma vez (best-effort).
+      try {
+        await _local
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>()
+            ?.requestFullScreenIntentPermission();
+      } catch (_) {
+        /* versões antigas concedem automaticamente */
+      }
       final token = await _messaging.getToken();
       if (token != null && token.isNotEmpty) {
         await ApiService.registrarPushToken(token);
@@ -142,6 +243,13 @@ class PushService {
   }
 
   static void _onForegroundMessage(RemoteMessage message) {
+    // App aberto: chamada de frete toca igual Uber e abre as ofertas.
+    if (_ehChamadaFrete(message.data)) {
+      _mostrarChamadaTocando(message.data);
+      _abrirDestino(message.data);
+      onPushRecebido?.call();
+      return;
+    }
     final n = message.notification;
     if (n != null) {
       _local.show(
@@ -181,6 +289,7 @@ class PushService {
   /// de ofertas (vaga disputada, validade curta); o resto segue para as
   /// notificações, como antes.
   static void _abrirDestino(Map<String, dynamic> dados) {
+    pararChamada();
     final nav = _navigatorKey?.currentState;
     if (nav == null) return;
     final tipo = (dados['type'] ?? dados['tipo'] ?? '').toString();
