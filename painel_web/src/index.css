@@ -362,6 +362,33 @@
     background-color: var(--tema-sidebar-ativo, #17453a);
     color: var(--tema-sidebar-ativo-texto, #ffffff);
   }
+  /* Subpágina ativa (prévia aprovada 2026-12-19): uma seleção só — o pai
+     mantém o fundo forte; o filho é marcado pelo filete dourado na
+     linha-guia, texto em negrito, ícone dourado e véu bem leve. */
+  .sidebar-subitem-ativo-matopiba {
+    position: relative;
+    background-color: rgba(255, 255, 255, 0.07);
+    color: var(--tema-sidebar-texto, #ffffff);
+    font-weight: 700;
+    box-shadow: none;
+  }
+  .sidebar-subitem-ativo-matopiba:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: var(--tema-sidebar-texto, #ffffff);
+  }
+  .sidebar-subitem-ativo-matopiba::before {
+    content: "";
+    position: absolute;
+    left: -15px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--tema-filete, #d9a441);
+  }
+  .sidebar-subitem-ativo-matopiba svg {
+    color: #e8c877;
+  }
   .sidebar-alfinete-matopiba {
     color: var(--tema-sidebar-texto-suave, #e2ecdf);
   }
@@ -370,7 +397,7 @@
     color: var(--tema-sidebar-hover-texto, #eef3ec);
   }
   /* Alto-relevo opcional de menus e títulos da sidebar (Edição da Interface). */
-  [data-sidebar-alto-relevo='1'] .sidebar-link-matopiba:not(.sidebar-link-ativo-matopiba),
+  [data-sidebar-alto-relevo='1'] .sidebar-link-matopiba:not(.sidebar-link-ativo-matopiba):not(.sidebar-subitem-ativo-matopiba),
   [data-sidebar-alto-relevo='1'] .sidebar-titulo-matopiba {
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.18);
   }

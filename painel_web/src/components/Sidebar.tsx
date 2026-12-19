@@ -381,8 +381,8 @@ export const Sidebar: React.FC = () => {
   const compact = collapsed || isNarrow;
   // Cores da sidebar vêm dos tokens próprios (--tema-sidebar-*), editáveis
   // na seção separada da Edição da Interface.
-  const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `sidebar-link-matopiba flex min-h-11 items-center gap-3 font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? 'sidebar-link-ativo-matopiba' : ''}`;
+  const linkClass = ({ isActive }: { isActive: boolean }, subitem = false) =>
+    `sidebar-link-matopiba flex min-h-11 items-center gap-3 font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${compact ? 'justify-center px-0 py-2' : 'px-3 py-2'} ${isActive ? (subitem ? 'sidebar-subitem-ativo-matopiba' : 'sidebar-link-ativo-matopiba') : ''}`;
 
   return (
     <>
@@ -545,7 +545,7 @@ export const Sidebar: React.FC = () => {
                   <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #57503f)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>{grupo.titulo}</p>
                 ))}
                 {aberto && grupo.itens.map((item) => (
-                  <span key={item.acao || item.to} className="relative flex items-center" style={grupo.submenu && !compact ? { marginLeft: 18 } : undefined}>
+                  <span key={item.acao || item.to} className="relative flex items-center" style={grupo.submenu && !compact ? { marginLeft: 18, paddingLeft: 14, borderLeft: '1px solid rgba(255,255,255,0.18)' } : undefined}>
                   {item.acao === 'abrir-chamado' ? (
                     <button
                       type="button"
@@ -569,7 +569,7 @@ export const Sidebar: React.FC = () => {
                   <NavLink
                     to={item.to}
                     end={item.to === '/' || item.to === '/relatorios'}
-                    className={(estado) => `${linkClass(estado)} flex-1`}
+                    className={(estado) => `${linkClass(estado, !!grupo.submenu && !compact)} flex-1`}
                     style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }}
                     title={item.trabalho
                       ? 'Clique normal: abre aqui, com sidebar. Ctrl/Shift+clique ou clique do meio: abre em outra aba, sem sidebar (modo de trabalho).'
