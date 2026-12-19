@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, MapPin, Megaphone, Plus, RefreshCw, Trash2, Truck, XCircle } from 'lucide-react';
 import api, { newClientRequestId } from '../api';
+import { usePermissions } from '../hooks/usePermissions';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
 // o sistema calcula quantos caminhões são necessários a partir da capacidade
@@ -137,6 +139,16 @@ const inputCls =
 const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 
 export const ChamadaMotoristas: React.FC = () => {
+  // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
+  // pode assumir outra empresa (?empresa= do modo trabalho ou seletor) —
+  // sem propagar ?empresa_id=, o backend calculava os motoristas da empresa
+  // do super-admin e o motorista da empresa assumida nunca aparecia.
+  const { isSuper } = usePermissions();
+  const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
+  const [empresaId, setEmpresaId] = useState(
+    () => empresaDoDeepLink(window.location.search, true) || '',
+  );
+  const empresaParams = isSuper && empresaId ? { empresa_id: empresaId } : undefined;
   const [origem, setOrigem] = useState('');
   const [destino, setDestino] = useState('');
   const [carga, setCarga] = useState('');
@@ -166,10 +178,19 @@ export const ChamadaMotoristas: React.FC = () => {
   // tentar de novo; só é trocado após uma chamada criada com sucesso.
   const clientRequestIdRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    if (!isSuper) return;
+    api.get('/painel-admin/empresas')
+      .then(({ data }) => setEmpresas((Array.isArray(data) ? data : [])
+        .map((e: { id: string; nome?: string | null }) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
+        .sort((a, b) => a.nome.localeCompare(b.nome))))
+      .catch(() => setEmpresas([]));
+  }, [isSuper]);
+
   const carregarChamadas = useCallback(async () => {
     setCarregandoChamadas(true);
     try {
-      const { data } = await api.get('/freight-calls');
+      const { data } = await api.get('/freight-calls', { params: empresaParams });
       const itens = Array.isArray(data?.itens) ? data.itens : Array.isArray(data) ? data : [];
       setChamadas(itens);
       setErroChamadas('');
@@ -178,7 +199,7 @@ export const ChamadaMotoristas: React.FC = () => {
     } finally {
       setCarregandoChamadas(false);
     }
-  }, []);
+  }, [empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void carregarChamadas(); }, [carregarChamadas]);
 
@@ -258,7 +279,7 @@ export const ChamadaMotoristas: React.FC = () => {
         peso_total_kg: kg,
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
-      });
+      }, { params: empresaParams });
       setPreview({
         ...data,
         candidatos: Array.isArray(data?.candidatos) ? data.candidatos : [],
@@ -309,7 +330,7 @@ export const ChamadaMotoristas: React.FC = () => {
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
         client_request_id: clientRequestIdRef.current,
-      });
+      }, { params: empresaParams });
       clientRequestIdRef.current = null;
       const necessarios = data?.caminhoes_necessarios ?? preview.caminhoes_necessarios;
       const confirmados = data?.confirmados ?? 0;
@@ -330,7 +351,7 @@ export const ChamadaMotoristas: React.FC = () => {
     setCancelandoId(chamada.id);
     setErroChamadas('');
     try {
-      await api.post(`/freight-calls/${chamada.id}/cancel`);
+      await api.post(`/freight-calls/${chamada.id}/cancel`, {}, { params: empresaParams });
       await carregarChamadas();
     } catch (e: any) {
       setErroChamadas(mensagemErro(e, 'Não foi possível cancelar esta chamada.'));
@@ -356,6 +377,26 @@ export const ChamadaMotoristas: React.FC = () => {
         capacidade e o tipo de carreta vêm do cadastro da carreta/ativo
         vinculado ao motorista.
       </p>
+
+      {isSuper && (
+        <div className="mb-4 max-w-md">
+          <label htmlFor="chamada-empresa" className={labelCls}>Empresa da chamada</label>
+          <select
+            id="chamada-empresa"
+            value={empresaId}
+            onChange={(event) => { setEmpresaId(event.target.value); invalidarPreview(); }}
+            className={inputCls}
+          >
+            <option value="">Minha empresa (plataforma)</option>
+            {empresas.map((empresa) => (
+              <option key={empresa.id} value={empresa.id}>{empresa.nome}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-gray-500">
+            Os candidatos são os motoristas aprovados e ativos da empresa selecionada.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>

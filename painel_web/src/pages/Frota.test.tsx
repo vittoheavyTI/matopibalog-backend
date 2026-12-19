@@ -187,7 +187,7 @@ describe('Frota operacional', () => {
     expect(cardManutencao).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText(/Óleo · OS OS-1/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Concluir' }));
-    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/fleet/maintenance/mnt-1', { status: 'completed' }));
+    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/fleet/maintenance/mnt-1', { status: 'completed' }, expect.anything()));
 
     fireEvent.click(screen.getByRole('button', { name: /Documentos vencidos/ }));
     expect(await screen.findByText('CRLV 2026')).toBeInTheDocument();

@@ -19,6 +19,7 @@ import {
 import api from '../api';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
 import { usePermissions } from '../hooks/usePermissions';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 type Asset = {
   id: string;
@@ -28,6 +29,8 @@ type Asset = {
   brand?: string | null;
   model?: string | null;
   status: string;
+  useful_capacity_kg?: number | null;
+  metadata?: { tipo_carreta?: string | null; equipamento?: string | null } | null;
 };
 
 type CompositionMember = {
@@ -269,7 +272,7 @@ const metricCards = [
 ] as const;
 
 export const Frota: React.FC = () => {
-  const { can } = usePermissions();
+  const { can, isSuper } = usePermissions();
   const canManage = can('fleet.manage');
   const canDelete = can('fleet.delete');
   const [overview, setOverview] = useState<Overview>(emptyOverview);
@@ -289,7 +292,42 @@ export const Frota: React.FC = () => {
   const cadastroRef = useRef<HTMLElement | null>(null);
   const identificadorRef = useRef<HTMLInputElement | null>(null);
   const [documentFileKey, setDocumentFileKey] = useState(0);
-  const [assetForm, setAssetForm] = useState({ asset_type: 'tractor', internal_identifier: '', plate: '', brand: '', model: '' });
+  // Empresa da frota: cliente usa a própria; super-admin pode assumir outra
+  // (?empresa= do modo trabalho ou seletor). Sem ?empresa_id= o backend lia
+  // a frota/motoristas da empresa do super-admin — cadastrar a carreta da
+  // empresa assumida caía na conta errada.
+  const [empresas, setEmpresas] = useState<{ id: string; nome: string }[]>([]);
+  const [empresaId, setEmpresaId] = useState(
+    () => empresaDoDeepLink(window.location.search, true) || '',
+  );
+  const apiEmpresa = {
+    get: (url: string, config?: { params?: Record<string, unknown> }) => api.get(url, {
+      ...config,
+      params: { ...(config?.params || {}), ...(isSuper && empresaId ? { empresa_id: empresaId } : {}) },
+    }),
+    post: (url: string, data?: unknown, config?: { params?: Record<string, unknown> }) => api.post(url, data, {
+      ...config,
+      params: { ...(config?.params || {}), ...(isSuper && empresaId ? { empresa_id: empresaId } : {}) },
+    }),
+    patch: (url: string, data?: unknown, config?: { params?: Record<string, unknown> }) => api.patch(url, data, {
+      ...config,
+      params: { ...(config?.params || {}), ...(isSuper && empresaId ? { empresa_id: empresaId } : {}) },
+    }),
+    delete: (url: string, config?: { params?: Record<string, unknown> }) => api.delete(url, {
+      ...config,
+      params: { ...(config?.params || {}), ...(isSuper && empresaId ? { empresa_id: empresaId } : {}) },
+    }),
+  };
+  useEffect(() => {
+    if (!isSuper) return;
+    api.get('/painel-admin/empresas')
+      .then(({ data }) => setEmpresas((Array.isArray(data) ? data : [])
+        .map((e: { id: string; nome?: string | null }) => ({ id: e.id, nome: e.nome || 'Conta sem nome' }))
+        .sort((a, b) => a.nome.localeCompare(b.nome))))
+      .catch(() => setEmpresas([]));
+  }, [isSuper]);
+  const [assetForm, setAssetForm] = useState({ asset_type: 'tractor', internal_identifier: '', plate: '', brand: '', model: '', capacidade_toneladas: '', tipo_carreta: '' });
+  const [assetEditForm, setAssetEditForm] = useState({ capacidade_toneladas: '', tipo_carreta: '' });
   const [compositionForm, setCompositionForm] = useState({ code: '', name: '', asset_id: '', member_role: 'primary_power' });
   const [driverForm, setDriverForm] = useState({ driver_id: '', target_type: 'composition', target_id: '' });
   const [tireForm, setTireForm] = useState({ fire_number: '', brand: '', model: '', size: '', current_asset_id: '', position_label: '' });
@@ -319,7 +357,7 @@ export const Frota: React.FC = () => {
     setLoading(true);
     setErro('');
     try {
-      const { data } = await api.get('/fleet/overview', {
+      const { data } = await apiEmpresa.get('/fleet/overview', {
         params: {
           q: q || undefined,
           status: status || undefined,
@@ -327,13 +365,13 @@ export const Frota: React.FC = () => {
         },
       });
       setOverview({ ...emptyOverview, ...(data || {}) });
-      api.get('/fleet/audit').then(({ data: audit }) => setAuditEvents(audit?.events || [])).catch(() => setAuditEvents([]));
+      apiEmpresa.get('/fleet/audit').then(({ data: audit }) => setAuditEvents(audit?.events || [])).catch(() => setAuditEvents([]));
     } catch (error) {
       setErro(apiMessage(error, 'Não foi possível carregar a frota.'));
     } finally {
       setLoading(false);
     }
-  }, [assetType, q, status]);
+  }, [assetType, q, status, empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void carregar(); }, 300);
@@ -341,7 +379,7 @@ export const Frota: React.FC = () => {
   }, [carregar]);
 
   useEffect(() => {
-    api.get('/admin/motoristas')
+    apiEmpresa.get('/admin/motoristas')
       .then(({ data }) => {
         const lista = (Array.isArray(data) ? data : []).map((motorista: { id: string; usuarios?: { nome?: string | null } | null }) => ({
           id: motorista.id,
@@ -350,7 +388,7 @@ export const Frota: React.FC = () => {
         setMotoristas(lista);
       })
       .catch((error) => { setMotoristas([]); setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível carregar os motoristas.') }); });
-  }, []);
+  }, [empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!assetDetail && !compositionDetail && !detailLoading) return undefined;
@@ -382,8 +420,14 @@ export const Frota: React.FC = () => {
     setDetailLoading(true);
     setCompositionDetail(null);
     try {
-      const { data } = await api.get(`/fleet/assets/${assetId}`);
+      const { data } = await apiEmpresa.get(`/fleet/assets/${assetId}`);
       setAssetDetail(data);
+      setAssetEditForm({
+        capacidade_toneladas: data?.asset?.useful_capacity_kg
+          ? String(Number(data.asset.useful_capacity_kg) / 1000)
+          : '',
+        tipo_carreta: data?.asset?.metadata?.tipo_carreta || data?.asset?.metadata?.equipamento || '',
+      });
     } catch (error) {
       setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível abrir o detalhe do ativo.') });
     } finally {
@@ -395,7 +439,7 @@ export const Frota: React.FC = () => {
     setDetailLoading(true);
     setAssetDetail(null);
     try {
-      const { data } = await api.get(`/fleet/compositions/${compositionId}`);
+      const { data } = await apiEmpresa.get(`/fleet/compositions/${compositionId}`);
       setCompositionDetail(data);
     } catch (error) {
       setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível abrir a composição.') });
@@ -411,7 +455,7 @@ export const Frota: React.FC = () => {
 
   const visualizarDocumento = async (documento: FleetDocument) => {
     try {
-      const { data } = await api.get(`/fleet/assets/${documento.asset_id}/documents/${documento.id}/url`);
+      const { data } = await apiEmpresa.get(`/fleet/assets/${documento.asset_id}/documents/${documento.id}/url`);
       setArquivoPreview({
         url: data.url,
         nome: data.nome_documento || data.nome_arquivo || documento.nome_documento || documento.nome_arquivo || documento.document_type,
@@ -422,20 +466,44 @@ export const Frota: React.FC = () => {
     }
   };
 
+  const payloadCapacidade = (capacidadeToneladas: string, tipoCarreta: string) => {
+    const toneladas = Number(String(capacidadeToneladas).replace(',', '.'));
+    return {
+      ...(Number.isFinite(toneladas) && toneladas > 0
+        ? { useful_capacity_kg: Math.round(toneladas * 1000) }
+        : {}),
+      ...(tipoCarreta ? { metadata: { tipo_carreta: tipoCarreta } } : {}),
+    };
+  };
+
   const criarAtivo = (event: React.FormEvent) => {
     event.preventDefault();
     void runMutation(async () => {
-      await api.post('/fleet/assets', assetForm);
-      setAssetForm({ asset_type: 'tractor', internal_identifier: '', plate: '', brand: '', model: '' });
+      const { capacidade_toneladas, tipo_carreta, ...dados } = assetForm;
+      await apiEmpresa.post('/fleet/assets', {
+        ...dados,
+        ...payloadCapacidade(capacidade_toneladas, tipo_carreta),
+      });
+      setAssetForm({ asset_type: 'tractor', internal_identifier: '', plate: '', brand: '', model: '', capacidade_toneladas: '', tipo_carreta: '' });
     }, 'Ativo cadastrado.');
+  };
+
+  // Editar capacidade/tipo da carreta já cadastrada (alimenta o cálculo da
+  // chamada Uber: toneladas moram no cadastro da carreta, não no app).
+  const salvarCapacidadeAtivo = (assetId: string) => {
+    void runMutation(async () => {
+      await apiEmpresa.patch(`/fleet/assets/${assetId}`,
+        payloadCapacidade(assetEditForm.capacidade_toneladas, assetEditForm.tipo_carreta));
+      await abrirAtivo(assetId);
+    }, 'Capacidade da carreta atualizada.');
   };
 
   const criarComposicao = (event: React.FormEvent) => {
     event.preventDefault();
     void runMutation(async () => {
-      const { data } = await api.post('/fleet/compositions', { code: compositionForm.code, name: compositionForm.name });
+      const { data } = await apiEmpresa.post('/fleet/compositions', { code: compositionForm.code, name: compositionForm.name });
       if (compositionForm.asset_id && data?.id) {
-        await api.post(`/fleet/compositions/${data.id}/members`, {
+        await apiEmpresa.post(`/fleet/compositions/${data.id}/members`, {
           asset_id: compositionForm.asset_id,
           member_role: compositionForm.member_role,
           position_order: 1,
@@ -451,7 +519,7 @@ export const Frota: React.FC = () => {
       ? { driver_id: driverForm.driver_id, asset_id: driverForm.target_id }
       : { driver_id: driverForm.driver_id, composition_id: driverForm.target_id };
     void runMutation(async () => {
-      await api.post('/fleet/driver-handoffs', payload);
+      await apiEmpresa.post('/fleet/driver-handoffs', payload);
       setDriverForm({ driver_id: '', target_type: 'composition', target_id: '' });
     }, 'Motorista trocado com fechamento dos vínculos anteriores.');
   };
@@ -459,7 +527,7 @@ export const Frota: React.FC = () => {
   const registrarPneu = (event: React.FormEvent) => {
     event.preventDefault();
     void runMutation(async () => {
-      const { data } = await api.post('/fleet/tires', {
+      const { data } = await apiEmpresa.post('/fleet/tires', {
         fire_number: tireForm.fire_number,
         brand: tireForm.brand,
         model: tireForm.model,
@@ -467,7 +535,7 @@ export const Frota: React.FC = () => {
         status: 'stock',
       });
       if (tireForm.current_asset_id && data?.id) {
-        await api.post(`/fleet/tires/${data.id}/installations`, {
+        await apiEmpresa.post(`/fleet/tires/${data.id}/installations`, {
           asset_id: tireForm.current_asset_id,
           position_label: tireForm.position_label,
         });
@@ -479,7 +547,7 @@ export const Frota: React.FC = () => {
   const registrarManutencao = (event: React.FormEvent) => {
     event.preventDefault();
     void runMutation(async () => {
-      await api.post('/fleet/maintenance', maintenanceForm);
+      await apiEmpresa.post('/fleet/maintenance', maintenanceForm);
       setMaintenanceForm({ asset_id: '', maintenance_type: 'preventive', category: 'other', status: 'open', supplier: '', work_order: '', cost: '', odometer_km: '', scheduled_at: '', completed_at: '', downtime_minutes: '', notes: '' });
     }, 'Manutenção registrada.');
   };
@@ -495,7 +563,7 @@ export const Frota: React.FC = () => {
       if (documentForm.descricao) formData.append('descricao', documentForm.descricao);
       if (documentForm.expires_at) formData.append('expires_at', documentForm.expires_at);
       formData.append('client_request_id', `fleet-doc:${documentForm.asset_id}:${Date.now()}`);
-      await api.post(`/fleet/assets/${documentForm.asset_id}/documents`, formData);
+      await apiEmpresa.post(`/fleet/assets/${documentForm.asset_id}/documents`, formData);
       setDocumentForm({ asset_id: '', document_type: '', nome_documento: '', descricao: '', expires_at: '', file: null });
       setDocumentFileKey((key) => key + 1);
     }, 'Documento enviado ao ativo.');
@@ -504,7 +572,7 @@ export const Frota: React.FC = () => {
   const registrarOdometro = (event: React.FormEvent) => {
     event.preventDefault();
     void runMutation(async () => {
-      await api.post('/fleet/odometer-events', odometerForm);
+      await apiEmpresa.post('/fleet/odometer-events', odometerForm);
       setOdometerForm({ asset_id: '', reading_km: '', event_type: 'manual' });
     }, 'Odômetro registrado.');
   };
@@ -512,7 +580,7 @@ export const Frota: React.FC = () => {
   const removerPneu = (installationId: string) => {
     if (!window.confirm('Remover este pneu da posição atual?')) return;
     void runMutation(async () => {
-      await api.patch(`/fleet/tire-installations/${installationId}/remove`, { removal_reason: 'remocao_web' });
+      await apiEmpresa.patch(`/fleet/tire-installations/${installationId}/remove`, { removal_reason: 'remocao_web' });
     }, 'Pneu removido da posição.');
   };
 
@@ -561,7 +629,7 @@ export const Frota: React.FC = () => {
 
   const adicionarMembro = (compositionId: string) => {
     void runMutation(async () => {
-      await api.post(`/fleet/compositions/${compositionId}/members`, { ...memberForm, position_order: (compositionDetail?.members?.length || 0) + 1 });
+      await apiEmpresa.post(`/fleet/compositions/${compositionId}/members`, { ...memberForm, position_order: (compositionDetail?.members?.length || 0) + 1 });
       setMemberForm({ asset_id: '', member_role: 'trailer' });
       await abrirComposicao(compositionId);
     }, 'Membro adicionado à composição.');
@@ -570,7 +638,7 @@ export const Frota: React.FC = () => {
   const removerMembro = (compositionId: string, memberId: string) => {
     if (!window.confirm('Remover este ativo da composição? O histórico será mantido para auditoria.')) return;
     void runMutation(async () => {
-      await api.patch(`/fleet/compositions/${compositionId}/members/${memberId}/end`, {});
+      await apiEmpresa.patch(`/fleet/compositions/${compositionId}/members/${memberId}/end`, {});
       await abrirComposicao(compositionId);
     }, 'Membro removido da composição.');
   };
@@ -588,7 +656,7 @@ export const Frota: React.FC = () => {
   const concluirManutencao = (item: Maintenance) => {
     if (!window.confirm('Concluir esta manutenção? O registro será mantido para relatório e auditoria.')) return;
     void runMutation(async () => {
-      await api.patch(`/fleet/maintenance/${item.id}`, { status: 'completed' });
+      await apiEmpresa.patch(`/fleet/maintenance/${item.id}`, { status: 'completed' });
     }, 'Manutenção concluída.');
   };
 
@@ -596,7 +664,7 @@ export const Frota: React.FC = () => {
     const quando = agendamento[item.id];
     if (!quando) { setToast({ kind: 'error', text: 'Escolha a data e a hora do agendamento.' }); return; }
     void runMutation(async () => {
-      await api.patch(`/fleet/maintenance/${item.id}`, { status: 'scheduled', scheduled_at: quando });
+      await apiEmpresa.patch(`/fleet/maintenance/${item.id}`, { status: 'scheduled', scheduled_at: quando });
     }, 'Manutenção agendada.');
   };
 
@@ -646,6 +714,15 @@ export const Frota: React.FC = () => {
           <p className="mt-1 text-sm text-gray-500">Disponibilidade, pendências, composições, ativos, pneus e manutenção.</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-[minmax(190px,1fr)_150px_150px_auto]">
+          {isSuper && (
+            <label className="text-xs font-medium text-gray-600">
+              Empresa da frota
+              <select value={empresaId} onChange={(event) => { setEmpresaId(event.target.value); fecharDetalhe(); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                <option value="">Minha empresa (plataforma)</option>
+                {empresas.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nome}</option>)}
+              </select>
+            </label>
+          )}
           <label className="relative text-xs font-medium text-gray-600">
             Buscar
             <Search className="pointer-events-none absolute bottom-2.5 left-2 text-gray-400" size={14} aria-hidden="true" />
@@ -833,6 +910,16 @@ export const Frota: React.FC = () => {
               <input value={assetForm.plate} onChange={(event) => setAssetForm({ ...assetForm, plate: event.target.value.toUpperCase() })} placeholder="Placa" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.brand} onChange={(event) => setAssetForm({ ...assetForm, brand: event.target.value })} placeholder="Marca" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
               <input value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} placeholder="Modelo" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input value={assetForm.capacidade_toneladas} onChange={(event) => setAssetForm({ ...assetForm, capacidade_toneladas: event.target.value })} placeholder="Capacidade (t)" inputMode="decimal" aria-label="Capacidade da carreta em toneladas" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <select value={assetForm.tipo_carreta} onChange={(event) => setAssetForm({ ...assetForm, tipo_carreta: event.target.value })} aria-label="Tipo de carreta" className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                <option value="">Tipo de carreta</option>
+                <option value="graneleiro">Graneleiro</option>
+                <option value="basculante">Basculante</option>
+                <option value="tanque">Tanque</option>
+                <option value="sider">Sider</option>
+                <option value="baú">Baú</option>
+                <option value="plataforma">Plataforma</option>
+              </select>
               <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60"><Plus size={16} /> Salvar</button>
             </form>
           )}
@@ -984,7 +1071,7 @@ export const Frota: React.FC = () => {
                   <Eye size={16} /> Detalhar
                 </button>
                 {canDelete && composition.status !== 'archived' && (
-                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta composição', () => api.delete(`/fleet/compositions/${composition.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
+                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta composição', () => apiEmpresa.delete(`/fleet/compositions/${composition.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
                     <Trash2 size={16} /> Cancelar
                   </button>
                 )}
@@ -1015,7 +1102,7 @@ export const Frota: React.FC = () => {
                   <Eye size={16} /> Detalhar
                 </button>
                 {canDelete && asset.status !== 'archived' && (
-                  <button type="button" onClick={() => cancelarRegistro('Arquivar este ativo', () => api.delete(`/fleet/assets/${asset.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
+                  <button type="button" onClick={() => cancelarRegistro('Arquivar este ativo', () => apiEmpresa.delete(`/fleet/assets/${asset.id}`))} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
                     <Trash2 size={16} /> Arquivar
                   </button>
                 )}
@@ -1078,7 +1165,7 @@ export const Frota: React.FC = () => {
                 <p className="mt-1 text-xs text-gray-500">OS: {item.work_order || 'não informada'} · {item.status === 'scheduled' ? `Agendada para ${shortDate(item.scheduled_at)}` : `Criada em ${shortDate(item.created_at)}`}</p>
                 {item.notes && <p className="mt-1 text-xs text-gray-500">{item.notes}</p>}
                 {canDelete && !['cancelled', 'completed'].includes(item.status) && (
-                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta manutenção', () => api.patch(`/fleet/maintenance/${item.id}/cancel`, {}))} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                  <button type="button" onClick={() => cancelarRegistro('Cancelar esta manutenção', () => apiEmpresa.patch(`/fleet/maintenance/${item.id}/cancel`, {}))} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
                     <Trash2 size={13} /> Cancelar manutenção
                   </button>
                 )}
@@ -1143,8 +1230,25 @@ export const Frota: React.FC = () => {
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Status</dt><dd className="font-semibold text-gray-800">{statusLabel[assetDetail.asset.status] || assetDetail.asset.status}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Tipo</dt><dd className="font-semibold text-gray-800">{assetTypeLabel[assetDetail.asset.asset_type] || assetDetail.asset.asset_type}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Motorista atual</dt><dd className="font-semibold text-gray-800">{activeDriverForAsset(assetDetail.asset.id)}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Capacidade</dt><dd className="font-semibold text-gray-800">{assetDetail.asset.useful_capacity_kg ? `${(Number(assetDetail.asset.useful_capacity_kg) / 1000).toLocaleString('pt-BR')} t` : 'Não cadastrada'}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-gray-500">Tipo de carreta</dt><dd className="font-semibold text-gray-800">{assetDetail.asset.metadata?.tipo_carreta || assetDetail.asset.metadata?.equipamento || 'Não cadastrado'}</dd></div>
                       <div className="flex justify-between gap-3"><dt className="text-gray-500">Composição atual</dt><dd className="text-right font-semibold text-gray-800">{(assetDetail.current_compositions || []).map((member) => member.vehicle_compositions?.code || member.composition_id).filter(Boolean).join(', ') || 'Sem composição atual'}</dd></div>
                     </dl>
+                    {canManage && (
+                      <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                        <input value={assetEditForm.capacidade_toneladas} onChange={(event) => setAssetEditForm({ ...assetEditForm, capacidade_toneladas: event.target.value })} placeholder="Capacidade (t)" inputMode="decimal" aria-label="Capacidade da carreta em toneladas" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                        <select value={assetEditForm.tipo_carreta} onChange={(event) => setAssetEditForm({ ...assetEditForm, tipo_carreta: event.target.value })} aria-label="Tipo de carreta" className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                          <option value="">Tipo de carreta</option>
+                          <option value="graneleiro">Graneleiro</option>
+                          <option value="basculante">Basculante</option>
+                          <option value="tanque">Tanque</option>
+                          <option value="sider">Sider</option>
+                          <option value="baú">Baú</option>
+                          <option value="plataforma">Plataforma</option>
+                        </select>
+                        <button type="button" disabled={saving} onClick={() => salvarCapacidadeAtivo(assetDetail.asset.id)} className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">Salvar capacidade</button>
+                      </div>
+                    )}
                   </section>
 
                   <section className="rounded-lg border border-gray-200 p-4">
