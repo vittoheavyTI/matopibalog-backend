@@ -16,3 +16,9 @@ test('auditoria integrações: leitura tolerante e degradação sem 5xx',()=>{
  assert.match(r,/empresa_integracoes_api_auditoria'\)\s*\n\s*\.select\('\*'\)/);
  assert.match(r,/indisponivel: true/); assert.match(r,/migration 128/);
 });
+test('ativar escopo: admins sem membership viram 409 explicado, sem 500',()=>{
+ const c=ler('backend/controllers/operacionalController.js');
+ assert.match(c,/admins_without_operational_membership:\(\\d\+\)/);
+ assert.match(c,/codigo: 'admins_sem_escopo'/);
+ assert.match(c,/passo 5 \(Pessoas e escopos\)/);
+});
