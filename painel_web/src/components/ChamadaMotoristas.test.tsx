@@ -65,6 +65,9 @@ describe('ChamadaMotoristas', () => {
     fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), {
       target: { value: '90' },
     });
+    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
+      target: { value: '4000' },
+    });
 
     const chamar = screen.getByRole('button', { name: /Chamar motoristas/ });
     expect((chamar as HTMLButtonElement).disabled).toBe(true);
@@ -101,6 +104,7 @@ describe('ChamadaMotoristas', () => {
       origem: 'Fazenda Boa Vista',
       destino: 'Terminal Sul',
       peso_total_kg: 90000,
+      valor_por_caminhao: 4000,
       validade_minutos: 30,
       somente_disponiveis: true,
       incluir_em_viagem: false,
@@ -117,6 +121,9 @@ describe('ChamadaMotoristas', () => {
     render(<ChamadaMotoristas />);
     fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), {
       target: { value: '90' },
+    });
+    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
+      target: { value: '4000' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
     await waitFor(() => expect(screen.getByText(/não é suficiente/)).toBeTruthy());
@@ -210,7 +217,7 @@ describe('ChamadaMotoristas', () => {
       target: { value: 'graneleiro' },
     });
     fireEvent.click(screen.getByLabelText('Exigir este equipamento'));
-    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$, opcional)'), {
+    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
       target: { value: '4.500,00' },
     });
 
