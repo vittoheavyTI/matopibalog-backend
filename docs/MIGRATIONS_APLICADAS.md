@@ -29,7 +29,7 @@ Regras:
 Projeto Supabase: `rjahjogidyndphdxevom` (`vittoheavyTI's Project`),
 região `sa-east-1`.
 
-## Estado conhecido (2026-12-17)
+## Estado conhecido (2026-12-19)
 
 | Migration | Estado | Método | Evidência |
 |---|---|---|---|
@@ -77,6 +77,19 @@ região `sa-east-1`.
 | 125 `central_assinaturas` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré/pós-checagem no Supabase INFRATECH (`rjahjogidyndphdxevom`): tabelas `assinatura_modelos`, `assinatura_envelopes`, `assinatura_signatarios` e `assinatura_eventos` com RLS ativa. Central de Assinaturas validada em produção (envelope de teste concluído com signatário e testemunha, OTP por e-mail entregue). **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 | 126 `fiscal_operacional_frete` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré/pós-checagem no Supabase INFRATECH (`rjahjogidyndphdxevom`): `frete_fiscal_dados` (30 colunas), `frete_fiscal_dados_eventos` (11) e `fiscal_pacotes_motorista` (10), RLS ativa. Fiscal operacional validado na tela; emissão real segue bloqueada por gates. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
 | 127 `assinatura_token_anterior` | Aplicada, fora do histórico padrão | SQL Editor manual, execução única (2026-12-17) | Pré-checagem: coluna `token_hash_anterior` ausente. Pós-checagem: coluna `text` nullable em `assinatura_signatarios` + índice único parcial `idx_assinatura_signatarios_token_anterior`. Link original da testemunha preservado e envelope de teste concluído. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+
+| 128 `reconciliacao_integracoes_fiscal_operacional` | Aplicada, fora do histórico padrão | SQL Editor manual, janela de 2026-12-19 com gate somente-leitura e backup interno prévio (`backup_20261219_pre128_129_130`, intacto na verificação) | Relatório do navegador logado no Supabase de produção (2026-12-19): gate, backup interno, 128, 129, hardening 130 e verificação concluídos; pós-verificação com 163 tabelas públicas todas com RLS, 79 policies e 115 funções. SHA-256 do arquivo aplicado: `c42ad45e295404d3a34816764144eebc77f5a1a4b771e440c31432b7a8a9a9a5`. O cabeçalho do arquivo ainda diz "PROPOSTA — NÃO APLICADA" (texto anterior à janela, mantido para o SQL versionado continuar idêntico ao aplicado); este livro prevalece. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 129 `chamada_frete_uber` | Aplicada em duas etapas, fora do histórico padrão | SQL Editor manual (2026-12-19) | 1ª etapa na janela 128/129/130: `freight_calls` e `freight_call_offers` criadas, 0 linhas na verificação — mas as RPCs de aceite/recusa ficaram ausentes (aceite no app retornou 503 em 2026-12-19 09:40 -03). 2ª etapa ~11:01 -03: RPCs `freight_call_accept(uuid,uuid)` e `freight_call_decline(uuid,uuid,text)` criadas (seções 5/6 do arquivo), grants conferidos `service_role=true`, `anon=false`, `authenticated=false`; aceite real no app ~11:06 -03 (Mesa preenchida 1/1, frete em curso). **Não reaplicar integral às cegas**; não inserir linha retroativa no histórico padrão |
+| 130 hardening de grants/RLS das tabelas centrais | Aplicada **parcial/equivalente**, fora do histórico padrão; **sem arquivo no repo** | SQL Editor manual, janela de 2026-12-19 | Relatório do navegador logado: o SQL executado foi um **equivalente montado a partir da descrição autorizada** — o arquivo candidato preparado localmente não estava no repositório nem foi colado integralmente, portanto o **SQL exato aplicado não é recuperável** e nenhum arquivo `130_*.sql` deve ser criado como se fosse o registro exato. Pós-verificação: zero grants de escrita de `anon`/`authenticated` nas tabelas centrais, 163 tabelas públicas com RLS, 79 policies, 115 funções, backup pré-janela intacto. **Resíduo conhecido:** os default privileges do papel `supabase_admin` não foram alterados — tabela futura criada por esse papel ainda pode nascer com grant direto; fechar isso exige migration nova revisada (próximo número livre, não reaproveitar o 130 como arquivo) com introspecção e verificação próprias. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 131 `motoristas_ativados_chamada` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-19) | Relato de produção de 2026-12-19: 36 motoristas aprovados ativados para a chamada (contexto do PR #788, sem seletor de disponibilidade no app). Aditiva/idempotente e o código não depende dela. **Não reaplicar** sem necessidade; reaplicação é sem efeito colateral; não inserir linha retroativa no histórico padrão |
+| 132 `chamada_valor_comissao_externo` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-19, ~11:01 -03) | Verificação no Supabase logado: 5 colunas novas em `freight_calls` (`modalidade_valor`, `valor_unitario`, `escopo_motoristas`, `origem_latitude`, `origem_longitude`) e 8 em `freight_call_offers` (`motorista_empresa_id`, `vinculo_tipo`, `distancia_origem_km`, `toneladas_estimadas`, `valor_bruto_estimado`, `mostrar_valor`, `comissao_percentual`, `valor_motorista_estimado`). Arquivo entrou no PR #791. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+
+Registro das linhas 128–132 feito em 2026-12-19 a partir dos relatórios
+da janela no Supabase logado e da sala de guerra de produção real do
+mesmo dia, sem aplicar nenhuma migration neste registro. Lacunas que
+continuam abertas: SQL exato da 130 irrecuperável (acima), resíduo de
+default privileges de `supabase_admin`, e histórico padrão
+`supabase_migrations` sem linhas retroativas por decisão deste livro.
 
 ## Ao aplicar qualquer próxima migration
 
