@@ -497,6 +497,30 @@ async function listarCandidatos(supabase, {
   ]);
   const assetsById = new Map((assetsRes.error ? [] : assetsRes.data || []).map((a) => [a.id, a]));
   const compositionsById = new Map((compositionsRes.error ? [] : compositionsRes.data || []).map((c) => [c.id, c]));
+  // Composição (cavalo + carreta): a capacidade/tipo moram no ATIVO carreta
+  // membro, não no metadata da composição. Sem ler os membros, todo
+  // motorista vinculado por composição entrava com capacidade desconhecida
+  // e o cálculo Uber nunca fechava (caso Transportadora Bravo/Pedro).
+  const membrosPorComposicao = new Map();
+  if (compositionIds.length) {
+    const membrosRes = await supabase.from('vehicle_composition_members')
+      .select('composition_id, asset_id, member_role, valid_until')
+      .eq('empresa_id', empresaId).in('composition_id', compositionIds).is('valid_until', null);
+    const membros = membrosRes.error ? [] : (membrosRes.data || []);
+    const membroAssetIds = [...new Set(membros.map((m) => m.asset_id).filter((id) => id && !assetsById.has(id)))];
+    if (membroAssetIds.length) {
+      const membroAssetsRes = await supabase.from('fleet_assets')
+        .select('id, status, plate, useful_capacity_kg, metadata')
+        .eq('empresa_id', empresaId).in('id', membroAssetIds);
+      for (const a of (membroAssetsRes.error ? [] : membroAssetsRes.data || [])) assetsById.set(a.id, a);
+    }
+    for (const membro of membros) {
+      const ativo = assetsById.get(membro.asset_id);
+      if (!ativo || ativo.status !== 'active') continue;
+      if (!membrosPorComposicao.has(membro.composition_id)) membrosPorComposicao.set(membro.composition_id, []);
+      membrosPorComposicao.get(membro.composition_id).push({ ...membro, ativo });
+    }
+  }
   const vinculoPorMotorista = new Map();
   for (const vinculo of vinculos) {
     if (!vinculoPorMotorista.has(vinculo.driver_id)) vinculoPorMotorista.set(vinculo.driver_id, vinculo);
@@ -516,23 +540,37 @@ async function listarCandidatos(supabase, {
     // Capacidade e tipo de carreta somente do cadastro do ativo/carreta/
     // composição vinculado e ativo (ativo tem precedência; composição cobre
     // quando o ativo não traz o dado). Declarado no app não entra.
+    const membros = composition && composition.status === 'active'
+      ? (membrosPorComposicao.get(composition.id) || [])
+      : [];
+    // Carretas da composição somam (bitrem = 2 carretas); sem papel trailer,
+    // vale qualquer membro com capacidade cadastrada.
+    const carretas = membros.filter((m) => m.member_role === 'trailer');
+    const membrosCapacidade = carretas.length ? carretas : membros;
+    const capacidadeMembros = membrosCapacidade.reduce(
+      (soma, m) => soma + (capacidadeDoRecurso(m.ativo, 'asset') || 0), 0,
+    ) || null;
     const capacidadeKg = (asset && asset.status === 'active'
       ? capacidadeDoRecurso(asset, 'asset')
       : null)
       ?? (composition && composition.status === 'active'
         ? capacidadeDoRecurso(composition, 'composition')
-        : null);
+        : null)
+      ?? capacidadeMembros;
     const equipamento = (asset && asset.status === 'active'
       ? equipamentoDoRecurso(asset)
       : null)
       || (composition && composition.status === 'active'
         ? equipamentoDoRecurso(composition)
-        : null);
+        : null)
+      || membrosCapacidade.map((m) => equipamentoDoRecurso(m.ativo)).find(Boolean)
+      || null;
+    const placaCarreta = membrosCapacidade.map((m) => m.ativo.plate).find(Boolean) || null;
 
     candidatos.push({
       motorista_id: motorista.id,
       nome: usuario.nome || null,
-      placa: asset?.plate || motorista.placa_veiculo || null,
+      placa: asset?.plate || placaCarreta || motorista.placa_veiculo || null,
       capacidade_kg: capacidadeKg,
       equipamento,
       // Aprovado e ativo já nasce ativado; disponivel=true mantém o contrato

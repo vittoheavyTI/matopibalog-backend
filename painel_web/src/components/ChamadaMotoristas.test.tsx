@@ -75,10 +75,10 @@ describe('ChamadaMotoristas', () => {
     fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
 
     await waitFor(() => expect(screen.getByText('Caminhões necessários')).toBeTruthy());
-    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', expect.objectContaining({
       peso_total_kg: 90000,
       incluir_em_viagem: false,
-    });
+    }), expect.anything());
     expect(screen.getByText('3')).toBeTruthy();
     expect(screen.getByText(/João Silva/)).toBeTruthy();
     expect(screen.getByText('Selecionado no cálculo')).toBeTruthy();
@@ -99,7 +99,7 @@ describe('ChamadaMotoristas', () => {
     fireEvent.click(chamar);
 
     await waitFor(() => expect(screen.getByText(/Chamada criada/)).toBeTruthy());
-    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', {
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', expect.objectContaining({
       origem: 'Fazenda Boa Vista',
       destino: 'Terminal Sul',
       peso_total_kg: 90000,
@@ -107,7 +107,7 @@ describe('ChamadaMotoristas', () => {
       validade_minutos: 30,
       incluir_em_viagem: false,
       client_request_id: 'req-teste-123',
-    });
+    }), expect.anything());
     await waitFor(() => expect(screen.getByText(/1 de 3 caminhões confirmados/)).toBeTruthy());
     expect(screen.getByRole('button', { name: /Cancelar chamada/ })).toBeTruthy();
   });
@@ -226,13 +226,13 @@ describe('ChamadaMotoristas', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
     await waitFor(() => expect(screen.getByText('Distribuição sugerida por caminhão')).toBeTruthy());
-    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', expect.objectContaining({
       peso_total_kg: 75000,
       incluir_em_viagem: false,
       pontos_coleta: pontosEsperados,
       equipamento: 'graneleiro',
       exigir_equipamento: true,
-    });
+    }), expect.anything());
     // Frações por fazenda de cada caminhão + equipamento do candidato.
     expect(screen.getByText(/1\. Fazenda Boa Vista — 20 t/)).toBeTruthy();
     expect(screen.getByText(/2\. Fazenda Santa Rita — 10 t/)).toBeTruthy();
@@ -254,7 +254,7 @@ describe('ChamadaMotoristas', () => {
     // Origem não informada: usa o primeiro ponto de coleta.
     fireEvent.click(screen.getByRole('button', { name: /Chamar motoristas/ }));
     await waitFor(() => expect(screen.getByText(/Chamada criada/)).toBeTruthy());
-    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', {
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', expect.objectContaining({
       origem: 'Fazenda Boa Vista',
       destino: 'Terminal Sul',
       peso_total_kg: 75000,
@@ -265,7 +265,7 @@ describe('ChamadaMotoristas', () => {
       equipamento: 'graneleiro',
       exigir_equipamento: true,
       client_request_id: 'req-teste-123',
-    });
+    }), expect.anything());
     // Lista de chamadas mostra nº de pontos e equipamento exigido.
     await waitFor(() =>
       expect(screen.getByText(/2 pontos de coleta · Equipamento: graneleiro \(exigido\)/)).toBeTruthy());

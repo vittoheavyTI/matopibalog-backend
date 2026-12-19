@@ -57,7 +57,7 @@ Module._load = originalLoad;
 function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
   const db = {
     motoristas: [], usuarios: [], fretes: [], driver_vehicle_assignments: [],
-    fleet_assets: [], vehicle_compositions: [], freight_calls: [], freight_call_offers: [],
+    fleet_assets: [], vehicle_compositions: [], vehicle_composition_members: [], freight_calls: [], freight_call_offers: [],
     ...tabelas,
   };
 
@@ -1019,6 +1019,31 @@ test('capacidade da composição vinculada é usada quando não há ativo com ca
   assert.equal(preview.candidatos[0].capacidade_kg, 18000);
   assert.equal(preview.candidatos[0].equipamento, 'Basculante');
   assert.equal(preview.caminhoes_necessarios, 1);
+});
+
+test('capacidade e tipo vêm da carreta membro da composição (cavalo+carreta)', async () => {
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', disponivel: false }]),
+    driver_vehicle_assignments: [{
+      driver_id: 'm1', asset_id: null, composition_id: 'comp-1',
+      empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
+    }],
+    vehicle_compositions: [{ id: 'comp-1', empresa_id: EMPRESA, status: 'active', metadata: {} }],
+    vehicle_composition_members: [
+      { composition_id: 'comp-1', asset_id: 'cavalo-1', member_role: 'primary_power', valid_until: null, empresa_id: EMPRESA },
+      { composition_id: 'comp-1', asset_id: 'carreta-1', member_role: 'trailer', valid_until: null, empresa_id: EMPRESA },
+    ],
+    fleet_assets: [
+      { id: 'cavalo-1', empresa_id: EMPRESA, status: 'active', plate: 'AAA1A11', useful_capacity_kg: null, metadata: {} },
+      { id: 'carreta-1', empresa_id: EMPRESA, status: 'active', plate: 'BBB2B22', useful_capacity_kg: 30000, metadata: { tipo_carreta: 'Graneleiro' } },
+    ],
+  });
+  const preview = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 25000 });
+  assert.equal(preview.candidatos[0].capacidade_kg, 30000);
+  assert.equal(preview.candidatos[0].equipamento, 'Graneleiro');
+  assert.equal(preview.candidatos[0].placa, 'BBB2B22');
+  assert.equal(preview.caminhoes_necessarios, 1);
+  assert.equal(preview.suficiente, true);
 });
 
 test('tipo de carreta só do ativo: declarado não compatibiliza equipamento exigido e o erro orienta o cadastro da carreta', async () => {
