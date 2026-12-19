@@ -14,6 +14,7 @@ const supabase = require('../config/supabase');
 const { registrarIncidente, destinatariosAlerta, agruparIncidentes, sugestaoDe, somenteSuperAdmin } = require('../services/observabilidadeService');
 const { habilitado: emailHabilitado } = require('../services/emailService');
 const { agruparEventosAuth, registrarEventoAuth, reenviarConfirmacaoPara, liberarConfirmacao } = require('../services/authMonitorService');
+const { JANELAS_MS, normalizarJanela, agregarOfertas, agregarRotas } = require('../services/metricasService');
 
 router.use(verifyToken, verificarEmpresa, somenteSuperAdmin);
 
@@ -88,6 +89,98 @@ router.get('/resumo', async (req, res) => {
   } catch (err) {
     console.error('[observabilidade:resumo]', err.message || err);
     return res.status(500).json({ message: 'Erro ao carregar a saúde da operação.' });
+  }
+});
+
+// Métricas reais mínimas (Frente C): agregados somente leitura sobre fontes
+// existentes, sem migration nem coleta nova. Chamada/oferta (129), rotas de
+// escrita auditadas (092 — só escritas, nunca leitura) e incidentes
+// 5xx/lentidão (102 — rabo da distribuição), sempre separados e rotulados.
+// Sem PII: colunas mínimas, saída só com contagens/tempos; empresa_id entra
+// apenas como filtro quando o escopo é de uma empresa (impersonação).
+// Tabela ausente degrada só a sua seção, no padrão de /resumo e /incidentes.
+const LIMITES_METRICAS = { chamadas: 5000, ofertas: 5000, auditoria: 10000, incidentes: 2000 };
+
+async function buscarMetricas(tabela, colunas, desde, empresaId, limite) {
+  try {
+    let query = supabase
+      .from(tabela)
+      .select(colunas)
+      .gte('created_at', desde)
+      .order('created_at', { ascending: false })
+      .limit(limite);
+    if (empresaId) query = query.eq('empresa_id', empresaId);
+    const { data, error } = await query;
+    if (error) return { data: null, error };
+    const lista = data || [];
+    // Teto atingido = agregado parcial declarado, nunca silencioso.
+    return { data: lista, error: null, truncado: lista.length >= limite };
+  } catch (err) {
+    return { data: null, error: err };
+  }
+}
+
+router.get('/metricas', async (req, res) => {
+  try {
+    const empresaId = escopoEmpresa(req);
+    const janela = normalizarJanela(req.query.janela);
+    const desde = new Date(Date.now() - JANELAS_MS[janela]).toISOString();
+
+    const [chamadas, ofertas, auditoria, incidentes] = await Promise.all([
+      buscarMetricas('freight_calls', 'id, status, created_at', desde, empresaId, LIMITES_METRICAS.chamadas),
+      buscarMetricas('freight_call_offers', 'call_id, status, created_at, responded_at', desde, empresaId, LIMITES_METRICAS.ofertas),
+      buscarMetricas('operator_audit_events', 'method, path, status_code, duration_ms, created_at', desde, empresaId, LIMITES_METRICAS.auditoria),
+      buscarMetricas('system_incidents', 'kind, method, path, status_code, duration_ms, created_at', desde, empresaId, LIMITES_METRICAS.incidentes),
+    ]);
+
+    const avisos = [];
+    let chamada;
+    if (chamadas.error || ofertas.error) {
+      const aviso = 'Métricas da chamada de frete indisponíveis — migration 129 aplicada?';
+      avisos.push(aviso);
+      chamada = { disponivel: false, aviso };
+    } else {
+      const truncado = chamadas.truncado || ofertas.truncado;
+      if (truncado) avisos.push('Chamadas/ofertas acima do teto de leitura: agregado parcial da janela.');
+      chamada = { disponivel: true, truncado, ...agregarOfertas(ofertas.data, chamadas.data) };
+    }
+
+    const rotasAgregadas = agregarRotas(
+      auditoria.error ? [] : auditoria.data,
+      incidentes.error ? [] : incidentes.data,
+    );
+    let escritas;
+    if (auditoria.error) {
+      const aviso = 'Métricas de rotas de escrita indisponíveis — migration 092 aplicada?';
+      avisos.push(aviso);
+      escritas = { disponivel: false, aviso, itens: [] };
+    } else {
+      if (auditoria.truncado) avisos.push('Auditoria de escritas acima do teto de leitura: agregado parcial da janela.');
+      escritas = { disponivel: true, truncado: auditoria.truncado, itens: rotasAgregadas.escritas };
+    }
+    let incidentesSecao;
+    if (incidentes.error) {
+      const aviso = 'Incidentes por rota indisponíveis — migration 102 aplicada?';
+      avisos.push(aviso);
+      incidentesSecao = { disponivel: false, aviso, itens: [] };
+    } else {
+      if (incidentes.truncado) avisos.push('Incidentes acima do teto de leitura: agregado parcial da janela.');
+      incidentesSecao = { disponivel: true, truncado: incidentes.truncado, itens: rotasAgregadas.incidentes };
+    }
+
+    return res.json({
+      disponivel: chamada.disponivel || escritas.disponivel || incidentesSecao.disponivel,
+      escopo: empresaId ? 'empresa' : 'plataforma',
+      janela,
+      desde,
+      geradoEm: new Date().toISOString(),
+      chamada,
+      rotas: { escritas, incidentes: incidentesSecao },
+      avisos,
+    });
+  } catch (err) {
+    console.error('[observabilidade:metricas]', err.message || err);
+    return res.status(500).json({ message: 'Erro ao carregar as métricas da operação.' });
   }
 });
 
