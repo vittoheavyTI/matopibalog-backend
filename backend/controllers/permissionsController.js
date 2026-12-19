@@ -49,18 +49,36 @@ async function alvoPlataformaParaCliente(req, usuario) {
 async function buscarAlvoVisivel(req, empresaId, usuarioId) {
   const { data: alvo, error } = await supabase
     .from('usuarios')
-    .select('id, empresa_id, is_super_admin, permission_template_id')
+    .select('id, empresa_id, tipo, is_super_admin, permission_template_id')
     .eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
   if (error) throw error;
   if (!alvo || await alvoPlataformaParaCliente(req, alvo)) return null;
   return alvo;
 }
 
+// Contencao no caminho permissions.manage (a mesma regra do users.manage em
+// assignableTemplates): ninguem concede chave que nao tem no proprio efetivo.
+// Sem isto, permissions.manage delegado estreito se re-promovia a admin total
+// editando o proprio template ou via override allow em si mesmo.
+async function chavesAlemDoAtor(req, empresaId, chaves) {
+  if (ehSuper(req) || !chaves.length) return [];
+  const eff = await loadEffectivePermissions(supabase, {
+    uid: req.user?.uid || req.user?.id, tipo: req.user?.role || req.user?.tipo,
+    is_super_admin: false, empresa_id: empresaId,
+  });
+  return chaves.filter((k) => !eff?.permissions || eff.permissions[k] !== true);
+}
+const MSG_CONTENCAO = 'Você não pode conceder permissão que não possui.';
+
 // P2.9 — REPAIR PATH administrativo/idempotente (recovery/manutenção explícita).
 // Garante os templates baseline da PRÓPRIA empresa (tenant-scoped). NÃO é GET (não
 // repara em leitura); é POST explícito, gated por permissions.manage (router). Atômico
 // e idempotente via RPC — reaplicar não duplica.
 exports.ensureTemplates = async (req, res) => {
+  // Repair ressemeia baseline ausente: com permissions.manage delegado isso
+  // desfazia poda deliberada (e ressemeava chaves no template embarcador).
+  // Provisionamento de empresa nova e interno; o endpoint fica super-admin.
+  if (!ehSuper(req)) return res.status(403).json({ ok: false, message: 'Provisionamento de perfis é da plataforma.' });
   try {
     const { ensurePermissionTemplatesForEmpresa } = require('../services/permissions/permissionProvisioning');
     const r = await ensurePermissionTemplatesForEmpresa(supabase, req.empresa_id);
@@ -229,6 +247,14 @@ exports.updateTemplate = async (req, res) => {
       const invalidas = Object.keys(permissions).filter((k) => !isValidPermissionKey(k));
       if (invalidas.length) return res.status(400).json({ message: 'Permissões inválidas.', invalidas });
       const allowKeys = Object.entries(permissions).filter(([, v]) => v === true).map(([k]) => k);
+      if (!ehSuper(req)) {
+        const { data: atuais } = await supabase.from('permission_template_permissions')
+          .select('permission_key').eq('template_id', templateId).eq('allowed', true);
+        const jaTem = new Set((atuais || []).map((r) => r.permission_key));
+        const novas = allowKeys.filter((k) => !jaTem.has(k));
+        const alem = await chavesAlemDoAtor(req, empresaId, novas);
+        if (alem.length) return res.status(403).json({ message: MSG_CONTENCAO, permissoes: alem });
+      }
       const removeKeys = Object.entries(permissions).filter(([, v]) => v !== true).map(([k]) => k);
       const { error: rpcErr } = await supabase.rpc('atualizar_template_permissions_guardando_governanca', {
         p_template_id: templateId, p_empresa_id: empresaId,
@@ -332,8 +358,18 @@ exports.assignTemplate = async (req, res) => {
       if ((chaves || []).length) return res.status(403).json({ message: MSG_PLATAFORMA });
     }
 
+    // Embarcador e identidade externa (portal): nunca atribuivel na equipe.
+    // Motorista so para conta tipo motorista — atribuir a usuario interno
+    // pulava matriz/contencao/escopo e concedia freight.view etc.
+    if (!ehSuper(req) && tplAlvo.stable_key === TEMPLATE_KEYS.EMBARCADOR) {
+      return res.status(403).json({ message: 'Embarcador é identidade externa do portal, não perfil da equipe.' });
+    }
+    if (!ehSuper(req) && tplAlvo.stable_key === TEMPLATE_KEYS.MOTORISTA && alvo.tipo !== 'motorista') {
+      return res.status(403).json({ message: 'Perfil Motorista só pode ser atribuído a conta de motorista.' });
+    }
+
     // Matriz plano/estrutura + contenção + escopo, mesma autoridade da tela
-    // de Usuários. Motorista/Embarcador têm fluxo próprio e ficam fora.
+    // de Usuários. Motorista (conta motorista) tem fluxo próprio e fica fora.
     let autorizacao = { membership: null, escopo_rotulo: null };
     if (tplAlvo.stable_key !== TEMPLATE_KEYS.MOTORISTA
       && tplAlvo.stable_key !== TEMPLATE_KEYS.EMBARCADOR) {
@@ -387,6 +423,9 @@ exports.setOverride = async (req, res) => {
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
     if (!ehSuper(req) && PLATFORM_ONLY_KEYS.includes(permission_key)) {
       return res.status(403).json({ message: MSG_PLATAFORMA });
+    }
+    if (effect === 'allow' && (await chavesAlemDoAtor(req, empresaId, [permission_key])).length) {
+      return res.status(403).json({ message: MSG_CONTENCAO, permissoes: [permission_key] });
     }
 
     const { error } = await supabase.rpc('set_user_override_guardando_governanca', {

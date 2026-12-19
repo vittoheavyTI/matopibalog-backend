@@ -9,7 +9,10 @@ const central = require('../services/assinaturas/central');
 const { enviarEmail, statusEmailAssinaturas } = require('../services/emailService');
 const cryptoHelper = require('../utils/integrationsCrypto');
 
-const podeVer = requireAnyPermission(['documents.view', 'documents.manage', 'company.settings.manage']);
+// documents.view NAO basta: esta no baseline do Motorista/Financeiro/analista
+// e liberava todos os envelopes da empresa (contratos + PII de signatarios).
+// Central de Assinaturas e gestao documental: documents.manage ou admin.
+const podeVer = requireAnyPermission(['documents.manage', 'company.settings.manage']);
 const podeGerenciar = requireAnyPermission(['documents.manage', 'company.settings.manage']);
 const db = () => require('../config/supabase');
 const frontend = () => String(process.env.FRONTEND_URL || 'https://matopibalog.com.br').replace(/\/$/, '');

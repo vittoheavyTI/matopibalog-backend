@@ -285,3 +285,24 @@ test('embarcador: fronteira externa nega tudo, mesmo template/override antigos c
   }
   assert.equal(eff.templateStableKey, 'embarcador');
 });
+
+test('platformOnly: template de cliente/override legado nao concede chave de suporte', () => {
+  const contaminado = tpl('administrador', {
+    permissions: { ...templateBaselineMap('administrador'), 'tickets.view_all': true, 'conversations.support': true },
+  });
+  const eff = computeEffectivePermissions({
+    user: { tipo: 'admin', empresa_id: 'empresa-teste' },
+    template: contaminado,
+    overrides: { 'tickets.assign': 'allow' },
+  });
+  for (const k of ['tickets.view_all', 'conversations.support', 'tickets.assign']) {
+    assert.equal(hasPermission(eff, k), false, `sem ${k}`);
+    assert.equal(eff.source[k], 'platform_boundary');
+  }
+  // Template de suporte legitimo mantem a fila.
+  const analista = computeEffectivePermissions({
+    user: { tipo: 'admin', empresa_id: 'empresa-teste' },
+    template: tpl('analista_pleno_suporte_ti'),
+  });
+  assert.equal(hasPermission(analista, 'tickets.view_all'), true);
+});
