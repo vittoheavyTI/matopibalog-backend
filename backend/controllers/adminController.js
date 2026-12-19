@@ -154,7 +154,7 @@ async function gravarMotoristaTolerante(payload, operacao) {
 
 // §14: avisa responsáveis (drivers.manage, exceto autor) e o próprio
 // motorista quando a comissão muda. Best-effort, nunca quebra o cadastro.
-async function notificarComissaoAlterada({ empresa_id, motorista_id, actorId, paga, percentual }) {
+async function notificarComissaoAlterada({ empresa_id, motorista_id, actorId, paga, percentual, unidade_operacional_id = null }) {
   try {
     const texto = paga === false
       ? 'A empresa não paga comissão a este motorista.'
@@ -167,7 +167,7 @@ async function notificarComissaoAlterada({ empresa_id, motorista_id, actorId, pa
         entidade_tipo: 'motorista',
         entidade_id: motorista_id,
         metadata: { link: '/motoristas' },
-      }, { permissao: 'drivers.manage', excluir_usuario_id: actorId }),
+      }, { permissao: 'drivers.manage', excluir_usuario_id: actorId, unidade_operacional_id }),
       notificacaoService.criarParaUsuario(motorista_id, {
         empresa_id,
         tipo: 'motorista_comissao_alterada',
@@ -595,11 +595,11 @@ exports.updateComissao = async (req, res) => {
     let atual = null;
     {
       let { data, error } = await supabase.from('motoristas')
-        .select('percentual_comissao, paga_comissao, empresa_id, empresas!left(tipo)')
+        .select('percentual_comissao, paga_comissao, empresa_id, unidade_operacional_id, empresas!left(tipo)')
         .eq('id', id).maybeSingle();
       if (error && colunaComissaoAusente(error)) {
         ({ data, error } = await supabase.from('motoristas')
-          .select('percentual_comissao, empresa_id, empresas!left(tipo)')
+          .select('percentual_comissao, empresa_id, unidade_operacional_id, empresas!left(tipo)')
           .eq('id', id).maybeSingle());
       }
       if (error) throw error;
@@ -640,6 +640,7 @@ exports.updateComissao = async (req, res) => {
       await notificarComissaoAlterada({
         empresa_id: empresaMotorista, motorista_id: id,
         actorId: req.user.uid, paga: pagaFinal, percentual: percentualFinal,
+        unidade_operacional_id: atual.unidade_operacional_id || null,
       });
     }
 

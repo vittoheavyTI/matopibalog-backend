@@ -98,7 +98,7 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
 
   const { data: motorista, error: motoristaError } = await supabase
     .from('motoristas')
-    .select('id, empresa_id, cpf, status_cadastro')
+    .select('id, empresa_id, cpf, status_cadastro, unidade_operacional_id')
     .eq('id', usuario.id)
     .maybeSingle();
   if (motoristaError) throw motoristaError;
@@ -163,7 +163,7 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
       entidade_tipo: 'usuario',
       entidade_id: usuario.id,
       dedupe_key: `reivindicacao_admin:${usuario.id}`,
-    }, { permissao: 'drivers.view', excluir_usuario_id: usuario.id }).catch(() => {});
+    }, { permissao: 'drivers.view', excluir_usuario_id: usuario.id, unidade_operacional_id: motorista.unidade_operacional_id || null }).catch(() => {});
   }
 
   return { ok: true, empresa_nome: empresa.nome, nome: usuario.nome };

@@ -16,7 +16,7 @@
 const supabase = require('../config/supabase');
 const workflow = require('../services/lancamentoWorkflow');
 const { ensureEffective } = require('../middlewares/requirePermission');
-const { negarLancamentoForaDoEscopo } = require('../services/lancamentoEscopo');
+const { negarLancamentoForaDoEscopo, mapaUnidadesLancamentos } = require('../services/lancamentoEscopo');
 const notificacaoService = require('../services/notificacaoService');
 
 const TABELA = { despesa: 'despesas', abastecimento: 'abastecimentos', vale: 'vales' };
@@ -124,7 +124,15 @@ async function executarTransicao(req, res, entityType, novoStatus) {
   // notificação nunca desfaz nem mascara a transição já gravada.
   try {
     const { data: lanc } = await supabase.from(tabela)
-      .select('motorista_id, version').eq('id', id).maybeSingle();
+      .select('motorista_id, version, frete_id').eq('id', id).maybeSingle();
+    // Unidade autoritativa do lançamento (frete vinculado, senão motorista)
+    // para recortar a notificação por filial em escopo enforced. Best-effort:
+    // se a leitura falhar, unidade null = comportamento atual, sem quebrar
+    // a decisão já gravada.
+    let unidade = null;
+    try {
+      if (lanc) unidade = (await mapaUnidadesLancamentos(supabase, [lanc])).get(lanc) || null;
+    } catch (_) { unidade = null; }
     const rotulo = { aprovado: 'aprovado', rejeitado: 'rejeitado', cancelado: 'cancelado' }[novoStatus] || novoStatus;
     notificacaoService.notificarEventoOperacional({
       empresa_id: empresaAlvo,
@@ -137,6 +145,7 @@ async function executarTransicao(req, res, entityType, novoStatus) {
       entidade_id: id,
       event_key: `lancamento_decidido:${entityType}:${id}:${novoStatus}:${lanc?.version ?? ''}`,
       link: '/relatorios/viagens',
+      unidade_operacional_id: unidade,
     }).catch((e) => console.warn('[lancamentoAcoes] notificacao falhou:', e?.message || e));
   } catch (e) {
     console.warn('[lancamentoAcoes] notificacao falhou:', e?.message || e);
