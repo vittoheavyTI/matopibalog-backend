@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Toque contínuo da chamada de frete: foreground service de reprodução
+         (ringtone em loop) enquanto houver oferta pendente, com teto de
+         2 minutos no próprio serviço. Sem permissão de runtime nova:
+         FOREGROUND_SERVICE_MEDIA_PLAYBACK é normal (instalação). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+    <application>
+        <service
+            android:name=".FreightCallRingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>

@@ -1,7 +1,7 @@
 name: chofer_log
 description: Matopiba Log - Gestão de frotas para motoristas.
 publish_to: 'none'
-version: 1.0.6+7
+version: 1.0.7+8
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -55,6 +55,11 @@ dependencies:
   # automaticamente em background/terminado). Requer coreLibraryDesugaring no
   # android/app/build.gradle.kts (habilitado neste PR; minSdk 21 usa java.time).
   flutter_local_notifications: ^17.2.3
+  # Toque contínuo nativo da chamada de frete (foreground service Android
+  # com ringtone em loop). Plugin local: registrado também no isolate de
+  # background do FCM, para tocar com app minimizado/terminado/bloqueado.
+  freight_call_ring:
+    path: plugins/freight_call_ring
 
 dev_dependencies:
   flutter_test:

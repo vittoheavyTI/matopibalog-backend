@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:freight_call_ring/freight_call_ring.dart';
 import '../screens/dispatch_ofertas_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import 'api_service.dart';
@@ -77,21 +78,54 @@ class PushService {
     audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
   );
 
+  /// Canal da chamada quando quem toca é o foreground service nativo
+  /// (FreightCallRing): importância máxima para acordar a tela
+  /// (fullScreenIntent), mas SEM som/vibração próprios — o loop é do
+  /// serviço, e som de canal é imutável, por isso um canal novo em vez de
+  /// reaproveitar o [_canalChamada] (que segue como fallback com som
+  /// quando o sistema recusa o foreground service).
+  static const AndroidNotificationChannel _canalChamadaSilencioso =
+      AndroidNotificationChannel(
+    'matopibalog_chamadas_frete_tela',
+    'Chamadas de frete (tela)',
+    description: 'Chamada de frete em tela cheia; o toque é contínuo.',
+    importance: Importance.max,
+    playSound: false,
+    enableVibration: false,
+  );
+
   static const int _idChamada = 777001;
 
   static bool _ehChamadaFrete(Map<String, dynamic> dados) =>
       (dados['type'] ?? dados['tipo'] ?? '').toString() ==
       'freight_call_offer';
 
-  /// Exibe a chamada tocando em loop (FLAG_INSISTENT), em tela cheia sobre
-  /// a tela bloqueada (fullScreenIntent + categoria call), até o motorista
+  /// Exibe a chamada em tela cheia sobre a tela bloqueada
+  /// (fullScreenIntent + categoria call) e inicia o toque contínuo nativo
+  /// (foreground service com ringtone em loop + vibração), até o motorista
   /// aceitar/recusar, a oferta expirar/encerrar ou o timeout de segurança
   /// de 2 minutos. Abrir a tela de ofertas NÃO para o toque: o motorista
   /// precisa continuar ouvindo a chamada enquanto decide. Id fixo: nova
   /// chamada substitui a anterior em vez de empilhar toques.
+  ///
+  /// O FLAG_INSISTENT sozinho não bastava: em aparelho real a notificação
+  /// chegava e persistia, mas o som tocava uma vez só (OEMs ignoram o flag
+  /// e repostar a mesma notificação não re-alerta). Se o sistema recusar o
+  /// foreground service, cai no canal com som + FLAG_INSISTENT de antes.
   static Future<void> _mostrarChamadaTocando(
       Map<String, dynamic> dados) async {
     _tocandoDesde ??= DateTime.now();
+    final titulo = (dados['titulo'] ?? 'Nova chamada de frete').toString();
+    final mensagem =
+        (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.')
+            .toString();
+    final tocandoNativo = await FreightCallRing.start(
+      titulo: titulo,
+      mensagem: mensagem,
+      ofertaId: (dados['entidade_id'] ?? dados['oferta_id'] ?? dados['id'])
+          ?.toString(),
+      timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
+    );
     const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _local.initialize(
       const InitializationSettings(android: initAndroid),
@@ -101,30 +135,39 @@ class PushService {
     final android = _local.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await android?.createNotificationChannel(_canalChamada);
+    await android?.createNotificationChannel(_canalChamadaSilencioso);
+    final canal = tocandoNativo ? _canalChamadaSilencioso : _canalChamada;
     await _local.show(
       _idChamada,
-      (dados['titulo'] ?? 'Nova chamada de frete').toString(),
-      (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.').toString(),
+      titulo,
+      mensagem,
       NotificationDetails(
         android: AndroidNotificationDetails(
-          _canalChamada.id,
-          _canalChamada.name,
-          channelDescription: _canalChamada.description,
+          canal.id,
+          canal.name,
+          channelDescription: canal.description,
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.call,
           fullScreenIntent: true,
           ongoing: true,
           autoCancel: false,
-          playSound: true,
-          sound: const UriAndroidNotificationSound(
-              'content://settings/system/ringtone'),
-          enableVibration: true,
-          vibrationPattern:
-              Int64List.fromList([0, 600, 400, 600, 400, 600]),
+          // Com o serviço nativo tocando em loop, a notificação é muda
+          // (senão o som dobra na chegada); sem ele, som + FLAG_INSISTENT
+          // é o fallback anterior.
+          playSound: !tocandoNativo,
+          sound: tocandoNativo
+              ? null
+              : const UriAndroidNotificationSound(
+                  'content://settings/system/ringtone'),
+          enableVibration: !tocandoNativo,
+          vibrationPattern: tocandoNativo
+              ? null
+              : Int64List.fromList([0, 600, 400, 600, 400, 600]),
           audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-          // FLAG_INSISTENT (4): repete o toque até interagir, igual Uber.
-          additionalFlags: Int32List.fromList([4]),
+          // FLAG_INSISTENT (4): só no fallback sem serviço nativo.
+          additionalFlags:
+              tocandoNativo ? null : Int32List.fromList([4]),
           timeoutAfter: 2 * 60 * 1000,
           visibility: NotificationVisibility.public,
         ),
@@ -140,19 +183,41 @@ class PushService {
   /// continua existindo, só conta a partir da abertura das ofertas.
   static DateTime? _tocandoDesde;
 
-  /// Re-dispara a notificação da chamada (mesmo id, sem empilhar) enquanto
-  /// houver oferta pendente. Rede de segurança para aparelhos que ignoram
-  /// o FLAG_INSISTENT: mesmo que o som toque uma vez só por postagem, o
-  /// polling da tela de ofertas renova o toque. Respeita o teto de
-  /// 2 minutos; passado ele, para em vez de tocar para sempre.
-  static Future<void> retocarChamada() async {
+  /// Garante o toque contínuo enquanto houver oferta pendente (chamado
+  /// pelo polling da tela de ofertas ao confirmar pendência real). O start
+  /// do serviço nativo é idempotente: não empilha, não reinicia o som e
+  /// não estende o teto da mesma oferta — só revive o toque se o serviço
+  /// tiver morrido. Sem serviço nativo (sistema recusou), reposta a
+  /// notificação com som como antes. Respeita o teto de 2 minutos;
+  /// passado ele, para em vez de tocar para sempre.
+  static Future<void> retocarChamada(
+      {String? ofertaId, Object? expiraEm}) async {
     final agora = DateTime.now();
     _tocandoDesde ??= agora;
     if (agora.difference(_tocandoDesde!) >= const Duration(minutes: 2)) {
       await pararChamada();
       return;
     }
-    await _mostrarChamadaTocando(const {});
+    final tocandoNativo = await FreightCallRing.start(
+      ofertaId: ofertaId,
+      timeoutSeconds: _segundosAteExpirar(expiraEm),
+    );
+    if (!tocandoNativo) {
+      await _mostrarChamadaTocando(const {});
+    }
+  }
+
+  /// Segundos até a oferta expirar (para o serviço parar no prazo dela,
+  /// sem passar do teto de 2 minutos). Null se desconhecido/já vencido
+  /// por margem mínima — quem decide parar por expiração é a tela ao
+  /// confirmar a pendência real; aqui é só o teto do toque.
+  static int? _segundosAteExpirar(Object? expiresAt) {
+    if (expiresAt == null) return null;
+    final expira = DateTime.tryParse(expiresAt.toString());
+    if (expira == null) return null;
+    final segundos = expira.difference(DateTime.now()).inSeconds;
+    if (segundos < 5) return null;
+    return segundos > 120 ? 120 : segundos;
   }
 
   /// Para o toque da chamada. Só deve ser chamado quando a oferta foi
@@ -160,6 +225,7 @@ class PushService {
   /// só porque o motorista abriu a tela de ofertas. Idempotente.
   static Future<void> pararChamada() async {
     _tocandoDesde = null;
+    await FreightCallRing.stop();
     try {
       await _local.cancel(_idChamada);
     } catch (_) {
@@ -197,6 +263,7 @@ class PushService {
               AndroidFlutterLocalNotificationsPlugin>();
       await androidPlugin?.createNotificationChannel(_canal);
       await androidPlugin?.createNotificationChannel(_canalChamada);
+      await androidPlugin?.createNotificationChannel(_canalChamadaSilencioso);
 
       // Foreground: o FCM não exibe automaticamente — mostramos via plugin local.
       FirebaseMessaging.onMessage.listen(_onForegroundMessage);

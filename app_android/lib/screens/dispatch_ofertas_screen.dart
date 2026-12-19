@@ -118,9 +118,13 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
     // expirou, cancelou ou outro motorista preencheu), para. Se a busca
     // de chamadas falhou, não mexe: o teto de 2 min da notificação cobre.
     if (chamadaOk) {
-      final temPendente = _chamadas.any((c) => c['status'] == 'PENDING');
-      if (temPendente) {
-        PushService.retocarChamada();
+      final pendentes =
+          _chamadas.where((c) => c['status'] == 'PENDING').toList();
+      if (pendentes.isNotEmpty) {
+        PushService.retocarChamada(
+          ofertaId: pendentes.first['id']?.toString(),
+          expiraEm: pendentes.first['expires_at'],
+        );
       } else {
         PushService.pararChamada();
       }

@@ -1,0 +1,60 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Toque contínuo nativo da chamada de frete (Android).
+///
+/// Plugin local (não pacote pub) de propósito: plugins declarados no
+/// pubspec são registrados também no isolate de background do FCM, então
+/// o handler de push consegue iniciar o foreground service que toca o
+/// ringtone em loop mesmo com o app minimizado, terminado ou a tela
+/// bloqueada. Um MethodChannel registrado só na MainActivity não existe
+/// nesse isolate.
+///
+/// Ambos os métodos são best-effort e idempotentes: [start] repetido não
+/// empilha toques nem reinicia o ringtone; [stop] sem serviço rodando é
+/// no-op. Retornam false fora do Android ou se o sistema recusar o
+/// foreground service (ex.: restrição de início em background), para o
+/// chamador cair no comportamento anterior (notificação com som).
+class FreightCallRing {
+  FreightCallRing._();
+
+  static const MethodChannel _channel =
+      MethodChannel('br.com.matopibalog/freight_call_ring');
+
+  static bool get _android =>
+      defaultTargetPlatform == TargetPlatform.android;
+
+  /// Inicia (ou mantém) o toque em loop por até 2 minutos. [ofertaId]
+  /// identifica a oferta: repetir o start da mesma oferta não estende o
+  /// teto; uma oferta nova enquanto outra toca renova o teto sem
+  /// reiniciar o som.
+  static Future<bool> start({
+    String? titulo,
+    String? mensagem,
+    String? ofertaId,
+    int? timeoutSeconds,
+  }) async {
+    if (!_android) return false;
+    try {
+      return await _channel.invokeMethod<bool>('start', {
+            'titulo': titulo,
+            'mensagem': mensagem,
+            'ofertaId': ofertaId,
+            'timeoutSeconds': timeoutSeconds,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Para o toque e encerra o serviço. Idempotente.
+  static Future<bool> stop() async {
+    if (!_android) return false;
+    try {
+      return await _channel.invokeMethod<bool>('stop') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+}
