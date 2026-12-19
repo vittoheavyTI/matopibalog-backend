@@ -20,12 +20,41 @@ async function carregarRegras(db) {
   return mapa;
 }
 
-async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
+const LIMITE_RODADA = 500;
+// Rechecagem de alerta que a decisão manda não avaliar (regra desligada
+// fora do catálogo conhecido): sai da janela por 1h em vez de ocupar vaga
+// da rodada para sempre.
+const RECHECAGEM_NENHUMA_MIN = 60;
+
+async function avaliarAlertas({
+  agora = new Date(), db = supabase,
+  criarEmpresa = criarParaEmpresa, criarUsuario = criarParaUsuario,
+  enviar = enviarEmail,
+} = {}) {
   const regras = await carregarRegras(db);
-  const { data: abertos, error } = await db.from('torre_alert_states')
+  // Frente P (2026-12-19): a rodada lia 500 sem ORDER BY — com mais de 500
+  // vencidos, o banco podia devolver sempre o mesmo subconjunto e alerta
+  // além dele nunca era avaliado/escalado. Rotação justa sem migration:
+  // nunca avaliados (next_escalation_at nulo, nascimento do alerta)
+  // primeiro, depois vencidos mais antigos; first_seen_at/id desempatam.
+  // Quem é avaliado sai da janela (aguardar/claim empurram
+  // next_escalation_at), então a rodada seguinte alcança os próximos.
+  // Regra desligada conhecida nem entra na janela: a decisão seria
+  // 'nenhuma' sem empurrar next_escalation_at, ocupando vaga para sempre
+  // (religar a regra volta a avaliar na rodada seguinte, sem espera).
+  // Nomes validados contra REGRAS_PADRAO: sem interpolação livre na query.
+  const desligadas = REGRAS_PADRAO
+    .filter((r) => regras.get(r.regra)?.ativo === false)
+    .map((r) => r.regra);
+  let consulta = db.from('torre_alert_states')
     .select('*').is('resolved_at', null)
-    .or(`next_escalation_at.is.null,next_escalation_at.lte.${agora.toISOString()}`)
-    .limit(500);
+    .or(`next_escalation_at.is.null,next_escalation_at.lte.${agora.toISOString()}`);
+  if (desligadas.length) consulta = consulta.not('regra', 'in', `(${desligadas.join(',')})`);
+  const { data: abertos, error } = await consulta
+    .order('next_escalation_at', { ascending: true, nullsFirst: true })
+    .order('first_seen_at', { ascending: true })
+    .order('id', { ascending: true })
+    .limit(LIMITE_RODADA);
   if (error) throw error;
   // D4: unidade do frete de cada alerta, em lote por empresa, para recortar
   // os destinatários (gerente de outra filial não recebe alerta alheio).
@@ -52,7 +81,15 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
         .update({ next_escalation_at: decisao.proxima_avaliacao_em }).eq('id', estado.id);
       continue;
     }
-    if (decisao.acao !== 'escalar' && decisao.acao !== 'notificar') continue;
+    if (decisao.acao !== 'escalar' && decisao.acao !== 'notificar') {
+      // 'nenhuma' (ex.: regra desligada fora do catálogo, que o filtro da
+      // query não alcança): empurra a rechecagem para não travar a rotação
+      // ocupando vaga em toda rodada. Sem notificação, sem mudar degrau.
+      await db.from('torre_alert_states')
+        .update({ next_escalation_at: new Date(agora.getTime() + RECHECAGEM_NENHUMA_MIN * 60000).toISOString() })
+        .eq('id', estado.id);
+      continue;
+    }
     // Claim CAS: só quem gravar o novo degrau/janela notifica.
     const { data: claimed } = await db.from('torre_alert_states')
       .update({
@@ -85,9 +122,9 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
       const { data: supers } = await db.from('usuarios')
         .select('id, email').eq('is_super_admin', true).eq('status', 'ativo');
       for (const sup of supers || []) {
-        await criarParaUsuario(sup.id, { ...dados, empresa_id: estado.empresa_id });
+        await criarUsuario(sup.id, { ...dados, empresa_id: estado.empresa_id });
         if (estado.severidade === 'S1' && decisao.canais.includes('email') && sup.email) {
-          await enviarEmail({
+          await enviar({
             para: sup.email,
             assunto: `[Matopiba Log] Alerta S1 escalado — ${estado.titulo}`,
             texto: `${dados.mensagem}\nReferência: ${estado.alert_key}\nAbra a Torre de Controle no painel para dar ciência e tratar.`,
@@ -95,7 +132,7 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
         }
       }
     } else {
-      await criarParaEmpresa(estado.empresa_id, dados, {
+      await criarEmpresa(estado.empresa_id, dados, {
         permissao: 'reports.operational.view',
         unidade_operacional_id: estado.entidade_tipo === 'frete'
           ? unidadePorAlerta.get(`${estado.empresa_id}:${estado.entidade_id}`) || null
@@ -104,7 +141,12 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
     }
     if (decisao.acao === 'escalar') escalados += 1; else notificados += 1;
   }
-  return { avaliados: (abertos || []).length, escalados, notificados };
+  return {
+    avaliados: (abertos || []).length, escalados, notificados,
+    // Teto da rodada batido: pode haver vencidos esperando a próxima
+    // (rotação garante que eles entram; o log do cron mostra a pressão).
+    limite_atingido: (abertos || []).length >= LIMITE_RODADA,
+  };
 }
 
 if (require.main === module) {
