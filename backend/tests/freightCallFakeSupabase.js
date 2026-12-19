@@ -199,7 +199,15 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
     oferta.status = 'recusada';
     oferta.decline_reason = p_reason || null;
     oferta.responded_at = new Date().toISOString();
-    return { ok: true, code: 'recusada', ...base };
+    // Migration 133: sem pendente capaz de preencher as vagas, encerra
+    // 'sem_motoristas' na mesma decisão (nunca 'cancelada').
+    const pendentes = db.freight_call_offers.filter((o) => o.call_id === chamada.id && o.status === 'pendente').length;
+    if (chamada.status === 'aberta' && pendentes === 0
+      && new Date(chamada.expires_at).getTime() > Date.now()
+      && base.confirmados < chamada.caminhoes_necessarios) {
+      chamada.status = 'sem_motoristas';
+    }
+    return { ok: true, code: 'recusada', ...base, chamada_status: chamada.status };
   }
 
   return {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '../api';
 import { ChamadaMotoristas } from './ChamadaMotoristas';
@@ -269,6 +269,52 @@ describe('ChamadaMotoristas', () => {
     // Lista de chamadas mostra nº de pontos e equipamento exigido.
     await waitFor(() =>
       expect(screen.getByText(/2 pontos de coleta · Equipamento: graneleiro \(exigido\)/)).toBeTruthy());
+  });
+
+  const chamadaRecusada = {
+    id: 'c1', origem: 'Lem', destino: 'Barr', caminhoes_necessarios: 1,
+    confirmados: 0, pendentes: 0, recusadas: 1,
+    status: 'aberta', status_efetivo: 'sem_motoristas',
+    expires_at: new Date(Date.now() + 3600000).toISOString(),
+    ofertas: [{
+      id: 'o1', motorista_id: 'm1', motorista_nome: 'Jordão Teste',
+      status: 'recusada', decline_reason: null,
+    }],
+  };
+
+  it('recusa que esgota ofertas mostra Sem motoristas e quem recusou, sem botão cancelar', async () => {
+    mockedApi.get.mockImplementation((url: string) => (url === '/freight-calls'
+      ? Promise.resolve({ data: { itens: [chamadaRecusada] } })
+      : Promise.resolve({ data: [] })));
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(screen.getByText('Sem motoristas')).toBeTruthy());
+    expect(screen.getByText(/0 de 1 caminhões confirmados · 1 recusou/)).toBeTruthy();
+    expect(screen.getByText(/Recusaram: Jordão Teste/)).toBeTruthy();
+    expect(screen.getByText(/Encerrada sem motoristas/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Cancelar chamada/ })).toBeNull();
+    expect(screen.queryByText('Cancelada')).toBeNull();
+  });
+
+  it('polling reflete a recusa sem reload manual', async () => {
+    vi.useFakeTimers();
+    try {
+      let itens: any[] = [{
+        ...chamadaRecusada, status_efetivo: 'aberta', pendentes: 1, recusadas: 0,
+        ofertas: [{ ...chamadaRecusada.ofertas[0], status: 'pendente' }],
+      }];
+      mockedApi.get.mockImplementation((url: string) => (url === '/freight-calls'
+        ? Promise.resolve({ data: { itens } })
+        : Promise.resolve({ data: [] })));
+      render(<ChamadaMotoristas />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByText('Aberta')).toBeTruthy();
+      itens = [chamadaRecusada]; // motorista recusou no app
+      await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+      expect(screen.getByText('Sem motoristas')).toBeTruthy();
+      expect(screen.getByText(/Recusaram: Jordão Teste/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ponto de coleta incompleto não calcula e avisa em pt-BR', async () => {
