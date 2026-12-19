@@ -271,6 +271,55 @@ function canAccessUnit(scope, unidadeOperacionalId) {
   return (scope.allowed_unit_ids || []).includes(String(unidadeOperacionalId));
 }
 
+// Frente D (segurança, 2026-12-19): recorte de unidade para superfícies que
+// antes filtravam só por empresa (Torre, motoristas, notificações).
+// Escopo "pleno" enxerga a empresa inteira; seleção de unidade ativa
+// (effective_filter) deixa de ser pleno mesmo para global/legado, porque a
+// derivação/lista passa a ser parcial — resolver/apagar fora dela vazaria.
+const MODOS_ESCOPO_PLENO = new Set(['SUPER_ADMIN', 'SUPER_ALL', 'LEGACY_COMPANY', 'GLOBAL', 'GLOBAL_CORPORATE']);
+
+function escopoPleno(scope) {
+  if (!scope || !MODOS_ESCOPO_PLENO.has(scope.mode)) return false;
+  return !(scope.effective_filter_unit_ids || []).length;
+}
+
+function precisaRecorteUnidade(scope) {
+  return !escopoPleno(scope);
+}
+
+// Unidade nula (registro legado sem unidade) só entra com
+// include_legacy_unscoped; com filtro de unidade selecionado, nula fica fora
+// (mesma semântica de aplicarEscopoOperacionalQuery).
+function podeAcessarUnidadeNoRecorte(scope, unidadeOperacionalId) {
+  if (!scope || scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') return false;
+  if (escopoPleno(scope)) return true;
+  const filtro = scope.effective_filter_unit_ids || [];
+  if (filtro.length) {
+    return Boolean(unidadeOperacionalId) && filtro.map(String).includes(String(unidadeOperacionalId));
+  }
+  if (MODOS_ESCOPO_PLENO.has(scope.mode)) return true;
+  if (!unidadeOperacionalId) return Boolean(scope.include_legacy_unscoped);
+  return (scope.allowed_unit_ids || []).includes(String(unidadeOperacionalId));
+}
+
+// Destinatário de notificação de unidade (D4): membership ativa GLOBAL da
+// empresa, LOCAL na unidade ou REGIONAL cuja região contém a unidade.
+// Sem membership = fora do alcance (fail-closed em modo enforced).
+function membershipAlcancaUnidade(memberships, regionalUnitRows, unidadeOperacionalId) {
+  if (!unidadeOperacionalId) return true;
+  const alvo = String(unidadeOperacionalId);
+  const regionalUnitMap = buildRegionalUnitMap(regionalUnitRows || []);
+  return activeRows(memberships || []).some((membership) => {
+    const level = normalizeScopeLevel(membership.scope_level);
+    if (level === 'GLOBAL') return true;
+    if (level === 'LOCAL') return String(membership.unidade_operacional_id || '') === alvo;
+    if (level === 'REGIONAL' && membership.regiao_operacional_id) {
+      return (regionalUnitMap.get(String(membership.regiao_operacional_id)) || []).includes(alvo);
+    }
+    return false;
+  });
+}
+
 function canDelegateScope(actorScope, requested = {}, regionUnitRows = []) {
   if (!actorScope || !actorScope.can_manage_operational_structure) {
     return { ok: false, reason: 'operational_admin_required' };
@@ -325,6 +374,10 @@ module.exports = {
   normalizeRolloutMode,
   resolveOperationalScopeState,
   canAccessUnit,
+  escopoPleno,
+  precisaRecorteUnidade,
+  podeAcessarUnidadeNoRecorte,
+  membershipAlcancaUnidade,
   canDelegateScope,
   deriveUnitForWrite,
 };

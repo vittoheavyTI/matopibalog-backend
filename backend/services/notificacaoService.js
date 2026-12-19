@@ -2,6 +2,7 @@ const supabase = require('../config/supabase');
 const pushService = require('./pushService');
 const { loadEffectivePermissions } = require('./permissions/permissionResolver');
 const { categoriaNotificacao, ehPlataforma } = require('./notificacaoEscopo');
+const { membershipAlcancaUnidade } = require('./operationalScopeDomainService');
 
 // Frente B item 2 — destinatário de notificação de empresa é quem tem a
 // PERMISSÃO EFETIVA do evento (quem precisa saber/agir), não a classe legada
@@ -157,7 +158,39 @@ async function criarParaUsuario(usuario_id, dados) {
 
 // somenteAdmins é legado: mantido como alias que resolve a permissão pelo
 // tipo do evento. Sem permissão conhecida, ninguém recebe (fail-closed).
-async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, permissao = null, excluir_usuario_id = null } = {}) {
+// D4 (Frente D): com unidade informada e controle por escopo enforced,
+// destinatário precisa alcançar a unidade (membership GLOBAL/LOCAL/
+// REGIONAL). Legado/configured mantém o fan-out da empresa inteira; sem
+// unidade informada é evento de empresa, comportamento atual. Erro ao
+// verificar = fail-closed (ninguém recebe) em vez de vazar p/ outra filial.
+async function filtrarPorUnidade(empresa_id, destinatarios, unidadeOperacionalId) {
+  if (!unidadeOperacionalId || !destinatarios.length) return destinatarios;
+  const { data: empresa, error: empresaError } = await supabase
+    .from('empresas').select('id, operational_scope_mode').eq('id', empresa_id).maybeSingle();
+  if (empresaError) throw empresaError;
+  if ((empresa?.operational_scope_mode || 'legacy') !== 'enforced') return destinatarios;
+  const ids = destinatarios.filter((u) => u.is_super_admin !== true).map((u) => u.id);
+  if (!ids.length) return destinatarios;
+  const [membershipsRes, regionalRes] = await Promise.all([
+    supabase.from('usuario_operacional_memberships')
+      .select('usuario_id, empresa_id, unidade_operacional_id, regiao_operacional_id, scope_level, status')
+      .eq('empresa_id', empresa_id).in('usuario_id', ids),
+    supabase.from('regiao_operacional_unidades')
+      .select('regiao_id, empresa_id, unidade_operacional_id, status')
+      .eq('empresa_id', empresa_id),
+  ]);
+  if (membershipsRes.error) throw membershipsRes.error;
+  if (regionalRes.error) throw regionalRes.error;
+  const porUsuario = new Map();
+  for (const m of membershipsRes.data || []) {
+    if (!porUsuario.has(m.usuario_id)) porUsuario.set(m.usuario_id, []);
+    porUsuario.get(m.usuario_id).push(m);
+  }
+  return destinatarios.filter((usuario) => usuario.is_super_admin === true
+    || membershipAlcancaUnidade(porUsuario.get(usuario.id) || [], regionalRes.data || [], unidadeOperacionalId));
+}
+
+async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, permissao = null, excluir_usuario_id = null, unidade_operacional_id = null } = {}) {
   if (!empresa_id) return [];
   const permissaoEvento = permissaoDoEvento(dados?.tipo, permissao);
   if ((somenteAdmins || permissao) && !permissaoEvento) {
@@ -204,6 +237,10 @@ async function criarParaEmpresa(empresa_id, dados, { somenteAdmins = false, perm
       destinatarios = avaliados.filter(Boolean);
     }
 
+    destinatarios = await filtrarPorUnidade(
+      empresa_id, destinatarios, unidade_operacional_id || dados?.unidade_operacional_id || null,
+    );
+
     const resultados = await Promise.all(destinatarios.map((usuario) =>
       criarParaUsuario(usuario.id, { ...dados, empresa_id })
     ));
@@ -232,7 +269,7 @@ async function notificarFreteCriado(frete, { actorId = null } = {}) {
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `frete_criado_admin:${frete.id}`,
-  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId, unidade_operacional_id: frete.unidade_operacional_id || null });
   const [, resultadoAdmins] = await Promise.all([paraMotorista, paraAdmins]);
   return resultadoAdmins;
 }
@@ -254,7 +291,7 @@ async function notificarViagemFinalizada(frete, { actorId = null } = {}) {
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `frete_finalizado_admin:${frete.id}`,
-  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId, unidade_operacional_id: frete.unidade_operacional_id || null });
   const [, resultadoAdmins] = await Promise.all([paraMotorista, paraAdmins]);
   return resultadoAdmins;
 }
@@ -315,7 +352,7 @@ async function notificarEpodEvidenciaEnviada(frete, evidenciaId, { actorId = nul
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `epod_evid_enviada:${evidenciaId}`,
-  }, { permissao: 'documents.manage', excluir_usuario_id: actorId });
+  }, { permissao: 'documents.manage', excluir_usuario_id: actorId, unidade_operacional_id: frete.unidade_operacional_id || null });
 }
 
 // Admin aprova uma evidência → avisa o motorista do frete.
@@ -357,7 +394,7 @@ async function notificarOcorrenciaCriada(frete, ocorrenciaId, { actorId = null }
     entidade_id: frete.id,
     entidade_tipo: 'frete',
     dedupe_key: `ocorrencia_criada:${ocorrenciaId}`,
-  }, { permissao: 'freight.view', excluir_usuario_id: actorId });
+  }, { permissao: 'freight.view', excluir_usuario_id: actorId, unidade_operacional_id: frete.unidade_operacional_id || null });
 }
 
 // Admin resolve → avisa quem abriu a ocorrência (se não for o próprio autor da ação).
@@ -435,4 +472,5 @@ module.exports = {
   PERMISSAO_POR_TIPO_NOTIFICACAO,
   permissaoDoEvento,
   categoriaNotificacao,
+  filtrarPorUnidade,
 };
