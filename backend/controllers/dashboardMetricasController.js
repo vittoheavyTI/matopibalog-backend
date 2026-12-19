@@ -79,12 +79,25 @@ const obterMetricas = async (req, res) => {
         return count || 0;
       })();
 
-    const [tickets, fretesAtivos, motoristasBloqueados] = await Promise.all([
-      ticketsPromise, fretesPromise, bloqueadosPromise,
+    // Incidentes da Saúde: exclusiva do super-admin, mesma janela de
+    // 24 h e mesmo status da tela /saude-operacao, para o card do
+    // Dashboard bater com o contador "Abertos" de lá. Falha aqui não
+    // derruba o painel: vira null (card mostra 0/indisponível).
+    const incidentesPromise = !superAdmin ? Promise.resolve(null) : (async () => {
+      const desde24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { count, error } = await supabase.from('system_incidents')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'aberto')
+        .gte('created_at', desde24h);
+      return error ? null : (count || 0);
+    })().catch(() => null);
+
+    const [tickets, fretesAtivos, motoristasBloqueados, incidentesSaudeAbertos24h] = await Promise.all([
+      ticketsPromise, fretesPromise, bloqueadosPromise, incidentesPromise,
     ]);
     return res.json({
       escopo: superAdmin ? 'plataforma' : viewTeam ? 'equipe' : viewNew ? 'minha-fila-e-novos' : 'minha-fila',
-      metricas: calcularMetricasPainel({ tickets, fretesAtivos, motoristasBloqueados }),
+      metricas: calcularMetricasPainel({ tickets, fretesAtivos, motoristasBloqueados, incidentesSaudeAbertos24h }),
     });
   } catch (error) {
     console.error('[dashboardMetricasController] erro:', error?.message || error);

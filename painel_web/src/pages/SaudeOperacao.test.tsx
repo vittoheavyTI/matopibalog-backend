@@ -97,6 +97,18 @@ describe('Saúde da Operação', () => {
     expect(await screen.findByText(/Grupo de 3 ocorrências/)).toBeTruthy();
   });
 
+  it('botão Atualizar recarrega e mostra feedback com horário', async () => {
+    render(<SaudeOperacao />);
+    const botao = await screen.findByRole('button', { name: /Atualizar/ });
+    const antes = getMock.mock.calls.filter(([url]) => String(url).endsWith('/resumo')).length;
+    fireEvent.click(botao);
+    expect(await screen.findByText(/Saúde da Operação atualizada agora/)).toBeTruthy();
+    expect(screen.getByText(/Atualizado às/)).toBeTruthy();
+    expect(screen.getByText('Abertos (desses)')).toBeTruthy();
+    const depois = getMock.mock.calls.filter(([url]) => String(url).endsWith('/resumo')).length;
+    expect(depois).toBeGreaterThan(antes);
+  });
+
   it('mostra acesso e validações com contato e ações de liberação', async () => {
     render(<SaudeOperacao />);
     expect(await screen.findByText('Acesso e validações')).toBeTruthy();
