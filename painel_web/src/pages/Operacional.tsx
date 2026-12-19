@@ -51,7 +51,7 @@ type Membership = {
   status: string;
 };
 
-type UsuarioSistema = { id: string; nome?: string; email?: string; empresa_id?: string | null };
+type UsuarioSistema = { id: string; nome?: string; email?: string; empresa_id?: string | null; tipo?: string | null; status?: string | null };
 
 type Grupo = {
   id: string;
@@ -139,6 +139,7 @@ export const Operacional: React.FC = () => {
   const [usuarios, setUsuarios] = useState<UsuarioSistema[]>([]);
   const [responsavelBusca, setResponsavelBusca] = useState('');
   const [usuarioBusca, setUsuarioBusca] = useState('');
+  const [confirmarAtivacao, setConfirmarAtivacao] = useState(false);
 
   const isSuper = user?.is_super_admin === true;
   const estruturaLiberada = isSuper || governanca?.entitlements?.estrutura_operacional?.permitido === true;
@@ -160,6 +161,17 @@ export const Operacional: React.FC = () => {
     regioes.forEach((regiao) => map.set(regiao.id, regiao));
     return map;
   }, [regioes]);
+
+  // Mesma regra da RPC p1_ativar_enforcement: admin/master ativo da empresa
+  // sem membership ativo bloqueia a ativação. Mostrar antes do clique evita
+  // o operador só descobrir pelo erro depois de confirmar.
+  const adminsSemEscopo = useMemo(() => {
+    const comEscopo = new Set(memberships.filter((m) => m.status === 'ativo').map((m) => m.usuario_id));
+    return usuarios.filter((u) => u.empresa_id === empresaId
+      && (u.tipo === 'admin' || u.tipo === 'master')
+      && (!u.status || u.status === 'ativo')
+      && !comEscopo.has(u.id));
+  }, [usuarios, memberships, empresaId]);
 
   async function carregarEmpresas() {
     if (!isSuper) {
@@ -388,15 +400,20 @@ export const Operacional: React.FC = () => {
     }
   }
 
+  // Confirmação em modal próprio do painel, não window.confirm: o diálogo
+  // nativo é dispensado em silêncio por automação e o clique parecia não
+  // responder (validação de 2026-12-17). O modal também lista quem ainda
+  // está sem escopo antes de tentar ativar.
   async function ativarEnforcement() {
-    if (!empresaId) return;
-    if (!window.confirm('Ativar o controle por escopo faz o sistema passar a restringir cada pessoa às unidades/regiões concedidas abaixo. Ative só depois de cadastrar filiais, regiões e responsabilidades; sem concessão, a pessoa pode ficar sem enxergar a operação. Continuar?')) return;
+    if (!empresaId || adminsSemEscopo.length > 0) return;
     setSaving(true);
     try {
       await api.post('/operacional/enforcement', { empresa_id: empresaId, reason: 'Ativação pelo painel operacional.' });
+      setConfirmarAtivacao(false);
       setToast({ tipo: 'ok', texto: 'Controle por escopo ativado.' });
       await carregarTudo(empresaId);
     } catch (error) {
+      setConfirmarAtivacao(false);
       setToast({ tipo: 'erro', texto: mensagemErro(error, 'Erro ao ativar controle por escopo.') });
     } finally {
       setSaving(false);
@@ -472,8 +489,43 @@ export const Operacional: React.FC = () => {
   return (
     <div className="space-y-6">
       {toast && (
-        <div className={`fixed top-20 right-6 z-30 rounded-lg px-4 py-3 text-sm font-semibold shadow ${toast.tipo === 'ok' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+        <div className={`fixed top-20 right-6 z-50 rounded-lg px-4 py-3 text-sm font-semibold shadow ${toast.tipo === 'ok' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
           {toast.texto}
+        </div>
+      )}
+
+      {confirmarAtivacao && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="ativar-escopo-titulo">
+          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
+            <h2 id="ativar-escopo-titulo" className="text-lg font-bold text-gray-900">Ativar controle por escopo</h2>
+            <p className="mt-2 text-sm text-gray-600">Ativar faz o sistema passar a restringir cada pessoa às unidades/regiões concedidas no passo 5. Sem concessão, a pessoa pode ficar sem enxergar a operação.</p>
+            {adminsSemEscopo.length > 0 ? (
+              <>
+                <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                  Ainda faltam {adminsSemEscopo.length} administrador(es) sem escopo. Conceda o escopo de cada um no passo 5 antes de ativar:
+                </p>
+                <ul className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-gray-800">
+                  {adminsSemEscopo.map((u) => (
+                    <li key={u.id} className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">{rotuloUsuario(u)}</li>
+                  ))}
+                </ul>
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <button type="button" onClick={() => setConfirmarAtivacao(false)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Voltar</button>
+                  <a href="#secao-acessos" onClick={() => setConfirmarAtivacao(false)} className="inline-flex items-center rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">Ir ao passo 5 · Pessoas e escopos</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">Todos os administradores ativos já têm escopo concedido.</p>
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <button type="button" onClick={() => setConfirmarAtivacao(false)} disabled={saving} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">Cancelar</button>
+                  <button type="button" onClick={ativarEnforcement} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60">
+                    <ShieldCheck size={16} /> {saving ? 'Ativando...' : 'Ativar controle por escopo'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -501,7 +553,7 @@ export const Operacional: React.FC = () => {
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Atualizar
           </button>
           <button
-            onClick={ativarEnforcement}
+            onClick={() => setConfirmarAtivacao(true)}
             disabled={saving || !empresaId || contexto?.rollout_mode === 'enforced'}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60"
           >

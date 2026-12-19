@@ -42,6 +42,14 @@ describe('Estrutura Operacional — etapa 4', () => {
     expect(fonte).not.toContain('placeholder="ID do usuário"');
   });
 
+  it('ativar controle usa modal próprio e lista admins sem escopo antes', () => {
+    expect(fonte).toContain('confirmarAtivacao');
+    expect(fonte).toContain('adminsSemEscopo');
+    expect(fonte).toContain('administrador(es) sem escopo');
+    expect(fonte).toContain('Ir ao passo 5');
+    expect(fonte).not.toContain("window.confirm('Ativar o controle por escopo");
+  });
+
   it('responsável da filial ≠ vínculo de escopo, explicado na tela', () => {
     expect(fonte).toContain('Vincular usuários aos escopos (quem enxerga o quê)');
     expect(fonte).toContain('Pessoa de referência desta unidade');

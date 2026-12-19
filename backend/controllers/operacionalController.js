@@ -65,7 +65,8 @@ function rpcErrorResponse(res, error, fallback) {
   if (code === '22P02') return res.status(400).json({ message: 'Identificador inválido.', codigo: 'identificador_invalido' });
   if (msg.includes('not_found')) return res.status(404).json({ message: 'Registro não encontrado.' });
   if (msg.includes('cross_company') || msg.includes('outside') || msg.includes('archived')) return res.status(422).json({ message: msg });
-  if (msg.includes('admins_without_operational_membership')) return res.status(409).json({ message: msg });
+  const semEscopo = msg.match(/admins_without_operational_membership:(\d+)/);
+  if (semEscopo) return res.status(409).json({ message: `Faltam ${semEscopo[1]} administrador(es) sem escopo. Conceda o escopo de cada um no passo 5 (Pessoas e escopos) antes de ativar o controle.`, codigo: 'admins_sem_escopo', faltantes: Number(semEscopo[1]) });
   if (msg.includes('cannot_archive_only_default_unit')) return res.status(409).json({ message: 'Não é possível arquivar a única unidade padrão ativa.' });
   return res.status(500).json({ message: fallback });
 }
