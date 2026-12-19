@@ -4,6 +4,7 @@ const supabase = require('../config/supabase');
 const fleet = require('../services/fleet/fleetService');
 const pendencias = require('../services/pendencias/pendenciasService');
 const notificacaoService = require('../services/notificacaoService');
+const { resolverUnidadeAtivoPai } = require('../services/fleet/unidadeAtivoPai');
 const { buildCorrelationContext } = require('../services/verifiability/correlationContext');
 
 function responderErro(res, error) {
@@ -20,16 +21,21 @@ function responderErro(res, error) {
 function notificarFrota(req, { tipo, titulo, mensagem, entidadeTipo, item, motoristaId = null }) {
   const entidadeId = item?.id || req.params?.id || null;
   const versao = item?.updated_at || item?.created_at || entidadeId || Date.now();
-  notificacaoService.notificarEventoOperacional({
-    empresa_id: req.empresa_id,
-    actor_id: req.user?.uid || req.user?.id || null,
-    motorista_id: motoristaId || item?.driver_id || item?.motorista_id || req.body?.driver_id || null,
-    tipo, titulo, mensagem,
-    entidade_tipo: entidadeTipo,
-    entidade_id: entidadeId,
-    event_key: `${tipo}:${entidadeTipo}:${entidadeId}:${versao}`,
-    unidade_operacional_id: item?.unidade_operacional_id || null,
-  }).catch(() => {});
+  // Item filho sem unidade: resolve a do ativo/composição pai (Frente S)
+  // antes de notificar, sem atrasar a resposta (fire-and-forget).
+  void (async () => {
+    const unidade = await resolverUnidadeAtivoPai(supabase, req.empresa_id, item);
+    await notificacaoService.notificarEventoOperacional({
+      empresa_id: req.empresa_id,
+      actor_id: req.user?.uid || req.user?.id || null,
+      motorista_id: motoristaId || item?.driver_id || item?.motorista_id || req.body?.driver_id || null,
+      tipo, titulo, mensagem,
+      entidade_tipo: entidadeTipo,
+      entidade_id: entidadeId,
+      event_key: `${tipo}:${entidadeTipo}:${entidadeId}:${versao}`,
+      unidade_operacional_id: unidade,
+    });
+  })().catch(() => {});
 }
 
 const visaoOperacional = async (req, res) => {
