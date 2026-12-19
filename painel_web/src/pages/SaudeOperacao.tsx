@@ -75,8 +75,14 @@ function iconeServico(status: string) {
   return <HelpCircle className="h-5 w-5 text-gray-500" aria-hidden />;
 }
 
+type Subpagina = 'saude' | 'incidentes' | 'acesso' | 'ia';
+
 export const SaudeOperacao: React.FC = () => {
   const { user } = useAuth() as any;
+  // Ao abrir a página, a primeira subpágina é sempre a saúde; as demais
+  // ficam nos botões, sem empilhar tudo um abaixo do outro.
+  const [subpagina, setSubpagina] = useState<Subpagina>('saude');
+  const abrirSubpagina = (aba: Subpagina) => setSubpagina(aba);
   const [resumo, setResumo] = useState<any>(null);
   const [incidentes, setIncidentes] = useState<Incidente[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -187,6 +193,7 @@ export const SaudeOperacao: React.FC = () => {
       const { data } = await api.post('/observabilidade/teste');
       setFeedback(`Incidente de teste registrado. ${ALERTA[data.alert_status] || data.alert_status}${data.alert_detail ? `: ${data.alert_detail}` : ''}`);
       setFiltro('aberto');
+      abrirSubpagina('incidentes');
       await carregar();
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível gerar o incidente de teste.');
@@ -276,6 +283,8 @@ export const SaudeOperacao: React.FC = () => {
     }
   };
 
+  // IA só existe para super-admin com controle carregado; fora disso, volta à saúde.
+  const subpaginaEfetiva: Subpagina = subpagina === 'ia' && !(user?.is_super_admin === true && ia) ? 'saude' : subpagina;
   const servicos: Servico[] = resumo?.servicos || [];
   const ultimas = resumo?.ultimas24h || { total: 0, abertos: 0, porSeveridade: {}, alertasEnviados: 0 };
 
@@ -312,6 +321,30 @@ export const SaudeOperacao: React.FC = () => {
         </div>
       )}
 
+      <nav aria-label="Subpáginas da Saúde da Operação" className="flex flex-wrap gap-2">
+        {([
+          ['saude', 'Saúde', null],
+          ['incidentes', 'Incidentes', ultimas.abertos],
+          ['acesso', 'Acesso e validações', authResumo?.pendentesConfirmacao ?? null],
+          ...(user?.is_super_admin === true && ia ? [['ia', 'Controle de IA', ia.mes?.incertas || null] as const] : []),
+        ] as [Subpagina, string, number | null][]).map(([aba, rotulo, contador]) => (
+          <button
+            key={aba}
+            type="button"
+            aria-pressed={subpaginaEfetiva === aba}
+            onClick={() => abrirSubpagina(aba)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-green-600/60 ${subpaginaEfetiva === aba ? 'bg-green-800 text-white' : 'border border-gray-300 bg-white text-gray-800 hover:bg-gray-50'}`}
+          >
+            {rotulo}
+            {contador != null && contador > 0 && (
+              <span aria-label={`${contador} pendente${contador === 1 ? '' : 's'}`} className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${subpaginaEfetiva === aba ? 'bg-white text-green-900' : 'bg-amber-100 text-amber-900'}`}>{contador}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {subpaginaEfetiva === 'saude' && (
+      <>
       <section aria-label="Serviços" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {servicos.map((s) => (
           <article key={s.chave} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -334,10 +367,10 @@ export const SaudeOperacao: React.FC = () => {
           </article>
         ))}
       </section>
+      </>
+      )}
 
-
-
-      {user?.is_super_admin === true && ia && (
+      {subpaginaEfetiva === 'ia' && user?.is_super_admin === true && ia && (
         <section aria-label="Controle de IA" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
           <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
             <Bot className="h-5 w-5 text-green-800" aria-hidden /> Controle de IA — custos e quotas
@@ -513,6 +546,7 @@ export const SaudeOperacao: React.FC = () => {
         </section>
       )}
 
+      {subpaginaEfetiva === 'acesso' && (
       <section aria-label="Acesso e validações" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900">
@@ -597,7 +631,9 @@ export const SaudeOperacao: React.FC = () => {
           </ul>
         )}
       </section>
+      )}
 
+      {subpaginaEfetiva === 'incidentes' && (
       <section aria-label="Incidentes" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-gray-900">Incidentes</h2>
@@ -678,6 +714,7 @@ export const SaudeOperacao: React.FC = () => {
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 };

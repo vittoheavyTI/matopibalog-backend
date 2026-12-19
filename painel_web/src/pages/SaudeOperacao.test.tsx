@@ -87,6 +87,7 @@ describe('Saúde da Operação', () => {
     render(<SaudeOperacao />);
     expect(await screen.findByText('Saúde da Operação')).toBeTruthy();
     expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Incidentes/ }));
     expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
     expect(await screen.findByText(/3 ocorrências agrupadas/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Erro ao listar fretes/));
@@ -111,7 +112,8 @@ describe('Saúde da Operação', () => {
 
   it('mostra acesso e validações com contato e ações de liberação', async () => {
     render(<SaudeOperacao />);
-    expect(await screen.findByText('Acesso e validações')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: /Acesso e validações/ }));
+    expect(await screen.findByRole('heading', { name: 'Acesso e validações' })).toBeTruthy();
     expect(await screen.findByText(/Cadastro aguardando confirmação/)).toBeTruthy();
     expect(await screen.findByText(/João Motora/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Reenviar confirmação/ })).toBeTruthy();
@@ -121,7 +123,8 @@ describe('Saúde da Operação', () => {
 
   it('mostra controle de IA com consumo e salva pelo painel', async () => {
     render(<SaudeOperacao />);
-    expect(await screen.findByText(/Controle de IA/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: /Controle de IA/ }));
+    expect(await screen.findByRole('heading', { name: /Controle de IA/ })).toBeTruthy();
     expect(await screen.findByText('US$ 47.60')).toBeTruthy();
     expect(await screen.findByText(/Incerto a reconciliar/)).toBeTruthy();
     expect(await screen.findByText(/Reservas incertas a reconciliar \(1\)/)).toBeTruthy();
@@ -136,12 +139,39 @@ describe('Saúde da Operação', () => {
   it('reconcilia reserva incerta com motivo', async () => {
     vi.spyOn(window, 'prompt').mockReturnValue('Conferido no provedor: cobrança confirmada.');
     render(<SaudeOperacao />);
+    fireEvent.click(await screen.findByRole('button', { name: /Controle de IA/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Consumida pela estimativa' }));
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(
       '/ai/admin/controle/reservas/reserva-incerta-1/reconciliar',
       { acao: 'consumida', motivo: 'Conferido no provedor: cobrança confirmada.' },
     ));
     expect(await screen.findByText(/Reserva reconciliada como consumida/)).toBeTruthy();
+  });
+
+  it('abre na saúde e troca de subpágina pelos botões, sem empilhar as seções', async () => {
+    render(<SaudeOperacao />);
+    // primeira ao abrir: saúde (serviços + resumo), sem as outras seções
+    expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
+    expect(screen.getByText('Abertos (desses)')).toBeTruthy();
+    expect(screen.queryByText(/Erro ao listar fretes/)).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Acesso e validações' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Controle de IA/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Saúde' }).getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: /Incidentes/ }));
+    expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
+    expect(screen.queryByText('Alerta por e-mail')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Acesso e validações/ }));
+    expect(await screen.findByRole('heading', { name: 'Acesso e validações' })).toBeTruthy();
+    expect(screen.queryByText(/Erro ao listar fretes/)).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Controle de IA/ }));
+    expect(await screen.findByRole('heading', { name: /Controle de IA/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Acesso e validações' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Saúde' }));
+    expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {
