@@ -6,6 +6,9 @@ const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
+const {
+  resolverEscopoOperacional, precisaRecorteUnidade, podeAcessarUnidadeNoRecorte,
+} = require('../services/operationalScopeService');
 const { SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR } = require('../services/permissions/permissionRegistry');
 const {
   idsUsuariosPlataforma,
@@ -204,6 +207,20 @@ exports.approveMotorista = async (req, res) => {
       if (pertenceError || !pertence || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(403).json({ message: 'Acesso negado: motorista não pertence a esta empresa.' });
       }
+
+      // D3 (Frente D): guarda de unidade ANTES de qualquer delete —
+      // gerente de filial não exclui motorista de outra filial.
+      const scope = await resolverEscopoOperacional(req, { empresaId: req.empresa_id });
+      if (precisaRecorteUnidade(scope)) {
+        const { data: motoristaAlvo } = await supabase
+          .from('motoristas')
+          .select('id, unidade_operacional_id')
+          .eq('id', id)
+          .maybeSingle();
+        if (!podeAcessarUnidadeNoRecorte(scope, motoristaAlvo?.unidade_operacional_id || null)) {
+          return res.status(403).json({ message: 'Acesso negado: motorista fora do seu escopo de unidade.' });
+        }
+      }
     }
 
     // 1. Atualizar status na tabela usuarios
@@ -267,6 +284,32 @@ exports.getAllMotoristas = async (req, res) => {
       query = query.eq('usuarios.empresa_id', req.query.empresa_id);
     }
     // Super-admin sem ?empresa_id= → retorna todos
+
+    // D3 (Frente D): escopo restrito (filial/regional, ou unidade
+    // selecionada) só lista motorista da própria unidade; legado sem
+    // unidade só com include_legacy_unscoped. Legado/empresa inteira e
+    // super-admin sem seleção seguem como antes.
+    const empresaEscopo = req.user.is_super_admin ? (req.query.empresa_id || null) : req.empresa_id;
+    if (empresaEscopo) {
+      const scope = await resolverEscopoOperacional(req, { empresaId: empresaEscopo });
+      if (scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') {
+        return res.status(403).json({ message: 'Escopo operacional não autorizado.' });
+      }
+      if (precisaRecorteUnidade(scope)) {
+        const filtro = scope.effective_filter_unit_ids || [];
+        if (filtro.length) {
+          query = query.in('unidade_operacional_id', filtro);
+        } else if ((scope.allowed_unit_ids || []).length) {
+          query = scope.include_legacy_unscoped
+            ? query.or(`unidade_operacional_id.is.null,unidade_operacional_id.in.(${scope.allowed_unit_ids.join(',')})`)
+            : query.in('unidade_operacional_id', scope.allowed_unit_ids);
+        } else if (scope.include_legacy_unscoped) {
+          query = query.is('unidade_operacional_id', null);
+        } else {
+          query = query.in('unidade_operacional_id', ['00000000-0000-0000-0000-000000000000']);
+        }
+      }
+    }
 
     const { data, error } = await query;
 

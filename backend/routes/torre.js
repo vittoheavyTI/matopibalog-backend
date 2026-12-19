@@ -12,7 +12,9 @@ const { verifyToken, isSuperAdmin } = require('../middlewares/auth');
 const { verificarEmpresa } = require('../middlewares/tenant');
 const { requirePermission } = require('../middlewares/requirePermission');
 const { carregarCommandCenter } = require('../services/commandCenterService');
-const { resolverEscopoOperacional } = require('../services/operationalScopeService');
+const {
+  resolverEscopoOperacional, escopoPleno, precisaRecorteUnidade, podeAcessarUnidadeNoRecorte,
+} = require('../services/operationalScopeService');
 const { criarParaEmpresa } = require('../services/notificacaoService');
 const {
   REGRAS_PADRAO, avaliarEscalonamento, validarAdiamento, validarRegra, simularRegra, chaveDedupeAlerta,
@@ -22,6 +24,26 @@ function tabelaAusente(error) {
   if (!error) return false;
   if (error.code === 'PGRST205' || error.code === '42P01') return true;
   return /torre_alert/i.test(error.message || '') && /does not exist|schema cache|relation/i.test(error.message || '');
+}
+
+// Frente D (D2): alerta não tem unidade própria; o recorte vem do frete
+// (entidade_id). Sem frete/unidade, vale include_legacy_unscoped do escopo.
+async function unidadesDosFretes(empresaId, freteIds) {
+  const ids = [...new Set((freteIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from('fretes')
+    .select('id, unidade_operacional_id').eq('empresa_id', empresaId).in('id', ids);
+  if (error) throw error;
+  return new Map((data || []).map((f) => [String(f.id), f.unidade_operacional_id || null]));
+}
+
+async function filtrarAlertasPorEscopo(alertas, empresaId, scope) {
+  if (!precisaRecorteUnidade(scope)) return alertas;
+  const unidades = await unidadesDosFretes(empresaId,
+    alertas.filter((a) => a.entidade_tipo === 'frete').map((a) => a.entidade_id));
+  return alertas.filter((a) => podeAcessarUnidadeNoRecorte(
+    scope, a.entidade_tipo === 'frete' ? (unidades.get(String(a.entidade_id)) ?? null) : null,
+  ));
 }
 
 function empresaAlvo(req) {
@@ -58,7 +80,16 @@ router.get('/alertas', verifyToken, verificarEmpresa, requirePermission('reports
       if (tabelaAusente(error)) return res.json({ disponivel: false, aviso: 'Motor de alertas ainda não provisionado (migration 108 pendente).', alertas: [] });
       throw error;
     }
-    return res.json({ disponivel: true, alertas: data || [] });
+    let alertas = data || [];
+    // D2: escopo restrito (filial/regional) só vê alerta da própria unidade.
+    if (alvo && String(req.query.escalados_super || '') !== '1') {
+      const scope = await resolverEscopoOperacional(req, { empresaId: alvo });
+      if (scope.mode === 'NO_ACCESS' || scope.mode === 'NO_COMPANY') {
+        return res.status(403).json({ message: 'Escopo operacional não autorizado.' });
+      }
+      alertas = await filtrarAlertasPorEscopo(alertas, alvo, scope);
+    }
+    return res.json({ disponivel: true, alertas });
   } catch (err) {
     console.error('[torre/alertas]', err.message || err);
     return res.status(500).json({ message: 'Erro ao listar alertas da Torre.' });
@@ -73,7 +104,7 @@ router.post('/alertas/sincronizar', verifyToken, verificarEmpresa, requirePermis
     const alvo = empresaAlvo(req);
     if (!alvo) return res.status(400).json({ message: 'Empresa não identificada.' });
     const operationalScope = await resolverEscopoOperacional(req, { empresaId: alvo });
-    if (operationalScope.mode === 'NO_ACCESS') return res.status(403).json({ message: 'Escopo operacional não autorizado.' });
+    if (operationalScope.mode === 'NO_ACCESS' || operationalScope.mode === 'NO_COMPANY') return res.status(403).json({ message: 'Escopo operacional não autorizado.' });
     const cc = await carregarCommandCenter(supabase, {
       empresaAlvo: alvo, operationalScope,
       filtros: { modo: 'agora', tamanho: 200 }, financialVisibility: false, limite: 1000,
@@ -81,6 +112,8 @@ router.post('/alertas/sincronizar', verifyToken, verificarEmpresa, requirePermis
     const { regras, provisionado } = await carregarRegras();
     if (!provisionado) return res.status(503).json({ message: 'Motor de alertas ainda não provisionado (migration 108 pendente).' });
     const regraPorNome = new Map(regras.map((r) => [r.regra, r]));
+    // D4: unidade do frete para recortar destinatários da notificação S1/S2.
+    const unidadesFretes = await unidadesDosFretes(alvo, cc.itens.map((item) => item.frete_id));
     const agora = new Date().toISOString();
     const chavesVivas = new Set();
     let criados = 0;
@@ -107,7 +140,7 @@ router.post('/alertas/sincronizar', verifyToken, verificarEmpresa, requirePermis
                 severity: alerta.severidade, alert_key: alerta.chave, requires_ack: true,
                 metadata: { link: '/relatorios/torre-controle', modulo: 'torre', severidade: alerta.severidade },
                 dedupe_key: chaveDedupeAlerta({ alert_key: alerta.chave, severidade: alerta.severidade }, 0),
-              }, { permissao: 'reports.operational.view', excluir_usuario_id: req.user.uid }).catch(() => {});
+              }, { permissao: 'reports.operational.view', excluir_usuario_id: req.user.uid, unidade_operacional_id: unidadesFretes.get(String(item.frete_id)) || null }).catch(() => {});
             }
           }
         } else {
@@ -118,9 +151,14 @@ router.post('/alertas/sincronizar', verifyToken, verificarEmpresa, requirePermis
       }
     }
     // Ausente da derivação atual = resolvido pela ação do domínio.
-    const { data: abertos } = await supabase.from('torre_alert_states')
-      .select('id, alert_key').eq('empresa_id', alvo).is('resolved_at', null);
+    // D1: só escopo pleno resolve — derivação de filial/regional (ou com
+    // unidade selecionada) é parcial e resolveria alerta vivo de outra
+    // filial. Escopo restrito cria/atualiza os seus e não resolve nada.
     let resolvidos = 0;
+    const { data: abertos } = escopoPleno(operationalScope)
+      ? await supabase.from('torre_alert_states')
+        .select('id, alert_key').eq('empresa_id', alvo).is('resolved_at', null)
+      : { data: [] };
     for (const aberto of abertos || []) {
       if (!chavesVivas.has(aberto.alert_key)) {
         await supabase.from('torre_alert_states')
@@ -146,6 +184,21 @@ async function carregarAlertaDoEscopo(req, res) {
   if (req.user.is_super_admin !== true && data.empresa_id !== req.empresa_id) {
     res.status(403).json({ message: 'Alerta fora do seu escopo.' });
     return null;
+  }
+  // D2: ciência/assumir/adiar exigem a unidade do frete dentro do escopo.
+  if (req.user.is_super_admin !== true) {
+    const scope = await resolverEscopoOperacional(req, { empresaId: data.empresa_id });
+    if (precisaRecorteUnidade(scope)) {
+      const unidades = data.entidade_tipo === 'frete'
+        ? await unidadesDosFretes(data.empresa_id, [data.entidade_id])
+        : new Map();
+      const unidade = data.entidade_tipo === 'frete'
+        ? (unidades.get(String(data.entidade_id)) ?? null) : null;
+      if (!podeAcessarUnidadeNoRecorte(scope, unidade)) {
+        res.status(403).json({ message: 'Alerta fora do seu escopo.' });
+        return null;
+      }
+    }
   }
   return data;
 }
@@ -280,4 +333,4 @@ router.put('/regras/:regra', verifyToken, isSuperAdmin, async (req, res) => {
 });
 
 module.exports = router;
-module.exports._internos = { tabelaAusente, carregarRegras, avaliarEscalonamento };
+module.exports._internos = { tabelaAusente, carregarRegras, avaliarEscalonamento, filtrarAlertasPorEscopo };

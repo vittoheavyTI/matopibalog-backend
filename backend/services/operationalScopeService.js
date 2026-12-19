@@ -6,6 +6,10 @@ function clientPadrao() { return supabasePadrao; }
 const {
   resolveOperationalScopeState,
   canAccessUnit,
+  escopoPleno,
+  precisaRecorteUnidade,
+  podeAcessarUnidadeNoRecorte,
+  membershipAlcancaUnidade,
   canDelegateScope,
   deriveUnitForWrite,
 } = require('./operationalScopeDomainService');
@@ -215,6 +219,10 @@ module.exports = {
   unidadePertenceAoEscopo,
   escopoTemSelecaoInvalida,
   canAccessUnit,
+  escopoPleno,
+  precisaRecorteUnidade,
+  podeAcessarUnidadeNoRecorte,
+  membershipAlcancaUnidade,
   canDelegateScope,
   deriveUnitForWrite,
 };
