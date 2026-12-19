@@ -7,12 +7,12 @@ const STATUS_ENCERRADOS = ['finalizado', 'cancelado'];
 async function checarFreteAberto(freteId) {
   if (!freteId) return { ok: true, semFrete: true };
   const { data, error } = await supabase
-    .from('fretes').select('status, motorista_id').eq('id', freteId).single();
+    .from('fretes').select('status, motorista_id, unidade_operacional_id').eq('id', freteId).single();
   if (error || !data) return { ok: false, notFound: true };
   if (STATUS_ENCERRADOS.includes(data.status)) {
     return { ok: false, encerrado: true, status: data.status, motoristaId: data.motorista_id };
   }
-  return { ok: true, status: data.status, motoristaId: data.motorista_id };
+  return { ok: true, status: data.status, motoristaId: data.motorista_id, unidadeOperacionalId: data.unidade_operacional_id || null };
 }
 
 // Resolve o frete de um lançamento. Regra única antifraude (vale p/ todos os perfis):
@@ -34,11 +34,11 @@ async function resolverFreteParaLancamento(freteId, motoristaId) {
       const palavra = check.status === 'cancelado' ? 'cancelada' : 'finalizada';
       return { ok: false, http: 409, message: `Não é possível lançar em uma viagem ${palavra}.` };
     }
-    return { ok: true, freteId };
+    return { ok: true, freteId, unidadeOperacionalId: check.unidadeOperacionalId || null };
   }
   const { data, error } = await supabase
     .from('fretes')
-    .select('id')
+    .select('id, unidade_operacional_id')
     .eq('motorista_id', motoristaId)
     .in('status', ['ativo', 'pendente']);
   if (error) return { ok: false, http: 500, message: 'Erro ao validar a viagem do lançamento.' };
@@ -49,7 +49,7 @@ async function resolverFreteParaLancamento(freteId, motoristaId) {
   if (abertos.length > 1) {
     return { ok: false, http: 409, message: 'Há mais de uma viagem ativa para este motorista. Selecione a viagem no lançamento.' };
   }
-  return { ok: true, freteId: abertos[0].id, vinculadoAutomaticamente: true };
+  return { ok: true, freteId: abertos[0].id, unidadeOperacionalId: abertos[0].unidade_operacional_id || null, vinculadoAutomaticamente: true };
 }
 
 module.exports = { checarFreteAberto, resolverFreteParaLancamento, STATUS_ENCERRADOS };
