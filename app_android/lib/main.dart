@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -28,27 +30,14 @@ void callbackDispatcher() {
   });
 }
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Série 1: app apenas em retrato. Paisagem causava overflows (seletor de
-  // frete, drawer, bottom sheets). Suporte a paisagem/tablet fica no backlog.
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
-
-  try {
-    await Workmanager().initialize(callbackDispatcher);
-  } catch (_) {}
-
+  // Abertura nunca pode depender de plugin/servico externo: runApp primeiro,
+  // inicializacoes depois, cada uma com timeout e guarda. Build sem
+  // google-services.json (CI) ou dado local de versao anterior nao pode
+  // travar/fechar o app na abertura.
   final themeProvider = ThemeProvider();
-  await themeProvider.init();
-  await LocationTrackingService.restoreSnapshot();
-
-  // Inicializa push (FCM). Tolerante: sem google-services.json apenas desabilita
-  // o push e o app segue com as notificações internas.
-  await PushService.init(rootNavigatorKey);
-
   runApp(
     MultiProvider(
       providers: [
@@ -59,6 +48,27 @@ void main() async {
       child: const MatopibaLogApp(),
     ),
   );
+  unawaited(_inicializarServicos(themeProvider));
+}
+
+Future<void> _inicializarServicos(ThemeProvider themeProvider) async {
+  Future<void> protegido(Future<void> Function() acao) async {
+    try {
+      await acao().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Servico opcional na abertura: segue sem ele.
+    }
+  }
+
+  await protegido(() => SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]));
+  await protegido(() => Workmanager().initialize(callbackDispatcher));
+  await protegido(themeProvider.init);
+  await protegido(LocationTrackingService.restoreSnapshot);
+  await protegido(() async {
+    await PushService.init(rootNavigatorKey);
+  });
 }
 
 class MatopibaLogApp extends StatelessWidget {
