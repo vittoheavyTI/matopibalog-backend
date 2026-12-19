@@ -77,7 +77,6 @@ describe('ChamadaMotoristas', () => {
     await waitFor(() => expect(screen.getByText('Caminhões necessários')).toBeTruthy());
     expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
       peso_total_kg: 90000,
-      somente_disponiveis: true,
       incluir_em_viagem: false,
     });
     expect(screen.getByText('3')).toBeTruthy();
@@ -106,7 +105,6 @@ describe('ChamadaMotoristas', () => {
       peso_total_kg: 90000,
       valor_por_caminhao: 4000,
       validade_minutos: 30,
-      somente_disponiveis: true,
       incluir_em_viagem: false,
       client_request_id: 'req-teste-123',
     });
@@ -230,7 +228,6 @@ describe('ChamadaMotoristas', () => {
     await waitFor(() => expect(screen.getByText('Distribuição sugerida por caminhão')).toBeTruthy());
     expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
       peso_total_kg: 75000,
-      somente_disponiveis: true,
       incluir_em_viagem: false,
       pontos_coleta: pontosEsperados,
       equipamento: 'graneleiro',
@@ -263,7 +260,6 @@ describe('ChamadaMotoristas', () => {
       peso_total_kg: 75000,
       valor_por_caminhao: 4500,
       validade_minutos: 30,
-      somente_disponiveis: true,
       incluir_em_viagem: false,
       pontos_coleta: pontosEsperados,
       equipamento: 'graneleiro',
