@@ -1,0 +1,190 @@
+'use strict';
+
+// Endpoints da chamada de frete estilo Uber (migration 129).
+// Gestor (freight.create): preview, criar, listar, cancelar.
+// Motorista (freight.view + identidade do token): minhas ofertas, aceitar,
+// recusar, disponibilidade própria. Identidade SEMPRE do token — nunca de
+// motorista_id no corpo/query; a ownership da oferta é revalidada na RPC.
+
+const supabase = require('../config/supabase');
+const freightCallService = require('../services/freightCalls/freightCallService');
+
+function responderErro(res, error) {
+  if (error && typeof error.status === 'number' && error.code) {
+    return res.status(error.status).json({
+      message: error.message,
+      code: error.code,
+      details: error.details || undefined,
+    });
+  }
+  console.error('[freightCallController] erro:', error?.message || error);
+  return res.status(500).json({ message: 'Erro ao processar a chamada de frete.' });
+}
+
+function motoristaId(req) {
+  return req.user?.uid || req.user?.id || null;
+}
+
+// Unidade operacional selecionada no escopo (quando houver seleção válida);
+// sem seleção, a chamada nasce sem unidade e o frete herda a do motorista.
+function unidadeSelecionada(req) {
+  const scope = req.operationalScope;
+  return scope?.selected_unit_id || null;
+}
+
+// POST /freight-calls/preview
+const preview = async (req, res) => {
+  try {
+    const resultado = await freightCallService.preview(supabase, {
+      empresaId: req.empresa_id,
+      pesoTotalKg: req.body.peso_total_kg,
+      pontosColeta: req.body.pontos_coleta || null,
+      equipamento: req.body.equipamento || null,
+      exigirEquipamento: req.body.exigir_equipamento === true,
+      somenteDisponiveis: req.body.somente_disponiveis !== false,
+      incluirEmViagem: req.body.incluir_em_viagem === true,
+    });
+    return res.json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// POST /freight-calls
+const criar = async (req, res) => {
+  try {
+    const chamada = await freightCallService.criarChamada(supabase, {
+      empresaId: req.empresa_id,
+      user: req.user,
+      origem: req.body.origem,
+      destino: req.body.destino,
+      cargaDescricao: req.body.carga_descricao || null,
+      pesoTotalKg: req.body.peso_total_kg,
+      pontosColeta: req.body.pontos_coleta || null,
+      equipamento: req.body.equipamento || null,
+      exigirEquipamento: req.body.exigir_equipamento === true,
+      valorPorCaminhao: req.body.valor_por_caminhao ?? null,
+      validadeMinutos: req.body.validade_minutos ?? 30,
+      clientRequestId: req.body.client_request_id || null,
+      motoristaIds: req.body.motorista_ids || null,
+      somenteDisponiveis: req.body.somente_disponiveis !== false,
+      incluirEmViagem: req.body.incluir_em_viagem === true,
+      unidadeOperacionalId: unidadeSelecionada(req),
+    });
+    return res.status(chamada.replay ? 200 : 201).json(chamada);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// GET /freight-calls?status=aberta
+const listar = async (req, res) => {
+  try {
+    const itens = await freightCallService.listarChamadas(supabase, {
+      empresaId: req.empresa_id,
+      status: req.query?.status || null,
+    });
+    return res.json({ itens });
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// POST /freight-calls/:id/cancel
+const cancelar = async (req, res) => {
+  try {
+    const chamada = await freightCallService.cancelarChamada(supabase, {
+      empresaId: req.empresa_id,
+      callId: req.params.id,
+      user: req.user,
+    });
+    return res.json(chamada);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// GET /freight-calls/my-offers?status=pendente
+const minhasOfertas = async (req, res) => {
+  try {
+    const itens = await freightCallService.minhasOfertas(supabase, {
+      empresaId: req.empresa_id,
+      motoristaId: motoristaId(req),
+      status: req.query?.status || null,
+    });
+    return res.json({ itens });
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// POST /freight-calls/offers/:offerId/accept
+const aceitarOferta = async (req, res) => {
+  try {
+    const resultado = await freightCallService.aceitarOferta(supabase, {
+      empresaId: req.empresa_id,
+      offerId: req.params.offerId,
+      motoristaId: motoristaId(req),
+      user: req.user,
+    });
+    return res.json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// POST /freight-calls/offers/:offerId/decline
+const recusarOferta = async (req, res) => {
+  try {
+    const resultado = await freightCallService.recusarOferta(supabase, {
+      empresaId: req.empresa_id,
+      offerId: req.params.offerId,
+      motoristaId: motoristaId(req),
+      reason: req.body?.reason || null,
+    });
+    return res.json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// GET /freight-calls/disponibilidade
+const obterDisponibilidade = async (req, res) => {
+  try {
+    const resultado = await freightCallService.obterDisponibilidade(supabase, {
+      empresaId: req.empresa_id,
+      motoristaId: motoristaId(req),
+    });
+    return res.json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// PUT /freight-calls/disponibilidade
+const atualizarDisponibilidade = async (req, res) => {
+  try {
+    const resultado = await freightCallService.atualizarDisponibilidade(supabase, {
+      empresaId: req.empresa_id,
+      motoristaId: motoristaId(req),
+      disponivel: req.body.disponivel,
+      capacidadeCargaKg: req.body.capacidade_carga_kg,
+      tipoCarreta: req.body.tipo_carreta,
+    });
+    return res.json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+module.exports = {
+  preview,
+  criar,
+  listar,
+  cancelar,
+  minhasOfertas,
+  aceitarOferta,
+  recusarOferta,
+  obterDisponibilidade,
+  atualizarDisponibilidade,
+};

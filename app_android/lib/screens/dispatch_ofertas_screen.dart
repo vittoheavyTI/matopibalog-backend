@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 
-/// Ofertas de despacho recebidas pelo motorista (Dispatch V1). Só mostra o que o
-/// PRÓPRIO motorista recebeu — identidade sempre do token, nunca de parâmetro local.
+/// Ofertas recebidas pelo motorista: despacho de campanha (Dispatch V1) e
+/// chamadas de frete estilo Uber. Só mostra o que o PRÓPRIO motorista recebeu
+/// — identidade sempre do token, nunca de parâmetro local.
 /// Aceitar/recusar são ações reais e imediatas: o primeiro aceite válido vence
 /// atomicamente no backend; um 409 ao aceitar significa que outro motorista já
 /// aceitou, ou que a oferta expirou/foi cancelada — nunca é um erro genérico.
@@ -16,40 +19,83 @@ class DispatchOfertasScreen extends StatefulWidget {
 }
 
 class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
-  List<Map<String, dynamic>> _ofertas = [];
+  List<Map<String, dynamic>> _ofertas = []; // campanha (Dispatch V1)
+  List<Map<String, dynamic>> _chamadas = []; // chamada de frete (normalizadas)
   bool _loading = true;
   String? _erro;
   String? _acaoEmCurso; // id da oferta em accept/decline, para desabilitar botões
+  Timer? _polling;
+  Timer? _relogio; // 1s: contagem regressiva da validade das chamadas
 
   @override
   void initState() {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'dispatch_ofertas'});
     _fetch();
+    // Polling leve enquanto a tela está aberta: vagas de chamada são
+    // disputadas, o motorista precisa ver confirmações/expirações sem puxar.
+    _polling = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _acaoEmCurso == null) _fetch(mostrarLoading: false);
+    });
+    _relogio = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final temChamadaPendente = _chamadas.any(
+        (c) => c['status'] == 'PENDING' && c['expires_at'] != null,
+      );
+      if (temChamadaPendente) setState(() {});
+    });
   }
 
-  Future<void> _fetch() async {
-    setState(() {
-      _loading = true;
-      _erro = null;
-    });
-    try {
-      final data = await ApiService.getMinhasOfertasDispatch();
-      if (!mounted) return;
+  @override
+  void dispose() {
+    _polling?.cancel();
+    _relogio?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetch({bool mostrarLoading = true}) async {
+    if (mostrarLoading) {
       setState(() {
-        _ofertas = data
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _erro = 'Não foi possível carregar suas ofertas.';
-        _loading = false;
+        _loading = true;
+        _erro = null;
       });
     }
+    // As duas fontes são independentes: se uma falhar, a outra ainda aparece.
+    var campanhaOk = false;
+    var chamadaOk = false;
+    List<Map<String, dynamic>>? ofertas;
+    List<Map<String, dynamic>>? chamadas;
+    await Future.wait([
+      () async {
+        try {
+          final data = await ApiService.getMinhasOfertasDispatch();
+          ofertas = data
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+          campanhaOk = true;
+        } catch (_) {
+          /* mantém a lista anterior; erro só se as duas fontes falharem */
+        }
+      }(),
+      () async {
+        try {
+          chamadas = await ApiService.getFreightCallOffers();
+          chamadaOk = true;
+        } catch (_) {
+          /* idem */
+        }
+      }(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      if (ofertas != null) _ofertas = ofertas!;
+      if (chamadas != null) _chamadas = chamadas!;
+      _erro = (!campanhaOk && !chamadaOk)
+          ? 'Não foi possível carregar suas ofertas.'
+          : null;
+      _loading = false;
+    });
   }
 
   Future<void> _aceitar(String id) async {
@@ -83,6 +129,57 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _acaoEmCurso = null);
+    }
+  }
+
+  Future<void> _aceitarChamada(String id) async {
+    setState(() => _acaoEmCurso = 'freight:$id');
+    try {
+      await ApiService.acceptFreightCallOffer(id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vaga confirmada! Você entrou nesta chamada de frete.'),
+        ),
+      );
+      await _fetch(mostrarLoading: false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.statusCode == 409
+                ? 'Outro motorista confirmou a última vaga ou a chamada foi encerrada.'
+                : e.message,
+          ),
+        ),
+      );
+      await _fetch(mostrarLoading: false); // recarrega o estado real das vagas
+    } finally {
+      if (mounted) setState(() => _acaoEmCurso = null);
+    }
+  }
+
+  Future<void> _recusarChamada(String id) async {
+    setState(() => _acaoEmCurso = 'freight:$id');
+    try {
+      await ApiService.declineFreightCallOffer(id);
+      if (!mounted) return;
+      await _fetch(mostrarLoading: false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.statusCode == 409
+                ? 'Outro motorista confirmou a última vaga ou a chamada foi encerrada.'
+                : e.message,
+          ),
+        ),
+      );
+      await _fetch(mostrarLoading: false);
     } finally {
       if (mounted) setState(() => _acaoEmCurso = null);
     }
@@ -123,8 +220,12 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
 
     final pendentes = _ofertas.where((o) => o['status'] == 'PENDING').toList();
     final resolvidas = _ofertas.where((o) => o['status'] != 'PENDING').toList();
+    final chamadasPendentes =
+        _chamadas.where((c) => c['status'] == 'PENDING').toList();
+    final chamadasResolvidas =
+        _chamadas.where((c) => c['status'] != 'PENDING').toList();
 
-    if (_ofertas.isEmpty) {
+    if (_ofertas.isEmpty && _chamadas.isEmpty) {
       return RefreshIndicator(
         onRefresh: _fetch,
         child: ListView(
@@ -159,12 +260,17 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          if (chamadasPendentes.isNotEmpty) ...[
+            _secaoTitulo('Chamadas de frete (${chamadasPendentes.length})'),
+            ...chamadasPendentes.map(_cardChamada),
+          ],
           if (pendentes.isNotEmpty) ...[
             _secaoTitulo('Aguardando sua resposta (${pendentes.length})'),
             ...pendentes.map(_cardOferta),
           ],
-          if (resolvidas.isNotEmpty) ...[
+          if (resolvidas.isNotEmpty || chamadasResolvidas.isNotEmpty) ...[
             _secaoTitulo('Histórico'),
+            ...chamadasResolvidas.map(_cardChamada),
             ...resolvidas.map(_cardOferta),
           ],
         ],
@@ -267,6 +373,296 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: emAcao ? null : () => _aceitar(id),
+                      child: emAcao
+                          ? const SizedBox(
+                              height: 16,
+                              width: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Aceitar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _fmtToneladas(Object? kg) {
+    final valor = kg is num ? kg.toDouble() : double.tryParse('$kg');
+    if (valor == null) return '—';
+    final t = valor / 1000;
+    final texto = t == t.roundToDouble()
+        ? t.toStringAsFixed(0)
+        : t.toStringAsFixed(1).replaceAll('.', ',');
+    return '$texto t';
+  }
+
+  String _fmtReais(Object? valorBruto) {
+    final valor =
+        valorBruto is num ? valorBruto.toDouble() : double.tryParse('$valorBruto');
+    if (valor == null) return '—';
+    return NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(valor);
+  }
+
+  /// "Expira em 12min 30s" / "Expira em 45s" / "Validade encerrada".
+  String _contagemValidade(DateTime expiraEm) {
+    final restante = expiraEm.difference(DateTime.now());
+    if (restante.isNegative) return 'Validade encerrada';
+    final minutos = restante.inMinutes;
+    final segundos = restante.inSeconds % 60;
+    if (minutos >= 60) {
+      return 'Expira em ${restante.inHours}h ${minutos % 60}min';
+    }
+    if (minutos > 0) return 'Expira em ${minutos}min ${segundos}s';
+    return 'Expira em ${segundos}s';
+  }
+
+  List<Map<String, dynamic>> _listaMapas(Object? bruto) {
+    if (bruto is! List) return const [];
+    return bruto
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
+  /// Pontos de coleta em sequência (multi-coleta): "1. Fazenda — 45 t".
+  Widget _pontosColeta(List<Map<String, dynamic>> pontos) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Coletas em sequência (${pontos.length} '
+            '${pontos.length == 1 ? 'ponto' : 'pontos'}):',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          for (final ponto in pontos) ...[
+            Text(
+              '${ponto['sequencia'] ?? ''}. ${ponto['nome'] ?? 'Ponto de coleta'}'
+              '${ponto['peso_kg'] != null ? ' — ${_fmtToneladas(ponto['peso_kg'])}' : ''}',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+            ),
+            if ((ponto['endereco']?.toString() ?? '').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Text(
+                  ponto['endereco'].toString(),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Frações deste motorista após o aceite: quanto ele carrega em cada fazenda.
+  Widget _minhasFracoes(List<Map<String, dynamic>> fracoes) {
+    final totalKg = fracoes.fold<num>(0, (soma, fracao) {
+      final peso = fracao['peso_kg'];
+      return soma + (peso is num ? peso : 0);
+    });
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1B5E20).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Você carrega:',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1B5E20),
+            ),
+          ),
+          const SizedBox(height: 2),
+          for (final fracao in fracoes) ...[
+            Text(
+              '${fracao['sequencia'] ?? ''}. ${fracao['ponto_nome'] ?? 'Ponto de coleta'}'
+              ' — ${_fmtToneladas(fracao['peso_kg'])}',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+            ),
+            if ((fracao['endereco']?.toString() ?? '').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Text(
+                  fracao['endereco'].toString(),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+              ),
+          ],
+          if (totalKg > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Total do seu caminhão: ${_fmtToneladas(totalKg)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cardChamada(Map<String, dynamic> chamada) {
+    final id = chamada['id']?.toString() ?? '';
+    final status = chamada['status']?.toString() ?? '';
+    final pendente = status == 'PENDING';
+    final origem = chamada['origem']?.toString();
+    final destino = chamada['destino']?.toString();
+    final carga = chamada['carga_descricao']?.toString();
+    final necessarios = chamada['caminhoes_necessarios'];
+    final confirmados = chamada['confirmados'];
+    final expiraEm = DateTime.tryParse(chamada['expires_at']?.toString() ?? '');
+    final emAcao = _acaoEmCurso == 'freight:$id';
+    final equipamento = chamada['equipamento']?.toString();
+    final exigirEquipamento = chamada['exigir_equipamento'] == true;
+    final pontosColeta = _listaMapas(chamada['pontos_coleta']);
+    final fracoes = _listaMapas(chamada['fracoes']);
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.campaign_outlined,
+                  color: pendente ? const Color(0xFF1B5E20) : Colors.grey,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    origem != null && destino != null
+                        ? '$origem → $destino'
+                        : 'Chamada de frete',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                _statusChip(status),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1B5E20).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Text(
+                'Chamada de frete',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1B5E20),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                [
+                  if (carga != null && carga.isNotEmpty) carga,
+                  'Peso total ${_fmtToneladas(chamada['peso_total_kg'])}',
+                  if (chamada['valor_por_caminhao'] != null)
+                    '${_fmtReais(chamada['valor_por_caminhao'])} por caminhão',
+                ].join(' · '),
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              ),
+            ),
+            if (necessarios != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Vagas: ${confirmados ?? 0} de $necessarios caminhões confirmados',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                ),
+              ),
+            if (chamada['capacidade_kg'] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Capacidade do seu caminhão: ${_fmtToneladas(chamada['capacidade_kg'])}',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                ),
+              ),
+            if (equipamento != null && equipamento.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  exigirEquipamento
+                      ? 'Equipamento exigido: $equipamento'
+                      : 'Equipamento: $equipamento',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: exigirEquipamento
+                        ? FontWeight.bold
+                        : FontWeight.normal,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ),
+            if (pontosColeta.isNotEmpty) _pontosColeta(pontosColeta),
+            // Frações só fazem sentido depois do aceite (a parte dele).
+            if (status == 'ACCEPTED' && fracoes.isNotEmpty)
+              _minhasFracoes(fracoes),
+            if (pendente && expiraEm != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${_contagemValidade(expiraEm)} '
+                  '(até ${DateFormat('dd/MM HH:mm').format(expiraEm.toLocal())})',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                ),
+              ),
+            if (pendente) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: emAcao ? null : () => _recusarChamada(id),
+                      child: emAcao
+                          ? const SizedBox(
+                              height: 16,
+                              width: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Recusar'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1B5E20),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: emAcao ? null : () => _aceitarChamada(id),
                       child: emAcao
                           ? const SizedBox(
                               height: 16,

@@ -12,6 +12,7 @@ import '../models/plano_publico.dart';
 import '../models/fatura.dart';
 import 'app_logger.dart';
 import 'document_viewer_service.dart';
+import 'freight_call_offer.dart';
 
 /// Erro de carregamento (GET) com mensagem já pronta para o usuário. Serve para
 /// o caminho da Home distinguir "erro real" (403/500/rede/timeout) de "lista
@@ -431,6 +432,9 @@ class ApiService {
       case 'POST':
         request = _httpClient.post(uri, headers: headers, body: encodedBody);
         break;
+      case 'PUT':
+        request = _httpClient.put(uri, headers: headers, body: encodedBody);
+        break;
       case 'PATCH':
         request = _httpClient.patch(uri, headers: headers, body: encodedBody);
         break;
@@ -440,6 +444,7 @@ class ApiService {
       default:
         final fallback = http.Request(upperMethod, uri)
           ..headers.addAll(headers);
+        if (encodedBody != null) fallback.body = encodedBody;
         request = _httpClient.send(fallback).then(http.Response.fromStream);
     }
     return request.timeout(timeout);
@@ -534,6 +539,20 @@ class ApiService {
   }) =>
       _authenticatedJsonRequest(
         'PATCH',
+        uri,
+        body: body,
+        timeout: timeout,
+        retryAfterAuthResponse: retryAfterAuthResponse,
+      );
+
+  static Future<http.Response> _putJsonAutenticado(
+    Uri uri, {
+    Object? body,
+    Duration timeout = _timeoutPostJson,
+    bool retryAfterAuthResponse = false,
+  }) =>
+      _authenticatedJsonRequest(
+        'PUT',
         uri,
         body: body,
         timeout: timeout,
@@ -1717,6 +1736,175 @@ class ApiService {
       _mensagemErroDispatch(
         response,
         'Não foi possível recusar esta oferta agora.',
+      ),
+      statusCode: response.statusCode,
+    );
+  }
+
+  // CHAMADA DE FRETE (estilo Uber: motorista online recebe ofertas e confirma)
+  /// Disponibilidade atual do PRÓPRIO motorista para chamadas de frete:
+  /// `{disponivel, capacidade_carga_kg, tipo_carreta, desde}` (identidade do token).
+  static Future<Map<String, dynamic>> getDisponibilidadeFrete() async {
+    try {
+      final response = await _getAutenticado(
+        Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
+      );
+      AppLogger.api(
+        'ApiService',
+        'GET /freight-calls/disponibilidade',
+        response.statusCode,
+      );
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        if (body is Map) return Map<String, dynamic>.from(body);
+        return <String, dynamic>{};
+      }
+      throw ApiException(
+        _mensagemErroDispatch(
+          response,
+          'Não foi possível consultar sua disponibilidade agora.',
+        ),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      AppLogger.error(
+        'ApiService',
+        'GET /freight-calls/disponibilidade exception',
+        e,
+      );
+      rethrow;
+    }
+  }
+
+  /// Fica online/offline para chamadas de frete. [capacidadeKg] é a capacidade
+  /// de carga do caminhão em kg e [tipoCarreta] o equipamento da carreta
+  /// (ex.: graneleiro, basculante, tanque, sider, baú, plataforma) — ambos
+  /// opcionais; omitidos mantêm os já conhecidos no backend.
+  static Future<Map<String, dynamic>> setDisponibilidadeFrete(
+    bool disponivel, [
+    num? capacidadeKg,
+    String? tipoCarreta,
+  ]) async {
+    final response = await _putJsonAutenticado(
+      Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
+      body: <String, dynamic>{
+        'disponivel': disponivel,
+        if (capacidadeKg != null) 'capacidade_carga_kg': capacidadeKg,
+        if (tipoCarreta != null && tipoCarreta.trim().isNotEmpty)
+          'tipo_carreta': tipoCarreta.trim(),
+      },
+      retryAfterAuthResponse: true,
+    );
+    AppLogger.api(
+      'ApiService',
+      'PUT /freight-calls/disponibilidade',
+      response.statusCode,
+    );
+    if (response.statusCode == 200) {
+      final body = jsonDecode(response.body);
+      if (body is Map) return Map<String, dynamic>.from(body);
+      return <String, dynamic>{'disponivel': disponivel};
+    }
+    throw ApiException(
+      _mensagemErroDispatch(
+        response,
+        'Não foi possível atualizar sua disponibilidade agora. Tente novamente.',
+      ),
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// Ofertas de chamada de frete do PRÓPRIO motorista, já normalizadas
+  /// (ver freight_call_offer.dart): a chamada pode vir aninhada em `call`
+  /// ou achatada na oferta — a tela sempre recebe o mesmo formato.
+  static Future<List<Map<String, dynamic>>> getFreightCallOffers() async {
+    try {
+      final response = await _getAutenticado(
+        Uri.parse('$_baseUrl/freight-calls/my-offers'),
+      );
+      AppLogger.api(
+        'ApiService',
+        'GET /freight-calls/my-offers',
+        response.statusCode,
+      );
+      if (response.statusCode == 200) {
+        return normalizarOfertasChamadaFrete(jsonDecode(response.body));
+      }
+      throw ApiException(
+        _mensagemErroDispatch(
+          response,
+          'Não foi possível carregar as chamadas de frete agora.',
+        ),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      AppLogger.error(
+        'ApiService',
+        'GET /freight-calls/my-offers exception',
+        e,
+      );
+      rethrow;
+    }
+  }
+
+  /// Confirma uma vaga da chamada. Um 409 significa que outro motorista
+  /// confirmou a última vaga ou que a chamada foi encerrada/expirou.
+  static Future<Map<String, dynamic>> acceptFreightCallOffer(
+    String offerId,
+  ) async {
+    final response = await _postJsonAutenticado(
+      Uri.parse('$_baseUrl/freight-calls/offers/$offerId/accept'),
+      body: const {},
+      retryAfterAuthResponse: true,
+    );
+    AppLogger.api(
+      'ApiService',
+      'POST /freight-calls/offers/$offerId/accept',
+      response.statusCode,
+    );
+    if (response.statusCode == 200) {
+      final body = jsonDecode(response.body);
+      return body is Map
+          ? Map<String, dynamic>.from(body)
+          : <String, dynamic>{};
+    }
+    throw ApiException(
+      _mensagemErroDispatch(
+        response,
+        response.statusCode == 409
+            ? 'Outro motorista confirmou a última vaga ou a chamada foi encerrada.'
+            : 'Não foi possível aceitar esta chamada agora.',
+      ),
+      statusCode: response.statusCode,
+    );
+  }
+
+  static Future<Map<String, dynamic>> declineFreightCallOffer(
+    String offerId, [
+    String? reason,
+  ]) async {
+    final response = await _postJsonAutenticado(
+      Uri.parse('$_baseUrl/freight-calls/offers/$offerId/decline'),
+      body: reason != null ? {'reason': reason} : const {},
+      retryAfterAuthResponse: true,
+    );
+    AppLogger.api(
+      'ApiService',
+      'POST /freight-calls/offers/$offerId/decline',
+      response.statusCode,
+    );
+    if (response.statusCode == 200) {
+      final body = jsonDecode(response.body);
+      return body is Map
+          ? Map<String, dynamic>.from(body)
+          : <String, dynamic>{};
+    }
+    throw ApiException(
+      _mensagemErroDispatch(
+        response,
+        response.statusCode == 409
+            ? 'Outro motorista confirmou a última vaga ou a chamada foi encerrada.'
+            : 'Não foi possível recusar esta chamada agora.',
       ),
       statusCode: response.statusCode,
     );

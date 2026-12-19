@@ -171,6 +171,7 @@ app.use('/admin', adminRoutes);
 app.use('/fleet', require('./routes/fleet'));
 app.use('/operation-campaigns', require('./routes/operationCampaigns'));
 app.use('/dispatch', require('./routes/dispatch'));
+app.use('/freight-calls', require('./routes/freightCalls')); // Chamada de frete estilo Uber (migration 129)
 app.use('/fretes', fretesRoutes);
 app.use('/despesas', despesasRoutes);
 app.use('/abastecimentos', abastecimentosRoutes);
@@ -289,7 +290,7 @@ process.on('uncaughtException', (err) => {
 // página HTML de erro do Express nem o index.html do SPA — o painel lê
 // `message` e o operador precisa de erro dizível (§26). GET de navegação
 // fora dos prefixos de API segue para o fallback do SPA abaixo.
-const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dispatch',
+const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dispatch', '/freight-calls',
   '/fretes', '/despesas', '/abastecimentos', '/vales', '/dashboard', '/relatorios',
   '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
   '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',

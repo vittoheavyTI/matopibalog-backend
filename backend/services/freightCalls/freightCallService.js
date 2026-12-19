@@ -1,0 +1,1422 @@
+'use strict';
+
+// freightCallService — chamada de frete estilo Uber para o frete AVULSO.
+//
+// Fluxo (pedido do Jordão): lançado o frete e calculado o peso total, o sistema
+// define quantos caminhões são necessários pela capacidade dos motoristas
+// disponíveis e chama os motoristas; vários aceitam até preencher as vagas,
+// os demais perdem a oferta. O Dispatch V1 (campaign/dispatchService) continua
+// sendo só de campanha (uma viagem planejada, um vencedor) — aqui são N vagas
+// para um frete avulso, sem campanha/plano/viagem planejada.
+//
+// Fracionamento + multi-coleta + equipamento (planejamento do Jordão):
+// demanda maior que um veículo gera vagas; coletas em fazendas/locais
+// diferentes (pontos_coleta [{nome, endereco, peso_kg}], peso total = soma)
+// são distribuídas entre os veículos que aceitam — cada fração
+// ({ponto_nome, endereco, peso_kg, sequencia}) fica gravada na oferta,
+// rastreável e consolidando na chamada-mãe (peso_atribuido_kg/
+// peso_restante_kg na listagem). A atribuição atômica é da RPC de aceite;
+// aqui a MESMA regra (alocarFracoes/distribuirFracoes, puras) gera a
+// distribuição sugerida do preview. Equipamento/carreta pedido filtra os
+// candidatos: exigido = só compatíveis; preferencial = compatíveis primeiro
+// na ordenação do cálculo (comparação sem acento/caixa). Chamada sem pontos
+// e sem equipamento se comporta exatamente como antes.
+//
+// Divisão de responsabilidades (mesmo padrão do Dispatch V1):
+//   * a DECISÃO atômica (aceite/recusa concorrentes + atribuição de frações)
+//     vive nas RPCs Postgres da migration 129 (freight_call_accept/
+//     freight_call_decline, SECURITY DEFINER, service_role-only, lock na
+//     linha da chamada);
+//   * este serviço calcula caminhões (função pura testável), lista candidatos,
+//     cria chamada+ofertas, converge cada aceite para o Frete canônico via
+//     freightCreationService.createFreight (forcedId determinístico da oferta,
+//     idempotente/retryable) e notifica best-effort (notificacaoService + SSE).
+//
+// Pré-migration 129: qualquer rota daqui responde 503
+// freight_call_schema_missing — nunca 500 genérico nem quebra silenciosa.
+
+const crypto = require('node:crypto');
+const notificacaoService = require('../notificacaoService');
+const { createFreight } = require('../freights/freightCreationService');
+
+// SSE best-effort (mesmo bus do dispatchRealtimeSignal); ausência do módulo
+// nunca impede a chamada — polling/refresh do cliente cobrem.
+let realtimeBus = null;
+try {
+  realtimeBus = require('../realtimeBus');
+} catch { realtimeBus = null; }
+
+class FreightCallError extends Error {
+  constructor(message, { status = 400, code = 'freight_call_error', details = null } = {}) {
+    super(message);
+    this.name = 'FreightCallError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const STATUS_CHAMADA = Object.freeze(['aberta', 'preenchida', 'cancelada', 'expirada']);
+const VALIDADE_PADRAO_MINUTOS = 30;
+const VALIDADE_MAXIMA_MINUTOS = 24 * 60;
+
+// ---------------------------------------------------------------------------
+// Erros de schema/banco
+// ---------------------------------------------------------------------------
+
+const CODIGOS_SCHEMA_AUSENTE = new Set(['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205']);
+const PADRAO_SCHEMA_AUSENTE = /freight_calls|freight_call_offers|freight_call_accept|freight_call_decline|disponivel_para_fretes|disponivel_desde|capacidade_carga_kg|tipo_carreta|pontos_coleta|fracoes/i;
+
+function ehSchemaAusente(error) {
+  if (!error) return false;
+  if (CODIGOS_SCHEMA_AUSENTE.has(error.code)) return true;
+  return PADRAO_SCHEMA_AUSENTE.test(String(error.message || ''));
+}
+
+function erroSchemaAusente() {
+  return new FreightCallError(
+    'Chamada de frete ainda não ativada: a migration 129 (chamada de frete) ainda não foi aplicada.',
+    { status: 503, code: 'freight_call_schema_missing' },
+  );
+}
+
+function throwDb(error, contexto = 'processar a chamada de frete') {
+  if (!error) return;
+  if (ehSchemaAusente(error)) throw erroSchemaAusente();
+  throw new FreightCallError(`Erro de banco ao ${contexto}.`, {
+    status: 500,
+    code: 'freight_call_database_error',
+    details: { db_code: error.code || null },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Cálculo de caminhões (PURO — sem banco, testável isolado)
+// ---------------------------------------------------------------------------
+//
+// Regra (documentada para o painel/app e para auditoria):
+//   1. Candidatos são ordenados por capacidade DESC; capacidade desconhecida
+//      (null/<=0) vai por último e NÃO entra em soma nenhuma — nunca se
+//      inventa capacidade por tipo de veículo.
+//   2. Seleciona-se, nessa ordem, até a soma das capacidades conhecidas cobrir
+//      o peso total. Cobriu => caminhoes_necessarios = nº de selecionados e
+//      suficiente = true (capacidade_selecionada_kg pode passar do peso: é a
+//      sobra natural do último caminhão).
+//   3. Não cobriu, mas há capacidade conhecida: todos os conhecidos entram na
+//      seleção e caminhoes_necessarios = selecionados +
+//      ceil(déficit / maior capacidade conhecida) — ou seja, estima-se quantos
+//      caminhões A MAIS, do tamanho do maior disponível, faltam chamar.
+//      suficiente = false.
+//   4. Nenhuma capacidade conhecida: caminhoes_necessarios = null,
+//      suficiente = false, estimativa_sem_capacidade = true. Quem cria a
+//      chamada usa 1 vaga nesse caso (flag devolvida na resposta) — chamar um
+//      motorista é melhor que travar o fluxo, e o gestor vê o aviso.
+// Desempate estável por motorista_id (resultado determinístico).
+// Equipamento preferencial (opts.equipamento, sem exigir): compatíveis vêm
+// primeiro na ordenação — inclusive na seleção — e, dentro de cada grupo,
+// vale a regra de capacidade acima. Equipamento exigido é filtro anterior
+// ao cálculo (preview/criar), não entra aqui.
+
+function capacidadeConhecida(candidato) {
+  const n = Number(candidato?.capacidade_kg);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// Comparação de equipamento sem acento/caixa/espaço duplicado: 'Baú', 'bau' e
+// ' BAÚ ' são o mesmo equipamento; 'Graneleiro' não casa com 'Graneleira'
+// (sem stemming — texto livre do gestor/motorista, casamento exato
+// normalizado para nunca chamar carreta errada por aproximação).
+function normalizarEquipamento(texto) {
+  if (texto === null || texto === undefined) return '';
+  return String(texto)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function equipamentoCompativel(equipamentoCandidato, equipamentoPedido) {
+  const pedido = normalizarEquipamento(equipamentoPedido);
+  if (!pedido) return false;
+  return normalizarEquipamento(equipamentoCandidato) === pedido;
+}
+
+// Texto de equipamento como gravado/exibido (preserva a grafia de quem
+// informou; a normalização é só para comparar).
+function textoEquipamento(valor) {
+  if (valor === null || valor === undefined) return null;
+  const texto = String(valor).trim().slice(0, 80);
+  return texto || null;
+}
+
+function calcularCaminhoes(pesoKg, candidatos = [], { equipamento = null } = {}) {
+  const peso = Number(pesoKg);
+  if (!Number.isFinite(peso) || peso <= 0) {
+    throw new FreightCallError('Informe o peso total da carga em kg (maior que zero).', {
+      status: 422, code: 'peso_total_invalido',
+    });
+  }
+  const equipamentoPedido = textoEquipamento(equipamento);
+
+  const ordenados = [...(candidatos || [])]
+    .map((c) => ({
+      ...c,
+      capacidade_kg: capacidadeConhecida(c),
+      equipamento: textoEquipamento(c.equipamento),
+      equipamento_compativel: equipamentoPedido
+        ? equipamentoCompativel(c.equipamento, equipamentoPedido)
+        : null,
+    }))
+    .sort((a, b) => {
+      if (equipamentoPedido && a.equipamento_compativel !== b.equipamento_compativel) {
+        return a.equipamento_compativel ? -1 : 1;
+      }
+      const ca = a.capacidade_kg === null ? -1 : a.capacidade_kg;
+      const cb = b.capacidade_kg === null ? -1 : b.capacidade_kg;
+      if (cb !== ca) return cb - ca;
+      return String(a.motorista_id || '').localeCompare(String(b.motorista_id || ''));
+    });
+
+  const conhecidos = ordenados.filter((c) => c.capacidade_kg !== null);
+  const capacidadeDisponivelKg = conhecidos.reduce((soma, c) => soma + c.capacidade_kg, 0);
+
+  let capacidadeSelecionadaKg = 0;
+  let selecionados = 0;
+  for (const candidato of ordenados) {
+    if (capacidadeSelecionadaKg >= peso) break;
+    if (candidato.capacidade_kg === null) continue;
+    candidato.selecionado_no_calculo = true;
+    capacidadeSelecionadaKg += candidato.capacidade_kg;
+    selecionados += 1;
+  }
+  for (const candidato of ordenados) {
+    if (candidato.selecionado_no_calculo === undefined) candidato.selecionado_no_calculo = false;
+  }
+
+  const suficiente = capacidadeSelecionadaKg >= peso;
+  let caminhoesNecessarios;
+  let estimativaSemCapacidade = false;
+  if (suficiente) {
+    caminhoesNecessarios = selecionados;
+  } else if (conhecidos.length > 0) {
+    const maiorCapacidade = conhecidos[0].capacidade_kg;
+    const deficit = peso - capacidadeSelecionadaKg;
+    caminhoesNecessarios = selecionados + Math.ceil(deficit / maiorCapacidade);
+  } else {
+    caminhoesNecessarios = null;
+    estimativaSemCapacidade = true;
+  }
+
+  return {
+    peso_total_kg: peso,
+    caminhoes_necessarios: caminhoesNecessarios,
+    capacidade_disponivel_kg: capacidadeDisponivelKg,
+    capacidade_selecionada_kg: capacidadeSelecionadaKg,
+    suficiente,
+    estimativa_sem_capacidade: estimativaSemCapacidade,
+    equipamento: equipamentoPedido,
+    candidatos: ordenados,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pontos de coleta + fracionamento (PURO — espelha a RPC freight_call_accept)
+// ---------------------------------------------------------------------------
+//
+// Regra de alocação (idêntica no SQL da migration 129, seção 5):
+//   1. pontos percorridos na ordem enviada (sequencia = posição 1-based);
+//   2. saldo do ponto = peso_kg − já atribuído nas frações das ofertas
+//      aceitas anteriores (casamento por sequencia, não por nome);
+//   3. aloca min(saldo, capacidade restante do aceitante), ponto a ponto —
+//      um ponto pode fracionar entre caminhões;
+//   4. capacidade desconhecida (null): aloca o saldo inteiro do primeiro
+//      ponto com saldo e para; se for a última vaga, aloca todo o restante
+//      (senão o peso ficaria órfão com a chamada preenchida). Capacidade
+//      conhecida nunca é estourada, nem na última vaga — o restante fica
+//      visível (peso_restante_kg) para nova chamada.
+
+const PONTOS_COLETA_MAX = 50;
+const PESO_MAX_KG = 1000000;
+
+function arredondar2(n) {
+  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+// Valida/normaliza pontos_coleta e resolve o peso total: com pontos, o peso
+// é a soma deles; se peso_total_kg também vier e divergir (> 0,01 kg), é
+// 422 — nunca grava chamada com dois pesos conflitantes. Sem pontos, o peso
+// informado é obrigatório (comportamento original).
+function normalizarPontosColeta(pontosInput, pesoTotalInformado) {
+  const informado = pesoTotalInformado === null
+    || pesoTotalInformado === undefined
+    || pesoTotalInformado === ''
+    ? null
+    : Number(pesoTotalInformado);
+  if (informado !== null && (!Number.isFinite(informado) || informado <= 0)) {
+    throw new FreightCallError('Informe o peso total da carga em kg (maior que zero).', {
+      status: 422, code: 'peso_total_invalido',
+    });
+  }
+
+  if (pontosInput === null || pontosInput === undefined
+    || (Array.isArray(pontosInput) && pontosInput.length === 0)) {
+    if (informado === null) {
+      throw new FreightCallError(
+        'Informe o peso total da carga em kg (maior que zero) ou os pontos de coleta com o peso de cada um.',
+        { status: 422, code: 'peso_total_invalido' },
+      );
+    }
+    return { pontos: [], pesoTotalKg: informado };
+  }
+  if (!Array.isArray(pontosInput) || pontosInput.length > PONTOS_COLETA_MAX) {
+    throw new FreightCallError(
+      `Pontos de coleta inválidos: informe de 1 a ${PONTOS_COLETA_MAX} pontos.`,
+      { status: 422, code: 'pontos_coleta_invalidos' },
+    );
+  }
+
+  const pontos = pontosInput.map((ponto, indice) => {
+    const nome = typeof ponto?.nome === 'string' ? ponto.nome.trim() : '';
+    if (nome.length < 2) {
+      throw new FreightCallError(`Informe o nome do ponto de coleta ${indice + 1} (fazenda/local).`, {
+        status: 422, code: 'pontos_coleta_invalidos', details: { ponto: indice + 1 },
+      });
+    }
+    const pesoPonto = Number(ponto?.peso_kg);
+    if (!Number.isFinite(pesoPonto) || pesoPonto <= 0 || pesoPonto > PESO_MAX_KG) {
+      throw new FreightCallError(`Peso do ponto de coleta "${nome}" deve ser maior que zero (em kg).`, {
+        status: 422, code: 'pontos_coleta_invalidos', details: { ponto: indice + 1 },
+      });
+    }
+    const endereco = typeof ponto?.endereco === 'string' ? ponto.endereco.trim() : '';
+    return {
+      nome: nome.slice(0, 300),
+      endereco: endereco ? endereco.slice(0, 300) : null,
+      peso_kg: arredondar2(pesoPonto),
+    };
+  });
+
+  const soma = arredondar2(pontos.reduce((total, p) => total + p.peso_kg, 0));
+  if (soma > PESO_MAX_KG) {
+    throw new FreightCallError('Peso total dos pontos de coleta acima do limite operacional.', {
+      status: 422, code: 'pontos_coleta_invalidos', details: { soma_pontos_kg: soma },
+    });
+  }
+  if (informado !== null && Math.abs(soma - informado) > 0.01) {
+    throw new FreightCallError(
+      `O peso total informado (${informado} kg) diverge da soma dos pontos de coleta (${soma} kg). Corrija um dos dois.`,
+      {
+        status: 422,
+        code: 'pontos_coleta_divergem_peso_total',
+        details: { soma_pontos_kg: soma, peso_total_kg: informado },
+      },
+    );
+  }
+  return { pontos, pesoTotalKg: soma };
+}
+
+// Frações de UM aceitante, dada a capacidade dele e o já atribuído por
+// sequencia ({1: kg, 2: kg, ...} das aceitas anteriores).
+function alocarFracoes(pontosColeta, {
+  capacidadeKg = null,
+  ultimaVaga = false,
+  jaAtribuidoPorSequencia = {},
+} = {}) {
+  const pontos = Array.isArray(pontosColeta) ? pontosColeta : [];
+  const capacidade = Number(capacidadeKg);
+  const semCapacidade = !(Number.isFinite(capacidade) && capacidade > 0);
+  let capacidadeRestante = semCapacidade ? null : capacidade;
+  const fracoes = [];
+
+  for (let indice = 0; indice < pontos.length; indice += 1) {
+    if (capacidadeRestante !== null && capacidadeRestante <= 0) break;
+    const sequencia = indice + 1;
+    const jaAtribuido = Number(
+      jaAtribuidoPorSequencia[sequencia] ?? jaAtribuidoPorSequencia[String(sequencia)] ?? 0,
+    ) || 0;
+    const saldo = arredondar2(Number(pontos[indice].peso_kg) - jaAtribuido);
+    if (!(saldo > 0)) continue;
+    const alocar = capacidadeRestante === null
+      ? saldo
+      : arredondar2(Math.min(saldo, capacidadeRestante));
+    if (!(alocar > 0)) continue;
+    if (capacidadeRestante !== null) {
+      capacidadeRestante = arredondar2(capacidadeRestante - alocar);
+    }
+    fracoes.push({
+      ponto_nome: pontos[indice].nome,
+      endereco: pontos[indice].endereco ?? null,
+      peso_kg: alocar,
+      sequencia,
+    });
+    if (semCapacidade && !ultimaVaga) break;
+  }
+  return fracoes;
+}
+
+// Distribuição sugerida do preview/criação: aplica a regra da RPC aos
+// caminhões selecionados no cálculo, na ordem do cálculo (o i-ésimo
+// selecionado simula o i-ésimo aceite; é "última vaga" quando i+1 alcança
+// caminhoes_necessarios). Sem pontos, não há distribuição (coleta única).
+function distribuirFracoes(pontosColeta, selecionados = [], caminhoesNecessarios = null) {
+  const pontos = Array.isArray(pontosColeta) ? pontosColeta : [];
+  if (!pontos.length) {
+    return { distribuicao_sugerida: [], peso_nao_distribuido_kg: 0 };
+  }
+  const jaAtribuidoPorSequencia = {};
+  let totalAtribuido = 0;
+  const distribuicao = (selecionados || []).map((candidato, indice) => {
+    const fracoes = alocarFracoes(pontos, {
+      capacidadeKg: candidato.capacidade_kg,
+      ultimaVaga: caminhoesNecessarios !== null
+        && caminhoesNecessarios !== undefined
+        && indice + 1 >= caminhoesNecessarios,
+      jaAtribuidoPorSequencia,
+    });
+    let pesoAtribuido = 0;
+    for (const fracao of fracoes) {
+      jaAtribuidoPorSequencia[fracao.sequencia] = arredondar2(
+        (jaAtribuidoPorSequencia[fracao.sequencia] || 0) + fracao.peso_kg,
+      );
+      pesoAtribuido = arredondar2(pesoAtribuido + fracao.peso_kg);
+    }
+    totalAtribuido = arredondar2(totalAtribuido + pesoAtribuido);
+    return {
+      motorista_id: candidato.motorista_id,
+      nome: candidato.nome ?? null,
+      capacidade_kg: capacidadeConhecida(candidato),
+      fracoes,
+      peso_atribuido_kg: pesoAtribuido,
+    };
+  });
+  const somaPontos = arredondar2(pontos.reduce((total, p) => total + Number(p.peso_kg || 0), 0));
+  return {
+    distribuicao_sugerida: distribuicao,
+    peso_nao_distribuido_kg: arredondar2(Math.max(0, somaPontos - totalAtribuido)),
+  };
+}
+
+function pesoDasFracoes(fracoes) {
+  if (!Array.isArray(fracoes)) return 0;
+  return arredondar2(fracoes.reduce((total, f) => total + (Number(f?.peso_kg) || 0), 0));
+}
+
+// ---------------------------------------------------------------------------
+// Candidatos
+// ---------------------------------------------------------------------------
+//
+// Universo: motoristas da empresa com status_cadastro='aprovado' E usuário
+// ativo (motoristas.id == usuarios.id). Capacidade, nesta ordem de autoridade:
+//   1. vínculo ativo (driver_vehicle_assignments) -> fleet_assets.
+//      useful_capacity_kg (ou metadata *_capacity_kg) / vehicle_compositions
+//      metadata *_capacity_kg — mesma leitura do dispatchEligibilityService;
+//   2. motoristas.capacidade_carga_kg (declarada pelo motorista no app);
+//   3. null (desconhecida — nunca fabricada).
+// Equipamento do candidato, mesma ordem de autoridade: metadata do ativo/
+// composição vinculado e ativo (equipamento | tipo_carreta | carroceria),
+// senão motoristas.tipo_carreta (declarado no app), senão null.
+// em_viagem = existe frete 'ativo' do motorista na empresa.
+// Filtros: somenteDisponiveis (default true) mantém só quem se declarou
+// disponível; incluirEmViagem (default false) exclui quem está em viagem.
+// O cálculo de caminhões roda sobre o conjunto já filtrado.
+
+function capacidadeDoRecurso(recurso, tipo) {
+  if (!recurso) return null;
+  if (tipo === 'asset') {
+    const direta = Number(recurso.useful_capacity_kg);
+    if (Number.isFinite(direta) && direta > 0) return direta;
+  }
+  const metadata = recurso.metadata && typeof recurso.metadata === 'object' ? recurso.metadata : {};
+  for (const chave of ['usable_capacity_kg', 'useful_capacity_kg', 'capacity_kg']) {
+    const v = Number(metadata[chave]);
+    if (Number.isFinite(v) && v > 0) return v;
+  }
+  return null;
+}
+
+function equipamentoDoRecurso(recurso) {
+  if (!recurso) return null;
+  const metadata = recurso.metadata && typeof recurso.metadata === 'object' ? recurso.metadata : {};
+  for (const chave of ['equipamento', 'tipo_carreta', 'carroceria']) {
+    const texto = textoEquipamento(metadata[chave]);
+    if (texto) return texto;
+  }
+  return null;
+}
+
+async function listarCandidatos(supabase, {
+  empresaId,
+  somenteDisponiveis = true,
+  incluirEmViagem = false,
+} = {}) {
+  const { data: motoristas, error: motoristasError } = await supabase
+    .from('motoristas')
+    .select('id, placa_veiculo, unidade_operacional_id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
+    .eq('empresa_id', empresaId)
+    .eq('status_cadastro', 'aprovado');
+  throwDb(motoristasError, 'listar motoristas candidatos');
+
+  const ids = (motoristas || []).map((m) => m.id).filter(Boolean);
+  if (!ids.length) return [];
+
+  const [usuariosRes, fretesRes, vinculosRes] = await Promise.all([
+    supabase.from('usuarios').select('id, nome, status').eq('empresa_id', empresaId).in('id', ids),
+    supabase.from('fretes').select('motorista_id').eq('empresa_id', empresaId).eq('status', 'ativo').in('motorista_id', ids),
+    supabase.from('driver_vehicle_assignments').select('driver_id, asset_id, composition_id')
+      .eq('empresa_id', empresaId).eq('assignment_status', 'active').is('valid_until', null).in('driver_id', ids),
+  ]);
+  throwDb(usuariosRes.error, 'listar motoristas candidatos');
+  throwDb(fretesRes.error, 'verificar motoristas em viagem');
+  // driver_vehicle_assignments é da frota (migration antiga); se a tabela não
+  // existir no ambiente, a capacidade cai para a declarada — não trava a chamada.
+  const vinculos = vinculosRes.error ? [] : (vinculosRes.data || []);
+
+  const assetIds = [...new Set(vinculos.map((v) => v.asset_id).filter(Boolean))];
+  const compositionIds = [...new Set(vinculos.map((v) => v.composition_id).filter(Boolean))];
+  const [assetsRes, compositionsRes] = await Promise.all([
+    assetIds.length
+      ? supabase.from('fleet_assets').select('id, status, plate, useful_capacity_kg, metadata').eq('empresa_id', empresaId).in('id', assetIds)
+      : Promise.resolve({ data: [], error: null }),
+    compositionIds.length
+      ? supabase.from('vehicle_compositions').select('id, status, metadata').eq('empresa_id', empresaId).in('id', compositionIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const assetsById = new Map((assetsRes.error ? [] : assetsRes.data || []).map((a) => [a.id, a]));
+  const compositionsById = new Map((compositionsRes.error ? [] : compositionsRes.data || []).map((c) => [c.id, c]));
+  const vinculoPorMotorista = new Map();
+  for (const vinculo of vinculos) {
+    if (!vinculoPorMotorista.has(vinculo.driver_id)) vinculoPorMotorista.set(vinculo.driver_id, vinculo);
+  }
+
+  const usuariosById = new Map((usuariosRes.data || []).map((u) => [u.id, u]));
+  const emViagem = new Set((fretesRes.data || []).map((f) => f.motorista_id));
+
+  const candidatos = [];
+  for (const motorista of motoristas || []) {
+    const usuario = usuariosById.get(motorista.id);
+    if (!usuario || usuario.status !== 'ativo') continue;
+
+    const vinculo = vinculoPorMotorista.get(motorista.id) || null;
+    const asset = vinculo?.asset_id ? assetsById.get(vinculo.asset_id) || null : null;
+    const composition = vinculo?.composition_id ? compositionsById.get(vinculo.composition_id) || null : null;
+    const capacidadeVinculo = asset && asset.status === 'active'
+      ? capacidadeDoRecurso(asset, 'asset')
+      : composition && composition.status === 'active'
+        ? capacidadeDoRecurso(composition, 'composition')
+        : null;
+    const capacidadeDeclarada = Number(motorista.capacidade_carga_kg);
+    const capacidadeKg = capacidadeVinculo
+      ?? (Number.isFinite(capacidadeDeclarada) && capacidadeDeclarada > 0 ? capacidadeDeclarada : null);
+    const equipamentoVinculo = asset && asset.status === 'active'
+      ? equipamentoDoRecurso(asset)
+      : composition && composition.status === 'active'
+        ? equipamentoDoRecurso(composition)
+        : null;
+    const equipamento = equipamentoVinculo || textoEquipamento(motorista.tipo_carreta);
+
+    candidatos.push({
+      motorista_id: motorista.id,
+      nome: usuario.nome || null,
+      placa: asset?.plate || motorista.placa_veiculo || null,
+      capacidade_kg: capacidadeKg,
+      equipamento,
+      disponivel: motorista.disponivel_para_fretes === true,
+      disponivel_desde: motorista.disponivel_desde || null,
+      em_viagem: emViagem.has(motorista.id),
+      asset_id: asset && asset.status === 'active' ? asset.id : null,
+      composition_id: composition && composition.status === 'active' ? composition.id : null,
+      unidade_operacional_id: motorista.unidade_operacional_id || null,
+    });
+  }
+
+  return candidatos.filter((c) => {
+    if (somenteDisponiveis && !c.disponivel) return false;
+    if (!incluirEmViagem && c.em_viagem) return false;
+    return true;
+  });
+}
+
+// Equipamento exigido: só compatíveis seguem (quem não informou equipamento
+// é incompatível — nunca se presume a carreta). Retorna também os excluídos
+// para o gestor enxergar quem ficou fora e por quê.
+function filtrarEquipamentoExigido(candidatos, equipamento) {
+  const compativeis = [];
+  const excluidos = [];
+  for (const candidato of candidatos) {
+    if (equipamentoCompativel(candidato.equipamento, equipamento)) compativeis.push(candidato);
+    else excluidos.push(candidato.motorista_id);
+  }
+  return { compativeis, excluidos };
+}
+
+// Preview do gestor: quantos caminhões, quem entra no cálculo e — com pontos
+// de coleta — a distribuição sugerida das frações entre os selecionados,
+// sem gravar nada. Peso: soma dos pontos quando enviados (divergência com
+// peso_total_kg é 422); sem pontos, peso_total_kg como antes.
+async function preview(supabase, {
+  empresaId,
+  pesoTotalKg,
+  pontosColeta = null,
+  equipamento = null,
+  exigirEquipamento = false,
+  somenteDisponiveis = true,
+  incluirEmViagem = false,
+} = {}) {
+  const { pontos, pesoTotalKg: peso } = normalizarPontosColeta(pontosColeta, pesoTotalKg);
+  const equipamentoPedido = textoEquipamento(equipamento);
+  // Exigir sem informar o equipamento não filtra nada (nada a exigir).
+  const exigir = exigirEquipamento === true && !!equipamentoPedido;
+
+  let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem });
+  let excluidosEquipamento = [];
+  if (exigir) {
+    const filtro = filtrarEquipamentoExigido(candidatos, equipamentoPedido);
+    candidatos = filtro.compativeis;
+    excluidosEquipamento = filtro.excluidos;
+  }
+  const calculo = calcularCaminhoes(peso, candidatos, { equipamento: equipamentoPedido });
+  const selecionados = calculo.candidatos.filter((c) => c.selecionado_no_calculo === true);
+  const { distribuicao_sugerida: distribuicaoSugerida, peso_nao_distribuido_kg: pesoNaoDistribuidoKg } =
+    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios);
+  return {
+    peso_total_kg: calculo.peso_total_kg,
+    pontos_coleta: pontos,
+    equipamento: equipamentoPedido,
+    exigir_equipamento: exigir,
+    caminhoes_necessarios: calculo.caminhoes_necessarios,
+    capacidade_disponivel_kg: calculo.capacidade_disponivel_kg,
+    capacidade_selecionada_kg: calculo.capacidade_selecionada_kg,
+    suficiente: calculo.suficiente,
+    estimativa_sem_capacidade: calculo.estimativa_sem_capacidade,
+    distribuicao_sugerida: distribuicaoSugerida,
+    peso_nao_distribuido_kg: pesoNaoDistribuidoKg,
+    excluidos_equipamento: excluidosEquipamento,
+    candidatos: calculo.candidatos.map((c) => ({
+      motorista_id: c.motorista_id,
+      nome: c.nome,
+      placa: c.placa,
+      capacidade_kg: c.capacidade_kg,
+      equipamento: c.equipamento,
+      equipamento_compativel: c.equipamento_compativel,
+      disponivel: c.disponivel,
+      em_viagem: c.em_viagem,
+      selecionado_no_calculo: c.selecionado_no_calculo === true,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Notificações + realtime (best-effort: nunca derrubam a mutação principal)
+// ---------------------------------------------------------------------------
+
+function notificarMotoristaOferta(oferta, chamada) {
+  try {
+    const valor = chamada.valor_por_caminhao !== null && chamada.valor_por_caminhao !== undefined
+      ? ` Valor por caminhão: R$ ${Number(chamada.valor_por_caminhao).toFixed(2).replace('.', ',')}.`
+      : '';
+    const pontos = Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [];
+    const coleta = pontos.length
+      ? ` Coleta em ${pontos.length} ponto(s): ${pontos.map((p) => p.nome).join(', ')}.`
+      : '';
+    const equipamento = chamada.equipamento ? ` Equipamento: ${chamada.equipamento}.` : '';
+    notificacaoService.criarParaUsuario(oferta.motorista_id, {
+      empresa_id: chamada.empresa_id,
+      tipo: 'freight_call_offer',
+      titulo: 'Nova chamada de frete',
+      mensagem: `Chamada de frete de ${chamada.origem} para ${chamada.destino} (${Number(chamada.peso_total_kg)} kg, ${chamada.caminhoes_necessarios} caminhão(ões)).${coleta}${equipamento}${valor} Aceite pelo aplicativo antes do prazo.`,
+      entidade_id: oferta.id,
+      entidade_tipo: 'freight_call_offer',
+      dedupe_key: `freight_call_offer:${oferta.id}`,
+    });
+  } catch { /* best-effort */ }
+}
+
+function publicarRealtime(chamada, type = 'freight_call.updated') {
+  try {
+    if (!realtimeBus || !chamada?.empresa_id || !chamada?.id) return;
+    realtimeBus.publish({
+      event_id: `freight_call:${chamada.id}:${chamada.status || ''}:${type}`,
+      type,
+      empresa_id: chamada.empresa_id,
+      entity_type: 'freight_call',
+      entity_id: chamada.id,
+      version: null,
+      occurred_at: new Date().toISOString(),
+    });
+  } catch { /* sinal auxiliar; polling/refresh cobrem */ }
+}
+
+// ---------------------------------------------------------------------------
+// Leitura de chamada/ofertas + expiração preguiçosa
+// ---------------------------------------------------------------------------
+
+async function buscarChamada(supabase, empresaId, callId) {
+  const { data, error } = await supabase
+    .from('freight_calls')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .eq('id', callId)
+    .maybeSingle();
+  throwDb(error, 'buscar a chamada de frete');
+  return data || null;
+}
+
+async function buscarOfertasDaChamada(supabase, empresaId, callId) {
+  const { data, error } = await supabase
+    .from('freight_call_offers')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .eq('call_id', callId)
+    .order('created_at', { ascending: true });
+  throwDb(error, 'buscar as ofertas da chamada');
+  return data || [];
+}
+
+function resumirChamada(chamada, ofertas) {
+  const confirmados = ofertas.filter((o) => o.status === 'aceita').length;
+  const pontos = Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [];
+  const ofertasNormalizadas = ofertas.map((o) => ({
+    ...o,
+    capacidade_kg: o.capacidade_kg === null || o.capacidade_kg === undefined
+      ? null : Number(o.capacidade_kg),
+    equipamento: o.equipamento ?? null,
+    fracoes: Array.isArray(o.fracoes) ? o.fracoes : [],
+  }));
+  // Consolidação na chamada-mãe (só com multi-coleta): quanto do peso já foi
+  // atribuído às frações aceitas e quanto ainda falta distribuir.
+  const pesoAtribuidoKg = pontos.length
+    ? arredondar2(ofertasNormalizadas
+      .filter((o) => o.status === 'aceita')
+      .reduce((total, o) => total + pesoDasFracoes(o.fracoes), 0))
+    : null;
+  return {
+    ...chamada,
+    pontos_coleta: pontos,
+    equipamento: chamada.equipamento ?? null,
+    peso_total_kg: chamada.peso_total_kg === null ? null : Number(chamada.peso_total_kg),
+    valor_por_caminhao: chamada.valor_por_caminhao === null || chamada.valor_por_caminhao === undefined
+      ? null : Number(chamada.valor_por_caminhao),
+    peso_atribuido_kg: pesoAtribuidoKg,
+    peso_restante_kg: pontos.length
+      ? arredondar2(Math.max(0, Number(chamada.peso_total_kg) - pesoAtribuidoKg))
+      : null,
+    confirmados,
+    pendentes: ofertas.filter((o) => o.status === 'pendente').length,
+    ofertas: ofertasNormalizadas,
+  };
+}
+
+// Expiração preguiçosa (sem cron): chamada 'aberta' vencida vira 'expirada' e
+// as ofertas pendentes viram 'expirada'. UPDATEs condicionais — se um aceite
+// concorrente preencher a chamada no meio, o WHERE status='aberta' não casa
+// mais e nada é sobrescrito. Retorna os ids efetivamente expirados.
+async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
+  let query = supabase
+    .from('freight_calls')
+    .select('id')
+    .eq('empresa_id', empresaId)
+    .eq('status', 'aberta')
+    .lte('expires_at', new Date().toISOString());
+  if (callIds && callIds.length) query = query.in('id', callIds);
+  const { data: vencidas, error } = await query;
+  throwDb(error, 'expirar chamadas vencidas');
+  const ids = (vencidas || []).map((c) => c.id);
+  if (!ids.length) return [];
+
+  const { data: expiradas, error: updateError } = await supabase
+    .from('freight_calls')
+    .update({ status: 'expirada' })
+    .eq('empresa_id', empresaId)
+    .eq('status', 'aberta')
+    .in('id', ids)
+    .select('id');
+  throwDb(updateError, 'expirar chamadas vencidas');
+  const expiradasIds = (expiradas || []).map((c) => c.id);
+  if (expiradasIds.length) {
+    const { error: ofertasError } = await supabase
+      .from('freight_call_offers')
+      .update({ status: 'expirada', responded_at: new Date().toISOString() })
+      .eq('empresa_id', empresaId)
+      .eq('status', 'pendente')
+      .in('call_id', expiradasIds);
+    throwDb(ofertasError, 'expirar ofertas vencidas');
+  }
+  return expiradasIds;
+}
+
+// ---------------------------------------------------------------------------
+// Criar chamada
+// ---------------------------------------------------------------------------
+
+function textoObrigatorio(valor, campo, rotulo) {
+  const texto = typeof valor === 'string' ? valor.trim() : '';
+  if (texto.length < 2) {
+    throw new FreightCallError(`${rotulo} é obrigatório(a).`, { status: 422, code: `${campo}_obrigatorio` });
+  }
+  return texto.slice(0, 300);
+}
+
+async function criarChamada(supabase, {
+  empresaId,
+  user,
+  origem,
+  destino,
+  cargaDescricao = null,
+  pesoTotalKg,
+  pontosColeta = null,
+  equipamento = null,
+  exigirEquipamento = false,
+  valorPorCaminhao = null,
+  validadeMinutos = VALIDADE_PADRAO_MINUTOS,
+  clientRequestId = null,
+  motoristaIds = null,
+  somenteDisponiveis = true,
+  incluirEmViagem = false,
+  unidadeOperacionalId = null,
+} = {}) {
+  const origemTexto = textoObrigatorio(origem, 'origem', 'Origem');
+  const destinoTexto = textoObrigatorio(destino, 'destino', 'Destino');
+  // Com pontos de coleta, o peso total é a soma dos pontos (divergência com
+  // peso_total_kg informado é 422); sem pontos, peso informado como antes.
+  const { pontos, pesoTotalKg: peso } = normalizarPontosColeta(pontosColeta, pesoTotalKg);
+  const equipamentoPedido = textoEquipamento(equipamento);
+  const exigir = exigirEquipamento === true && !!equipamentoPedido;
+  let valor = null;
+  if (valorPorCaminhao !== null && valorPorCaminhao !== undefined && valorPorCaminhao !== '') {
+    valor = Number(valorPorCaminhao);
+    if (!Number.isFinite(valor) || valor < 0) {
+      throw new FreightCallError('Valor por caminhão inválido.', { status: 422, code: 'valor_por_caminhao_invalido' });
+    }
+  }
+  const validade = Number(validadeMinutos ?? VALIDADE_PADRAO_MINUTOS);
+  if (!Number.isFinite(validade) || validade < 1 || validade > VALIDADE_MAXIMA_MINUTOS) {
+    throw new FreightCallError(`Validade da chamada deve ser de 1 a ${VALIDADE_MAXIMA_MINUTOS} minutos.`, {
+      status: 422, code: 'validade_invalida',
+    });
+  }
+  const createdBy = user?.uid || user?.id || null;
+  if (!createdBy) {
+    throw new FreightCallError('Ator obrigatório para criar a chamada.', { status: 401, code: 'ator_obrigatorio' });
+  }
+
+  // Idempotência: replay do mesmo client_request_id devolve a chamada já
+  // criada (com ofertas), sem recriar nem renotificar.
+  if (clientRequestId) {
+    const { data: existente, error } = await supabase
+      .from('freight_calls')
+      .select('*')
+      .eq('empresa_id', empresaId)
+      .eq('client_request_id', clientRequestId)
+      .maybeSingle();
+    throwDb(error, 'conferir a requisição repetida');
+    if (existente) {
+      await expirarChamadasVencidas(supabase, empresaId, [existente.id]);
+      const chamada = await buscarChamada(supabase, empresaId, existente.id);
+      const ofertas = await buscarOfertasDaChamada(supabase, empresaId, existente.id);
+      return { ...resumirChamada(chamada, ofertas), replay: true, exigir_equipamento: exigir, estimativa_sem_capacidade: false };
+    }
+  }
+
+  // Destinatários: seleção explícita do gestor (intersectada com motoristas
+  // aprovados/ativos da empresa — nunca amplia silenciosamente) ou todos os
+  // elegíveis agora (disponíveis e fora de viagem).
+  let destinatarios;
+  let excluidos = [];
+  if (Array.isArray(motoristaIds) && motoristaIds.length) {
+    const todos = await listarCandidatos(supabase, {
+      empresaId, somenteDisponiveis: false, incluirEmViagem: true,
+    });
+    const porId = new Map(todos.map((c) => [c.motorista_id, c]));
+    const vistos = new Set();
+    destinatarios = [];
+    for (const id of motoristaIds) {
+      if (vistos.has(id)) continue;
+      vistos.add(id);
+      const candidato = porId.get(id);
+      if (candidato) destinatarios.push(candidato);
+      else excluidos.push(id);
+    }
+  } else {
+    destinatarios = await listarCandidatos(supabase, {
+      empresaId, somenteDisponiveis, incluirEmViagem,
+    });
+  }
+  // Equipamento exigido filtra também a seleção explícita do gestor (nunca
+  // chama carreta incompatível em silêncio); os incompatíveis entram em
+  // excluidos para o gestor ver quem ficou fora. Preferencial não filtra:
+  // só ordena compatíveis primeiro no cálculo.
+  if (exigir) {
+    const filtro = filtrarEquipamentoExigido(destinatarios, equipamentoPedido);
+    destinatarios = filtro.compativeis;
+    excluidos = [...excluidos, ...filtro.excluidos];
+  }
+  if (!destinatarios.length) {
+    throw new FreightCallError(
+      exigir
+        ? `Nenhum motorista disponível com o equipamento exigido (${equipamentoPedido}) para receber a chamada agora.`
+        : 'Nenhum motorista disponível para receber a chamada agora. Peça para os motoristas se declararem disponíveis no aplicativo.',
+      {
+        status: 422,
+        code: 'sem_motoristas_disponiveis',
+        details: { excluidos, equipamento: equipamentoPedido, exigir_equipamento: exigir },
+      },
+    );
+  }
+
+  const calculo = calcularCaminhoes(peso, destinatarios, { equipamento: equipamentoPedido });
+  // Sem nenhuma capacidade conhecida o cálculo devolve null; a chamada abre
+  // com 1 vaga e a flag avisa o gestor (ver regra 4 de calcularCaminhoes).
+  const caminhoesNecessarios = calculo.caminhoes_necessarios ?? 1;
+  const expiresAt = new Date(Date.now() + validade * 60 * 1000).toISOString();
+
+  const { data: chamada, error: chamadaError } = await supabase
+    .from('freight_calls')
+    .insert({
+      empresa_id: empresaId,
+      unidade_operacional_id: unidadeOperacionalId || null,
+      origem: origemTexto,
+      destino: destinoTexto,
+      carga_descricao: cargaDescricao ? String(cargaDescricao).trim().slice(0, 500) : null,
+      pontos_coleta: pontos,
+      equipamento: equipamentoPedido,
+      peso_total_kg: peso,
+      valor_por_caminhao: valor,
+      caminhoes_necessarios: caminhoesNecessarios,
+      status: 'aberta',
+      expires_at: expiresAt,
+      client_request_id: clientRequestId || null,
+      created_by: createdBy,
+    })
+    .select('*')
+    .single();
+  if (chamadaError) {
+    // Corrida de idempotência: outro request com o mesmo client_request_id
+    // venceu o insert; devolve a chamada dele como replay.
+    if (clientRequestId && chamadaError.code === '23505') {
+      const { data: existente } = await supabase
+        .from('freight_calls')
+        .select('*')
+        .eq('empresa_id', empresaId)
+        .eq('client_request_id', clientRequestId)
+        .maybeSingle();
+      if (existente) {
+        const ofertas = await buscarOfertasDaChamada(supabase, empresaId, existente.id);
+        return { ...resumirChamada(existente, ofertas), replay: true, exigir_equipamento: exigir, estimativa_sem_capacidade: false };
+      }
+    }
+    throwDb(chamadaError, 'criar a chamada de frete');
+  }
+
+  const linhasOfertas = destinatarios.map((c) => ({
+    empresa_id: empresaId,
+    call_id: chamada.id,
+    motorista_id: c.motorista_id,
+    asset_id: c.asset_id || null,
+    composition_id: c.composition_id || null,
+    capacidade_kg: c.capacidade_kg,
+    // Snapshot do equipamento do candidato no momento da chamada.
+    equipamento: c.equipamento || null,
+    fracoes: [],
+    status: 'pendente',
+  }));
+  const { data: ofertas, error: ofertasError } = await supabase
+    .from('freight_call_offers')
+    .insert(linhasOfertas)
+    .select('*');
+  if (ofertasError) {
+    // Compensação: chamada sem ofertas é lixo operacional; remove e reporta.
+    try {
+      await supabase.from('freight_calls').delete().eq('id', chamada.id).eq('empresa_id', empresaId);
+    } catch { /* expira sozinha se a compensação falhar */ }
+    throwDb(ofertasError, 'criar as ofertas da chamada');
+  }
+
+  const selecionados = calculo.candidatos.filter((c) => c.selecionado_no_calculo === true);
+  const { distribuicao_sugerida: distribuicaoSugerida, peso_nao_distribuido_kg: pesoNaoDistribuidoKg } =
+    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios);
+  const resultado = {
+    ...resumirChamada(chamada, ofertas || []),
+    replay: false,
+    exigir_equipamento: exigir,
+    estimativa_sem_capacidade: calculo.estimativa_sem_capacidade,
+    capacidade_disponivel_kg: calculo.capacidade_disponivel_kg,
+    capacidade_selecionada_kg: calculo.capacidade_selecionada_kg,
+    suficiente: calculo.suficiente,
+    distribuicao_sugerida: distribuicaoSugerida,
+    peso_nao_distribuido_kg: pesoNaoDistribuidoKg,
+    excluidos,
+  };
+  publicarRealtime(chamada, 'freight_call.created');
+  for (const oferta of ofertas || []) notificarMotoristaOferta(oferta, chamada);
+  return resultado;
+}
+
+// ---------------------------------------------------------------------------
+// Listar chamadas (gestor)
+// ---------------------------------------------------------------------------
+
+async function listarChamadas(supabase, { empresaId, status = null, limit = 100 } = {}) {
+  await expirarChamadasVencidas(supabase, empresaId);
+  let query = supabase
+    .from('freight_calls')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .order('created_at', { ascending: false })
+    .limit(Math.min(Math.max(Number(limit) || 100, 1), 200));
+  if (status && STATUS_CHAMADA.includes(status)) query = query.eq('status', status);
+  const { data: chamadas, error } = await query;
+  throwDb(error, 'listar as chamadas de frete');
+  if (!chamadas?.length) return [];
+
+  const { data: ofertas, error: ofertasError } = await supabase
+    .from('freight_call_offers')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .in('call_id', chamadas.map((c) => c.id))
+    .order('created_at', { ascending: true });
+  throwDb(ofertasError, 'listar as ofertas das chamadas');
+  const ofertasPorChamada = new Map();
+  for (const oferta of ofertas || []) {
+    if (!ofertasPorChamada.has(oferta.call_id)) ofertasPorChamada.set(oferta.call_id, []);
+    ofertasPorChamada.get(oferta.call_id).push(oferta);
+  }
+  return chamadas.map((chamada) => resumirChamada(chamada, ofertasPorChamada.get(chamada.id) || []));
+}
+
+// ---------------------------------------------------------------------------
+// Cancelar (gestor) — UPDATE condicional; a RPC de aceite serializa a corrida
+// ---------------------------------------------------------------------------
+
+async function cancelarChamada(supabase, { empresaId, callId, user } = {}) {
+  const chamada = await buscarChamada(supabase, empresaId, callId);
+  if (!chamada) {
+    throw new FreightCallError('Chamada de frete não encontrada.', { status: 404, code: 'chamada_nao_encontrada' });
+  }
+  if (chamada.status === 'cancelada') {
+    const ofertas = await buscarOfertasDaChamada(supabase, empresaId, callId);
+    return { ...resumirChamada(chamada, ofertas), replay: true };
+  }
+  if (chamada.status !== 'aberta') {
+    throw new FreightCallError(
+      chamada.status === 'preenchida'
+        ? 'Esta chamada já foi preenchida e não pode ser cancelada.'
+        : 'Esta chamada já expirou e não pode ser cancelada.',
+      { status: 409, code: 'chamada_nao_cancelavel', details: { chamada_status: chamada.status } },
+    );
+  }
+
+  const { data: atualizadas, error } = await supabase
+    .from('freight_calls')
+    .update({ status: 'cancelada' })
+    .eq('empresa_id', empresaId)
+    .eq('id', callId)
+    .eq('status', 'aberta')
+    .select('*');
+  throwDb(error, 'cancelar a chamada de frete');
+  if (!atualizadas?.length) {
+    // Um aceite preencheu a chamada entre a leitura e o update.
+    const atual = await buscarChamada(supabase, empresaId, callId);
+    throw new FreightCallError('Esta chamada não está mais aberta e não pode ser cancelada.', {
+      status: 409, code: 'chamada_nao_cancelavel', details: { chamada_status: atual?.status || null },
+    });
+  }
+
+  const { data: canceladas, error: ofertasError } = await supabase
+    .from('freight_call_offers')
+    .update({ status: 'cancelada', responded_at: new Date().toISOString() })
+    .eq('empresa_id', empresaId)
+    .eq('call_id', callId)
+    .eq('status', 'pendente')
+    .select('*');
+  throwDb(ofertasError, 'cancelar as ofertas da chamada');
+
+  const ofertas = await buscarOfertasDaChamada(supabase, empresaId, callId);
+  const resultado = resumirChamada(atualizadas[0], ofertas);
+  publicarRealtime(atualizadas[0], 'freight_call.cancelled');
+  for (const oferta of canceladas || []) {
+    try {
+      notificacaoService.criarParaUsuario(oferta.motorista_id, {
+        empresa_id: empresaId,
+        tipo: 'freight_call_cancelada',
+        titulo: 'Chamada de frete cancelada',
+        mensagem: `A chamada de ${atualizadas[0].origem} para ${atualizadas[0].destino} foi cancelada pelo gestor.`,
+        entidade_id: oferta.id,
+        entidade_tipo: 'freight_call_offer',
+        dedupe_key: `freight_call_cancelada:${oferta.id}`,
+      });
+    } catch { /* best-effort */ }
+  }
+  void user;
+  return resultado;
+}
+
+// ---------------------------------------------------------------------------
+// Ofertas do motorista
+// ---------------------------------------------------------------------------
+
+async function minhasOfertas(supabase, { empresaId, motoristaId, status = null } = {}) {
+  let query = supabase
+    .from('freight_call_offers')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .eq('motorista_id', motoristaId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (status) query = query.eq('status', status);
+  const { data: ofertas, error } = await query;
+  throwDb(error, 'listar suas ofertas de frete');
+  if (!ofertas?.length) return [];
+
+  const callIds = [...new Set(ofertas.map((o) => o.call_id))];
+  await expirarChamadasVencidas(supabase, empresaId, callIds);
+
+  const [chamadasRes, todasOfertasRes] = await Promise.all([
+    supabase.from('freight_calls').select('*').eq('empresa_id', empresaId).in('id', callIds),
+    supabase.from('freight_call_offers').select('call_id, status').eq('empresa_id', empresaId).in('call_id', callIds),
+  ]);
+  throwDb(chamadasRes.error, 'listar suas ofertas de frete');
+  throwDb(todasOfertasRes.error, 'listar suas ofertas de frete');
+
+  const confirmadosPorChamada = new Map();
+  for (const oferta of todasOfertasRes.data || []) {
+    if (oferta.status === 'aceita') {
+      confirmadosPorChamada.set(oferta.call_id, (confirmadosPorChamada.get(oferta.call_id) || 0) + 1);
+    }
+  }
+  const chamadasById = new Map((chamadasRes.data || []).map((c) => [c.id, c]));
+
+  // A expiração preguiçosa pode ter mudado o status da própria oferta depois
+  // da primeira leitura; relê as pendentes das chamadas expiradas.
+  const expiradas = new Set((chamadasRes.data || []).filter((c) => c.status === 'expirada').map((c) => c.id));
+
+  return ofertas.map((oferta) => {
+    const chamada = chamadasById.get(oferta.call_id) || null;
+    const statusOferta = oferta.status === 'pendente' && expiradas.has(oferta.call_id)
+      ? 'expirada'
+      : oferta.status;
+    return {
+      ...oferta,
+      status: statusOferta,
+      capacidade_kg: oferta.capacidade_kg === null || oferta.capacidade_kg === undefined
+        ? null : Number(oferta.capacidade_kg),
+      equipamento: oferta.equipamento ?? null,
+      fracoes: Array.isArray(oferta.fracoes) ? oferta.fracoes : [],
+      chamada: chamada ? {
+        id: chamada.id,
+        origem: chamada.origem,
+        destino: chamada.destino,
+        carga_descricao: chamada.carga_descricao,
+        pontos_coleta: Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [],
+        equipamento: chamada.equipamento ?? null,
+        peso_total_kg: Number(chamada.peso_total_kg),
+        valor_por_caminhao: chamada.valor_por_caminhao === null ? null : Number(chamada.valor_por_caminhao),
+        caminhoes_necessarios: chamada.caminhoes_necessarios,
+        confirmados: confirmadosPorChamada.get(chamada.id) || 0,
+        status: chamada.status,
+        expires_at: chamada.expires_at,
+        created_at: chamada.created_at,
+      } : null,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Aceitar / recusar (decisão atômica na RPC; materialização retryable aqui)
+// ---------------------------------------------------------------------------
+
+const RECUSAS_RPC = {
+  oferta_nao_encontrada: { status: 404, message: 'Oferta não encontrada.' },
+  oferta_de_outro_motorista: { status: 403, message: 'Esta oferta não pertence a você.' },
+  oferta_nao_pendente: { status: 409, message: 'Esta oferta não está mais disponível.' },
+  chamada_nao_aberta: { status: 409, message: 'Esta chamada não está mais aberta.' },
+  chamada_expirada: { status: 409, message: 'O prazo desta chamada expirou.' },
+  chamada_preenchida: { status: 409, message: 'Esta chamada já foi preenchida por outros motoristas.' },
+};
+
+async function chamarRpc(supabase, nome, params) {
+  const { data, error } = await supabase.rpc(nome, params);
+  if (error) throwDb(error, 'processar a resposta da oferta');
+  return Array.isArray(data) ? data[0] : data;
+}
+
+function deterministicUuid(seed) {
+  const hash = crypto.createHash('sha256').update(String(seed)).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x40;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function buscarOfertaEChamada(supabase, empresaId, offerId) {
+  const { data: oferta, error } = await supabase
+    .from('freight_call_offers')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .eq('id', offerId)
+    .maybeSingle();
+  throwDb(error, 'buscar a oferta');
+  if (!oferta) return { oferta: null, chamada: null };
+  const chamada = await buscarChamada(supabase, empresaId, oferta.call_id);
+  return { oferta, chamada };
+}
+
+// Materializa o Frete canônico do aceite. forcedId determinístico da oferta:
+// retry (accept de novo após falha) converge para o MESMO frete, nunca duplica.
+// user com role 'admin' é o padrão da materialização de campanha: quem lança
+// a viagem é a empresa (o motorista só aceitou a chamada); sem isso a trava
+// "motorista vinculado não lança viagem" barraria o próprio aceite.
+// Com frações (multi-coleta): a origem do frete é o primeiro ponto da fração
+// deste motorista ("Nome (endereço)" quando há endereço) e as toneladas são
+// o peso atribuído a ele — não a capacidade nem o peso total da chamada.
+// Sem frações, origem da chamada e toneladas pela capacidade (como antes).
+async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
+  if (oferta.frete_id) return oferta.frete_id;
+  const capacidadeKg = oferta.capacidade_kg === null || oferta.capacidade_kg === undefined
+    ? null : Number(oferta.capacidade_kg);
+  const fracoes = Array.isArray(oferta.fracoes) ? oferta.fracoes : [];
+  const pesoAtribuidoKg = pesoDasFracoes(fracoes);
+  const primeiraFracao = fracoes[0] || null;
+  const origemFrete = primeiraFracao
+    ? (primeiraFracao.endereco
+      ? `${primeiraFracao.ponto_nome} (${primeiraFracao.endereco})`
+      : String(primeiraFracao.ponto_nome)).slice(0, 300)
+    : chamada.origem;
+  let resultado;
+  try {
+    resultado = await createFreight(supabase, {
+      user: { ...user, role: 'admin' },
+      motoristaId: oferta.motorista_id,
+      forcedId: deterministicUuid(`freight-call-offer:${oferta.id}`),
+      resolveOperationalUnit: async () => chamada.unidade_operacional_id || null,
+      body: {
+        origem: origemFrete,
+        destino: chamada.destino,
+        modalidade_calculo: 'valor_fixo',
+        valor_frete: chamada.valor_por_caminhao === null || chamada.valor_por_caminhao === undefined
+          ? 0
+          : Number(chamada.valor_por_caminhao),
+        toneladas: fracoes.length
+          ? Number((pesoAtribuidoKg / 1000).toFixed(5))
+          : (capacidadeKg ? capacidadeKg / 1000 : undefined),
+        unidade_operacional_id: chamada.unidade_operacional_id || undefined,
+      },
+    });
+  } catch (error) {
+    // A oferta JÁ está aceita (RPC decidiu); a falha é só da materialização e
+    // o aceite pode ser repetido para tentar de novo (oferta aceita -> retry).
+    throw new FreightCallError(
+      'Você aceitou a chamada, mas o frete ainda não pôde ser gerado. Tente aceitar novamente em instantes; sua vaga está garantida.',
+      {
+        status: error?.status && error.status >= 400 ? error.status : 502,
+        code: 'freight_call_materialization_failed',
+        details: { oferta_aceita: true, retryable: true, causa: error?.code || null },
+      },
+    );
+  }
+  const freteId = resultado?.data?.id || null;
+  if (freteId) {
+    const { error } = await supabase
+      .from('freight_call_offers')
+      .update({ frete_id: freteId })
+      .eq('id', oferta.id)
+      .eq('empresa_id', oferta.empresa_id);
+    if (error) {
+      // O frete existe e o forcedId determinístico o reencontra no retry;
+      // não transformar um vínculo atrasado em falha do aceite.
+      console.error('[freightCallService] falha ao vincular frete_id à oferta', oferta.id, error.message);
+    }
+  }
+  return freteId;
+}
+
+async function aceitarOferta(supabase, { empresaId, offerId, motoristaId, user } = {}) {
+  const decisao = await chamarRpc(supabase, 'freight_call_accept', {
+    p_offer_id: offerId,
+    p_motorista_id: motoristaId,
+  });
+  if (!decisao || decisao.ok !== true) {
+    const recusa = RECUSAS_RPC[decisao?.code] || { status: 409, message: 'Esta oferta não está mais disponível.' };
+    throw new FreightCallError(recusa.message, {
+      status: recusa.status,
+      code: decisao?.code || 'oferta_nao_disponivel',
+      details: {
+        chamada_status: decisao?.chamada_status || null,
+        confirmados: decisao?.confirmados ?? null,
+        caminhoes_necessarios: decisao?.caminhoes_necessarios ?? null,
+      },
+    });
+  }
+
+  const { oferta: ofertaRelida, chamada } = await buscarOfertaEChamada(supabase, empresaId, offerId);
+  if (!ofertaRelida || !chamada) {
+    throw new FreightCallError('Oferta aceita, mas não foi possível reler a chamada. Tente novamente.', {
+      status: 502, code: 'freight_call_materialization_failed',
+      details: { oferta_aceita: true, retryable: true },
+    });
+  }
+  // Frações da oferta relida (gravadas pela RPC); a decisão é só fallback.
+  const fracoes = Array.isArray(ofertaRelida.fracoes) && ofertaRelida.fracoes.length
+    ? ofertaRelida.fracoes
+    : (Array.isArray(decisao.fracoes) ? decisao.fracoes : []);
+  const oferta = { ...ofertaRelida, fracoes, equipamento: ofertaRelida.equipamento ?? null };
+  const pesoAtribuidoKg = pesoDasFracoes(fracoes);
+
+  const freteId = await materializarFreteDoAceite(supabase, { oferta, chamada, user });
+
+  publicarRealtime({ ...chamada, status: decisao.chamada_status || chamada.status }, 'freight_call.offer_accepted');
+  try {
+    const detalheFracoes = fracoes.length
+      ? ` Coleta atribuída: ${fracoes.map((f) => `${f.ponto_nome} (${Number(f.peso_kg)} kg)`).join(', ')}.`
+      : '';
+    notificacaoService.criarParaEmpresa(empresaId, {
+      tipo: 'freight_call_aceita',
+      titulo: 'Motorista aceitou a chamada de frete',
+      mensagem: `Um motorista aceitou a chamada de ${chamada.origem} para ${chamada.destino} (${decisao.confirmados}/${decisao.caminhoes_necessarios} caminhões confirmados).${detalheFracoes}`,
+      entidade_id: chamada.id,
+      entidade_tipo: 'freight_call',
+      dedupe_key: `freight_call_aceita:${oferta.id}`,
+    }, { permissao: 'freight.create', excluir_usuario_id: motoristaId });
+  } catch { /* best-effort */ }
+
+  return {
+    oferta: { ...oferta, frete_id: freteId },
+    frete_id: freteId,
+    fracoes,
+    peso_atribuido_kg: fracoes.length ? pesoAtribuidoKg : null,
+    chamada_status: decisao.chamada_status || chamada.status,
+    confirmados: decisao.confirmados,
+    caminhoes_necessarios: decisao.caminhoes_necessarios,
+  };
+}
+
+async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason = null } = {}) {
+  const decisao = await chamarRpc(supabase, 'freight_call_decline', {
+    p_offer_id: offerId,
+    p_motorista_id: motoristaId,
+    p_reason: reason ? String(reason).trim().slice(0, 500) : null,
+  });
+  if (!decisao || decisao.ok !== true) {
+    const recusa = RECUSAS_RPC[decisao?.code] || { status: 409, message: 'Esta oferta não está mais disponível.' };
+    throw new FreightCallError(recusa.message, {
+      status: recusa.status,
+      code: decisao?.code || 'oferta_nao_disponivel',
+      details: { chamada_status: decisao?.chamada_status || null },
+    });
+  }
+  const { oferta, chamada } = await buscarOfertaEChamada(supabase, empresaId, offerId);
+  if (chamada) publicarRealtime(chamada, 'freight_call.offer_declined');
+  return {
+    oferta,
+    chamada_status: decisao.chamada_status || chamada?.status || null,
+    confirmados: decisao.confirmados,
+    caminhoes_necessarios: decisao.caminhoes_necessarios,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Disponibilidade do próprio motorista
+// ---------------------------------------------------------------------------
+
+async function buscarMotoristaProprio(supabase, empresaId, motoristaId) {
+  const { data, error } = await supabase
+    .from('motoristas')
+    .select('id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
+    .eq('empresa_id', empresaId)
+    .eq('id', motoristaId)
+    .maybeSingle();
+  throwDb(error, 'buscar sua disponibilidade');
+  if (!data) {
+    throw new FreightCallError('Cadastro de motorista não encontrado para o seu usuário.', {
+      status: 404, code: 'motorista_nao_encontrado',
+    });
+  }
+  return data;
+}
+
+function resumirDisponibilidade(motorista) {
+  return {
+    disponivel: motorista.disponivel_para_fretes === true,
+    capacidade_carga_kg: motorista.capacidade_carga_kg === null || motorista.capacidade_carga_kg === undefined
+      ? null : Number(motorista.capacidade_carga_kg),
+    tipo_carreta: motorista.tipo_carreta ?? null,
+    desde: motorista.disponivel_desde || null,
+  };
+}
+
+async function obterDisponibilidade(supabase, { empresaId, motoristaId } = {}) {
+  return resumirDisponibilidade(await buscarMotoristaProprio(supabase, empresaId, motoristaId));
+}
+
+async function atualizarDisponibilidade(supabase, {
+  empresaId, motoristaId, disponivel, capacidadeCargaKg, tipoCarreta,
+} = {}) {
+  if (typeof disponivel !== 'boolean') {
+    throw new FreightCallError('Informe se você está disponível para fretes.', {
+      status: 422, code: 'disponivel_obrigatorio',
+    });
+  }
+  const atual = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
+  const patch = { disponivel_para_fretes: disponivel };
+  if (disponivel) {
+    // Mantém o "desde" original se já estava disponível (fila por antiguidade
+    // não pode ser zerada por um PUT repetido do app).
+    patch.disponivel_desde = atual.disponivel_para_fretes === true && atual.disponivel_desde
+      ? atual.disponivel_desde
+      : new Date().toISOString();
+  } else {
+    patch.disponivel_desde = null;
+  }
+  if (capacidadeCargaKg !== undefined) {
+    if (capacidadeCargaKg === null) {
+      patch.capacidade_carga_kg = null;
+    } else {
+      const capacidade = Number(capacidadeCargaKg);
+      if (!Number.isFinite(capacidade) || capacidade <= 0) {
+        throw new FreightCallError('Capacidade de carga deve ser maior que zero (em kg).', {
+          status: 422, code: 'capacidade_invalida',
+        });
+      }
+      patch.capacidade_carga_kg = capacidade;
+    }
+  }
+  // tipo_carreta opcional: ausente mantém; null/vazio limpa; texto grava
+  // como declarado (a comparação de equipamento normaliza acento/caixa).
+  if (tipoCarreta !== undefined) {
+    patch.tipo_carreta = textoEquipamento(tipoCarreta);
+  }
+  const { data, error } = await supabase
+    .from('motoristas')
+    .update(patch)
+    .eq('empresa_id', empresaId)
+    .eq('id', motoristaId)
+    .select('id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
+    .single();
+  throwDb(error, 'atualizar sua disponibilidade');
+  return resumirDisponibilidade(data);
+}
+
+module.exports = {
+  FreightCallError,
+  STATUS_CHAMADA,
+  calcularCaminhoes,
+  listarCandidatos,
+  preview,
+  criarChamada,
+  listarChamadas,
+  cancelarChamada,
+  minhasOfertas,
+  aceitarOferta,
+  recusarOferta,
+  obterDisponibilidade,
+  atualizarDisponibilidade,
+  // Exportados para teste/diagnóstico:
+  expirarChamadasVencidas,
+  deterministicUuid,
+  ehSchemaAusente,
+  normalizarEquipamento,
+  equipamentoCompativel,
+  normalizarPontosColeta,
+  alocarFracoes,
+  distribuirFracoes,
+};
