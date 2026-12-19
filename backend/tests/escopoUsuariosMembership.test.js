@@ -253,10 +253,11 @@ test('I controller: global e legado intactos (lista completa, update de outra un
 test('I fiação: guarda de escopo antes de RPC/delete em update/delete', () => {
   const admin = fs.readFileSync(path.join(__dirname, '..', 'controllers/adminController.js'), 'utf8');
   const guardas = [...admin.matchAll(/usuário fora do seu escopo de unidade/g)];
-  assert.equal(guardas.length, 2, 'update + delete com a guarda');
-  const primeiraGuarda = admin.indexOf('usuário fora do seu escopo de unidade');
-  assert.ok(primeiraGuarda < admin.indexOf("rpc('atualizar_usuario_guardando_ultimo_admin'"));
-  const segundaGuarda = admin.indexOf('usuário fora do seu escopo de unidade', primeiraGuarda + 1);
-  assert.ok(segundaGuarda < admin.indexOf("from('despesas').delete()", segundaGuarda));
+  // Frente J somou perfil de acesso + reset de senha às guardas da Frente I.
+  assert.equal(guardas.length, 4, 'perfil + reset + update + delete com a guarda');
+  const guardaUpdate = admin.indexOf('usuário fora do seu escopo de unidade', admin.indexOf('exports.updateUsuario'));
+  assert.ok(guardaUpdate < admin.indexOf("rpc('atualizar_usuario_guardando_ultimo_admin'"));
+  const guardaDelete = admin.indexOf('usuário fora do seu escopo de unidade', admin.indexOf('exports.deleteUsuario'));
+  assert.ok(guardaDelete < admin.indexOf("from('despesas').delete()", guardaDelete));
   assert.match(admin, /filtrarUsuariosPorEscopo\(req, usuariosDb, empresaAlvo\)/);
 });
