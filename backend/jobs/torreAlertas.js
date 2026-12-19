@@ -8,7 +8,7 @@
 // Uso: node jobs/torreAlertas.js
 
 const supabase = require('../config/supabase');
-const { REGRAS_PADRAO, avaliarEscalonamento } = require('../services/torreAlertService');
+const { REGRAS_PADRAO, avaliarEscalonamento, unidadesDosFretes } = require('../services/torreAlertService');
 const { criarParaEmpresa, criarParaUsuario } = require('../services/notificacaoService');
 const { enviarEmail } = require('../services/emailService');
 
@@ -27,6 +27,23 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
     .or(`next_escalation_at.is.null,next_escalation_at.lte.${agora.toISOString()}`)
     .limit(500);
   if (error) throw error;
+  // D4: unidade do frete de cada alerta, em lote por empresa, para recortar
+  // os destinatários (gerente de outra filial não recebe alerta alheio).
+  // Erro aqui aborta a rodada antes de qualquer claim/notificação: a
+  // próxima rodada tenta de novo, em vez de notificar sem recorte.
+  const unidadePorAlerta = new Map();
+  const fretesPorEmpresa = new Map();
+  for (const estado of abertos || []) {
+    if (estado.entidade_tipo !== 'frete' || !estado.entidade_id) continue;
+    if (!fretesPorEmpresa.has(estado.empresa_id)) fretesPorEmpresa.set(estado.empresa_id, []);
+    fretesPorEmpresa.get(estado.empresa_id).push(estado.entidade_id);
+  }
+  for (const [empresaId, freteIds] of fretesPorEmpresa) {
+    const unidades = await unidadesDosFretes(db, empresaId, freteIds);
+    for (const [freteId, unidadeId] of unidades) {
+      unidadePorAlerta.set(`${empresaId}:${freteId}`, unidadeId);
+    }
+  }
   let escalados = 0; let notificados = 0;
   for (const estado of abertos || []) {
     const decisao = avaliarEscalonamento({ estado, regra: regras.get(estado.regra), agora });
@@ -78,7 +95,12 @@ async function avaliarAlertas({ agora = new Date(), db = supabase } = {}) {
         }
       }
     } else {
-      await criarParaEmpresa(estado.empresa_id, dados, { permissao: 'reports.operational.view' });
+      await criarParaEmpresa(estado.empresa_id, dados, {
+        permissao: 'reports.operational.view',
+        unidade_operacional_id: estado.entidade_tipo === 'frete'
+          ? unidadePorAlerta.get(`${estado.empresa_id}:${estado.entidade_id}`) || null
+          : null,
+      });
     }
     if (decisao.acao === 'escalar') escalados += 1; else notificados += 1;
   }

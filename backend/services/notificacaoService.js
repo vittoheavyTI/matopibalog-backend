@@ -306,7 +306,7 @@ async function notificarLancamentoCriado(lancamento, tipo) {
     entidade_id: lancamento.id,
     entidade_tipo: tipo,
     dedupe_key: `lancamento_criado:${tipo}:${lancamento.id}`,
-  }, { permissao: 'launch.approve' });
+  }, { permissao: 'launch.approve', unidade_operacional_id: lancamento.unidade_operacional_id || null });
 }
 
 // Lancamento criado PELO PAINEL (admin) que impacta o motorista. O fluxo padrao
@@ -431,6 +431,7 @@ async function notificarEventoOperacional({
   entidade_id = null,
   event_key,
   link = '/frota',
+  unidade_operacional_id = null,
 }) {
   if (!empresa_id || !tipo || !event_key) return [];
   const dados = {
@@ -443,7 +444,7 @@ async function notificarEventoOperacional({
     metadata: { link, modulo: 'frota', auditoria: 'operator_audit_events' },
   };
   const tarefas = [
-    criarParaEmpresa(empresa_id, dados, { permissao: permissaoDoEvento(tipo), excluir_usuario_id: actor_id }),
+    criarParaEmpresa(empresa_id, dados, { permissao: permissaoDoEvento(tipo), excluir_usuario_id: actor_id, unidade_operacional_id: unidade_operacional_id || null }),
   ];
   if (motorista_id && motorista_id !== actor_id) {
     tarefas.push(

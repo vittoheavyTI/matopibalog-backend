@@ -150,7 +150,7 @@ exports.create = async (req, res) => {
       throw error;
     }
     workflow.registrarCriacao({ entityType: 'abastecimento', row: data, actorId: req.user.uid, actorRole: papelDe(req), source: workflow.detectarOrigem(req) }).catch(() => {});
-    notificacaoService.notificarLancamentoCriado(data, 'abastecimento').catch(() => {});
+    notificacaoService.notificarLancamentoCriado({ ...data, unidade_operacional_id: freteResolvido.unidadeOperacionalId || null }, 'abastecimento').catch(() => {});
     // Lancamento criado pelo painel (admin): avisa tambem o motorista, que o
     // fluxo padrao (launch.approve / nasce aprovado) nao alcancava.
     if (req.user.role === 'admin') {

@@ -172,7 +172,7 @@ exports.create = async (req, res) => {
     if (error) throw error;
     // Auditoria append-only da criação + evento realtime (best-effort).
     workflow.registrarCriacao({ entityType: 'despesa', row: data, actorId: req.user.uid, actorRole: papelDe(req), source: workflow.detectarOrigem(req) }).catch(() => {});
-    notificacaoService.notificarLancamentoCriado(data, 'despesa').catch(() => {});
+    notificacaoService.notificarLancamentoCriado({ ...data, unidade_operacional_id: freteResolvido.unidadeOperacionalId || null }, 'despesa').catch(() => {});
     // Lancamento criado pelo painel (admin): avisa tambem o motorista, que o
     // fluxo padrao (launch.approve / nasce aprovado) nao alcancava.
     if (req.user.role === 'admin') {

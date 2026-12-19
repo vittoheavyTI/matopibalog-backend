@@ -1597,7 +1597,7 @@ async function aceitarOferta(supabase, { empresaId, offerId, motoristaId, user }
       entidade_id: chamada.id,
       entidade_tipo: 'freight_call',
       dedupe_key: `freight_call_aceita:${oferta.id}`,
-    }, { permissao: 'freight.create', excluir_usuario_id: motoristaId });
+    }, { permissao: 'freight.create', excluir_usuario_id: motoristaId, unidade_operacional_id: chamada.unidade_operacional_id || null });
   } catch { /* best-effort */ }
 
   return {

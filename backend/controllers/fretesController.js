@@ -1636,7 +1636,10 @@ exports.finalizar = async (req, res) => {
       reason: 'formal freight closure via finalizar endpoint',
     });
     const data = resultado?.frete;
-    notificacaoService.notificarViagemFinalizada(data, { actorId: req.user?.uid }).catch(() => {});
+    notificacaoService.notificarViagemFinalizada(
+      { ...data, unidade_operacional_id: data?.unidade_operacional_id || frete.unidade_operacional_id || null },
+      { actorId: req.user?.uid },
+    ).catch(() => {});
     // SEC-1: fim de viagem → se o motorista não tem mais viagem ativa, revoga suas
     // credenciais de tracking (best-effort; a validação já rejeita canonicamente).
     revogarTrackingSeSemViagemAtiva({ empresaId: frete.empresa_id, motoristaId: frete.motorista_id, motivo: 'viagem_finalizada' });
@@ -1824,6 +1827,7 @@ exports.delete = async (req, res) => {
       entidade_id: id,
       event_key: `frete_cancelado:${id}`,
       link: '/relatorios/viagens',
+      unidade_operacional_id: frete.unidade_operacional_id || null,
     }).catch((e) => console.warn('[fretesController:delete] notificacao falhou:', e?.message || e));
     // SEC-1: cancelamento de viagem → revoga se o motorista não tem mais viagem ativa.
     revogarTrackingSeSemViagemAtiva({ empresaId: frete.empresa_id, motoristaId: frete.motorista_id, motivo: 'viagem_cancelada' });
