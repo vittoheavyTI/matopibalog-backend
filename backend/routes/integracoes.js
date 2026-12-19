@@ -435,7 +435,16 @@ router.post('/testar/smtp', verifyToken, isSuperAdmin, async (req, res) => {
     await transporter.verify();
     res.json({ status: 'conectado', message: 'Conexão SMTP bem-sucedida.' });
   } catch (err) {
-    res.status(400).json({ status: 'erro', message: err.message });
+    // Diagnóstico sem segredo: código do nodemailer + host/porta tentados.
+    // ETIMEDOUT/ECONNREFUSED = rede/porta (ex.: saída SMTP bloqueada ou
+    // porta trocada 465×587); EAUTH = usuário/senha; erro de TLS = secure
+    // incompatível com a porta. Sem o código, tudo virava "Connection timeout".
+    console.error(`[integracoes] teste SMTP falhou: code=${err.code || 'sem_codigo'} host=${host} port=${Number(port) || '(sem porta)'} message=${String(err.message || '').slice(0, 200)}`);
+    res.status(400).json({
+      status: 'erro',
+      codigo: err.code || null,
+      message: err.code ? `${err.message} (código ${err.code})` : err.message,
+    });
   }
 });
 

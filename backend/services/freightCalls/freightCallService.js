@@ -66,13 +66,53 @@ const VALIDADE_MAXIMA_MINUTOS = 24 * 60;
 // Erros de schema/banco
 // ---------------------------------------------------------------------------
 
+// Códigos REAIS de objeto ausente (Postgres + PostgREST). Fora desta lista,
+// NENHUM erro vira "schema ausente" só porque a mensagem cita a tabela/RPC:
+// permission denied (42501) em freight_call_accept é problema de GRANT/RLS,
+// não migration faltando — classificar como schema ausente mandava o operador
+// caçar a migration 129 já aplicada e escondia a causa (caso aceite/Pedro).
 const CODIGOS_SCHEMA_AUSENTE = new Set(['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205']);
 const PADRAO_SCHEMA_AUSENTE = /freight_calls|freight_call_offers|freight_call_accept|freight_call_decline|disponivel_para_fretes|disponivel_desde|capacidade_carga_kg|tipo_carreta|pontos_coleta|fracoes/i;
 
+// Colunas da migration 132 (valor por tonelada/comissão/autônomo externo).
+// Ausência delas é OUTRO diagnóstico (132 pendente), nunca "129 não aplicada".
+const COLUNAS_132_CHAMADA = ['modalidade_valor', 'valor_unitario', 'escopo_motoristas', 'origem_latitude', 'origem_longitude'];
+const COLUNAS_132_OFERTA = ['motorista_empresa_id', 'vinculo_tipo', 'distancia_origem_km', 'toneladas_estimadas', 'valor_bruto_estimado', 'mostrar_valor', 'comissao_percentual', 'valor_motorista_estimado'];
+const PADRAO_COLUNA_132 = new RegExp([...COLUNAS_132_CHAMADA, ...COLUNAS_132_OFERTA].join('|'), 'i');
+
+function textoErroDb(error) {
+  return [error?.message, error?.details, error?.hint].filter(Boolean).join(' ');
+}
+
 function ehSchemaAusente(error) {
-  if (!error) return false;
-  if (CODIGOS_SCHEMA_AUSENTE.has(error.code)) return true;
-  return PADRAO_SCHEMA_AUSENTE.test(String(error.message || ''));
+  if (!error || !CODIGOS_SCHEMA_AUSENTE.has(error.code)) return false;
+  // Código de ausência + objeto da chamada citado. Código de ausência de
+  // OUTRA tabela/coluna não é a migration 129 — segue como erro de banco
+  // com código/mensagem logados, sem diagnóstico inventado.
+  return PADRAO_SCHEMA_AUSENTE.test(textoErroDb(error));
+}
+
+function ehColuna132Ausente(error) {
+  if (!error || !['42703', 'PGRST204'].includes(error.code)) return false;
+  return PADRAO_COLUNA_132.test(textoErroDb(error));
+}
+
+// Mensagem de banco para LOG do servidor (nunca para o cliente): corta e
+// remove o que pode ser dado pessoal/segredo embutido (e-mail, sequências
+// longas de dígitos, token). Nome de tabela/coluna/função fica — é o que
+// permite diagnosticar grant × objeto ausente sem abrir o Supabase.
+function sanitizarMensagemDb(error) {
+  return String(error?.message || '')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+    .replace(/\b(?:bearer|token|senha|password)\s*[:=]?\s*\S+/gi, '[redigido]')
+    .replace(/\d{6,}/g, '[numero]')
+    .slice(0, 300);
+}
+
+function logarErroDb(error, contexto) {
+  console.error(
+    `[freightCallService] erro de banco ao ${contexto}: code=${error?.code || 'sem_codigo'} message=${sanitizarMensagemDb(error) || '(sem mensagem)'}`,
+  );
 }
 
 function erroSchemaAusente() {
@@ -82,14 +122,29 @@ function erroSchemaAusente() {
   );
 }
 
+function erroSchema132Ausente() {
+  return new FreightCallError(
+    'Valor por tonelada e autônomo externo ainda não ativados: a migration 132 ainda não foi aplicada. Chamada com valor fixo para a frota própria continua disponível.',
+    { status: 503, code: 'freight_call_schema_132_missing' },
+  );
+}
+
 function throwDb(error, contexto = 'processar a chamada de frete') {
   if (!error) return;
+  logarErroDb(error, contexto);
+  if (ehColuna132Ausente(error)) throw erroSchema132Ausente();
   if (ehSchemaAusente(error)) throw erroSchemaAusente();
   throw new FreightCallError(`Erro de banco ao ${contexto}.`, {
     status: 500,
     code: 'freight_call_database_error',
     details: { db_code: error.code || null },
   });
+}
+
+function semColunas(linha, colunas) {
+  const copia = { ...linha };
+  for (const coluna of colunas) delete copia[coluna];
+  return copia;
 }
 
 // ---------------------------------------------------------------------------
@@ -1022,31 +1077,50 @@ async function criarChamada(supabase, {
   const caminhoesNecessarios = calculo.caminhoes_necessarios ?? 1;
   const expiresAt = new Date(Date.now() + validade * 60 * 1000).toISOString();
 
-  const { data: chamada, error: chamadaError } = await supabase
+  // Pré-migration 132: o backend novo grava colunas que ainda não existem.
+  // Chamada representável no schema antigo (valor fixo + frota própria) é
+  // regravada sem as colunas da 132 — o fluxo que já funcionava não pode
+  // quebrar porque o deploy chegou antes da migration. Valor por tonelada
+  // ou autônomo externo NÃO degrada em silêncio (mudaria valor/visibilidade):
+  // responde 503 nomeando a 132.
+  const representavelPre132 = modalidade === 'valor_fixo_caminhao' && escopo === 'frota_propria';
+  let schema132Pendente = false;
+  const linhaChamada = {
+    empresa_id: empresaId,
+    unidade_operacional_id: unidadeOperacionalId || null,
+    origem: origemTexto,
+    destino: destinoTexto,
+    carga_descricao: cargaDescricao ? String(cargaDescricao).trim().slice(0, 500) : null,
+    pontos_coleta: pontos,
+    equipamento: equipamentoPedido,
+    peso_total_kg: peso,
+    valor_por_caminhao: modalidade === 'valor_fixo_caminhao' ? valor : null,
+    modalidade_valor: modalidade,
+    valor_unitario: valor,
+    escopo_motoristas: escopo,
+    origem_latitude: latOrigem,
+    origem_longitude: lngOrigem,
+    caminhoes_necessarios: caminhoesNecessarios,
+    status: 'aberta',
+    expires_at: expiresAt,
+    client_request_id: clientRequestId || null,
+    created_by: createdBy,
+  };
+  let { data: chamada, error: chamadaError } = await supabase
     .from('freight_calls')
-    .insert({
-      empresa_id: empresaId,
-      unidade_operacional_id: unidadeOperacionalId || null,
-      origem: origemTexto,
-      destino: destinoTexto,
-      carga_descricao: cargaDescricao ? String(cargaDescricao).trim().slice(0, 500) : null,
-      pontos_coleta: pontos,
-      equipamento: equipamentoPedido,
-      peso_total_kg: peso,
-      valor_por_caminhao: modalidade === 'valor_fixo_caminhao' ? valor : null,
-      modalidade_valor: modalidade,
-      valor_unitario: valor,
-      escopo_motoristas: escopo,
-      origem_latitude: latOrigem,
-      origem_longitude: lngOrigem,
-      caminhoes_necessarios: caminhoesNecessarios,
-      status: 'aberta',
-      expires_at: expiresAt,
-      client_request_id: clientRequestId || null,
-      created_by: createdBy,
-    })
+    .insert(linhaChamada)
     .select('*')
     .single();
+  if (chamadaError && ehColuna132Ausente(chamadaError)) {
+    logarErroDb(chamadaError, 'criar a chamada de frete (migration 132 pendente)');
+    if (!representavelPre132) throw erroSchema132Ausente();
+    schema132Pendente = true;
+    ({ data: chamada, error: chamadaError } = await supabase
+      .from('freight_calls')
+      .insert(semColunas(linhaChamada, COLUNAS_132_CHAMADA))
+      .select('*')
+      .single());
+  }
   if (chamadaError) {
     // Corrida de idempotência: outro request com o mesmo client_request_id
     // venceu o insert; devolve a chamada dele como replay.
@@ -1080,10 +1154,23 @@ async function criarChamada(supabase, {
     fracoes: [],
     status: 'pendente',
   }));
-  const { data: ofertas, error: ofertasError } = await supabase
+  let { data: ofertas, error: ofertasError } = await supabase
     .from('freight_call_offers')
-    .insert(linhasOfertas)
+    .insert(schema132Pendente
+      ? linhasOfertas.map((linha) => semColunas(linha, COLUNAS_132_OFERTA))
+      : linhasOfertas)
     .select('*');
+  if (ofertasError && !schema132Pendente && ehColuna132Ausente(ofertasError)) {
+    // 132 aplicada pela metade (chamada tem as colunas, oferta não).
+    logarErroDb(ofertasError, 'criar as ofertas da chamada (migration 132 pendente)');
+    if (representavelPre132) {
+      schema132Pendente = true;
+      ({ data: ofertas, error: ofertasError } = await supabase
+        .from('freight_call_offers')
+        .insert(linhasOfertas.map((linha) => semColunas(linha, COLUNAS_132_OFERTA)))
+        .select('*'));
+    }
+  }
   if (ofertasError) {
     // Compensação: chamada sem ofertas é lixo operacional; remove e reporta.
     try {
@@ -1106,6 +1193,9 @@ async function criarChamada(supabase, {
     distribuicao_sugerida: distribuicaoSugerida,
     peso_nao_distribuido_kg: pesoNaoDistribuidoKg,
     excluidos,
+    // true = gravada sem as colunas da migration 132 (ainda pendente);
+    // o gestor vê que valor/comissão da oferta só existem após a 132.
+    schema_132_pendente: schema132Pendente,
   };
   publicarRealtime(chamada, 'freight_call.created');
   for (const oferta of ofertas || []) notificarMotoristaOferta(oferta, chamada);
@@ -1610,6 +1700,8 @@ module.exports = {
   expirarChamadasVencidas,
   deterministicUuid,
   ehSchemaAusente,
+  ehColuna132Ausente,
+  sanitizarMensagemDb,
   normalizarEquipamento,
   equipamentoCompativel,
   normalizarPontosColeta,
