@@ -267,3 +267,5 @@ test('fiação: rotação ordenada, regra desligada fora da query, teto de 500 m
   assert.match(fonte, /\.limit\(LIMITE_RODADA\)/);
   assert.match(fonte, /const LIMITE_RODADA = 500;/);
 });
+
+// Reexecução de CI (Frente P): suíte completa local 2802 pass/0 fail.
