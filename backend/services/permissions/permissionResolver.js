@@ -77,6 +77,24 @@ function computeEffectivePermissions(ctx = {}) {
       continue;
     }
 
+    // 0) FRONTEIRA EXTERNA (invariante de plataforma, antes de tudo): o
+    // template 'embarcador' é identidade EXTERNA do Portal do Embarcador
+    // (shipper_portal_users + relacionamento ativo com a transportadora),
+    // não equipe interna — não é atribuível na equipe nem vive em
+    // `usuarios` por desenho. Um vínculo legado/de teste em `usuarios`
+    // com esse template herdava freight.view e, como a classe da conta é
+    // 'admin', o Gerenciamento de Fretes listava TODOS os fretes da
+    // empresa vinculada (frete não tem vínculo com embarcador para
+    // recortar "a própria demanda"). Sem recorte possível, fail-closed:
+    // nenhuma permissão interna efetiva, nem por override/template do
+    // banco; a demanda própria continua acessível só pelo portal, onde
+    // a fronteira é o relacionamento ativo (shipperBoundaryService).
+    if (template && template.stable_key === 'embarcador') {
+      permissions[key] = false;
+      source[key] = 'external_boundary';
+      continue;
+    }
+
     // 1) ENTITLEMENT (antes de override/template): se exige e não tem → DENY.
     if (perm.entitlementCodigo && entitlements[perm.entitlementCodigo] !== true) {
       permissions[key] = false;

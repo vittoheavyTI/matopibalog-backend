@@ -236,7 +236,7 @@ const TEMPLATE_META = Object.freeze({
   [TEMPLATE_KEYS.GERENTE_REGIONAL]: { display_name: 'Gerente Regional', descricao: 'Gestão dentro do escopo regional. Sem financeiro por padrão.' },
   [TEMPLATE_KEYS.GERENTE_NACIONAL]: { display_name: 'Gerente Nacional', descricao: 'Gestão no escopo atribuído. Sem financeiro automático.' },
   [TEMPLATE_KEYS.FINANCEIRO]: { display_name: 'Financeiro', descricao: 'Financeiro operacional e relatórios financeiros. Operação administrativa limitada.' },
-  [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Acompanha fretes e documentos da própria demanda. Sem financeiro nem criação direta de frete por padrão.' },
+  [TEMPLATE_KEYS.EMBARCADOR]: { display_name: 'Embarcador', descricao: 'Identidade externa do Portal do Embarcador: acompanha a própria demanda pelo portal, sem acesso ao sistema interno da transportadora.' },
   [TEMPLATE_KEYS.COMERCIAL]: { display_name: 'Comercial / Mesa de Frete', descricao: 'Fecha frete com o embarcador: estima rota/custos na Mesa de Frete e lança o frete para aprovação. Sem administração, usuários ou financeiro por padrão.' },
   [TEMPLATE_KEYS.MOTORISTA]: { display_name: 'Motorista', descricao: 'Acesso ao próprio contexto no app: fretes atribuídos, documentos e lançamentos.' },
   [TEMPLATE_KEYS.ANALISTA_SUPORTE]: { display_name: 'Analista Pleno — Suporte TI (legado)', descricao: 'Perfil legado migrado para Analista Pleno — Suporte TI.' },
@@ -359,11 +359,13 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.saas.view',
     'reports.operational.view', 'reports.financial.view',
   ),
-  [TEMPLATE_KEYS.EMBARCADOR]: _A(
-    'freight.view',
-    'documents.view',
-    'reports.operational.view',
-  ),
+  // Embarcador é identidade externa (Portal), não equipe interna: baseline
+  // interno VAZIO. freight.view aqui vazava o Gerenciamento de Fretes
+  // inteiro da empresa vinculada para um vínculo legado/de teste, pois
+  // frete não tem vínculo com embarcador para recortar a própria demanda.
+  // O resolver ainda nega tudo por invariante (external_boundary), mesmo
+  // se o template no banco/override antigo conceder alguma chave.
+  [TEMPLATE_KEYS.EMBARCADOR]: _A(),
   [TEMPLATE_KEYS.COMERCIAL]: _A(
     'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage',
