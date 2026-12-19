@@ -31,9 +31,12 @@ import 'assistente_ia_screen.dart';
 import '../services/suporte_service.dart';
 
 /// Casca do app do motorista: barra Início · Histórico · Novo (+) ·
-/// Minha viagem · Mais (prévia aprovada 2026-12-15). Suporte vive no
-/// Mais como "Ajuda e suporte"; Avisos no sino e no Mais. Barras no
-/// verde-sálvia da sidebar da plataforma (AppTokens.superficieEscura).
+/// Minha viagem · Mais (prévia aprovada 2026-12-15). O "Mais" é uma
+/// página própria dentro da barra (sem barra lateral nem botão de menu
+/// no topo): todo o conteúdo dele abre dentro do próprio Mais.
+/// Suporte vive no Mais como "Ajuda e suporte"; Avisos no sino e no
+/// Mais. Barras no verde-sálvia da sidebar da plataforma
+/// (AppTokens.superficieEscura).
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -42,16 +45,16 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _naoLidas = 0;
   int _suporteAguardando = 0;
   bool _verificouOnboardingLocalizacao = false;
   StreamSubscription<List<ConnectivityResult>>? _conectividadeSub;
 
-  /// Aba ativa: 0 Início, 1 Histórico, 2 Minha viagem, 3 Avisos, 4 Suporte.
+  /// Aba ativa: 0 Início, 1 Histórico, 2 Minha viagem, 3 Avisos,
+  /// 4 Suporte, 5 Mais.
   int _aba = 0;
 
-  /// Abas já abertas: Histórico/Avisos só nascem no primeiro toque
+  /// Abas já abertas: Histórico/Avisos/Mais só nascem no primeiro toque
   /// (sem chamadas de rede nem registro de tela antes da hora) e depois
   /// mantêm o estado ao trocar de aba.
   final Set<int> _abasVisitadas = {0};
@@ -147,7 +150,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case DestinoApp.suporte:
         _selecionarAba(4);
       case DestinoApp.mais:
-        _scaffoldKey.currentState?.openDrawer();
+        _selecionarAba(5);
     }
   }
 
@@ -204,11 +207,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  /// Navegação a partir do drawer ("Mais"): fecha o drawer e abre a tela.
-  Future<void> _navegarPara(BuildContext context, Widget tela) async {
-    Navigator.of(context).pop();
-    await _abrirTela(tela);
-  }
+  /// Navegação a partir da página "Mais": abre a tela empilhada por cima
+  /// (voltar retorna ao Mais, que continua selecionado na barra).
+  Future<void> _navegarPara(Widget tela) => _abrirTela(tela);
 
   /// Abre uma tela de lançamento (Despesa/Abastecimento/Vale) garantindo que o
   /// frete ativo já esteja resolvido. Usa o helper compartilhado SeletorFrete
@@ -330,6 +331,227 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Página "Mais" (aba 5 da barra inferior): reúne TODOS os destinos
+  /// que antes viviam na barra lateral — nenhum destino some. Histórico,
+  /// Notificações e Ajuda e suporte trocam de aba; os demais abrem telas
+  /// empilhadas por cima do Mais.
+  Widget _paginaMais(
+    AuthProvider auth, {
+    required bool isDark,
+    required String inicial,
+  }) {
+    // Lista rolável: com todos os destinos preservados, uma coluna
+    // fixa estouraria em tela pequena e esconderia tema/Sair no fim.
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        // Cabeçalho da página Mais: foto (ou inicial) e nome do
+        // motorista, no verde-sálvia das barras do app.
+        Container(
+          color: AppTokens.superficieEscura,
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: AppTokens.primario,
+                backgroundImage: auth.fotoUrl.isNotEmpty
+                    ? NetworkImage(auth.fotoUrl)
+                    : null,
+                child: auth.fotoUrl.isEmpty
+                    ? Text(inicial,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 22))
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      auth.nome,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Matopiba Log',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const _TituloSecaoMais('Minha conta'),
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: Text('Histórico de ${auth.isAutonomo ? 'Fretes' : 'Viagens'}'),
+          onTap: () => _onDestino(DestinoApp.historico),
+        ),
+        // Dispatch V1: ofertas de viagem recebidas (aceitar/recusar). Aparece para
+        // qualquer motorista — se a empresa não tiver habilitado campanhas de
+        // escoamento (entitlement operation_campaign), a tela só mostra vazio.
+        ListTile(
+          leading: const Icon(Icons.local_shipping_outlined),
+          title: const Text('Ofertas de viagem'),
+          onTap: () {
+            AppLogger.action('menu_nav',
+                params: {'destino': 'dispatch_ofertas'});
+            _navegarPara(const DispatchOfertasScreen());
+          },
+        ),
+        // Faturas só para AUTÔNOMO (dono do próprio negócio). Motorista
+        // vinculado não vê a cobrança da transportadora (o backend também
+        // barra com 403). A tela é somente leitura.
+        if (auth.isAutonomo)
+          ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('Minhas Faturas'),
+            onTap: () {
+              AppLogger.action('menu_nav',
+                  params: {'destino': 'minhas_faturas'});
+              _navegarPara(const MinhasFaturasScreen());
+            },
+          ),
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: const Text('Notificações'),
+          trailing: _naoLidas > 0
+              ? Badge(
+                  label: Text(_naoLidas > 99 ? '99+' : '$_naoLidas'))
+              : null,
+          onTap: () => _onDestino(DestinoApp.avisos),
+        ),
+        ListTile(
+          leading: const Icon(Icons.support_agent_outlined),
+          title: const Text('Ajuda e suporte'),
+          trailing: _suporteAguardando > 0
+              ? Badge(
+                  label: Text(
+                    _suporteAguardando > 99
+                        ? '99+'
+                        : '$_suporteAguardando',
+                  ),
+                )
+              : null,
+          onTap: () => _onDestino(DestinoApp.suporte),
+        ),
+        // Assistente por voz (estrutura IA 2026-12-15): entrada no
+        // Mais junto à Ajuda e suporte, sem tirar nenhum destino nem
+        // mexer na barra Início/Histórico/Novo/Minha viagem/Mais.
+        // Com o gate fechado a tela mostra "em preparação" e não
+        // pede microfone nem grava áudio.
+        ListTile(
+          leading: const Icon(Icons.mic_none_outlined),
+          title: const Text('Assistente por voz'),
+          subtitle: const Text('Falar com o assistente'),
+          onTap: () {
+            AppLogger.action('menu_nav',
+                params: {'destino': 'assistente_ia'});
+            _navegarPara(const AssistenteIaScreen());
+          },
+        ),
+        const _TituloSecaoMais('Perfil e aparência'),
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: const Text('Perfil'),
+          onTap: () {
+            AppLogger.action('menu_nav', params: {'destino': 'perfil'});
+            _navegarPara(const PerfilScreen());
+          },
+        ),
+        // Situação comercial (plano, trial, contrato) — 3A-1. Sempre acessível,
+        // inclusive quando a operação está bloqueada, para orientar a assinatura.
+        ListTile(
+          leading: const Icon(Icons.workspace_premium_outlined),
+          title: const Text('Minha conta'),
+          onTap: () {
+            AppLogger.action('menu_nav',
+                params: {'destino': 'situacao_comercial'});
+            _navegarPara(const SituacaoComercialScreen());
+          },
+        ),
+        const Divider(),
+        // Aparência só Claro/Escuro, na própria página,
+        // para o motorista ver a troca na hora.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
+            children: [
+              Icon(
+                isDark
+                    ? Icons.dark_mode_outlined
+                    : Icons.wb_sunny_outlined,
+              ),
+              const SizedBox(width: 12),
+              const Text('Aparência'),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.light,
+                icon: Icon(Icons.wb_sunny_outlined),
+                label: Text('Claro'),
+              ),
+              ButtonSegment(
+                value: ThemeMode.dark,
+                icon: Icon(Icons.dark_mode_outlined),
+                label: Text('Escuro'),
+              ),
+            ],
+            selected: {context.watch<ThemeProvider>().themeMode},
+            onSelectionChanged: (selecao) {
+              context
+                  .read<ThemeProvider>()
+                  .setThemeMode(selecao.first);
+            },
+          ),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.logout, color: Colors.red),
+          title: const Text('Sair', style: TextStyle(color: Colors.red)),
+          onTap: () async {
+            final confirmar = await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Sair do app?'),
+                content: const Text(
+                  'Você precisará entrar novamente com seu e-mail e senha.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Continuar no app'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Sair'),
+                  ),
+                ],
+              ),
+            );
+            if (confirmar == true) {
+              AppLogger.action('logout_menu');
+              auth.logout();
+            }
+          },
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -345,10 +567,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         if (!didPop) _selecionarAba(0);
       },
       child: Scaffold(
-        key: _scaffoldKey,
-        // Histórico e Avisos têm barra própria; no Início, a barra do shell.
+        // Histórico, Minha viagem, Avisos e Suporte têm barra própria;
+        // no Início e no Mais, a barra do shell — sem botão de menu
+        // (automaticallyImplyLeading: false): não há barra lateral.
         appBar: _aba == 0
             ? AppBar(
+                automaticallyImplyLeading: false,
                 title: Text(auth.nome),
                 actions: [
                   IconButton(
@@ -371,203 +595,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   const SizedBox(width: 8),
                 ],
               )
-            : null,
-        drawer: Drawer(
-          // Lista rolável: com todos os destinos preservados, uma coluna
-          // fixa estourava em tela pequena e escondia tema/Sair no fim.
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              UserAccountsDrawerHeader(
-                decoration:
-                    const BoxDecoration(color: AppTokens.superficieEscura),
-                accountName: Text(auth.nome,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                accountEmail: const Text('Matopiba Log'),
-                currentAccountPicture: CircleAvatar(
-                  backgroundColor: AppTokens.primario,
-                  backgroundImage: auth.fotoUrl.isNotEmpty
-                      ? NetworkImage(auth.fotoUrl)
-                      : null,
-                  child: auth.fotoUrl.isEmpty
-                      ? Text(inicial,
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 22))
-                      : null,
-                ),
-              ),
-              const _TituloSecaoDrawer('Minha conta'),
-              ListTile(
-                leading: const Icon(Icons.history),
-                title: Text('Histórico de ${auth.isAutonomo ? 'Fretes' : 'Viagens'}'),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _onDestino(DestinoApp.historico);
-                },
-              ),
-              // Dispatch V1: ofertas de viagem recebidas (accept/decline). Aparece para
-              // qualquer motorista — se a empresa não tiver habilitado campanhas de
-              // escoamento (entitlement operation_campaign), a tela só mostra vazio.
-              ListTile(
-                leading: const Icon(Icons.local_shipping_outlined),
-                title: const Text('Ofertas de viagem'),
-                onTap: () {
-                  AppLogger.action('menu_nav',
-                      params: {'destino': 'dispatch_ofertas'});
-                  _navegarPara(context, const DispatchOfertasScreen());
-                },
-              ),
-              // Faturas só para AUTÔNOMO (dono do próprio negócio). Motorista
-              // vinculado não vê o billing da transportadora (o backend também
-              // barra com 403). A tela é read-only.
-              if (auth.isAutonomo)
-                ListTile(
-                  leading: const Icon(Icons.receipt_long_outlined),
-                  title: const Text('Minhas Faturas'),
-                  onTap: () {
-                    AppLogger.action('menu_nav',
-                        params: {'destino': 'minhas_faturas'});
-                    _navegarPara(context, const MinhasFaturasScreen());
-                  },
-                ),
-              ListTile(
-                leading: const Icon(Icons.notifications_outlined),
-                title: const Text('Notificações'),
-                trailing: _naoLidas > 0
-                    ? Badge(
-                        label: Text(_naoLidas > 99 ? '99+' : '$_naoLidas'))
-                    : null,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _onDestino(DestinoApp.avisos);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.support_agent_outlined),
-                title: const Text('Ajuda e suporte'),
-                trailing: _suporteAguardando > 0
-                    ? Badge(
-                        label: Text(
-                          _suporteAguardando > 99
-                              ? '99+'
-                              : '$_suporteAguardando',
-                        ),
-                      )
-                    : null,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _onDestino(DestinoApp.suporte);
-                },
-              ),
-              // Assistente por voz (estrutura IA 2026-12-15): entrada no
-              // Mais junto à Ajuda e suporte, sem tirar nenhum destino nem
-              // mexer na barra Início/Histórico/Novo/Minha viagem/Mais.
-              // Com o gate fechado a tela mostra "em preparação" e não
-              // pede microfone nem grava áudio.
-              ListTile(
-                leading: const Icon(Icons.mic_none_outlined),
-                title: const Text('Assistente por voz'),
-                subtitle: const Text('Falar com o assistente'),
-                onTap: () {
-                  AppLogger.action('menu_nav',
-                      params: {'destino': 'assistente_ia'});
-                  _navegarPara(context, const AssistenteIaScreen());
-                },
-              ),
-              const _TituloSecaoDrawer('Perfil e aparência'),
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: const Text('Perfil'),
-                onTap: () {
-                  AppLogger.action('menu_nav', params: {'destino': 'perfil'});
-                  _navegarPara(context, const PerfilScreen());
-                },
-              ),
-              // Situação comercial (plano, trial, contrato) — 3A-1. Sempre acessível,
-              // inclusive quando a operação está bloqueada, para orientar a assinatura.
-              ListTile(
-                leading: const Icon(Icons.workspace_premium_outlined),
-                title: const Text('Minha conta'),
-                onTap: () {
-                  AppLogger.action('menu_nav',
-                      params: {'destino': 'situacao_comercial'});
-                  _navegarPara(context, const SituacaoComercialScreen());
-                },
-              ),
-              const Divider(),
-              // Aparência só Claro/Escuro, sem fechar
-              // o menu, para o motorista ver a troca na hora.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      isDark
-                          ? Icons.dark_mode_outlined
-                          : Icons.wb_sunny_outlined,
-                    ),
-                    const SizedBox(width: 12),
-                    const Text('Aparência'),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: SegmentedButton<ThemeMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: ThemeMode.light,
-                      icon: Icon(Icons.wb_sunny_outlined),
-                      label: Text('Claro'),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.dark,
-                      icon: Icon(Icons.dark_mode_outlined),
-                      label: Text('Escuro'),
-                    ),
-                  ],
-                  selected: {context.watch<ThemeProvider>().themeMode},
-                  onSelectionChanged: (selecao) {
-                    context
-                        .read<ThemeProvider>()
-                        .setThemeMode(selecao.first);
-                  },
-                ),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.logout, color: Colors.red),
-                title: const Text('Sair', style: TextStyle(color: Colors.red)),
-                onTap: () async {
-                  final confirmar = await showDialog<bool>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('Sair do app?'),
-                      content: const Text(
-                        'Você precisará entrar novamente com seu e-mail e senha.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          child: const Text('Continuar no app'),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          child: const Text('Sair'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (confirmar == true) {
-                    AppLogger.action('logout_menu');
-                    auth.logout();
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
+            : _aba == 5
+                ? AppBar(
+                    automaticallyImplyLeading: false,
+                    title: const Text('Mais'),
+                  )
+                : null,
         body: IndexedStack(
           index: _aba,
           children: [
@@ -588,13 +621,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               const SuporteScreen()
             else
               const SizedBox.shrink(),
+            if (_abasVisitadas.contains(5))
+              _paginaMais(auth, isDark: isDark, inicial: inicial)
+            else
+              const SizedBox.shrink(),
           ],
         ),
         bottomNavigationBar: MenuInferiorFlutuante(
+          // Avisos (3) e Suporte (4) não têm item próprio na barra:
+          // nenhum destino fica selecionado enquanto eles estão abertos.
           destinoAtual: switch (_aba) {
+            0 => DestinoApp.inicio,
             1 => DestinoApp.historico,
             2 => DestinoApp.minhaViagem,
-            _ => _aba == 0 ? DestinoApp.inicio : null,
+            5 => DestinoApp.mais,
+            _ => null,
           },
           pendencias: _suporteAguardando,
           avisosNaoLidos: _naoLidas,
@@ -606,10 +647,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 }
 
-
-/// Título de seção do menu "Mais": agrupa sem esconder nenhum destino.
-class _TituloSecaoDrawer extends StatelessWidget {
-  const _TituloSecaoDrawer(this.texto);
+/// Título de seção da página "Mais": agrupa sem esconder nenhum destino.
+class _TituloSecaoMais extends StatelessWidget {
+  const _TituloSecaoMais(this.texto);
 
   final String texto;
 

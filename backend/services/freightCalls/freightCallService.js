@@ -3,8 +3,10 @@
 // freightCallService — chamada de frete estilo Uber para o frete AVULSO.
 //
 // Fluxo (pedido do Jordão): lançado o frete e calculado o peso total, o sistema
-// define quantos caminhões são necessários pela capacidade dos motoristas
-// disponíveis e chama os motoristas; vários aceitam até preencher as vagas,
+// define quantos caminhões são necessários pela capacidade das carretas
+// vinculadas aos motoristas aprovados e ativos (todos já nascem ativados para
+// a chamada, sem seletor "Disponível para fretes" no app) e chama os
+// motoristas; vários aceitam até preencher as vagas,
 // os demais perdem a oferta. O Dispatch V1 (campaign/dispatchService) continua
 // sendo só de campanha (uma viagem planejada, um vencedor) — aqui são N vagas
 // para um frete avulso, sem campanha/plano/viagem planejada.
@@ -407,19 +409,25 @@ function pesoDasFracoes(fracoes) {
 // ---------------------------------------------------------------------------
 //
 // Universo: motoristas da empresa com status_cadastro='aprovado' E usuário
-// ativo (motoristas.id == usuarios.id). Capacidade, nesta ordem de autoridade:
-//   1. vínculo ativo (driver_vehicle_assignments) -> fleet_assets.
-//      useful_capacity_kg (ou metadata *_capacity_kg) / vehicle_compositions
-//      metadata *_capacity_kg — mesma leitura do dispatchEligibilityService;
-//   2. motoristas.capacidade_carga_kg (declarada pelo motorista no app);
-//   3. null (desconhecida — nunca fabricada).
-// Equipamento do candidato, mesma ordem de autoridade: metadata do ativo/
+// ativo (motoristas.id == usuarios.id) — aprovado e ativo já é elegível/
+// ativado por padrão (pedido do Jordão, 2026-12-19: remover o seletor
+// "Disponível para fretes"; NÃO se filtra por disponivel_para_fretes nem se
+// exige toggle no app). Capacidade (toneladas) SOMENTE do cadastro da
+// carreta/ativo/composição vinculado e ativo:
+//   vínculo ativo (driver_vehicle_assignments) -> fleet_assets.
+//   useful_capacity_kg (ou metadata *_capacity_kg), senão vehicle_compositions
+//   metadata *_capacity_kg — mesma leitura do dispatchEligibilityService.
+// Sem capacidade no cadastro da carreta = null (desconhecida, nunca
+// fabricada; a chamada ainda abre como antes, com 1 vaga e flag de aviso).
+// motoristas.capacidade_carga_kg (declarada no app) NÃO é usada.
+// Equipamento/tipo de carreta do candidato, idem: somente metadata do ativo/
 // composição vinculado e ativo (equipamento | tipo_carreta | carroceria),
-// senão motoristas.tipo_carreta (declarado no app), senão null.
+// senão null — motoristas.tipo_carreta (declarado no app) NÃO é usado.
 // em_viagem = existe frete 'ativo' do motorista na empresa.
-// Filtros: somenteDisponiveis (default true) mantém só quem se declarou
-// disponível; incluirEmViagem (default false) exclui quem está em viagem.
-// O cálculo de caminhões roda sobre o conjunto já filtrado.
+// Filtros legítimos: empresa, aprovado/ativo, incluirEmViagem (default false
+// exclui quem está em viagem) e equipamento exigido. somenteDisponiveis é
+// aceito por compatibilidade com painel/app antigos e IGNORADO: todos os
+// aprovados e ativos participam. O cálculo roda sobre o conjunto filtrado.
 
 function capacidadeDoRecurso(recurso, tipo) {
   if (!recurso) return null;
@@ -447,12 +455,17 @@ function equipamentoDoRecurso(recurso) {
 
 async function listarCandidatos(supabase, {
   empresaId,
+  // Compatibilidade: aceito e ignorado (aprovado e ativo já participa).
   somenteDisponiveis = true,
   incluirEmViagem = false,
 } = {}) {
+  void somenteDisponiveis;
   const { data: motoristas, error: motoristasError } = await supabase
     .from('motoristas')
-    .select('id, placa_veiculo, unidade_operacional_id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
+    // disponivel_desde (legado) entra só como sonda de schema: pré-migration
+    // 129 a coluna não existe e o preview responde 503 como as demais rotas.
+    // O valor não filtra nem ordena ninguém.
+    .select('id, placa_veiculo, unidade_operacional_id, disponivel_desde')
     .eq('empresa_id', empresaId)
     .eq('status_cadastro', 'aprovado');
   throwDb(motoristasError, 'listar motoristas candidatos');
@@ -469,7 +482,7 @@ async function listarCandidatos(supabase, {
   throwDb(usuariosRes.error, 'listar motoristas candidatos');
   throwDb(fretesRes.error, 'verificar motoristas em viagem');
   // driver_vehicle_assignments é da frota (migration antiga); se a tabela não
-  // existir no ambiente, a capacidade cai para a declarada — não trava a chamada.
+  // existir no ambiente, a capacidade fica desconhecida — não trava a chamada.
   const vinculos = vinculosRes.error ? [] : (vinculosRes.data || []);
 
   const assetIds = [...new Set(vinculos.map((v) => v.asset_id).filter(Boolean))];
@@ -500,20 +513,21 @@ async function listarCandidatos(supabase, {
     const vinculo = vinculoPorMotorista.get(motorista.id) || null;
     const asset = vinculo?.asset_id ? assetsById.get(vinculo.asset_id) || null : null;
     const composition = vinculo?.composition_id ? compositionsById.get(vinculo.composition_id) || null : null;
-    const capacidadeVinculo = asset && asset.status === 'active'
+    // Capacidade e tipo de carreta somente do cadastro do ativo/carreta/
+    // composição vinculado e ativo (ativo tem precedência; composição cobre
+    // quando o ativo não traz o dado). Declarado no app não entra.
+    const capacidadeKg = (asset && asset.status === 'active'
       ? capacidadeDoRecurso(asset, 'asset')
-      : composition && composition.status === 'active'
+      : null)
+      ?? (composition && composition.status === 'active'
         ? capacidadeDoRecurso(composition, 'composition')
-        : null;
-    const capacidadeDeclarada = Number(motorista.capacidade_carga_kg);
-    const capacidadeKg = capacidadeVinculo
-      ?? (Number.isFinite(capacidadeDeclarada) && capacidadeDeclarada > 0 ? capacidadeDeclarada : null);
-    const equipamentoVinculo = asset && asset.status === 'active'
+        : null);
+    const equipamento = (asset && asset.status === 'active'
       ? equipamentoDoRecurso(asset)
-      : composition && composition.status === 'active'
+      : null)
+      || (composition && composition.status === 'active'
         ? equipamentoDoRecurso(composition)
-        : null;
-    const equipamento = equipamentoVinculo || textoEquipamento(motorista.tipo_carreta);
+        : null);
 
     candidatos.push({
       motorista_id: motorista.id,
@@ -521,7 +535,10 @@ async function listarCandidatos(supabase, {
       placa: asset?.plate || motorista.placa_veiculo || null,
       capacidade_kg: capacidadeKg,
       equipamento,
-      disponivel: motorista.disponivel_para_fretes === true,
+      // Aprovado e ativo já nasce ativado; disponivel=true mantém o contrato
+      // com painel/app antigos sem exigir toggle de ninguém.
+      disponivel: true,
+      ativado: true,
       disponivel_desde: motorista.disponivel_desde || null,
       em_viagem: emViagem.has(motorista.id),
       asset_id: asset && asset.status === 'active' ? asset.id : null,
@@ -531,7 +548,6 @@ async function listarCandidatos(supabase, {
   }
 
   return candidatos.filter((c) => {
-    if (somenteDisponiveis && !c.disponivel) return false;
     if (!incluirEmViagem && c.em_viagem) return false;
     return true;
   });
@@ -560,7 +576,7 @@ async function preview(supabase, {
   pontosColeta = null,
   equipamento = null,
   exigirEquipamento = false,
-  somenteDisponiveis = true,
+  somenteDisponiveis = true, // compatibilidade: aceito e ignorado
   incluirEmViagem = false,
 } = {}) {
   const { pontos, pesoTotalKg: peso } = normalizarPontosColeta(pontosColeta, pesoTotalKg);
@@ -600,6 +616,7 @@ async function preview(supabase, {
       equipamento: c.equipamento,
       equipamento_compativel: c.equipamento_compativel,
       disponivel: c.disponivel,
+      ativado: c.ativado === true,
       em_viagem: c.em_viagem,
       selecionado_no_calculo: c.selecionado_no_calculo === true,
     })),
@@ -771,7 +788,7 @@ async function criarChamada(supabase, {
   validadeMinutos = VALIDADE_PADRAO_MINUTOS,
   clientRequestId = null,
   motoristaIds = null,
-  somenteDisponiveis = true,
+  somenteDisponiveis = true, // compatibilidade: aceito e ignorado
   incluirEmViagem = false,
   unidadeOperacionalId = null,
 } = {}) {
@@ -820,7 +837,7 @@ async function criarChamada(supabase, {
 
   // Destinatários: seleção explícita do gestor (intersectada com motoristas
   // aprovados/ativos da empresa — nunca amplia silenciosamente) ou todos os
-  // elegíveis agora (disponíveis e fora de viagem).
+  // elegíveis agora (aprovados e ativos, fora de viagem salvo incluirEmViagem).
   let destinatarios;
   let excluidos = [];
   if (Array.isArray(motoristaIds) && motoristaIds.length) {
@@ -854,8 +871,8 @@ async function criarChamada(supabase, {
   if (!destinatarios.length) {
     throw new FreightCallError(
       exigir
-        ? `Nenhum motorista disponível com o equipamento exigido (${equipamentoPedido}) para receber a chamada agora.`
-        : 'Nenhum motorista disponível para receber a chamada agora. Peça para os motoristas se declararem disponíveis no aplicativo.',
+        ? `Nenhum motorista aprovado e ativo com o equipamento exigido (${equipamentoPedido}) para receber a chamada agora. Confira o tipo de carreta no cadastro da carreta/ativo da frota vinculado ao motorista.`
+        : 'Nenhum motorista aprovado e ativo para receber a chamada agora. Confira o cadastro e a aprovação dos motoristas da empresa (e se estão em viagem).',
       {
         status: 422,
         code: 'sem_motoristas_disponiveis',
@@ -1315,13 +1332,23 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
 }
 
 // ---------------------------------------------------------------------------
-// Disponibilidade do próprio motorista
+// Disponibilidade do próprio motorista (compatibilidade com o app antigo)
 // ---------------------------------------------------------------------------
+//
+// Pedido do Jordão (2026-12-19): não há mais seletor "Disponível para
+// fretes" — motorista aprovado e ativo já nasce ativado para a chamada, e as
+// toneladas/tipo da carreta ficam no cadastro da carreta/ativo da frota, não
+// no app do motorista. Este endpoint é mantido só para não quebrar o app
+// antigo: GET/PUT respondem o estado real (ativado quando aprovado, com
+// capacidade/tipo lidos do ativo/composição vinculado) e o PUT aceita o
+// payload antigo (disponivel/capacidade_carga_kg/tipo_carreta) sem gravar
+// nada — desligar o toggle ou declarar capacidade no app não muda a
+// elegibilidade nem o cálculo. O app novo nem precisa chamar este endpoint.
 
 async function buscarMotoristaProprio(supabase, empresaId, motoristaId) {
   const { data, error } = await supabase
     .from('motoristas')
-    .select('id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
+    .select('id, status_cadastro, disponivel_desde')
     .eq('empresa_id', empresaId)
     .eq('id', motoristaId)
     .maybeSingle();
@@ -1334,66 +1361,84 @@ async function buscarMotoristaProprio(supabase, empresaId, motoristaId) {
   return data;
 }
 
-function resumirDisponibilidade(motorista) {
+// Capacidade/tipo do cadastro da carreta/ativo/composição vinculado e ativo
+// de um motorista (mesma autoridade de listarCandidatos, para um só).
+async function capacidadeEquipamentoVinculado(supabase, empresaId, motoristaId) {
+  const vazio = { capacidadeKg: null, equipamento: null };
+  const { data: vinculos, error } = await supabase
+    .from('driver_vehicle_assignments')
+    .select('driver_id, asset_id, composition_id')
+    .eq('empresa_id', empresaId)
+    .eq('assignment_status', 'active')
+    .is('valid_until', null)
+    .eq('driver_id', motoristaId);
+  if (error || !vinculos?.length) return vazio;
+  const vinculo = vinculos[0];
+  const [assetRes, compositionRes] = await Promise.all([
+    vinculo.asset_id
+      ? supabase.from('fleet_assets').select('id, status, useful_capacity_kg, metadata')
+        .eq('empresa_id', empresaId).eq('id', vinculo.asset_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    vinculo.composition_id
+      ? supabase.from('vehicle_compositions').select('id, status, metadata')
+        .eq('empresa_id', empresaId).eq('id', vinculo.composition_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  const asset = !assetRes.error && assetRes.data?.status === 'active' ? assetRes.data : null;
+  const composition = !compositionRes.error && compositionRes.data?.status === 'active'
+    ? compositionRes.data : null;
   return {
-    disponivel: motorista.disponivel_para_fretes === true,
-    capacidade_carga_kg: motorista.capacidade_carga_kg === null || motorista.capacidade_carga_kg === undefined
-      ? null : Number(motorista.capacidade_carga_kg),
-    tipo_carreta: motorista.tipo_carreta ?? null,
+    capacidadeKg: capacidadeDoRecurso(asset, 'asset')
+      ?? capacidadeDoRecurso(composition, 'composition'),
+    equipamento: equipamentoDoRecurso(asset) || equipamentoDoRecurso(composition),
+  };
+}
+
+function resumirDisponibilidade(motorista, vinculado = {}) {
+  const ativado = motorista.status_cadastro === 'aprovado';
+  return {
+    // Contrato antigo preservado: disponivel reflete o estado real (ativado
+    // por padrão quando aprovado), nunca um toggle do app.
+    disponivel: ativado,
+    ativado,
+    // Toneladas/tipo vêm do cadastro da carreta/ativo vinculado; sem cadastro
+    // na carreta, null (desconhecido) — não é campo do app do motorista.
+    capacidade_carga_kg: vinculado.capacidadeKg ?? null,
+    tipo_carreta: vinculado.equipamento ?? null,
     desde: motorista.disponivel_desde || null,
   };
 }
 
 async function obterDisponibilidade(supabase, { empresaId, motoristaId } = {}) {
-  return resumirDisponibilidade(await buscarMotoristaProprio(supabase, empresaId, motoristaId));
+  const motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
+  const vinculado = await capacidadeEquipamentoVinculado(supabase, empresaId, motoristaId);
+  return resumirDisponibilidade(motorista, vinculado);
 }
 
 async function atualizarDisponibilidade(supabase, {
   empresaId, motoristaId, disponivel, capacidadeCargaKg, tipoCarreta,
 } = {}) {
-  if (typeof disponivel !== 'boolean') {
+  // Payload do app antigo é aceito e ignorado (ver comentário da seção):
+  // valida só o tipo, para não aceitar lixo em silêncio, e devolve o estado
+  // real. App novo pode nem enviar disponivel.
+  if (disponivel !== undefined && typeof disponivel !== 'boolean') {
     throw new FreightCallError('Informe se você está disponível para fretes.', {
       status: 422, code: 'disponivel_obrigatorio',
     });
   }
-  const atual = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
-  const patch = { disponivel_para_fretes: disponivel };
-  if (disponivel) {
-    // Mantém o "desde" original se já estava disponível (fila por antiguidade
-    // não pode ser zerada por um PUT repetido do app).
-    patch.disponivel_desde = atual.disponivel_para_fretes === true && atual.disponivel_desde
-      ? atual.disponivel_desde
-      : new Date().toISOString();
-  } else {
-    patch.disponivel_desde = null;
-  }
-  if (capacidadeCargaKg !== undefined) {
-    if (capacidadeCargaKg === null) {
-      patch.capacidade_carga_kg = null;
-    } else {
-      const capacidade = Number(capacidadeCargaKg);
-      if (!Number.isFinite(capacidade) || capacidade <= 0) {
-        throw new FreightCallError('Capacidade de carga deve ser maior que zero (em kg).', {
-          status: 422, code: 'capacidade_invalida',
-        });
-      }
-      patch.capacidade_carga_kg = capacidade;
+  if (capacidadeCargaKg !== undefined && capacidadeCargaKg !== null) {
+    const capacidade = Number(capacidadeCargaKg);
+    if (!Number.isFinite(capacidade) || capacidade <= 0) {
+      throw new FreightCallError(
+        'Capacidade de carga deve ser maior que zero (em kg) e é cadastrada na carreta/ativo da frota.',
+        { status: 422, code: 'capacidade_invalida' },
+      );
     }
   }
-  // tipo_carreta opcional: ausente mantém; null/vazio limpa; texto grava
-  // como declarado (a comparação de equipamento normaliza acento/caixa).
-  if (tipoCarreta !== undefined) {
-    patch.tipo_carreta = textoEquipamento(tipoCarreta);
-  }
-  const { data, error } = await supabase
-    .from('motoristas')
-    .update(patch)
-    .eq('empresa_id', empresaId)
-    .eq('id', motoristaId)
-    .select('id, disponivel_para_fretes, disponivel_desde, capacidade_carga_kg, tipo_carreta')
-    .single();
-  throwDb(error, 'atualizar sua disponibilidade');
-  return resumirDisponibilidade(data);
+  void tipoCarreta;
+  const motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
+  const vinculado = await capacidadeEquipamentoVinculado(supabase, empresaId, motoristaId);
+  return resumirDisponibilidade(motorista, vinculado);
 }
 
 module.exports = {

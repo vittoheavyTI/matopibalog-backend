@@ -8,7 +8,8 @@
 // backfill de templates): gestor usa freight.create (preview/criar/listar/
 // cancelar — quem lança frete chama caminhão); motorista usa freight.view
 // (que o template motorista já tem) + identidade do token para ofertas
-// próprias e disponibilidade própria.
+// próprias e disponibilidade própria (compatibilidade com o app antigo;
+// aprovado e ativo já participa, sem toggle).
 
 const express = require('express');
 const { verifyToken } = require('../middlewares/auth');

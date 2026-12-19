@@ -4,14 +4,17 @@ import api, { newClientRequestId } from '../api';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
 // o sistema calcula quantos caminhões são necessários a partir da capacidade
-// dos motoristas disponíveis e, ao chamar, dispara ofertas para eles aceitarem
-// no app (primeiros a confirmar ocupam as vagas). Contrato: /freight-calls*.
+// das carretas vinculadas aos motoristas aprovados e ativos (todos já nascem
+// ativados, sem seletor de disponibilidade no app) e, ao chamar, dispara
+// ofertas para eles aceitarem no app (primeiros a confirmar ocupam as vagas).
+// Capacidade e tipo de carreta vêm do cadastro da carreta/ativo da frota.
+// Contrato: /freight-calls*.
 type Candidato = {
   motorista_id: string;
   nome: string | null;
   placa: string | null;
   capacidade_kg: number | null;
-  disponivel: boolean;
+  disponivel?: boolean;
   em_viagem: boolean;
   selecionado_no_calculo: boolean;
   equipamento?: string | null;
@@ -140,7 +143,6 @@ export const ChamadaMotoristas: React.FC = () => {
   const [pesoToneladas, setPesoToneladas] = useState('');
   const [valorPorCaminhao, setValorPorCaminhao] = useState('');
   const [validadeMinutos, setValidadeMinutos] = useState('30');
-  const [somenteDisponiveis, setSomenteDisponiveis] = useState(true);
   const [incluirEmViagem, setIncluirEmViagem] = useState(false);
   // Multi-coleta: a ordem da lista é a sequência da rota (1 → 2 → 3 → destino)
   // e o peso total passa a ser a soma dos pontos.
@@ -254,7 +256,6 @@ export const ChamadaMotoristas: React.FC = () => {
     try {
       const { data } = await api.post('/freight-calls/preview', {
         peso_total_kg: kg,
-        somente_disponiveis: somenteDisponiveis,
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
       });
@@ -305,7 +306,6 @@ export const ChamadaMotoristas: React.FC = () => {
         peso_total_kg: kg,
         ...(valor != null ? { valor_por_caminhao: valor } : {}),
         validade_minutos: Number.isFinite(validade) && validade > 0 ? validade : 30,
-        somente_disponiveis: somenteDisponiveis,
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
         client_request_id: clientRequestIdRef.current,
@@ -352,7 +352,9 @@ export const ChamadaMotoristas: React.FC = () => {
         Informe a carga e o peso total — ou os pontos de coleta, quando a carga
         sai de várias fazendas: o sistema calcula quantos caminhões são
         necessários, sugere a distribuição por caminhão e oferece a chamada aos
-        motoristas disponíveis, que confirmam pelo aplicativo.
+        motoristas aprovados e ativos, que confirmam pelo aplicativo. A
+        capacidade e o tipo de carreta vêm do cadastro da carreta/ativo
+        vinculado ao motorista.
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -437,14 +439,9 @@ export const ChamadaMotoristas: React.FC = () => {
       </div>
 
       <div className="mt-2 flex flex-wrap gap-x-6">
-        <label htmlFor="chamada-somente-disponiveis" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700">
-          <input
-            id="chamada-somente-disponiveis" type="checkbox" className="h-5 w-5 accent-green-700"
-            checked={somenteDisponiveis}
-            onChange={(e) => { setSomenteDisponiveis(e.target.checked); invalidarPreview(); }}
-          />
-          Somente motoristas disponíveis
-        </label>
+        <span className="flex min-h-11 items-center text-sm text-gray-700">
+          Motoristas aprovados e ativos já participam das chamadas.
+        </span>
         <label htmlFor="chamada-incluir-viagem" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700">
           <input
             id="chamada-incluir-viagem" type="checkbox" className="h-5 w-5 accent-green-700"
@@ -597,7 +594,7 @@ export const ChamadaMotoristas: React.FC = () => {
               <p className="text-2xl font-bold text-gray-800">{fmtToneladas(preview.capacidade_selecionada_kg)}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Capacidade disponível</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Capacidade total das carretas</p>
               <p className="text-2xl font-bold text-gray-800">{fmtToneladas(preview.capacidade_disponivel_kg)}</p>
             </div>
           </div>
@@ -607,10 +604,10 @@ export const ChamadaMotoristas: React.FC = () => {
               <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>
                 {preview.estimativa_sem_capacidade || preview.caminhoes_necessarios == null
-                  ? 'Nenhum candidato tem capacidade de carga conhecida, então não foi possível estimar quantos caminhões são necessários. Peça aos motoristas que informem a capacidade no aplicativo.'
+                  ? 'Nenhum candidato tem capacidade conhecida no cadastro da carreta, então não foi possível estimar quantos caminhões são necessários. Cadastre as toneladas na carreta/ativo da frota vinculado ao motorista.'
                   : Number(preview.capacidade_disponivel_kg) > 0
-                    ? 'A capacidade disponível não é suficiente para todo o peso informado. A chamada pode ser criada, mas nem toda a carga será atendida de imediato.'
-                    : 'Nenhum motorista com capacidade disponível foi encontrado para este cálculo. Verifique quem está online ou ajuste os filtros.'}
+                    ? 'A capacidade das carretas cadastradas não é suficiente para todo o peso informado. A chamada pode ser criada, mas nem toda a carga será atendida de imediato.'
+                    : 'Nenhum motorista aprovado e ativo com capacidade cadastrada na carreta foi encontrado para este cálculo. Confira a aprovação dos motoristas e o cadastro das carretas, ou ajuste os filtros.'}
               </span>
             </div>
           )}
@@ -664,12 +661,16 @@ export const ChamadaMotoristas: React.FC = () => {
                   <Truck size={16} className={c.selecionado_no_calculo ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
                   <span>{c.nome || 'Motorista'}</span>
                   {c.placa && <span className="text-gray-500">{c.placa}</span>}
-                  <span className="text-gray-500">Capacidade {fmtToneladas(c.capacidade_kg)}</span>
+                  <span className="text-gray-500">
+                    {c.capacidade_kg != null
+                      ? `Capacidade da carreta ${fmtToneladas(c.capacidade_kg)}`
+                      : 'Capacidade da carreta não cadastrada'}
+                  </span>
                   {(c.equipamento || c.tipo_carreta) && (
                     <span className="text-gray-500">Carreta {c.equipamento || c.tipo_carreta}</span>
                   )}
-                  <span className={c.em_viagem ? 'text-amber-700' : c.disponivel ? 'text-green-700' : 'text-gray-500'}>
-                    {c.em_viagem ? 'Em viagem' : c.disponivel ? 'Disponível' : 'Indisponível'}
+                  <span className={c.em_viagem ? 'text-amber-700' : 'text-green-700'}>
+                    {c.em_viagem ? 'Em viagem' : 'Ativado'}
                   </span>
                   {c.selecionado_no_calculo && (
                     <span className="rounded-full bg-green-700 px-2 py-0.5 text-xs font-semibold text-white">

@@ -545,20 +545,6 @@ class ApiService {
         retryAfterAuthResponse: retryAfterAuthResponse,
       );
 
-  static Future<http.Response> _putJsonAutenticado(
-    Uri uri, {
-    Object? body,
-    Duration timeout = _timeoutPostJson,
-    bool retryAfterAuthResponse = false,
-  }) =>
-      _authenticatedJsonRequest(
-        'PUT',
-        uri,
-        body: body,
-        timeout: timeout,
-        retryAfterAuthResponse: retryAfterAuthResponse,
-      );
-
   static Future<http.Response> _deleteJsonAutenticado(
     Uri uri, {
     Object? body,
@@ -1741,79 +1727,9 @@ class ApiService {
     );
   }
 
-  // CHAMADA DE FRETE (estilo Uber: motorista online recebe ofertas e confirma)
-  /// Disponibilidade atual do PRÓPRIO motorista para chamadas de frete:
-  /// `{disponivel, capacidade_carga_kg, tipo_carreta, desde}` (identidade do token).
-  static Future<Map<String, dynamic>> getDisponibilidadeFrete() async {
-    try {
-      final response = await _getAutenticado(
-        Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
-      );
-      AppLogger.api(
-        'ApiService',
-        'GET /freight-calls/disponibilidade',
-        response.statusCode,
-      );
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body);
-        if (body is Map) return Map<String, dynamic>.from(body);
-        return <String, dynamic>{};
-      }
-      throw ApiException(
-        _mensagemErroDispatch(
-          response,
-          'Não foi possível consultar sua disponibilidade agora.',
-        ),
-        statusCode: response.statusCode,
-      );
-    } catch (e) {
-      AppLogger.error(
-        'ApiService',
-        'GET /freight-calls/disponibilidade exception',
-        e,
-      );
-      rethrow;
-    }
-  }
-
-  /// Fica online/offline para chamadas de frete. [capacidadeKg] é a capacidade
-  /// de carga do caminhão em kg e [tipoCarreta] o equipamento da carreta
-  /// (ex.: graneleiro, basculante, tanque, sider, baú, plataforma) — ambos
-  /// opcionais; omitidos mantêm os já conhecidos no backend.
-  static Future<Map<String, dynamic>> setDisponibilidadeFrete(
-    bool disponivel, [
-    num? capacidadeKg,
-    String? tipoCarreta,
-  ]) async {
-    final response = await _putJsonAutenticado(
-      Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
-      body: <String, dynamic>{
-        'disponivel': disponivel,
-        if (capacidadeKg != null) 'capacidade_carga_kg': capacidadeKg,
-        if (tipoCarreta != null && tipoCarreta.trim().isNotEmpty)
-          'tipo_carreta': tipoCarreta.trim(),
-      },
-      retryAfterAuthResponse: true,
-    );
-    AppLogger.api(
-      'ApiService',
-      'PUT /freight-calls/disponibilidade',
-      response.statusCode,
-    );
-    if (response.statusCode == 200) {
-      final body = jsonDecode(response.body);
-      if (body is Map) return Map<String, dynamic>.from(body);
-      return <String, dynamic>{'disponivel': disponivel};
-    }
-    throw ApiException(
-      _mensagemErroDispatch(
-        response,
-        'Não foi possível atualizar sua disponibilidade agora. Tente novamente.',
-      ),
-      statusCode: response.statusCode,
-    );
-  }
-
+  // CHAMADA DE FRETE (estilo Uber: todo motorista já nasce ativado e
+  // recebe ofertas para confirmar — sem seletor de disponibilidade no
+  // app; toneladas/tipo da carreta vêm do cadastro da carreta)
   /// Ofertas de chamada de frete do PRÓPRIO motorista, já normalizadas
   /// (ver freight_call_offer.dart): a chamada pode vir aninhada em `call`
   /// ou achatada na oferta — a tela sempre recebe o mesmo formato.
