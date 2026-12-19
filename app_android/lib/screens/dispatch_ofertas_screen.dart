@@ -32,8 +32,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
   void initState() {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'dispatch_ofertas'});
-    // Motorista viu a chamada: para o toque em loop.
-    PushService.pararChamada();
+    // Abrir as ofertas NÃO para o toque: a chamada continua tocando
+    // enquanto houver oferta pendente, até aceitar/recusar/expirar.
+    // Quem para é o _fetch ao confirmar que não há mais pendência.
     _fetch();
     // Polling leve enquanto a tela está aberta: vagas de chamada são
     // disputadas, o motorista precisa ver confirmações/expirações sem puxar.
@@ -42,10 +43,23 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
     });
     _relogio = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      final temChamadaPendente = _chamadas.any(
+      final pendentes = _chamadas.where(
         (c) => c['status'] == 'PENDING' && c['expires_at'] != null,
       );
-      if (temChamadaPendente) setState(() {});
+      if (pendentes.isEmpty) return;
+      // Todas as pendentes venceram no relógio: para o toque já e
+      // recarrega o estado real, sem esperar o polling de 30s.
+      final agora = DateTime.now();
+      final todasVencidas = pendentes.every((c) {
+        final expiraEm = DateTime.tryParse(c['expires_at'].toString());
+        return expiraEm != null && !expiraEm.isAfter(agora);
+      });
+      if (todasVencidas) {
+        PushService.pararChamada();
+        if (_acaoEmCurso == null) _fetch(mostrarLoading: false);
+        return;
+      }
+      setState(() {});
     });
   }
 
@@ -99,6 +113,18 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
           : null;
       _loading = false;
     });
+    // Toque da chamada acompanha a pendência real: com oferta pendente,
+    // mantém/renova o toque em loop; sem nenhuma (aceitou, recusou,
+    // expirou, cancelou ou outro motorista preencheu), para. Se a busca
+    // de chamadas falhou, não mexe: o teto de 2 min da notificação cobre.
+    if (chamadaOk) {
+      final temPendente = _chamadas.any((c) => c['status'] == 'PENDING');
+      if (temPendente) {
+        PushService.retocarChamada();
+      } else {
+        PushService.pararChamada();
+      }
+    }
   }
 
   Future<void> _aceitar(String id) async {
@@ -141,6 +167,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
     setState(() => _acaoEmCurso = 'freight:$id');
     try {
       await ApiService.acceptFreightCallOffer(id);
+      PushService.pararChamada(); // aceitou: para o toque na hora
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -169,6 +196,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
     setState(() => _acaoEmCurso = 'freight:$id');
     try {
       await ApiService.declineFreightCallOffer(id);
+      PushService.pararChamada(); // recusou: para o toque na hora
       if (!mounted) return;
       await _fetch(mostrarLoading: false);
     } on ApiException catch (e) {

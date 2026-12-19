@@ -85,10 +85,13 @@ class PushService {
 
   /// Exibe a chamada tocando em loop (FLAG_INSISTENT), em tela cheia sobre
   /// a tela bloqueada (fullScreenIntent + categoria call), até o motorista
-  /// abrir/aceitar/recusar ou o timeout de 2 minutos. Id fixo: nova chamada
-  /// substitui a anterior em vez de empilhar toques.
+  /// aceitar/recusar, a oferta expirar/encerrar ou o timeout de segurança
+  /// de 2 minutos. Abrir a tela de ofertas NÃO para o toque: o motorista
+  /// precisa continuar ouvindo a chamada enquanto decide. Id fixo: nova
+  /// chamada substitui a anterior em vez de empilhar toques.
   static Future<void> _mostrarChamadaTocando(
       Map<String, dynamic> dados) async {
+    _tocandoDesde ??= DateTime.now();
     const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _local.initialize(
       const InitializationSettings(android: initAndroid),
@@ -130,8 +133,33 @@ class PushService {
     );
   }
 
-  /// Para o toque da chamada (motorista abriu as ofertas/aceitou/recusou).
+  /// Início do toque neste isolate, para o teto de segurança de 2 minutos
+  /// valer também nos re-disparos de [retocarChamada]. O isolate de
+  /// background que exibiu a chamada não compartilha este valor com o
+  /// principal; nesse caso o primeiro re-disparo marca o início — o teto
+  /// continua existindo, só conta a partir da abertura das ofertas.
+  static DateTime? _tocandoDesde;
+
+  /// Re-dispara a notificação da chamada (mesmo id, sem empilhar) enquanto
+  /// houver oferta pendente. Rede de segurança para aparelhos que ignoram
+  /// o FLAG_INSISTENT: mesmo que o som toque uma vez só por postagem, o
+  /// polling da tela de ofertas renova o toque. Respeita o teto de
+  /// 2 minutos; passado ele, para em vez de tocar para sempre.
+  static Future<void> retocarChamada() async {
+    final agora = DateTime.now();
+    _tocandoDesde ??= agora;
+    if (agora.difference(_tocandoDesde!) >= const Duration(minutes: 2)) {
+      await pararChamada();
+      return;
+    }
+    await _mostrarChamadaTocando(const {});
+  }
+
+  /// Para o toque da chamada. Só deve ser chamado quando a oferta foi
+  /// aceita, recusada, expirou/encerrou ou no teto de segurança — nunca
+  /// só porque o motorista abriu a tela de ofertas. Idempotente.
   static Future<void> pararChamada() async {
+    _tocandoDesde = null;
     try {
       await _local.cancel(_idChamada);
     } catch (_) {
@@ -289,7 +317,11 @@ class PushService {
   /// de ofertas (vaga disputada, validade curta); o resto segue para as
   /// notificações, como antes.
   static void _abrirDestino(Map<String, dynamic> dados) {
-    pararChamada();
+    // NÃO parar o toque aqui: abrir as ofertas (inclusive pelo
+    // fullScreenIntent com a tela bloqueada) é justamente quando o
+    // motorista precisa continuar ouvindo a chamada até aceitar/recusar.
+    // Quem para é a tela de ofertas ao ver que não há mais pendência,
+    // ou o timeout de segurança da própria notificação.
     final nav = _navigatorKey?.currentState;
     if (nav == null) return;
     final tipo = (dados['type'] ?? dados['tipo'] ?? '').toString();
