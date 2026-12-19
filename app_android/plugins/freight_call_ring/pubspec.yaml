@@ -1,0 +1,19 @@
+name: freight_call_ring
+description: Toque contínuo nativo (foreground service) da chamada de frete no Android.
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: br.com.matopibalog.freight_call_ring
+        pluginClass: FreightCallRingPlugin
