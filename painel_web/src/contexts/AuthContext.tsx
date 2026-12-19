@@ -87,6 +87,24 @@ function isTransientFailure(err: any): boolean {
 const ESPERAS_REVALIDACAO_MS = [400, 900, 1800];
 const MAX_AUTO_REVALIDACOES = 24;
 const ESPERA_AUTO_REVALIDACAO_MS = 5000;
+// A validação inicial não pode herdar o timeout global de 30 s por tentativa:
+// com retries (e refresh no interceptor), o skeleton da rota protegida podia
+// ficar minutos sem saída e só o F5 recuperava. 10 s por /auth/me mantém
+// folga para backend frio e devolve o controle à recuperação automática/manual.
+export const TIMEOUT_VALIDACAO_SESSAO_MS = 10000;
+export const LIMITE_AVISO_VALIDACAO_LENTA_MS = 8000;
+
+function registrarDiagnosticoValidacao(detalhes: Record<string, unknown>) {
+  try {
+    sessionStorage.setItem('matopibalog:validacao-sessao', JSON.stringify({
+      registrado_em: new Date().toISOString(),
+      ...detalhes,
+    }));
+  } catch { /* diagnóstico nunca pode quebrar a sessão */ }
+  if (detalhes.resultado !== 'sucesso') {
+    console.warn('[Matopiba] Validação de sessão lenta ou indisponível.', detalhes);
+  }
+}
 
 function isRecoverableFailure(err: any): boolean {
   if (err?._sec1RefreshRecoverable === true) return true;
@@ -106,6 +124,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // uma única vez. Rearmado a cada login para novos ciclos de sessão.
   const encerrandoRef = useRef(false);
   const autoRevalidacoesRef = useRef(0);
+  const validacaoAbortRef = useRef<AbortController | null>(null);
+  const validacaoSeqRef = useRef(0);
   const [autoRevalidacaoTick, setAutoRevalidacaoTick] = useState(0);
 
   // R1A: Invariante PROTECTED_UI_REQUIRES_SUCCESSFUL_AUTHORITATIVE_/auth/me
@@ -129,12 +149,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // restauração; se um login rápido trocar o token enquanto esta
     // revalidação está em voo, a resposta antiga (sucesso ou erro) NÃO vale
     // mais — não apaga o token novo nem derruba o usuário recém-logado.
-    const tokenDaRevalidacao = token;
+    let tokenDaRevalidacao = token;
+    const seq = ++validacaoSeqRef.current;
+    const controller = new AbortController();
+    validacaoAbortRef.current = controller;
+    const inicio = Date.now();
+    let tentativasFeitas = 0;
     const respostaObsoleta = () => {
       const atual = localStorage.getItem('auth_token');
-      return !!atual && atual !== tokenDaRevalidacao;
+      return seq !== validacaoSeqRef.current || (!!atual && atual !== tokenDaRevalidacao);
     };
     try {
+      // Retomada após idle: o access costuma já ter expirado. Renovar antes
+      // evita a cadeia /auth/me 401 -> refresh -> retry dentro do skeleton e
+      // reduz colisão com outra aba. Se o refresh falhar, /auth/me abaixo
+      // continua sendo a autoridade fail-closed.
+      const payloadInicial = decodificarPayloadJwt(tokenDaRevalidacao);
+      const expiraEmInicial = payloadInicial && typeof payloadInicial.exp === 'number'
+        ? payloadInicial.exp * 1000
+        : null;
+      if (expiraEmInicial !== null && expiraEmInicial <= Date.now() + 30000) {
+        const refresh = await renovarAccessToken();
+        if (seq !== validacaoSeqRef.current) return;
+        const tokenAtual = localStorage.getItem('auth_token');
+        if ((refresh.kind === 'success' || refresh.kind === 'collision') && tokenAtual) {
+          tokenDaRevalidacao = tokenAtual;
+        }
+      }
       // Restauração/revalidação tem o mesmo retry transitório da hidratação
       // pós-login. Deploy novo recarrega a aba (versionCheck) justamente
       // enquanto o backend pode estar reiniciando: um único 502/503/rede
@@ -143,10 +184,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let res: any;
       for (let tentativa = 0; ; tentativa++) {
         try {
-          res = await api.get('/auth/me');
+          tentativasFeitas += 1;
+          res = await api.get('/auth/me', {
+            timeout: TIMEOUT_VALIDACAO_SESSAO_MS,
+            signal: controller.signal,
+          });
           break;
         } catch (err: any) {
           if (respostaObsoleta()) return;
+          // Timeout já consumiu o orçamento da tentativa: repetir na hora só
+          // prolonga o skeleton. Cai para validação indisponível, cujo retry
+          // automático de 5 s continua tentando sem exigir F5.
+          if (err?.code === 'ECONNABORTED') throw err;
           if (tentativa >= tentativas - 1 || !isTransientFailure(err)) throw err;
           await new Promise((r) => setTimeout(
             r,
@@ -156,12 +205,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
       if (respostaObsoleta()) return;
+      const duracaoMs = Date.now() - inicio;
+      registrarDiagnosticoValidacao({
+        resultado: duracaoMs >= LIMITE_AVISO_VALIDACAO_LENTA_MS ? 'sucesso_apos_demora' : 'sucesso',
+        duracao_ms: duracaoMs,
+        tentativas: tentativasFeitas,
+      });
       setUser(mapMeToUser(res.data));
       setSessionValidationUnavailable(false);
       autoRevalidacoesRef.current = 0;
     } catch (err: any) {
       if (respostaObsoleta()) return;
       const status = err?.response?.status;
+      registrarDiagnosticoValidacao({
+        resultado: 'falha',
+        duracao_ms: Date.now() - inicio,
+        tentativas: tentativasFeitas,
+        status: status ?? null,
+        codigo: err?.code ?? null,
+      });
       const recoverableRefresh = isRecoverableFailure(err);
       const authFalhouDefinitivo = !recoverableRefresh && (
         status === 401 ||
@@ -182,16 +244,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       // Se o token foi trocado por um login em andamento, quem encerra o
       // loading é o login(); aqui só liberamos a inicialização.
+      if (validacaoAbortRef.current === controller) validacaoAbortRef.current = null;
       if (!respostaObsoleta()) {
         loadingRef.current = false;
         setLoading(false);
+        setInicializando(false);
       }
-      setInicializando(false);
     }
   };
 
   const revalidarSessao = async () => {
     autoRevalidacoesRef.current = 0;
+    // Recuperação sem F5: se uma validação ficou presa, cancela a tentativa
+    // atual e começa outra. A guarda de sequência impede a resposta antiga
+    // de apagar o estado da nova.
+    validacaoAbortRef.current?.abort();
     await revalidarSessaoInterna();
   };
 
@@ -255,7 +322,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAvisoExpiracao(false);
     };
     EVENTOS_ATIVIDADE.forEach((e) => window.addEventListener(e, registrar, { passive: true }));
-    const aoVoltar = () => { if (document.visibilityState === 'visible') registrar(); };
+    const aoVoltar = () => {
+      if (document.visibilityState !== 'visible') return;
+      registrar();
+      // Timers ficam estrangulados em aba oculta. Ao retomar após idle, não
+      // espera o próximo ciclo de 15 s: se o access venceu/está vencendo,
+      // renova já para a primeira chamada da tela não cair no refresh preso.
+      const token = localStorage.getItem('auth_token');
+      const payload = token ? decodificarPayloadJwt(token) : null;
+      const expiraEm = payload && typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+      if (expiraEm !== null && expiraEm <= Date.now() + 60000) {
+        void renovarAccessToken().then((r) => {
+          if (r.kind === 'success' || r.kind === 'collision') setAvisoExpiracao(false);
+        });
+      }
+    };
     document.addEventListener('visibilitychange', aoVoltar);
     const timer = window.setInterval(async () => {
       const token = localStorage.getItem('auth_token');
@@ -295,7 +376,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let res: any;
       for (let tentativa = 0; ; tentativa++) {
         try {
-          res = await api.get('/auth/me');
+          res = await api.get('/auth/me', { timeout: TIMEOUT_VALIDACAO_SESSAO_MS });
           break;
         } catch (err: any) {
           if (tentativa >= 2 || !isTransientFailure(err)) throw err;

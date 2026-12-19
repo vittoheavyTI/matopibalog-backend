@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import React from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -11,16 +11,19 @@ import { usePermissions } from './hooks/usePermissions';
 vi.mock('./api', () => {
   const getFn = vi.fn();
   const postFn = vi.fn();
+  const renovarFn = vi.fn(async () => ({ kind: 'success', token: 'token-renovado' }));
+  const decodificarFn = vi.fn(() => null);
   return {
     default: {
       get: getFn,
       post: postFn,
     },
-    decodificarPayloadJwt: vi.fn(),
+    decodificarPayloadJwt: decodificarFn,
+    renovarAccessToken: renovarFn,
   };
 });
 
-import api from './api';
+import api, { decodificarPayloadJwt, renovarAccessToken } from './api';
 const mockApi = api as unknown as { get: ReturnType<typeof vi.fn>; post: ReturnType<typeof vi.fn> };
 
 // Componente para testar usePermissions isolado
@@ -425,6 +428,70 @@ describe('MATOPIBA LOG — AUTH SECURITY REMEDIATION R1A (Frontend Regression Ba
     expect(await screen.findByTestId('protected-shell', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByTestId('session-validation-unavailable')).not.toBeInTheDocument();
     expect(mockApi.get).toHaveBeenCalledTimes(2);
+  });
+
+  // Incidente 2026-12-19: skeleton/sidebar vazia intermitente, resolvido com
+  // F5. Se /auth/me ficar preso, após 8 s a tela oferece nova tentativa sem
+  // reload; a tentativa antiga é cancelada/ignorada e a nova libera o painel.
+  test('12. /auth/me preso mostra recuperação após 8s e nova tentativa entra sem F5', async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem('auth_token', 'valid-persisted-token');
+      mockApi.get
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce({
+          data: { id: 'u-super', email: 'super@matopiba.com.br', nome: 'Super Admin', tipo: 'admin', status: 'ativo', is_super_admin: true },
+        });
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <AuthProvider>
+            <Routes>
+              <Route path="/" element={<ProtectedRoute><div data-testid="protected-shell">PROTECTED SHELL CONTENT</div></ProtectedRoute>} />
+              <Route path="/login" element={<div>LOGIN SCREEN</div>} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText(/validação da sessão está demorando/i)).not.toBeInTheDocument();
+      await act(async () => { vi.advanceTimersByTime(8000); });
+      expect(screen.getByText(/validação da sessão está demorando/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('protected-shell')).not.toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /tentar novamente agora/i }));
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('protected-shell')).toBeInTheDocument();
+      expect(mockApi.get).toHaveBeenCalledTimes(2);
+      expect(mockApi.get.mock.calls[0][1]).toMatchObject({ timeout: 10000 });
+      expect(JSON.parse(sessionStorage.getItem('matopibalog:validacao-sessao') || '{}')).toMatchObject({ resultado: 'sucesso' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('13. retomada após idle com access expirado renova antes de /auth/me', async () => {
+    localStorage.setItem('auth_token', 'token-expirado');
+    vi.mocked(decodificarPayloadJwt).mockReturnValue({ exp: Math.floor(Date.now() / 1000) - 60 });
+    vi.mocked(renovarAccessToken).mockImplementationOnce(async () => {
+      localStorage.setItem('auth_token', 'token-renovado');
+      return { kind: 'success', token: 'token-renovado' } as any;
+    });
+    mockApi.get.mockResolvedValueOnce({
+      data: { id: 'u-super', email: 'super@matopiba.com.br', nome: 'Super Admin', tipo: 'admin', status: 'ativo', is_super_admin: true },
+    });
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<ProtectedRoute><div data-testid="protected-shell">PROTECTED SHELL CONTENT</div></ProtectedRoute>} />
+            <Route path="/login" element={<div>LOGIN SCREEN</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('protected-shell')).toBeInTheDocument();
+    expect(renovarAccessToken).toHaveBeenCalledTimes(1);
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
   });
 
   // Guarda de geração (PR #631): restauração antiga em voo + login rápido

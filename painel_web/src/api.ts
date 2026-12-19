@@ -178,7 +178,7 @@ export async function renovarAccessToken(): Promise<ResultadoRefresh> {
     const tokenAntes = localStorage.getItem('auth_token');
     const tentar = async (repeticao: boolean): Promise<ResultadoRefresh> => {
       try {
-        const res = await api.post('/auth/refresh', undefined, { headers: {}, _sec1Refresh: true } as any);
+        const res = await api.post('/auth/refresh', undefined, { headers: {}, timeout: 10000, _sec1Refresh: true } as any);
         const token = res.data?.token;
         if (typeof token === 'string' && token.length > 0) {
           localStorage.setItem('auth_token', token);
