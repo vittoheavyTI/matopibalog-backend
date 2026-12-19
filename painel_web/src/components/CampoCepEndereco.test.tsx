@@ -2,6 +2,8 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import axios from 'axios';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CampoCepEndereco, type EnderecoValores } from './CampoCepEndereco';
 
 // TEAM-FUNC-03 — o que estes testes protegem.
@@ -123,5 +125,17 @@ describe('CampoCepEndereco', () => {
     fireEvent.change(endereco(), { target: { value: 'Av. Brasil, 1200, sala 3' } });
     expect(endereco().value).toBe('Av. Brasil, 1200, sala 3');
     expect(cep().value).toBe('65800-000');
+  });
+});
+
+
+describe('CSP do painel × consulta de CEP', () => {
+  test('9. connect-src libera viacep.com.br (senão o browser bloqueia o CEP de Filiais)', () => {
+    // Regressão 2026-12-19: o teste de ViaCEP em Integrações (server-side)
+    // passava, mas o formulário não preenchia — a CSP do index.html não
+    // listava viacep.com.br no connect-src e o navegador barrava o axios.
+    const indexHtml = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
+    const connectSrc = indexHtml.match(/connect-src ([^;]+);/)?.[1] || '';
+    expect(connectSrc).toContain('https://viacep.com.br');
   });
 });

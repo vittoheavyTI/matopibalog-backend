@@ -54,7 +54,7 @@ Module._load = originalLoad;
 // Postgres; aqui provamos o comportamento do service sobre essa semântica).
 // ---------------------------------------------------------------------------
 
-function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
+function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false } = {}) {
   const db = {
     motoristas: [], usuarios: [], fretes: [], driver_vehicle_assignments: [],
     fleet_assets: [], vehicle_compositions: [], vehicle_composition_members: [], freight_calls: [], freight_call_offers: [],
@@ -88,6 +88,13 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
         const rows = db[tabela] || (db[tabela] = []);
         const filtradas = () => rows.filter((r) => estado.filtros.every((f) => f(r)));
         if (estado.op === 'insert') {
+          if (sem132) {
+            const colunas132 = ['modalidade_valor', 'valor_unitario', 'escopo_motoristas', 'origem_latitude', 'origem_longitude', 'motorista_empresa_id', 'vinculo_tipo', 'distancia_origem_km', 'toneladas_estimadas', 'valor_bruto_estimado', 'mostrar_valor', 'comissao_percentual', 'valor_motorista_estimado'];
+            const ausente = colunas132.find((c) => estado.linhas.some((l) => c in l));
+            if (ausente) {
+              return { data: null, error: { code: 'PGRST204', message: `Could not find the '${ausente}' column of '${tabela}' in the schema cache` } };
+            }
+          }
           rows.push(...estado.linhas);
           return { data: estado.linhas, error: null };
         }
@@ -1088,4 +1095,118 @@ test('remuneração: tonelada, comissão por motorista, sem comissão oculta e e
   const ext = service.remuneracaoOferta({ ...base, candidato: { empresa_id: 'outra', empresa_tipo: 'autonomo', capacidade_kg: 20000 } });
   assert.equal(ext.vinculo_tipo, 'externo_autonomo'); assert.equal(ext.valor_motorista_estimado, 2000);
   assert.ok(service.distanciaKm(0,0,0,1) > 111 && service.distanciaKm(0,0,0,1) < 112);
+});
+
+
+// ---------------------------------------------------------------------------
+// Sala de guerra 2026-12-19 (Frente B): diagnóstico de schema × grant e
+// fallback pré-migration 132.
+// ---------------------------------------------------------------------------
+
+test('ehSchemaAusente: permission denied (42501) na RPC NÃO é migration 129 ausente', () => {
+  // Caso aceite/Pedro: a mensagem cita freight_call_accept, mas o código é
+  // de permissão (grant/RLS) — antes virava "migration 129 não aplicada".
+  assert.equal(service.ehSchemaAusente({
+    code: '42501', message: 'permission denied for function freight_call_accept',
+  }), false);
+  assert.equal(service.ehSchemaAusente({
+    code: '42501', message: 'permission denied for table freight_calls',
+  }), false);
+  // Objeto realmente ausente continua schema ausente.
+  assert.equal(service.ehSchemaAusente({
+    code: '42883', message: 'function public.freight_call_accept(uuid, uuid) does not exist',
+  }), true);
+  assert.equal(service.ehSchemaAusente({
+    code: 'PGRST202', message: 'Could not find the function public.freight_call_accept in the schema cache',
+  }), true);
+  assert.equal(service.ehSchemaAusente({
+    code: '42P01', message: 'relation "public.freight_calls" does not exist',
+  }), true);
+  // Código de ausência de OUTRA tabela não é a migration 129.
+  assert.equal(service.ehSchemaAusente({
+    code: '42P01', message: 'relation "public.outra_tabela" does not exist',
+  }), false);
+  // Sem código real, mensagem sozinha não classifica.
+  assert.equal(service.ehSchemaAusente({ message: 'freight_calls exploded' }), false);
+  assert.equal(service.ehSchemaAusente(null), false);
+});
+
+test('aceitarOferta: permission denied na RPC responde 500 com db_code, nunca 503 schema', async () => {
+  const supabase = {
+    rpc: async () => ({
+      data: null,
+      error: { code: '42501', message: 'permission denied for function freight_call_accept' },
+    }),
+  };
+  await assert.rejects(
+    service.aceitarOferta(supabase, { empresaId: EMPRESA, offerId: 'oferta-1', motoristaId: 'm1', user: { uid: 'm1' } }),
+    (e) => e instanceof FreightCallError && e.status === 500
+      && e.code === 'freight_call_database_error' && e.details.db_code === '42501',
+  );
+});
+
+test('ehColuna132Ausente e sanitizarMensagemDb', () => {
+  assert.equal(service.ehColuna132Ausente({
+    code: 'PGRST204', message: "Could not find the 'modalidade_valor' column of 'freight_calls' in the schema cache",
+  }), true);
+  assert.equal(service.ehColuna132Ausente({
+    code: '42703', message: 'column freight_call_offers.mostrar_valor does not exist',
+  }), true);
+  assert.equal(service.ehColuna132Ausente({
+    code: '42501', message: 'permission denied for table freight_calls',
+  }), false);
+  const limpa = service.sanitizarMensagemDb({
+    message: 'duplicate key for motorista@exemplo.com cpf 12345678901 token=abc123',
+  });
+  assert.ok(!limpa.includes('motorista@exemplo.com'));
+  assert.ok(!limpa.includes('12345678901'));
+  assert.ok(!limpa.includes('abc123'));
+});
+
+test('criarChamada pré-132: valor fixo + frota própria grava sem colunas da 132 e sinaliza', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+  ]), { sem132: true });
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4500,
+  });
+  assert.equal(chamada.status, 'aberta');
+  assert.equal(chamada.schema_132_pendente, true);
+  assert.equal(chamada.ofertas.length, 1);
+  const gravada = supabase._db.freight_calls[0];
+  assert.equal(gravada.valor_por_caminhao, 4500);
+  assert.ok(!('modalidade_valor' in gravada) && !('escopo_motoristas' in gravada));
+  const ofertaGravada = supabase._db.freight_call_offers[0];
+  assert.ok(!('mostrar_valor' in ofertaGravada) && !('motorista_empresa_id' in ofertaGravada));
+});
+
+test('criarChamada pré-132: valor por tonelada NÃO degrada — 503 nomeando a migration 132', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+  ]), { sem132: true });
+  await assert.rejects(
+    service.criarChamada(supabase, {
+      empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+      pesoTotalKg: 15000, modalidadeValor: 'valor_por_tonelada', valorUnitario: 300,
+    }),
+    (e) => e instanceof FreightCallError && e.status === 503
+      && e.code === 'freight_call_schema_132_missing' && /132/.test(e.message),
+  );
+  assert.equal(supabase._db.freight_calls.length, 0);
+});
+
+test('criarChamada pós-132: schema_132_pendente false e colunas gravadas', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, modalidadeValor: 'valor_por_tonelada', valorUnitario: 300,
+  });
+  assert.equal(chamada.schema_132_pendente, false);
+  assert.equal(supabase._db.freight_calls[0].modalidade_valor, 'valor_por_tonelada');
 });

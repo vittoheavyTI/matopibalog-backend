@@ -10,10 +10,11 @@
     <!-- Content-Security-Policy do FRONTEND (GitHub Pages não permite headers HTTP
          próprios, então a CSP vem por meta). script-src 'self' (sem unsafe-inline):
          o antigo script inline de redirect virou /spa-redirect.js. connect-src
-         restrito a self + API Railway + Supabase → trava exfiltração de token.
+         restrito a self + API Railway + Supabase + ViaCEP (consulta de CEP
+         do formulário, CampoCepEndereco) → trava exfiltração de token.
          Nota: frame-ancestors em <meta> é ignorado pelo browser (só vale como
          header HTTP); mantido para documentar a intenção. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.matopibalog.com.br https://matopibalog-backend-production.up.railway.app https://*.supabase.co; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.matopibalog.com.br https://matopibalog-backend-production.up.railway.app https://*.supabase.co https://viacep.com.br; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
     <!-- Ícone da aba = logomarca oficial (símbolo ML). ?v=ml1 quebra o
          cache do antigo ícone roxo do Vite guardado pelos navegadores. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=ml1" />
