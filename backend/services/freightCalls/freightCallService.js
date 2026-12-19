@@ -1485,7 +1485,10 @@ async function buscarOfertaEChamada(supabase, empresaId, offerId) {
 // Com frações (multi-coleta): a origem do frete é o primeiro ponto da fração
 // deste motorista ("Nome (endereço)" quando há endereço) e as toneladas são
 // o peso atribuído a ele — não a capacidade nem o peso total da chamada.
-// Sem frações, origem da chamada e toneladas pela capacidade (como antes).
+// Sem frações, origem da chamada e toneladas = peso atribuído:
+// min(capacidade, peso total) ou o peso total quando a capacidade é
+// desconhecida — em qualquer modalidade (Frente F: valor fixo 1/1 de
+// 35 t nascia sem peso; capacidade maior que a carga não é o peso dela).
 async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
   if (oferta.frete_id) return oferta.frete_id;
   const capacidadeKg = oferta.capacidade_kg === null || oferta.capacidade_kg === undefined
@@ -1517,9 +1520,9 @@ async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
           : (chamada.valor_por_caminhao === null || chamada.valor_por_caminhao === undefined ? 0 : Number(chamada.valor_por_caminhao)),
         toneladas: fracoes.length
           ? Number((pesoAtribuidoKg / 1000).toFixed(5))
-          : (chamada.modalidade_valor === 'valor_por_tonelada'
+          : (Number(chamada.peso_total_kg) > 0
             ? (capacidadeKg ? Math.min(capacidadeKg, Number(chamada.peso_total_kg)) / 1000 : Number(chamada.peso_total_kg) / 1000)
-            : (capacidadeKg ? capacidadeKg / 1000 : undefined)),
+            : undefined),
         unidade_operacional_id: chamada.unidade_operacional_id || undefined,
       },
     });

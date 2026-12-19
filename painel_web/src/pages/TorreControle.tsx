@@ -38,6 +38,7 @@ type Item = {
   placa: string | null;
   status: string | null;
   valor_frete?: number | null; // ausente quando o usuário não tem visibilidade financeira
+  toneladas?: number | null; // idem: peso sob a mesma visibilidade do valor
   financial_visibility?: boolean;
   nivel: Nivel;
   attention_code?: string;
@@ -322,6 +323,9 @@ const LinhaItem: React.FC<{ item: Item }> = ({ item }) => {
       {/* Valor só quando há visibilidade financeira (campo ausente = sem permissão). */}
       {item.valor_frete !== undefined && (
         <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5">{item.valor_frete === null ? '-' : formatCurrency(item.valor_frete)}</span>
+      )}
+      {item.toneladas != null && item.toneladas > 0 && (
+        <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5">{item.toneladas.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} t</span>
       )}
     </div>
     <div className="min-w-0 text-gray-600">

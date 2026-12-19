@@ -8,6 +8,16 @@ vi.mock('../api', () => ({
   newClientRequestId: () => 'req-teste-123',
 }));
 
+const permissoes = vi.hoisted(() => ({ isSuper: false }));
+vi.mock('../hooks/usePermissions', () => ({
+  usePermissions: () => ({
+    isSuper: permissoes.isSuper,
+    can: () => true,
+    canAny: () => true,
+    template: null,
+  }),
+}));
+
 const mockedApi = api as unknown as {
   get: ReturnType<typeof vi.fn>;
   post: ReturnType<typeof vi.fn>;
@@ -36,6 +46,9 @@ const preview = {
 describe('ChamadaMotoristas', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    permissoes.isSuper = false;
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
     mockedApi.get.mockResolvedValue({ data: { itens: [] } });
   });
 
@@ -328,5 +341,85 @@ describe('ChamadaMotoristas', () => {
       expect(screen.getByText(/Informe o nome \(fazenda\/local\) e o peso/)).toBeTruthy());
     expect(mockedApi.post).not.toHaveBeenCalledWith(
       '/freight-calls/preview', expect.anything());
+  });
+
+  // Frente F: empresa do super-admin persiste na Mesa (recarregar não
+  // volta a "Minha empresa" nem esvazia as chamadas recentes).
+  const EMPRESA_BRAVO = '123e4567-e89b-12d3-a456-426614174000';
+  const EMPRESA_OUTRA = '223e4567-e89b-12d3-a456-426614174000';
+  const CHAVE_MESA = 'matopibalog_mesa_empresa_super_admin';
+
+  function mockSuperAdmin(empresas: Array<{ id: string; nome: string }>) {
+    permissoes.isSuper = true;
+    mockedApi.get.mockImplementation((url: string) => (url === '/painel-admin/empresas'
+      ? Promise.resolve({ data: empresas })
+      : Promise.resolve({ data: { itens: [] } })));
+  }
+
+  it('super-admin: restaura empresa persistida após remontar e busca chamadas dela', async () => {
+    mockSuperAdmin([{ id: EMPRESA_BRAVO, nome: 'Bravo' }]);
+    window.localStorage.setItem(CHAVE_MESA, EMPRESA_BRAVO);
+    const primeira = render(<ChamadaMotoristas />);
+    await waitFor(() => expect(
+      (screen.getByLabelText('Empresa da chamada') as HTMLSelectElement).value,
+    ).toBe(EMPRESA_BRAVO));
+    expect(mockedApi.get).toHaveBeenCalledWith('/freight-calls', {
+      params: { empresa_id: EMPRESA_BRAVO },
+    });
+    primeira.unmount();
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(
+      (screen.getByLabelText('Empresa da chamada') as HTMLSelectElement).value,
+    ).toBe(EMPRESA_BRAVO));
+  });
+
+  it('super-admin: trocar grava, "Minha empresa" limpa a persistência', async () => {
+    mockSuperAdmin([
+      { id: EMPRESA_BRAVO, nome: 'Bravo' },
+      { id: EMPRESA_OUTRA, nome: 'Outra' },
+    ]);
+    render(<ChamadaMotoristas />);
+    const seletor = await screen.findByLabelText('Empresa da chamada');
+    await waitFor(() => expect(screen.getByText('Bravo')).toBeTruthy());
+    fireEvent.change(seletor, { target: { value: EMPRESA_OUTRA } });
+    expect(window.localStorage.getItem(CHAVE_MESA)).toBe(EMPRESA_OUTRA);
+    fireEvent.change(seletor, { target: { value: '' } });
+    expect(window.localStorage.getItem(CHAVE_MESA)).toBeNull();
+  });
+
+  it('super-admin: deep-link ?empresa= vence a persistida e grava', async () => {
+    mockSuperAdmin([
+      { id: EMPRESA_BRAVO, nome: 'Bravo' },
+      { id: EMPRESA_OUTRA, nome: 'Outra' },
+    ]);
+    window.localStorage.setItem(CHAVE_MESA, EMPRESA_BRAVO);
+    window.history.replaceState({}, '', `/?empresa=${EMPRESA_OUTRA}`);
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(
+      (screen.getByLabelText('Empresa da chamada') as HTMLSelectElement).value,
+    ).toBe(EMPRESA_OUTRA));
+    expect(window.localStorage.getItem(CHAVE_MESA)).toBe(EMPRESA_OUTRA);
+  });
+
+  it('super-admin: id persistido inexistente na lista limpa e volta a Minha empresa', async () => {
+    mockSuperAdmin([{ id: EMPRESA_OUTRA, nome: 'Outra' }]);
+    window.localStorage.setItem(CHAVE_MESA, EMPRESA_BRAVO);
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(window.localStorage.getItem(CHAVE_MESA)).toBeNull());
+    expect(
+      (screen.getByLabelText('Empresa da chamada') as HTMLSelectElement).value,
+    ).toBe('');
+  });
+
+  it('cliente ignora persistência e deep-link (sem seletor, chamadas da própria empresa)', async () => {
+    permissoes.isSuper = false;
+    window.localStorage.setItem(CHAVE_MESA, EMPRESA_BRAVO);
+    window.history.replaceState({}, '', `/?empresa=${EMPRESA_OUTRA}`);
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(mockedApi.get).toHaveBeenCalledWith('/freight-calls', {
+      params: undefined,
+    }));
+    expect(screen.queryByLabelText('Empresa da chamada')).toBeNull();
+    expect(window.localStorage.getItem(CHAVE_MESA)).toBe(EMPRESA_BRAVO);
   });
 });

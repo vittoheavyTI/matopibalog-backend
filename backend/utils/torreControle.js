@@ -395,7 +395,9 @@ function montarTorreControle({ fretes, ocorrencias, epods, evidencias, localizac
       destino: frete.destino || null,
       placa: frete.placa || null,
       status: frete.status || null,
-      ...(financialVisibility ? { valor_frete: numero(frete.valor_frete) } : {}),
+      // Peso sob a MESMA visibilidade do valor (Frente F): peso + valor
+      // unitário deriva o bruto, então sem permissão o campo é omitido.
+      ...(financialVisibility ? { valor_frete: numero(frete.valor_frete), toneladas: frete.toneladas == null ? null : numero(frete.toneladas) } : {}),
       financial_visibility: financialVisibility === true,
       nivel: decisaoComLocalizacao.nivel,
       severidade_maxima: pior ? pior.severidade : (decisaoComLocalizacao.nivel === 'ok' ? null : 'S4'),
