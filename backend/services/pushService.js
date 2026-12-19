@@ -107,7 +107,17 @@ async function enviarParaUsuario(usuario_id, { titulo, mensagem, data = {} } = {
     const tokens = await tokensAtivos(usuario_id);
     if (!tokens.length) return { enviados: 0, motivo: 'sem_tokens' };
 
-    const resposta = await messaging.sendEachForMulticast({
+    // Chamada de frete estilo Uber: data-only de alta prioridade, sem bloco
+    // notification — assim o handler do app roda mesmo com app minimizado/
+    // terminado/tela bloqueada e exibe a chamada em tela cheia tocando em
+    // loop (fullScreenIntent + FLAG_INSISTENT), como Uber. Com notification,
+    // o sistema exibiria um aviso comum e o app nem acordaria.
+    const ehChamadaFrete = data?.tipo === 'freight_call_offer';
+    const resposta = await messaging.sendEachForMulticast(ehChamadaFrete ? {
+      tokens,
+      data: normalizarData({ ...data, titulo, mensagem }),
+      android: { priority: 'high', ttl: 5 * 60 * 1000 },
+    } : {
       tokens,
       notification: { title: titulo, body: mensagem },
       data: normalizarData(data),
