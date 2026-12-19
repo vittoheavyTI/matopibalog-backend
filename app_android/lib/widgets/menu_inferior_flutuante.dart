@@ -6,7 +6,8 @@ import '../theme/app_tokens.dart';
 /// Padrão familiar (Lei de Jakob): menu inferior flutuante no modelo
 /// consagrado, 3 a 5 destinos com ícone + rótulo de texto, ação principal
 /// destacada no centro e badge só para pendência que exige ação.
-/// Destinos além dos cinco ficam em "Mais" (drawer), nunca espremidos.
+/// Destinos além dos cinco ficam na página "Mais" da própria barra
+/// (selecionável como qualquer aba), nunca espremidos nem em barra lateral.
 enum DestinoApp { inicio, historico, minhaViagem, avisos, suporte, mais }
 
 class MenuInferiorFlutuante extends StatelessWidget {
@@ -19,8 +20,8 @@ class MenuInferiorFlutuante extends StatelessWidget {
     this.avisosNaoLidos = 0,
   });
 
-  /// Destino selecionado; `null` quando nenhum está ativo (ex.: "Mais"
-  /// aberto por cima da tela atual).
+  /// Destino selecionado; `null` quando nenhum item da barra está ativo
+  /// (ex.: Avisos ou Suporte abertos a partir do sino ou do Mais).
   final DestinoApp? destinoAtual;
   final ValueChanged<DestinoApp> onDestino;
 

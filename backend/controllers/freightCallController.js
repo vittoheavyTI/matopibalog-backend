@@ -3,7 +3,9 @@
 // Endpoints da chamada de frete estilo Uber (migration 129).
 // Gestor (freight.create): preview, criar, listar, cancelar.
 // Motorista (freight.view + identidade do token): minhas ofertas, aceitar,
-// recusar, disponibilidade própria. Identidade SEMPRE do token — nunca de
+// recusar, disponibilidade própria (compatibilidade: aprovado e ativo já
+// nasce ativado; somente_disponiveis é aceito e ignorado). Identidade SEMPRE
+// do token — nunca de
 // motorista_id no corpo/query; a ownership da oferta é revalidada na RPC.
 
 const supabase = require('../config/supabase');

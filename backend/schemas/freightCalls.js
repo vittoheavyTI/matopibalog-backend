@@ -58,6 +58,8 @@ const previewFreightCallSchema = z.object({
   pontos_coleta: pontosColetaSchema,
   equipamento: equipamentoSchema,
   exigir_equipamento: z.boolean().optional().default(false),
+  // Compatibilidade: aceito e ignorado — motorista aprovado e ativo já
+  // participa da chamada, sem seletor de disponibilidade no app.
   somente_disponiveis: z.boolean().optional().default(true),
   incluir_em_viagem: z.boolean().optional().default(false),
 }).superRefine(exigirPesoOuPontos);
@@ -84,6 +86,7 @@ const createFreightCallSchema = z.object({
   client_request_id: vazioComoIndefinido(
     z.string().uuid('Identificador da requisição inválido.').optional()
   ),
+  // Compatibilidade: aceito e ignorado (ver previewFreightCallSchema).
   somente_disponiveis: z.boolean().optional().default(true),
   incluir_em_viagem: z.boolean().optional().default(false),
   motorista_ids: vazioComoIndefinido(
@@ -97,17 +100,20 @@ const declineFreightCallOfferSchema = z.object({
   reason: vazioComoIndefinido(z.string().max(500).optional()),
 }).optional().default({});
 
+// Compatibilidade com o app antigo: o seletor "Disponível para fretes" não
+// existe mais (aprovado e ativo já nasce ativado) e toneladas/tipo da
+// carreta ficam no cadastro da carreta/ativo da frota. Os campos abaixo são
+// aceitos e ignorados pelo service; o app novo pode nem enviar disponivel.
 const disponibilidadeSchema = z.object({
-  disponivel: z.boolean({ required_error: 'Informe se você está disponível para fretes.' }),
-  // null limpa a capacidade declarada; ausente mantém a atual.
+  disponivel: z.boolean().optional(),
+  // Ignorado: capacidade é do cadastro da carreta, não do app do motorista.
   capacidade_carga_kg: z.union([
     z.null(),
     z.coerce.number({ invalid_type_error: 'Capacidade de carga deve ser um número.' })
       .positive('Capacidade de carga deve ser maior que zero (em kg).')
       .max(200000, 'Capacidade de carga acima do limite operacional.'),
   ]).optional(),
-  // Tipo de carreta declarado (ex.: "Graneleiro"); null/vazio limpa, ausente
-  // mantém. É o fallback do equipamento quando não há ativo vinculado.
+  // Ignorado: tipo de carreta é do cadastro da carreta/ativo vinculado.
   tipo_carreta: z.union([
     z.null(),
     z.string().trim().max(80, 'Tipo de carreta acima do limite.'),

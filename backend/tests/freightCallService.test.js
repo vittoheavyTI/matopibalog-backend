@@ -215,24 +215,52 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
 const EMPRESA = 'empresa-1';
 const GESTOR = { uid: 'gestor-1', role: 'admin' };
 
+// def.capacidade / def.tipo_carreta = cadastro da carreta (fleet_assets
+// vinculado e ativo), única fonte da chamada. def.capacidade_declarada /
+// def.tipo_carreta_declarado = campos legados declarados no app do motorista
+// (motoristas.capacidade_carga_kg/tipo_carreta), que NÃO podem ser usados.
+// def.disponivel = toggle legado disponivel_para_fretes (ignorado: aprovado
+// e ativo já nasce ativado). def.sem_cadastro_carreta força não criar ativo.
 function seedMotoristas(defs) {
   const motoristas = [];
   const usuarios = [];
+  const driverVehicleAssignments = [];
+  const fleetAssets = [];
   for (const def of defs) {
     motoristas.push({
       id: def.id, empresa_id: EMPRESA, status_cadastro: def.status_cadastro || 'aprovado',
       placa_veiculo: def.placa || null, unidade_operacional_id: null,
       disponivel_para_fretes: def.disponivel === true,
       disponivel_desde: def.disponivel ? '2026-12-19T08:00:00.000Z' : null,
-      capacidade_carga_kg: def.capacidade ?? null,
-      tipo_carreta: def.tipo_carreta ?? null,
+      capacidade_carga_kg: def.capacidade_declarada ?? null,
+      tipo_carreta: def.tipo_carreta_declarado ?? null,
     });
     usuarios.push({
       id: def.id, empresa_id: EMPRESA, nome: def.nome || `Motorista ${def.id}`,
       status: def.usuario_status || 'ativo',
     });
+    const temCadastroCarreta = !def.sem_cadastro_carreta
+      && (def.capacidade != null || def.tipo_carreta != null);
+    if (temCadastroCarreta) {
+      const assetId = `asset-${def.id}`;
+      fleetAssets.push({
+        id: assetId, empresa_id: EMPRESA, status: 'active',
+        plate: def.placa_ativo || null,
+        useful_capacity_kg: def.capacidade ?? null,
+        metadata: def.tipo_carreta ? { equipamento: def.tipo_carreta } : {},
+      });
+      driverVehicleAssignments.push({
+        driver_id: def.id, asset_id: assetId, composition_id: null,
+        empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
+      });
+    }
   }
-  return { motoristas, usuarios };
+  return {
+    motoristas, usuarios,
+    driver_vehicle_assignments: driverVehicleAssignments,
+    fleet_assets: fleetAssets,
+    vehicle_compositions: [],
+  };
 }
 
 function limparRegistros() {
@@ -304,7 +332,7 @@ test('calcularCaminhoes: peso inválido é 422 tipado', () => {
 // Preview / candidatos
 // ---------------------------------------------------------------------------
 
-test('preview: filtra indisponível e em viagem por padrão; flags liberam', async () => {
+test('preview: aprovado e ativo sem toggle entra; em viagem sai por padrão; somente_disponiveis é ignorado', async () => {
   const supabase = makeSupabase({
     ...seedMotoristas([
       { id: 'm1', disponivel: true, capacidade: 20000 },
@@ -314,22 +342,28 @@ test('preview: filtra indisponível e em viagem por padrão; flags liberam', asy
     ]),
     fretes: [{ id: 'f1', empresa_id: EMPRESA, motorista_id: 'm4', status: 'ativo' }],
   });
+  // m3 nunca ligou o toggle: mesmo assim é candidato (nasce ativado) e a
+  // carreta dele (30 t) cobre o peso sozinha. m4 sai por estar em viagem.
   const padrao = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 25000 });
-  assert.deepEqual(padrao.candidatos.map((c) => c.motorista_id), ['m1', 'm2']);
-  assert.equal(padrao.caminhoes_necessarios, 2);
+  assert.deepEqual(padrao.candidatos.map((c) => c.motorista_id), ['m3', 'm1', 'm2']);
+  assert.equal(padrao.caminhoes_necessarios, 1);
   assert.equal(padrao.suficiente, true);
+  assert.equal(padrao.candidatos[0].disponivel, true);
+  assert.equal(padrao.candidatos[0].ativado, true);
 
+  // Compatibilidade: somente_disponiveis=true (painel/app antigos) não
+  // exclui mais ninguém; só incluir_em_viagem muda o conjunto.
   const todos = await service.preview(supabase, {
-    empresaId: EMPRESA, pesoTotalKg: 25000, somenteDisponiveis: false, incluirEmViagem: true,
+    empresaId: EMPRESA, pesoTotalKg: 25000, somenteDisponiveis: true, incluirEmViagem: true,
   });
   assert.equal(todos.candidatos.length, 4);
   assert.equal(todos.candidatos.find((c) => c.motorista_id === 'm4').em_viagem, true);
-  assert.equal(todos.candidatos.find((c) => c.motorista_id === 'm3').disponivel, false);
+  assert.equal(todos.candidatos.find((c) => c.motorista_id === 'm3').disponivel, true);
 });
 
-test('preview: capacidade do vínculo com ativo vence a declarada; placa vem do ativo', async () => {
+test('preview: capacidade do cadastro da carreta é usada, não a declarada no app; placa vem do ativo', async () => {
   const supabase = makeSupabase({
-    ...seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 5000, placa: 'AAA1A11' }]),
+    ...seedMotoristas([{ id: 'm1', disponivel: false, capacidade_declarada: 5000, placa: 'AAA1A11' }]),
     driver_vehicle_assignments: [{
       driver_id: 'm1', asset_id: 'a1', composition_id: null,
       empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
@@ -362,7 +396,7 @@ test('criarChamada: grava chamada+ofertas, calcula vagas e notifica cada motoris
     { id: 'm1', disponivel: true, capacidade: 20000 },
     { id: 'm2', disponivel: true, capacidade: 10000 },
     { id: 'm3', disponivel: true, capacidade: 10000 },
-    { id: 'm4', disponivel: false, capacidade: 30000 },
+    { id: 'm4', disponivel: false, capacidade: 5000 },
   ]));
   const chamada = await service.criarChamada(supabase, {
     empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
@@ -372,14 +406,14 @@ test('criarChamada: grava chamada+ofertas, calcula vagas e notifica cada motoris
   assert.equal(chamada.status, 'aberta');
   assert.equal(chamada.caminhoes_necessarios, 2);
   assert.equal(chamada.confirmados, 0);
-  assert.equal(chamada.ofertas.length, 3); // só disponíveis
+  assert.equal(chamada.ofertas.length, 4); // todos aprovados/ativos, inclusive m4 sem toggle
   // Compatibilidade: sem pontos/equipamento, campos novos vêm vazios/nulos.
   assert.deepEqual(chamada.pontos_coleta, []);
   assert.equal(chamada.equipamento, null);
   assert.equal(chamada.peso_atribuido_kg, null);
   assert.deepEqual(chamada.distribuicao_sugerida, []);
   assert.ok(chamada.ofertas.every((o) => o.equipamento === null && Array.isArray(o.fracoes) && o.fracoes.length === 0));
-  assert.equal(notificacoesUsuario.length, 3);
+  assert.equal(notificacoesUsuario.length, 4);
   assert.ok(notificacoesUsuario.every((n) => n.dados.tipo === 'freight_call_offer'
     && n.dados.dedupe_key === `freight_call_offer:${n.dados.entidade_id}`));
   assert.ok(sinaisRealtime.some((s) => s.type === 'freight_call.created'));
@@ -392,7 +426,7 @@ test('criarChamada: grava chamada+ofertas, calcula vagas e notifica cada motoris
   });
   assert.equal(replay.id, chamada.id);
   assert.equal(replay.replay, true);
-  assert.equal(notificacoesUsuario.length, 3);
+  assert.equal(notificacoesUsuario.length, 4);
   assert.equal(supabase._db.freight_calls.length, 1);
 });
 
@@ -407,13 +441,18 @@ test('criarChamada: sem capacidade conhecida abre com 1 vaga + flag de estimativ
   assert.equal(chamada.suficiente, false);
 });
 
-test('criarChamada: nenhum motorista disponível é 422 claro, sem gravar chamada', async () => {
-  const supabase = makeSupabase(seedMotoristas([{ id: 'm1', disponivel: false, capacidade: 20000 }]));
+test('criarChamada: sem motorista aprovado e ativo é 422 claro, sem gravar chamada', async () => {
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: false, capacidade: 20000, status_cadastro: 'pendente' },
+    { id: 'm2', disponivel: false, capacidade: 20000, usuario_status: 'inativo' },
+  ]));
   await assert.rejects(
     service.criarChamada(supabase, {
       empresaId: EMPRESA, user: GESTOR, origem: 'Origem X', destino: 'Destino Y', pesoTotalKg: 10000,
     }),
-    (e) => e.status === 422 && e.code === 'sem_motoristas_disponiveis',
+    (e) => e.status === 422 && e.code === 'sem_motoristas_disponiveis'
+      && /aprovado e ativo/.test(e.message)
+      && !/se declararem|no aplicativo/.test(e.message),
   );
   assert.equal(supabase._db.freight_calls.length, 0);
 });
@@ -599,39 +638,54 @@ test('cancelarChamada: pendentes cancelam, aceita permanece, preenchida não can
   );
 });
 
-test('disponibilidade: get/put do próprio motorista, desde preservado, capacidade validada', async () => {
-  const supabase = makeSupabase(seedMotoristas([{ id: 'm1', disponivel: false, capacidade: null }]));
+test('disponibilidade (compatibilidade): aprovado já nasce ativado; PUT do app antigo não desliga nem grava capacidade/tipo', async () => {
+  const supabase = makeSupabase(seedMotoristas([{
+    id: 'm1', disponivel: false, capacidade: 27000, tipo_carreta: 'Graneleiro',
+    capacidade_declarada: 5000, tipo_carreta_declarado: 'Baú',
+  }]));
+  // GET devolve o estado real: ativado sem toggle, toneladas/tipo do
+  // cadastro da carreta vinculada (não os declarados no app).
   assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
-    { disponivel: false, capacidade_carga_kg: null, tipo_carreta: null, desde: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null });
 
-  const ligada = await service.atualizarDisponibilidade(supabase, {
-    empresaId: EMPRESA, motoristaId: 'm1', disponivel: true, capacidadeCargaKg: 27000,
-  });
-  assert.equal(ligada.disponivel, true);
-  assert.equal(ligada.capacidade_carga_kg, 27000);
-  assert.ok(ligada.desde);
-
-  const repetida = await service.atualizarDisponibilidade(supabase, {
-    empresaId: EMPRESA, motoristaId: 'm1', disponivel: true,
-  });
-  assert.equal(repetida.desde, ligada.desde); // PUT repetido não zera a antiguidade
-  assert.equal(repetida.capacidade_carga_kg, 27000); // ausente mantém
-
-  const desligada = await service.atualizarDisponibilidade(supabase, {
+  // PUT do app antigo tentando desligar e declarar capacidade/tipo: aceito
+  // sem erro, nada é gravado e a resposta continua mostrando o estado real.
+  const putAntigo = await service.atualizarDisponibilidade(supabase, {
     empresaId: EMPRESA, motoristaId: 'm1', disponivel: false,
+    capacidadeCargaKg: 99999, tipoCarreta: 'Tanque',
   });
-  assert.deepEqual(desligada, { disponivel: false, capacidade_carga_kg: 27000, tipo_carreta: null, desde: null });
+  assert.deepEqual(putAntigo,
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null });
+  const linha = supabase._db.motoristas.find((m) => m.id === 'm1');
+  assert.equal(linha.disponivel_para_fretes, false); // intacto: ninguém depende dele
+  assert.equal(linha.capacidade_carga_kg, 5000);
+  assert.equal(linha.tipo_carreta, 'Baú');
+
+  // App novo pode nem enviar disponivel.
+  const putNovo = await service.atualizarDisponibilidade(supabase, {
+    empresaId: EMPRESA, motoristaId: 'm1',
+  });
+  assert.equal(putNovo.disponivel, true);
+  assert.equal(putNovo.ativado, true);
 
   await assert.rejects(
     service.atualizarDisponibilidade(supabase, {
       empresaId: EMPRESA, motoristaId: 'm1', disponivel: true, capacidadeCargaKg: -5,
     }),
-    (e) => e.status === 422 && e.code === 'capacidade_invalida',
+    (e) => e.status === 422 && e.code === 'capacidade_invalida' && /carreta/.test(e.message),
   );
   await assert.rejects(
     service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'desconhecido' }),
     (e) => e.status === 404 && e.code === 'motorista_nao_encontrado',
   );
+
+  // Sem aprovação não há ativação.
+  const pendente = makeSupabase(seedMotoristas([
+    { id: 'm2', disponivel: true, capacidade: 20000, status_cadastro: 'pendente' },
+  ]));
+  const estadoPendente = await service.obterDisponibilidade(pendente, { empresaId: EMPRESA, motoristaId: 'm2' });
+  assert.equal(estadoPendente.disponivel, false);
+  assert.equal(estadoPendente.ativado, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -730,9 +784,9 @@ test('equipamento preferencial ordena compatíveis primeiro; exigido filtra (ace
   assert.equal(exigido.exigir_equipamento, true);
 });
 
-test('equipamento do candidato: metadata do ativo vinculado vence o tipo_carreta declarado', async () => {
+test('equipamento do candidato: metadata do ativo vinculado é a fonte; tipo_carreta declarado é ignorado', async () => {
   const supabase = makeSupabase({
-    ...seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 5000, tipo_carreta: 'Graneleiro' }]),
+    ...seedMotoristas([{ id: 'm1', disponivel: false, capacidade_declarada: 5000, tipo_carreta_declarado: 'Graneleiro' }]),
     driver_vehicle_assignments: [{
       driver_id: 'm1', asset_id: 'a1', composition_id: null,
       empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
@@ -882,29 +936,120 @@ test('aceite com capacidade desconhecida: um ponto inteiro; restante visível na
   assert.equal(listada.peso_restante_kg, 2000);
 });
 
-test('disponibilidade: tipo_carreta grava, mantém quando ausente e limpa com null/vazio', async () => {
-  const supabase = makeSupabase(seedMotoristas([{ id: 'm1', disponivel: false, capacidade: null }]));
-  const comCarreta = await service.atualizarDisponibilidade(supabase, {
-    empresaId: EMPRESA, motoristaId: 'm1', disponivel: true, tipoCarreta: ' Graneleiro ',
-  });
-  assert.equal(comCarreta.tipo_carreta, 'Graneleiro');
-  assert.equal(
-    (await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' })).tipo_carreta,
-    'Graneleiro',
-  );
+test('disponibilidade (compatibilidade): sem cadastro na carreta, capacidade/tipo são desconhecidos (declarado não entra)', async () => {
+  const supabase = makeSupabase(seedMotoristas([{
+    id: 'm1', disponivel: false,
+    capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro',
+  }]));
+  assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
+    { disponivel: true, ativado: true, capacidade_carga_kg: null, tipo_carreta: null, desde: null });
 
-  const mantida = await service.atualizarDisponibilidade(supabase, {
+  // Declarar pelo app antigo não cria capacidade/tipo para a chamada.
+  const put = await service.atualizarDisponibilidade(supabase, {
     empresaId: EMPRESA, motoristaId: 'm1', disponivel: true,
+    capacidadeCargaKg: 30000, tipoCarreta: 'Graneleiro',
   });
-  assert.equal(mantida.tipo_carreta, 'Graneleiro');
+  assert.equal(put.capacidade_carga_kg, null);
+  assert.equal(put.tipo_carreta, null);
+});
 
-  const limpa = await service.atualizarDisponibilidade(supabase, {
-    empresaId: EMPRESA, motoristaId: 'm1', disponivel: true, tipoCarreta: null,
-  });
-  assert.equal(limpa.tipo_carreta, null);
+// ---------------------------------------------------------------------------
+// Motoristas ativados por padrão + capacidade/tipo só do cadastro da carreta
+// (pedido do Jordão, 2026-12-19)
+// ---------------------------------------------------------------------------
 
-  const vazia = await service.atualizarDisponibilidade(supabase, {
-    empresaId: EMPRESA, motoristaId: 'm1', disponivel: true, tipoCarreta: '  ',
+test('aprovado e ativo sem toggle é candidato, recebe a chamada e aceita (fluxo Uber)', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', nome: 'Sem Toggle', disponivel: false, capacidade: 20000 },
+  ]));
+  const preview = await service.preview(supabase, {
+    empresaId: EMPRESA, pesoTotalKg: 10000, somenteDisponiveis: true,
   });
-  assert.equal(vazia.tipo_carreta, null);
+  assert.deepEqual(preview.candidatos.map((c) => c.motorista_id), ['m1']);
+  assert.equal(preview.candidatos[0].ativado, true);
+
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 10000, valorPorCaminhao: 4500, somenteDisponiveis: true,
+  });
+  assert.equal(chamada.ofertas.length, 1);
+  assert.equal(chamada.ofertas[0].motorista_id, 'm1');
+  assert.equal(notificacoesUsuario.length, 1);
+  assert.equal(notificacoesUsuario[0].usuarioId, 'm1');
+
+  const aceite = await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: chamada.ofertas[0].id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  assert.equal(aceite.chamada_status, 'preenchida');
+  assert.equal(fretesCriados[0].body.toneladas, 20); // capacidade da carreta cadastrada
+});
+
+test('capacidade declarada no motorista NÃO é usada; sem cadastro na carreta é desconhecida e a chamada abre com 1 vaga', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade_declarada: 30000 },
+  ]));
+  const preview = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 10000 });
+  assert.equal(preview.candidatos[0].capacidade_kg, null);
+  assert.equal(preview.caminhoes_necessarios, null);
+  assert.equal(preview.estimativa_sem_capacidade, true);
+
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Origem X', destino: 'Destino Y', pesoTotalKg: 10000,
+  });
+  assert.equal(chamada.caminhoes_necessarios, 1);
+  assert.equal(chamada.estimativa_sem_capacidade, true);
+  assert.equal(chamada.ofertas[0].capacidade_kg, null);
+});
+
+test('capacidade da composição vinculada é usada quando não há ativo com capacidade', async () => {
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', disponivel: false, capacidade_declarada: 30000 }]),
+    driver_vehicle_assignments: [{
+      driver_id: 'm1', asset_id: null, composition_id: 'comp-1',
+      empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
+    }],
+    vehicle_compositions: [{
+      id: 'comp-1', empresa_id: EMPRESA, status: 'active',
+      metadata: { capacity_kg: 18000, tipo_carreta: 'Basculante' },
+    }],
+  });
+  const preview = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 15000 });
+  assert.equal(preview.candidatos[0].capacidade_kg, 18000);
+  assert.equal(preview.candidatos[0].equipamento, 'Basculante');
+  assert.equal(preview.caminhoes_necessarios, 1);
+});
+
+test('tipo de carreta só do ativo: declarado não compatibiliza equipamento exigido e o erro orienta o cadastro da carreta', async () => {
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro' },
+    { id: 'm2', disponivel: false, capacidade: 20000, tipo_carreta: 'Graneleiro' },
+  ]));
+  const exigido = await service.preview(supabase, {
+    empresaId: EMPRESA, pesoTotalKg: 10000, equipamento: 'Graneleiro', exigirEquipamento: true,
+  });
+  assert.deepEqual(exigido.candidatos.map((c) => c.motorista_id), ['m2']);
+  assert.deepEqual(exigido.excluidos_equipamento, ['m1']);
+
+  const preferencial = await service.preview(supabase, {
+    empresaId: EMPRESA, pesoTotalKg: 10000, equipamento: 'Graneleiro',
+  });
+  assert.equal(preferencial.candidatos.find((c) => c.motorista_id === 'm1').equipamento, null);
+  assert.equal(preferencial.candidatos.find((c) => c.motorista_id === 'm1').capacidade_kg, null);
+
+  // Ninguém com o equipamento no cadastro da carreta: 422 orientando o
+  // cadastro da carreta/ativo, nunca o app do motorista.
+  const semCompativel = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro' },
+  ]));
+  await assert.rejects(
+    service.criarChamada(semCompativel, {
+      empresaId: EMPRESA, user: GESTOR, origem: 'Origem X', destino: 'Destino Y',
+      pesoTotalKg: 10000, equipamento: 'Graneleiro', exigirEquipamento: true,
+    }),
+    (e) => e.status === 422 && e.code === 'sem_motoristas_disponiveis'
+      && /cadastro da carreta/.test(e.message)
+      && !/se declararem|no aplicativo/.test(e.message),
+  );
 });
