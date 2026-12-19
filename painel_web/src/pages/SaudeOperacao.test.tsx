@@ -87,7 +87,8 @@ describe('Saúde da Operação', () => {
     render(<SaudeOperacao />);
     expect(await screen.findByText('Saúde da Operação')).toBeTruthy();
     expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Incidentes/ }));
+    // Incidentes dentro da Saúde, sem botão próprio
+    expect(screen.queryByRole('button', { name: /^Incidentes/ })).toBeNull();
     expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
     expect(await screen.findByText(/3 ocorrências agrupadas/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Erro ao listar fretes/));
@@ -148,30 +149,34 @@ describe('Saúde da Operação', () => {
     expect(await screen.findByText(/Reserva reconciliada como consumida/)).toBeTruthy();
   });
 
-  it('abre na saúde e troca de subpágina pelos botões, sem empilhar as seções', async () => {
+  it('abre na saúde com incidentes dentro e ações na mesma linha dos botões', async () => {
     render(<SaudeOperacao />);
-    // primeira ao abrir: saúde (serviços + resumo), sem as outras seções
+    // primeira ao abrir: saúde (serviços + resumo + incidentes), sem as outras seções
     expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
     expect(screen.getByText('Abertos (desses)')).toBeTruthy();
-    expect(screen.queryByText(/Erro ao listar fretes/)).toBeNull();
+    expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Incidentes/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Acesso e validações' })).toBeNull();
     expect(screen.queryByRole('heading', { name: /Controle de IA/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Saúde' }).getAttribute('aria-pressed')).toBe('true');
-
-    fireEvent.click(screen.getByRole('button', { name: /Incidentes/ }));
-    expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
-    expect(screen.queryByText('Alerta por e-mail')).toBeNull();
+    expect(screen.getByRole('button', { name: /Saúde/ }).getAttribute('aria-pressed')).toBe('true');
+    // Atualizar e Gerar incidente de teste na mesma linha (nav) dos botões
+    const nav = screen.getByRole('navigation', { name: /Subpáginas e ações/ });
+    expect(nav.contains(screen.getByRole('button', { name: /Atualizar/ }))).toBe(true);
+    expect(nav.contains(screen.getByRole('button', { name: /Gerar incidente de teste/ }))).toBe(true);
+    expect(nav.contains(screen.getByRole('button', { name: /Acesso e validações/ }))).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: /Acesso e validações/ }));
     expect(await screen.findByRole('heading', { name: 'Acesso e validações' })).toBeTruthy();
     expect(screen.queryByText(/Erro ao listar fretes/)).toBeNull();
+    expect(screen.queryByText('Alerta por e-mail')).toBeNull();
 
     fireEvent.click(await screen.findByRole('button', { name: /Controle de IA/ }));
     expect(await screen.findByRole('heading', { name: /Controle de IA/ })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Acesso e validações' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Saúde' }));
+    fireEvent.click(screen.getByRole('button', { name: /Saúde/ }));
     expect(await screen.findByText('Alerta por e-mail')).toBeTruthy();
+    expect(await screen.findByText(/Erro ao listar fretes/)).toBeTruthy();
   });
 
   it('super-admin gera incidente de teste e vê o estado do alerta', async () => {

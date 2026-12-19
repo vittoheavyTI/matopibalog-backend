@@ -75,7 +75,8 @@ function iconeServico(status: string) {
   return <HelpCircle className="h-5 w-5 text-gray-500" aria-hidden />;
 }
 
-type Subpagina = 'saude' | 'incidentes' | 'acesso' | 'ia';
+// Incidentes vivem dentro da Saúde (é ela que os demonstra); sem botão próprio.
+type Subpagina = 'saude' | 'acesso' | 'ia';
 
 export const SaudeOperacao: React.FC = () => {
   const { user } = useAuth() as any;
@@ -193,7 +194,7 @@ export const SaudeOperacao: React.FC = () => {
       const { data } = await api.post('/observabilidade/teste');
       setFeedback(`Incidente de teste registrado. ${ALERTA[data.alert_status] || data.alert_status}${data.alert_detail ? `: ${data.alert_detail}` : ''}`);
       setFiltro('aberto');
-      abrirSubpagina('incidentes');
+      abrirSubpagina('saude');
       await carregar();
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível gerar o incidente de teste.');
@@ -301,16 +302,6 @@ export const SaudeOperacao: React.FC = () => {
             {ultimaAtualizacao && <> Atualizado às {ultimaAtualizacao.toLocaleTimeString('pt-BR')}.</>}
           </p>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => { void carregar(true); }} disabled={atualizando} aria-busy={atualizando} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60 disabled:cursor-wait disabled:opacity-70">
-            <RefreshCw className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} aria-hidden /> {atualizando ? 'Atualizando…' : 'Atualizar'}
-          </button>
-          {user?.is_super_admin === true && (
-            <button type="button" onClick={gerarTeste} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-800 px-4 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:ring-2 focus-visible:ring-green-600/60">
-              <Siren className="h-4 w-4" aria-hidden /> Gerar incidente de teste
-            </button>
-          )}
-        </div>
       </header>
 
       {erro && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{erro}</div>}
@@ -321,10 +312,9 @@ export const SaudeOperacao: React.FC = () => {
         </div>
       )}
 
-      <nav aria-label="Subpáginas da Saúde da Operação" className="flex flex-wrap gap-2">
+      <nav aria-label="Subpáginas e ações da Saúde da Operação" className="flex flex-wrap gap-2">
         {([
-          ['saude', 'Saúde', null],
-          ['incidentes', 'Incidentes', ultimas.abertos],
+          ['saude', 'Saúde', ultimas.abertos],
           ['acesso', 'Acesso e validações', authResumo?.pendentesConfirmacao ?? null],
           ...(user?.is_super_admin === true && ia ? [['ia', 'Controle de IA', ia.mes?.incertas || null] as const] : []),
         ] as [Subpagina, string, number | null][]).map(([aba, rotulo, contador]) => (
@@ -341,6 +331,16 @@ export const SaudeOperacao: React.FC = () => {
             )}
           </button>
         ))}
+        <span className="ms-auto flex flex-wrap gap-2">
+          <button type="button" onClick={() => { void carregar(true); }} disabled={atualizando} aria-busy={atualizando} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60 disabled:cursor-wait disabled:opacity-70">
+            <RefreshCw className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} aria-hidden /> {atualizando ? 'Atualizando…' : 'Atualizar'}
+          </button>
+          {user?.is_super_admin === true && (
+            <button type="button" onClick={gerarTeste} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-green-800 px-4 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:ring-2 focus-visible:ring-green-600/60">
+              <Siren className="h-4 w-4" aria-hidden /> Gerar incidente de teste
+            </button>
+          )}
+        </span>
       </nav>
 
       {subpaginaEfetiva === 'saude' && (
@@ -633,7 +633,8 @@ export const SaudeOperacao: React.FC = () => {
       </section>
       )}
 
-      {subpaginaEfetiva === 'incidentes' && (
+      {/* Incidentes dentro da Saúde, logo abaixo do resumo que os demonstra. */}
+      {subpaginaEfetiva === 'saude' && (
       <section aria-label="Incidentes" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-gray-900">Incidentes</h2>
