@@ -1,0 +1,767 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, MapPin, Megaphone, Plus, RefreshCw, Trash2, Truck, XCircle } from 'lucide-react';
+import api, { newClientRequestId } from '../api';
+
+// Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
+// o sistema calcula quantos caminhões são necessários a partir da capacidade
+// dos motoristas disponíveis e, ao chamar, dispara ofertas para eles aceitarem
+// no app (primeiros a confirmar ocupam as vagas). Contrato: /freight-calls*.
+type Candidato = {
+  motorista_id: string;
+  nome: string | null;
+  placa: string | null;
+  capacidade_kg: number | null;
+  disponivel: boolean;
+  em_viagem: boolean;
+  selecionado_no_calculo: boolean;
+  equipamento?: string | null;
+  tipo_carreta?: string | null;
+};
+
+type FracaoPreview = {
+  ponto_nome: string;
+  peso_kg: number;
+  sequencia: number;
+};
+
+type DistribuicaoSugerida = {
+  motorista_id: string;
+  nome: string | null;
+  capacidade_kg: number | null;
+  peso_atribuido_kg: number;
+  fracoes: FracaoPreview[];
+};
+
+/** Equipamentos/tipos de carreta oferecidos (texto livre no contrato). */
+export const EQUIPAMENTOS_CARRETA = [
+  'graneleiro', 'basculante', 'tanque', 'sider', 'baú', 'plataforma',
+] as const;
+
+type PontoColetaForm = {
+  chave: number;
+  nome: string;
+  endereco: string;
+  pesoToneladas: string;
+};
+
+type PontoColetaPayload = { nome: string; endereco?: string; peso_kg: number };
+
+type Preview = {
+  peso_total_kg: number;
+  // null quando nenhum candidato tem capacidade conhecida: não há base para
+  // estimar quantos caminhões são necessários (estimativa_sem_capacidade).
+  caminhoes_necessarios: number | null;
+  capacidade_disponivel_kg: number;
+  capacidade_selecionada_kg: number;
+  suficiente: boolean;
+  estimativa_sem_capacidade?: boolean;
+  candidatos: Candidato[];
+  distribuicao_sugerida?: DistribuicaoSugerida[];
+};
+
+type Chamada = {
+  id: string;
+  origem: string | null;
+  destino: string | null;
+  caminhoes_necessarios: number | null;
+  confirmados: number | null;
+  status: string | null;
+  expires_at: string | null;
+  pontos_coleta?: Array<{ nome?: string | null }> | number | null;
+  equipamento?: string | null;
+  exigir_equipamento?: boolean | null;
+};
+
+const STATUS_ENCERRADOS = new Set([
+  'cancelada', 'cancelled', 'canceled', 'expirada', 'expired',
+  'preenchida', 'filled', 'concluida', 'concluída', 'completed',
+  'encerrada', 'closed', 'finalizada',
+]);
+
+function rotuloStatus(status: string | null): string {
+  const s = String(status || '').toLowerCase();
+  if (['aberta', 'open', 'ativa', 'active', 'pending', 'aguardando'].includes(s)) return 'Aberta';
+  if (['preenchida', 'filled', 'completed', 'concluida', 'concluída'].includes(s)) return 'Preenchida';
+  if (['cancelada', 'cancelled', 'canceled'].includes(s)) return 'Cancelada';
+  if (['expirada', 'expired'].includes(s)) return 'Expirada';
+  if (['encerrada', 'closed', 'finalizada'].includes(s)) return 'Encerrada';
+  return status || '—';
+}
+
+function chamadaAberta(status: string | null): boolean {
+  return !STATUS_ENCERRADOS.has(String(status || '').toLowerCase());
+}
+
+/** Aceita número em pt-BR ("1.500,50", "30,5") ou com ponto decimal ("30.5"). */
+export function parseNumeroPtBr(texto: string): number | null {
+  const limpo = texto.replace(/[R$\s]/g, '');
+  if (!limpo) return null;
+  const normalizado = limpo.includes(',')
+    ? limpo.replace(/\./g, '').replace(',', '.')
+    : limpo;
+  const valor = Number(normalizado);
+  return Number.isFinite(valor) ? valor : null;
+}
+
+function fmtToneladas(kg: number | null | undefined): string {
+  if (kg == null || !Number.isFinite(Number(kg))) return '—';
+  const t = Number(kg) / 1000;
+  return `${t.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} t`;
+}
+
+function fmtValidade(iso: string | null): string {
+  if (!iso) return '—';
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return '—';
+  return data.toLocaleString('pt-BR', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function mensagemErro(e: any, fallback: string): string {
+  const status = e?.response?.status;
+  const msg = e?.response?.data?.message || e?.response?.data?.error;
+  if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  if (status === 503) {
+    return 'Serviço de chamada de motoristas indisponível no momento (migration pendente). Tente novamente mais tarde.';
+  }
+  if (status === 409) return 'Esta chamada já foi encerrada ou preenchida.';
+  return fallback;
+}
+
+const inputCls =
+  'min-h-11 w-full rounded-xl border border-[#ddd6c6] bg-white px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-green-700 focus:ring-2 focus:ring-green-700/20';
+const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
+
+export const ChamadaMotoristas: React.FC = () => {
+  const [origem, setOrigem] = useState('');
+  const [destino, setDestino] = useState('');
+  const [carga, setCarga] = useState('');
+  const [pesoToneladas, setPesoToneladas] = useState('');
+  const [valorPorCaminhao, setValorPorCaminhao] = useState('');
+  const [validadeMinutos, setValidadeMinutos] = useState('30');
+  const [somenteDisponiveis, setSomenteDisponiveis] = useState(true);
+  const [incluirEmViagem, setIncluirEmViagem] = useState(false);
+  // Multi-coleta: a ordem da lista é a sequência da rota (1 → 2 → 3 → destino)
+  // e o peso total passa a ser a soma dos pontos.
+  const [pontosColeta, setPontosColeta] = useState<PontoColetaForm[]>([]);
+  const [equipamento, setEquipamento] = useState('');
+  const [exigirEquipamento, setExigirEquipamento] = useState(false);
+  const proximaChavePontoRef = useRef(1);
+
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [calculando, setCalculando] = useState(false);
+  const [criando, setCriando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [sucesso, setSucesso] = useState('');
+
+  const [chamadas, setChamadas] = useState<Chamada[]>([]);
+  const [carregandoChamadas, setCarregandoChamadas] = useState(true);
+  const [erroChamadas, setErroChamadas] = useState('');
+  const [cancelandoId, setCancelandoId] = useState<string | null>(null);
+
+  // Idempotência: o mesmo id é reusado se a criação falhar e o operador
+  // tentar de novo; só é trocado após uma chamada criada com sucesso.
+  const clientRequestIdRef = useRef<string | null>(null);
+
+  const carregarChamadas = useCallback(async () => {
+    setCarregandoChamadas(true);
+    try {
+      const { data } = await api.get('/freight-calls');
+      const itens = Array.isArray(data?.itens) ? data.itens : Array.isArray(data) ? data : [];
+      setChamadas(itens);
+      setErroChamadas('');
+    } catch (e: any) {
+      setErroChamadas(mensagemErro(e, 'Não foi possível carregar as chamadas recentes.'));
+    } finally {
+      setCarregandoChamadas(false);
+    }
+  }, []);
+
+  useEffect(() => { void carregarChamadas(); }, [carregarChamadas]);
+
+  // Qualquer mudança que afete o cálculo invalida o preview exibido, para o
+  // operador nunca chamar motoristas com base em um cálculo desatualizado.
+  const invalidarPreview = () => { setPreview(null); setSucesso(''); };
+
+  /** Pontos validados para o contrato; null se algum estiver incompleto. */
+  const pontosPayload = (): PontoColetaPayload[] | null => {
+    const pontos: PontoColetaPayload[] = [];
+    for (const ponto of pontosColeta) {
+      const toneladas = parseNumeroPtBr(ponto.pesoToneladas);
+      if (!ponto.nome.trim() || toneladas == null || toneladas <= 0) return null;
+      pontos.push({
+        nome: ponto.nome.trim(),
+        ...(ponto.endereco.trim() ? { endereco: ponto.endereco.trim() } : {}),
+        peso_kg: Math.round(toneladas * 1000),
+      });
+    }
+    return pontos;
+  };
+
+  const somaPontosKg = (): number | null => {
+    const pontos = pontosPayload();
+    if (!pontos || pontos.length === 0) return null;
+    return pontos.reduce((total, ponto) => total + ponto.peso_kg, 0);
+  };
+
+  const pesoKg = (): number | null => {
+    // Com pontos de coleta, o peso total é a soma deles (campo vira exibição).
+    if (pontosColeta.length > 0) return somaPontosKg();
+    const toneladas = parseNumeroPtBr(pesoToneladas);
+    if (toneladas == null || toneladas <= 0) return null;
+    return Math.round(toneladas * 1000);
+  };
+
+  /** Campos opcionais do contrato: omitidos quando não informados. */
+  const extrasContrato = () => ({
+    ...(pontosColeta.length > 0 ? { pontos_coleta: pontosPayload() ?? [] } : {}),
+    ...(equipamento ? { equipamento, exigir_equipamento: exigirEquipamento } : {}),
+  });
+
+  const adicionarPonto = () => {
+    setPontosColeta((atuais) => [
+      ...atuais,
+      { chave: proximaChavePontoRef.current++, nome: '', endereco: '', pesoToneladas: '' },
+    ]);
+    invalidarPreview();
+  };
+
+  const removerPonto = (chave: number) => {
+    setPontosColeta((atuais) => atuais.filter((ponto) => ponto.chave !== chave));
+    invalidarPreview();
+  };
+
+  const atualizarPonto = (chave: number, campo: keyof Omit<PontoColetaForm, 'chave'>, valor: string) => {
+    setPontosColeta((atuais) =>
+      atuais.map((ponto) => (ponto.chave === chave ? { ...ponto, [campo]: valor } : ponto)));
+    invalidarPreview();
+  };
+
+  const calcular = async () => {
+    if (pontosColeta.length > 0 && pontosPayload() == null) {
+      setErro('Informe o nome (fazenda/local) e o peso em toneladas (maior que zero) de cada ponto de coleta.');
+      return;
+    }
+    const kg = pesoKg();
+    if (kg == null) {
+      setErro('Informe o peso total da carga em toneladas (maior que zero).');
+      return;
+    }
+    setCalculando(true);
+    setErro('');
+    setSucesso('');
+    try {
+      const { data } = await api.post('/freight-calls/preview', {
+        peso_total_kg: kg,
+        somente_disponiveis: somenteDisponiveis,
+        incluir_em_viagem: incluirEmViagem,
+        ...extrasContrato(),
+      });
+      setPreview({
+        ...data,
+        candidatos: Array.isArray(data?.candidatos) ? data.candidatos : [],
+        distribuicao_sugerida: Array.isArray(data?.distribuicao_sugerida)
+          ? data.distribuicao_sugerida.map((item: any) => ({
+              ...item,
+              fracoes: Array.isArray(item?.fracoes) ? item.fracoes : [],
+            }))
+          : [],
+      });
+    } catch (e: any) {
+      setPreview(null);
+      setErro(mensagemErro(e, 'Não foi possível calcular os caminhões necessários.'));
+    } finally {
+      setCalculando(false);
+    }
+  };
+
+  const chamar = async () => {
+    const kg = pesoKg();
+    if (!preview || kg == null) return;
+    // Com multi-coleta, a origem é o primeiro ponto quando não informada à parte.
+    const origemEfetiva = origem.trim() || pontosColeta[0]?.nome.trim() || '';
+    if (!origemEfetiva || !destino.trim()) {
+      setErro(pontosColeta.length > 0
+        ? 'Informe o destino da carga antes de chamar os motoristas.'
+        : 'Informe a origem e o destino da carga antes de chamar os motoristas.');
+      return;
+    }
+    const valor = valorPorCaminhao.trim() ? parseNumeroPtBr(valorPorCaminhao) : null;
+    if (valor == null || valor <= 0) {
+      setErro('Informe o valor por caminhão (maior que zero) para o motorista saber quanto vai receber.');
+      return;
+    }
+    const validade = Number.parseInt(validadeMinutos, 10);
+    setCriando(true);
+    setErro('');
+    setSucesso('');
+    try {
+      if (!clientRequestIdRef.current) clientRequestIdRef.current = newClientRequestId();
+      const { data } = await api.post('/freight-calls', {
+        origem: origemEfetiva,
+        destino: destino.trim(),
+        ...(carga.trim() ? { carga_descricao: carga.trim() } : {}),
+        peso_total_kg: kg,
+        ...(valor != null ? { valor_por_caminhao: valor } : {}),
+        validade_minutos: Number.isFinite(validade) && validade > 0 ? validade : 30,
+        somente_disponiveis: somenteDisponiveis,
+        incluir_em_viagem: incluirEmViagem,
+        ...extrasContrato(),
+        client_request_id: clientRequestIdRef.current,
+      });
+      clientRequestIdRef.current = null;
+      const necessarios = data?.caminhoes_necessarios ?? preview.caminhoes_necessarios;
+      const confirmados = data?.confirmados ?? 0;
+      setSucesso(
+        `Chamada criada: ${data?.origem || origemEfetiva} → ${data?.destino || destino.trim()}. `
+        + `Ofertas enviadas aos motoristas — ${confirmados} de ${necessarios} caminhões confirmados.`,
+      );
+      setPreview(null);
+      await carregarChamadas();
+    } catch (e: any) {
+      setErro(mensagemErro(e, 'Não foi possível criar a chamada de motoristas.'));
+    } finally {
+      setCriando(false);
+    }
+  };
+
+  const cancelar = async (chamada: Chamada) => {
+    setCancelandoId(chamada.id);
+    setErroChamadas('');
+    try {
+      await api.post(`/freight-calls/${chamada.id}/cancel`);
+      await carregarChamadas();
+    } catch (e: any) {
+      setErroChamadas(mensagemErro(e, 'Não foi possível cancelar esta chamada.'));
+    } finally {
+      setCancelandoId(null);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Chamada de motoristas"
+      className="mt-4 rounded-2xl border border-[#ddd6c6] bg-[#fffcf4] p-4 shadow-sm"
+    >
+      <div className="mb-1 flex items-center gap-2">
+        <Megaphone className="text-green-700" size={20} aria-hidden="true" />
+        <h2 className="text-lg font-bold text-gray-800">Chamar motoristas</h2>
+      </div>
+      <p className="mb-4 max-w-2xl text-sm text-gray-500">
+        Informe a carga e o peso total — ou os pontos de coleta, quando a carga
+        sai de várias fazendas: o sistema calcula quantos caminhões são
+        necessários, sugere a distribuição por caminhão e oferece a chamada aos
+        motoristas disponíveis, que confirmam pelo aplicativo.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="chamada-origem" className={labelCls}>Origem da carga</label>
+          <input
+            id="chamada-origem" className={inputCls} value={origem}
+            onChange={(e) => setOrigem(e.target.value)}
+            placeholder="Cidade/fazenda (dispensável com pontos de coleta)" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-destino" className={labelCls}>Destino da carga</label>
+          <input
+            id="chamada-destino" className={inputCls} value={destino}
+            onChange={(e) => setDestino(e.target.value)}
+            placeholder="Cidade/unidade de descarga" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-carga" className={labelCls}>Carga (opcional)</label>
+          <input
+            id="chamada-carga" className={inputCls} value={carga}
+            onChange={(e) => setCarga(e.target.value)}
+            placeholder="Ex.: soja a granel" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-peso" className={labelCls}>Peso total (toneladas)</label>
+          <input
+            id="chamada-peso" className={inputCls}
+            value={pontosColeta.length > 0
+              ? (somaPontosKg() == null
+                  ? ''
+                  : (somaPontosKg()! / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 }))
+              : pesoToneladas}
+            onChange={(e) => { setPesoToneladas(e.target.value); invalidarPreview(); }}
+            placeholder="Ex.: 90" inputMode="decimal" autoComplete="off"
+            readOnly={pontosColeta.length > 0}
+            aria-describedby={pontosColeta.length > 0 ? 'chamada-peso-soma' : undefined}
+          />
+          {pontosColeta.length > 0 && (
+            <p id="chamada-peso-soma" className="mt-1 text-xs text-gray-500">
+              Soma dos pontos de coleta abaixo.
+            </p>
+          )}
+        </div>
+        <div>
+          <label htmlFor="chamada-equipamento" className={labelCls}>Equipamento / tipo de carreta (opcional)</label>
+          <select
+            id="chamada-equipamento" className={inputCls} value={equipamento}
+            onChange={(e) => {
+              setEquipamento(e.target.value);
+              if (!e.target.value) setExigirEquipamento(false);
+              invalidarPreview();
+            }}
+          >
+            <option value="">Qualquer equipamento</option>
+            {EQUIPAMENTOS_CARRETA.map((item) => (
+              <option key={item} value={item}>
+                {item.charAt(0).toUpperCase() + item.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="chamada-valor" className={labelCls}>Valor por caminhão (R$)</label>
+          <input
+            id="chamada-valor" className={inputCls} value={valorPorCaminhao}
+            onChange={(e) => setValorPorCaminhao(e.target.value)}
+            placeholder="Ex.: 4.500,00" inputMode="decimal" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-validade" className={labelCls}>Validade da chamada (minutos)</label>
+          <input
+            id="chamada-validade" className={inputCls} value={validadeMinutos}
+            onChange={(e) => setValidadeMinutos(e.target.value)}
+            inputMode="numeric" autoComplete="off"
+          />
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-x-6">
+        <label htmlFor="chamada-somente-disponiveis" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700">
+          <input
+            id="chamada-somente-disponiveis" type="checkbox" className="h-5 w-5 accent-green-700"
+            checked={somenteDisponiveis}
+            onChange={(e) => { setSomenteDisponiveis(e.target.checked); invalidarPreview(); }}
+          />
+          Somente motoristas disponíveis
+        </label>
+        <label htmlFor="chamada-incluir-viagem" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700">
+          <input
+            id="chamada-incluir-viagem" type="checkbox" className="h-5 w-5 accent-green-700"
+            checked={incluirEmViagem}
+            onChange={(e) => { setIncluirEmViagem(e.target.checked); invalidarPreview(); }}
+          />
+          Incluir quem está em viagem
+        </label>
+        <label htmlFor="chamada-exigir-equipamento" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700">
+          <input
+            id="chamada-exigir-equipamento" type="checkbox" className="h-5 w-5 accent-green-700"
+            checked={exigirEquipamento} disabled={!equipamento}
+            onChange={(e) => { setExigirEquipamento(e.target.checked); invalidarPreview(); }}
+          />
+          Exigir este equipamento
+        </label>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-[#ddd6c6] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-base font-bold text-gray-800">
+              <MapPin size={18} className="text-green-700" aria-hidden="true" />
+              Pontos de coleta (multi-coleta)
+            </h3>
+            <p className="mt-1 text-sm text-gray-500">
+              Opcional: quando a carga sai de várias fazendas, adicione cada ponto
+              na ordem da rota. O peso total vira a soma dos pontos e a carga é
+              fracionada entre os caminhões.
+            </p>
+          </div>
+          <button
+            type="button" onClick={adicionarPonto}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-green-700 bg-white px-3 py-2 text-sm font-semibold text-green-800 hover:bg-[#eef3ec]"
+          >
+            <Plus size={16} aria-hidden="true" /> Adicionar ponto de coleta
+          </button>
+        </div>
+
+        {pontosColeta.length > 0 && (
+          <>
+            <p className="mt-3 text-sm font-semibold text-gray-700" aria-label="Sequência da rota de coleta">
+              Rota: {pontosColeta.map((ponto, indice) =>
+                `${indice + 1} ${ponto.nome.trim() || `Ponto ${indice + 1}`}`).join(' → ')}
+              {' → '}{destino.trim() || 'destino'}
+            </p>
+            <ul className="mt-3 grid gap-3">
+              {pontosColeta.map((ponto, indice) => (
+                <li key={ponto.chave} className="rounded-xl border border-[#f2ead8] bg-[#fffcf4] p-3">
+                  <div className="grid gap-3 sm:grid-cols-[auto_1fr_1fr_10rem_auto] sm:items-end">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-green-700 text-sm font-bold text-white"
+                      aria-hidden="true"
+                    >
+                      {indice + 1}
+                    </span>
+                    <div>
+                      <label htmlFor={`chamada-ponto-${ponto.chave}-nome`} className={labelCls}>
+                        Ponto {indice + 1} — fazenda/local
+                      </label>
+                      <input
+                        id={`chamada-ponto-${ponto.chave}-nome`} className={inputCls} value={ponto.nome}
+                        onChange={(e) => atualizarPonto(ponto.chave, 'nome', e.target.value)}
+                        placeholder="Ex.: Fazenda Boa Vista" autoComplete="off"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`chamada-ponto-${ponto.chave}-endereco`} className={labelCls}>
+                        Ponto {indice + 1} — endereço (opcional)
+                      </label>
+                      <input
+                        id={`chamada-ponto-${ponto.chave}-endereco`} className={inputCls} value={ponto.endereco}
+                        onChange={(e) => atualizarPonto(ponto.chave, 'endereco', e.target.value)}
+                        placeholder="Estrada, km, referência…" autoComplete="off"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`chamada-ponto-${ponto.chave}-peso`} className={labelCls}>
+                        Ponto {indice + 1} — peso (toneladas)
+                      </label>
+                      <input
+                        id={`chamada-ponto-${ponto.chave}-peso`} className={inputCls} value={ponto.pesoToneladas}
+                        onChange={(e) => atualizarPonto(ponto.chave, 'pesoToneladas', e.target.value)}
+                        placeholder="Ex.: 45" inputMode="decimal" autoComplete="off"
+                      />
+                    </div>
+                    <button
+                      type="button" onClick={() => removerPonto(ponto.chave)}
+                      aria-label={`Remover ponto ${indice + 1}`}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 size={15} aria-hidden="true" /> Remover
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      {erro && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700" role="alert">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{erro}</span>
+        </div>
+      )}
+      {sucesso && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-green-100 bg-green-50 p-3 text-sm text-green-800" role="status">
+          <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{sucesso}</span>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button
+          type="button" onClick={() => void calcular()} disabled={calculando || criando}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-green-700 bg-white px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-[#eef3ec] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Truck size={16} aria-hidden="true" />
+          {calculando ? 'Calculando…' : 'Calcular caminhões'}
+        </button>
+        <button
+          type="button" onClick={() => void chamar()} disabled={!preview || criando || calculando}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Megaphone size={16} aria-hidden="true" />
+          {criando ? 'Chamando…' : 'Chamar motoristas'}
+        </button>
+      </div>
+      {!preview && (
+        <p className="mt-2 text-xs text-gray-500">
+          Calcule os caminhões necessários para liberar a chamada aos motoristas.
+        </p>
+      )}
+
+      {preview && (
+        <div className="mt-4 rounded-2xl border border-[#ddd6c6] bg-white p-4" aria-label="Resultado do cálculo">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Caminhões necessários</p>
+              <p className="text-2xl font-bold text-gray-800">{preview.caminhoes_necessarios ?? '—'}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Peso total</p>
+              <p className="text-2xl font-bold text-gray-800">{fmtToneladas(preview.peso_total_kg)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Capacidade selecionada</p>
+              <p className="text-2xl font-bold text-gray-800">{fmtToneladas(preview.capacidade_selecionada_kg)}</p>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Capacidade disponível</p>
+              <p className="text-2xl font-bold text-gray-800">{fmtToneladas(preview.capacidade_disponivel_kg)}</p>
+            </div>
+          </div>
+
+          {!preview.suficiente && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                {preview.estimativa_sem_capacidade || preview.caminhoes_necessarios == null
+                  ? 'Nenhum candidato tem capacidade de carga conhecida, então não foi possível estimar quantos caminhões são necessários. Peça aos motoristas que informem a capacidade no aplicativo.'
+                  : Number(preview.capacidade_disponivel_kg) > 0
+                    ? 'A capacidade disponível não é suficiente para todo o peso informado. A chamada pode ser criada, mas nem toda a carga será atendida de imediato.'
+                    : 'Nenhum motorista com capacidade disponível foi encontrado para este cálculo. Verifique quem está online ou ajuste os filtros.'}
+              </span>
+            </div>
+          )}
+
+          {(preview.distribuicao_sugerida?.length ?? 0) > 0 && (
+            <div className="mt-4">
+              <h3 className="text-base font-bold text-gray-800">Distribuição sugerida por caminhão</h3>
+              <p className="mt-1 text-sm text-gray-500">
+                Fracionamento sugerido: quanto cada caminhão carrega em cada fazenda,
+                na sequência da rota.
+              </p>
+              <ul className="mt-3 grid gap-3 md:grid-cols-2">
+                {preview.distribuicao_sugerida!.map((item) => (
+                  <li key={item.motorista_id} className="rounded-xl border border-[#f2ead8] bg-[#fffcf4] p-3">
+                    <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-gray-800">
+                      <Truck size={16} className="text-green-700" aria-hidden="true" />
+                      {item.nome || 'Motorista'}
+                      <span className="font-normal text-gray-500">
+                        carrega {fmtToneladas(item.peso_atribuido_kg)}
+                        {item.capacidade_kg != null ? ` de ${fmtToneladas(item.capacidade_kg)}` : ''}
+                      </span>
+                    </p>
+                    {item.fracoes.length > 0 ? (
+                      <ul className="mt-2 grid gap-1 text-sm text-gray-700">
+                        {[...item.fracoes]
+                          .sort((a, b) => (Number(a.sequencia) || 0) - (Number(b.sequencia) || 0))
+                          .map((fracao, indice) => (
+                            <li key={`${fracao.sequencia}-${fracao.ponto_nome}-${indice}`}>
+                              {fracao.sequencia ?? indice + 1}. {fracao.ponto_nome} — {fmtToneladas(fracao.peso_kg)}
+                            </li>
+                          ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-sm text-gray-500">Sem frações detalhadas.</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {preview.candidatos.length > 0 ? (
+            <ul className="mt-4 divide-y divide-[#f2ead8]">
+              {preview.candidatos.map((c) => (
+                <li
+                  key={c.motorista_id}
+                  className={`flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 text-sm ${
+                    c.selecionado_no_calculo ? 'bg-[#eef3ec] font-semibold text-gray-800' : 'text-gray-600'
+                  }`}
+                >
+                  <Truck size={16} className={c.selecionado_no_calculo ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
+                  <span>{c.nome || 'Motorista'}</span>
+                  {c.placa && <span className="text-gray-500">{c.placa}</span>}
+                  <span className="text-gray-500">Capacidade {fmtToneladas(c.capacidade_kg)}</span>
+                  {(c.equipamento || c.tipo_carreta) && (
+                    <span className="text-gray-500">Carreta {c.equipamento || c.tipo_carreta}</span>
+                  )}
+                  <span className={c.em_viagem ? 'text-amber-700' : c.disponivel ? 'text-green-700' : 'text-gray-500'}>
+                    {c.em_viagem ? 'Em viagem' : c.disponivel ? 'Disponível' : 'Indisponível'}
+                  </span>
+                  {c.selecionado_no_calculo && (
+                    <span className="rounded-full bg-green-700 px-2 py-0.5 text-xs font-semibold text-white">
+                      Selecionado no cálculo
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-gray-500">Nenhum candidato encontrado para este cálculo.</p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-6">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h3 className="text-base font-bold text-gray-800">Chamadas recentes</h3>
+          <button
+            type="button" onClick={() => void carregarChamadas()} disabled={carregandoChamadas}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#ddd6c6] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#f5efdd] disabled:opacity-50"
+          >
+            <RefreshCw size={15} aria-hidden="true" /> Atualizar
+          </button>
+        </div>
+
+        {erroChamadas && (
+          <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700" role="alert">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{erroChamadas}</span>
+          </div>
+        )}
+
+        {carregandoChamadas && chamadas.length === 0 ? (
+          <p className="text-sm text-gray-500">Carregando chamadas…</p>
+        ) : chamadas.length === 0 ? (
+          !erroChamadas && <p className="text-sm text-gray-500">Nenhuma chamada de motoristas ainda.</p>
+        ) : (
+          <ul className="grid gap-3">
+            {chamadas.map((chamada) => {
+              const necessarios = Number(chamada.caminhoes_necessarios) || 0;
+              const confirmados = Number(chamada.confirmados) || 0;
+              const pct = necessarios > 0 ? Math.min(100, Math.round((confirmados / necessarios) * 100)) : 0;
+              return (
+                <li key={chamada.id} className="rounded-2xl border border-[#ddd6c6] bg-white p-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="font-semibold text-gray-800">
+                      {chamada.origem || '—'} → {chamada.destino || '—'}
+                    </p>
+                    <span className="rounded-full bg-[#eef3ec] px-2 py-0.5 text-xs font-semibold text-green-800">
+                      {rotuloStatus(chamada.status)}
+                    </span>
+                    <span className="text-xs text-gray-500">Válida até {fmtValidade(chamada.expires_at)}</span>
+                  </div>
+                  {((Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta.length : Number(chamada.pontos_coleta) || 0) > 0) || chamada.equipamento ? (
+                    <p className="mt-2 text-sm text-gray-600">
+                      {[
+                        (Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta.length : Number(chamada.pontos_coleta) || 0) > 0
+                          ? `${Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta.length : Number(chamada.pontos_coleta)} ${(Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta.length : Number(chamada.pontos_coleta)) === 1 ? 'ponto' : 'pontos'} de coleta`
+                          : null,
+                        chamada.equipamento
+                          ? `Equipamento: ${chamada.equipamento}${chamada.exigir_equipamento ? ' (exigido)' : ''}`
+                          : null,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  ) : null}
+                  <p className="mt-2 text-sm text-gray-600">
+                    {confirmados} de {necessarios} caminhões confirmados
+                  </p>
+                  <div
+                    className="mt-1 h-2 overflow-hidden rounded-full bg-[#f2ead8]"
+                    role="progressbar" aria-valuenow={confirmados} aria-valuemin={0} aria-valuemax={necessarios}
+                    aria-label={`Progresso da chamada: ${confirmados} de ${necessarios} confirmados`}
+                  >
+                    <div className="h-full rounded-full bg-green-700" style={{ width: `${pct}%` }} />
+                  </div>
+                  {chamadaAberta(chamada.status) && (
+                    <button
+                      type="button" onClick={() => void cancelar(chamada)}
+                      disabled={cancelandoId === chamada.id}
+                      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      <XCircle size={15} aria-hidden="true" />
+                      {cancelandoId === chamada.id ? 'Cancelando…' : 'Cancelar chamada'}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+};

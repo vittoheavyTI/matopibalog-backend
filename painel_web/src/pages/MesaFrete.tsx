@@ -4,6 +4,7 @@ import { Handshake, Route as RouteIcon, ClipboardCheck, Truck, Plus } from 'luci
 import { RotaInteligente } from './RotaInteligente';
 import { usePermissions } from '../hooks/usePermissions';
 import { MesaFreteGerencial } from '../components/MesaFreteGerencial';
+import { ChamadaMotoristas } from '../components/ChamadaMotoristas';
 
 // Mesa de Frete (Comercial): página de trabalho diário de quem fecha frete
 // com o embarcador. A Rota Inteligente deixa de ser página solta e vira a
@@ -46,6 +47,10 @@ export const MesaFrete: React.FC = () => {
     <section aria-label="Estimativa de rota" className="rounded-2xl border border-gray-100 bg-white/60">
       <RotaInteligente onEstimate={setEstimativa} />
     </section>
+
+    {/* Chamada de frete estilo Uber: calcula os caminhões pela capacidade
+        dos motoristas disponíveis e dispara ofertas para aceite no app. */}
+    <ChamadaMotoristas />
 
     <div className="mt-4 flex flex-wrap gap-3">
       <Link

@@ -1,0 +1,283 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import api from '../api';
+import { ChamadaMotoristas } from './ChamadaMotoristas';
+
+vi.mock('../api', () => ({
+  default: { get: vi.fn(), post: vi.fn() },
+  newClientRequestId: () => 'req-teste-123',
+}));
+
+const mockedApi = api as unknown as {
+  get: ReturnType<typeof vi.fn>;
+  post: ReturnType<typeof vi.fn>;
+};
+
+const preview = {
+  peso_total_kg: 90000,
+  caminhoes_necessarios: 3,
+  capacidade_disponivel_kg: 120000,
+  capacidade_selecionada_kg: 90000,
+  suficiente: true,
+  candidatos: [
+    {
+      motorista_id: 'm1', nome: 'João Silva', placa: 'ABC1D23',
+      capacidade_kg: 30000, disponivel: true, em_viagem: false,
+      selecionado_no_calculo: true,
+    },
+    {
+      motorista_id: 'm2', nome: 'Maria Souza', placa: 'XYZ9K87',
+      capacidade_kg: 30000, disponivel: false, em_viagem: true,
+      selecionado_no_calculo: false,
+    },
+  ],
+};
+
+describe('ChamadaMotoristas', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedApi.get.mockResolvedValue({ data: { itens: [] } });
+  });
+
+  it('calcula caminhões pelo preview e cria a chamada', async () => {
+    mockedApi.post.mockImplementation((url: string) => {
+      if (url === '/freight-calls/preview') return Promise.resolve({ data: preview });
+      if (url === '/freight-calls') {
+        return Promise.resolve({
+          data: {
+            id: 'call-1', origem: 'Fazenda Boa Vista', destino: 'Terminal Sul',
+            caminhoes_necessarios: 3, confirmados: 0, status: 'aberta',
+            expires_at: '2026-12-19T12:30:00.000Z', ofertas: [],
+          },
+        });
+      }
+      return Promise.reject(new Error(`URL inesperada: ${url}`));
+    });
+
+    render(<ChamadaMotoristas />);
+
+    fireEvent.change(screen.getByLabelText('Origem da carga'), {
+      target: { value: 'Fazenda Boa Vista' },
+    });
+    fireEvent.change(screen.getByLabelText('Destino da carga'), {
+      target: { value: 'Terminal Sul' },
+    });
+    fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), {
+      target: { value: '90' },
+    });
+
+    const chamar = screen.getByRole('button', { name: /Chamar motoristas/ });
+    expect((chamar as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+
+    await waitFor(() => expect(screen.getByText('Caminhões necessários')).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
+      peso_total_kg: 90000,
+      somente_disponiveis: true,
+      incluir_em_viagem: false,
+    });
+    expect(screen.getByText('3')).toBeTruthy();
+    expect(screen.getByText(/João Silva/)).toBeTruthy();
+    expect(screen.getByText('Selecionado no cálculo')).toBeTruthy();
+    expect(screen.getByText('Em viagem')).toBeTruthy();
+    expect((chamar as HTMLButtonElement).disabled).toBe(false);
+
+    // Após criar, a lista de chamadas recentes passa a mostrar a chamada.
+    mockedApi.get.mockResolvedValue({
+      data: {
+        itens: [{
+          id: 'call-1', origem: 'Fazenda Boa Vista', destino: 'Terminal Sul',
+          caminhoes_necessarios: 3, confirmados: 1, status: 'aberta',
+          expires_at: '2026-12-19T12:30:00.000Z',
+        }],
+      },
+    });
+
+    fireEvent.click(chamar);
+
+    await waitFor(() => expect(screen.getByText(/Chamada criada/)).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', {
+      origem: 'Fazenda Boa Vista',
+      destino: 'Terminal Sul',
+      peso_total_kg: 90000,
+      validade_minutos: 30,
+      somente_disponiveis: true,
+      incluir_em_viagem: false,
+      client_request_id: 'req-teste-123',
+    });
+    await waitFor(() => expect(screen.getByText(/1 de 3 caminhões confirmados/)).toBeTruthy());
+    expect(screen.getByRole('button', { name: /Cancelar chamada/ })).toBeTruthy();
+  });
+
+  it('mostra aviso quando a capacidade é insuficiente e erro 503 em pt-BR', async () => {
+    mockedApi.post.mockResolvedValue({
+      data: { ...preview, suficiente: false, capacidade_disponivel_kg: 30000 },
+    });
+    render(<ChamadaMotoristas />);
+    fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), {
+      target: { value: '90' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() => expect(screen.getByText(/não é suficiente/)).toBeTruthy());
+  });
+
+  it('multi-coleta: soma os pontos, exige equipamento, mostra distribuição e envia no criar', async () => {
+    const previewMulti = {
+      peso_total_kg: 75000,
+      caminhoes_necessarios: 3,
+      capacidade_disponivel_kg: 90000,
+      capacidade_selecionada_kg: 90000,
+      suficiente: true,
+      candidatos: [
+        {
+          motorista_id: 'm1', nome: 'João Silva', placa: 'ABC1D23',
+          capacidade_kg: 30000, disponivel: true, em_viagem: false,
+          selecionado_no_calculo: true, equipamento: 'graneleiro',
+        },
+      ],
+      distribuicao_sugerida: [
+        {
+          motorista_id: 'm1', nome: 'João Silva', capacidade_kg: 30000,
+          peso_atribuido_kg: 30000,
+          fracoes: [
+            { ponto_nome: 'Fazenda Boa Vista', peso_kg: 20000, sequencia: 1 },
+            { ponto_nome: 'Fazenda Santa Rita', peso_kg: 10000, sequencia: 2 },
+          ],
+        },
+        {
+          motorista_id: 'm2', nome: 'Maria Souza', capacidade_kg: 30000,
+          peso_atribuido_kg: 30000,
+          fracoes: [{ ponto_nome: 'Fazenda Santa Rita', peso_kg: 30000, sequencia: 2 }],
+        },
+      ],
+    };
+    mockedApi.post.mockImplementation((url: string) => {
+      if (url === '/freight-calls/preview') return Promise.resolve({ data: previewMulti });
+      if (url === '/freight-calls') {
+        return Promise.resolve({
+          data: {
+            id: 'call-2', origem: 'Fazenda Boa Vista', destino: 'Terminal Sul',
+            caminhoes_necessarios: 3, confirmados: 0, status: 'aberta',
+            expires_at: '2026-12-19T12:30:00.000Z', ofertas: [],
+            pontos_coleta: [
+              { nome: 'Fazenda Boa Vista', peso_kg: 45000 },
+              { nome: 'Fazenda Santa Rita', peso_kg: 30000 },
+            ],
+            equipamento: 'graneleiro', exigir_equipamento: true,
+          },
+        });
+      }
+      return Promise.reject(new Error(`URL inesperada: ${url}`));
+    });
+
+    render(<ChamadaMotoristas />);
+    fireEvent.change(screen.getByLabelText('Destino da carga'), {
+      target: { value: 'Terminal Sul' },
+    });
+
+    // Adiciona dois pontos (e um terceiro, removido, para exercitar remover).
+    const adicionar = screen.getByRole('button', { name: /Adicionar ponto de coleta/ });
+    fireEvent.click(adicionar);
+    fireEvent.click(adicionar);
+    fireEvent.click(adicionar);
+    fireEvent.click(screen.getByRole('button', { name: 'Remover ponto 3' }));
+
+    fireEvent.change(screen.getByLabelText('Ponto 1 — fazenda/local'), {
+      target: { value: 'Fazenda Boa Vista' },
+    });
+    fireEvent.change(screen.getByLabelText('Ponto 1 — endereço (opcional)'), {
+      target: { value: 'Estrada do Rio, km 12' },
+    });
+    fireEvent.change(screen.getByLabelText('Ponto 1 — peso (toneladas)'), {
+      target: { value: '45' },
+    });
+    fireEvent.change(screen.getByLabelText('Ponto 2 — fazenda/local'), {
+      target: { value: 'Fazenda Santa Rita' },
+    });
+    fireEvent.change(screen.getByLabelText('Ponto 2 — peso (toneladas)'), {
+      target: { value: '30' },
+    });
+
+    // Sequência da rota e peso total como soma exibida (somente leitura).
+    expect(screen.getByText(/1 Fazenda Boa Vista → 2 Fazenda Santa Rita → Terminal Sul/)).toBeTruthy();
+    const pesoTotal = screen.getByLabelText('Peso total (toneladas)') as HTMLInputElement;
+    expect(pesoTotal.value).toBe('75');
+    expect(pesoTotal.readOnly).toBe(true);
+    expect(screen.getByText('Soma dos pontos de coleta abaixo.')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Equipamento / tipo de carreta (opcional)'), {
+      target: { value: 'graneleiro' },
+    });
+    fireEvent.click(screen.getByLabelText('Exigir este equipamento'));
+    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$, opcional)'), {
+      target: { value: '4.500,00' },
+    });
+
+    const pontosEsperados = [
+      { nome: 'Fazenda Boa Vista', endereco: 'Estrada do Rio, km 12', peso_kg: 45000 },
+      { nome: 'Fazenda Santa Rita', peso_kg: 30000 },
+    ];
+
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() => expect(screen.getByText('Distribuição sugerida por caminhão')).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', {
+      peso_total_kg: 75000,
+      somente_disponiveis: true,
+      incluir_em_viagem: false,
+      pontos_coleta: pontosEsperados,
+      equipamento: 'graneleiro',
+      exigir_equipamento: true,
+    });
+    // Frações por fazenda de cada caminhão + equipamento do candidato.
+    expect(screen.getByText(/1\. Fazenda Boa Vista — 20 t/)).toBeTruthy();
+    expect(screen.getByText(/2\. Fazenda Santa Rita — 10 t/)).toBeTruthy();
+    expect(screen.getByText(/2\. Fazenda Santa Rita — 30 t/)).toBeTruthy();
+    expect(screen.getByText('Carreta graneleiro')).toBeTruthy();
+
+    mockedApi.get.mockResolvedValue({
+      data: {
+        itens: [{
+          id: 'call-2', origem: 'Fazenda Boa Vista', destino: 'Terminal Sul',
+          caminhoes_necessarios: 3, confirmados: 1, status: 'aberta',
+          expires_at: '2026-12-19T12:30:00.000Z',
+          pontos_coleta: pontosEsperados,
+          equipamento: 'graneleiro', exigir_equipamento: true,
+        }],
+      },
+    });
+
+    // Origem não informada: usa o primeiro ponto de coleta.
+    fireEvent.click(screen.getByRole('button', { name: /Chamar motoristas/ }));
+    await waitFor(() => expect(screen.getByText(/Chamada criada/)).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', {
+      origem: 'Fazenda Boa Vista',
+      destino: 'Terminal Sul',
+      peso_total_kg: 75000,
+      valor_por_caminhao: 4500,
+      validade_minutos: 30,
+      somente_disponiveis: true,
+      incluir_em_viagem: false,
+      pontos_coleta: pontosEsperados,
+      equipamento: 'graneleiro',
+      exigir_equipamento: true,
+      client_request_id: 'req-teste-123',
+    });
+    // Lista de chamadas mostra nº de pontos e equipamento exigido.
+    await waitFor(() =>
+      expect(screen.getByText(/2 pontos de coleta · Equipamento: graneleiro \(exigido\)/)).toBeTruthy());
+  });
+
+  it('ponto de coleta incompleto não calcula e avisa em pt-BR', async () => {
+    render(<ChamadaMotoristas />);
+    fireEvent.click(screen.getByRole('button', { name: /Adicionar ponto de coleta/ }));
+    fireEvent.change(screen.getByLabelText('Ponto 1 — fazenda/local'), {
+      target: { value: 'Fazenda Boa Vista' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() =>
+      expect(screen.getByText(/Informe o nome \(fazenda\/local\) e o peso/)).toBeTruthy());
+    expect(mockedApi.post).not.toHaveBeenCalledWith(
+      '/freight-calls/preview', expect.anything());
+  });
+});

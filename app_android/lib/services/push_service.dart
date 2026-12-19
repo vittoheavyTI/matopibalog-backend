@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../screens/dispatch_ofertas_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import 'api_service.dart';
 import 'app_logger.dart';
@@ -65,7 +68,8 @@ class PushService {
       const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
       await _local.initialize(
         const InitializationSettings(android: initAndroid),
-        onDidReceiveNotificationResponse: (_) => _abrirNotificacoes(),
+        onDidReceiveNotificationResponse: (response) =>
+            _abrirDestino(_dadosDoPayload(response.payload)),
       );
       await _local
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -74,11 +78,13 @@ class PushService {
       // Foreground: o FCM não exibe automaticamente — mostramos via plugin local.
       FirebaseMessaging.onMessage.listen(_onForegroundMessage);
       // App em background aberto ao tocar na notificação.
-      FirebaseMessaging.onMessageOpenedApp.listen((_) => _abrirNotificacoes());
+      FirebaseMessaging.onMessageOpenedApp
+          .listen((message) => _abrirDestino(message.data));
       // App terminado aberto pela notificação.
       final inicial = await _messaging.getInitialMessage();
       if (inicial != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _abrirNotificacoes());
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _abrirDestino(inicial.data));
       }
     } catch (e) {
       AppLogger.error('PushService', 'Falha ao configurar messaging', e);
@@ -147,15 +153,39 @@ class PushService {
             priority: Priority.high,
           ),
         ),
+        // Leva o `data` do push para o toque saber para onde navegar.
+        payload: jsonEncode(message.data),
       );
     }
     // Atualiza o badge do sino imediatamente.
     onPushRecebido?.call();
   }
 
-  static void _abrirNotificacoes() {
+  /// Extrai o mapa `data` gravado no payload da notificação local.
+  static Map<String, dynamic> _dadosDoPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      /* payload antigo/sem JSON: cai para a tela de notificações */
+    }
+    return const {};
+  }
+
+  /// Deep-link mínimo pelo tipo do push: chamada de frete abre direto a tela
+  /// de ofertas (vaga disputada, validade curta); o resto segue para as
+  /// notificações, como antes.
+  static void _abrirDestino(Map<String, dynamic> dados) {
     final nav = _navigatorKey?.currentState;
     if (nav == null) return;
+    final tipo = (dados['type'] ?? dados['tipo'] ?? '').toString();
+    if (tipo == 'freight_call_offer') {
+      nav.push(
+        MaterialPageRoute(builder: (_) => const DispatchOfertasScreen()),
+      );
+      return;
+    }
     nav.push(MaterialPageRoute(builder: (_) => const NotificacoesScreen()));
   }
 }

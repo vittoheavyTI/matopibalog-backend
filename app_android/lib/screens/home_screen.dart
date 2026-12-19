@@ -25,6 +25,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   Timer? _refreshDebounce;
 
+  // Disponibilidade para chamadas de frete (estilo Uber). null = ainda não
+  // carregado (ou falha de carga, ver _erroDisponibilidade).
+  bool? _disponivelFretes;
+  num? _capacidadeCargaKg;
+  String? _tipoCarreta;
+
+  /// Equipamentos/tipos de carreta (mesmos textos do painel/backend).
+  static const List<String> _tiposCarreta = [
+    'graneleiro',
+    'basculante',
+    'tanque',
+    'sider',
+    'baú',
+    'plataforma',
+  ];
+  bool _carregandoDisponibilidade = true;
+  bool _alternandoDisponibilidade = false;
+  bool _erroDisponibilidade = false;
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<FinanceProvider>().loadData();
+      _carregarDisponibilidade();
     });
     // Onda 1 — realtime: qualquer evento de lançamento (ou reconnect/resume) refaz o
     // fetch canônico, com debounce leve para não fazer rajada de reloads.
@@ -63,6 +83,287 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _refresh() async {
     await context.read<FinanceProvider>().loadData();
+    await _carregarDisponibilidade();
+  }
+
+  Future<void> _carregarDisponibilidade() async {
+    try {
+      final dados = await ApiService.getDisponibilidadeFrete();
+      if (!mounted) return;
+      setState(() {
+        _disponivelFretes = dados['disponivel'] == true;
+        final capacidade = dados['capacidade_carga_kg'];
+        _capacidadeCargaKg = capacidade is num
+            ? capacidade
+            : num.tryParse('${capacidade ?? ''}');
+        final tipoCarreta = dados['tipo_carreta']?.toString().trim();
+        _tipoCarreta = (tipoCarreta == null || tipoCarreta.isEmpty)
+            ? null
+            : tipoCarreta;
+        _carregandoDisponibilidade = false;
+        _erroDisponibilidade = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _carregandoDisponibilidade = false;
+        _erroDisponibilidade = true;
+      });
+    }
+  }
+
+  /// Diálogo opcional de capacidade + tipo de carreta ao ficar online sem
+  /// alguma dessas informações conhecida. Retorna null se o motorista
+  /// cancelar; senão, capacidade em kg e/ou tipo de carreta — null dentro do
+  /// registro quando ele pular (mantém o que o backend já conhece).
+  Future<({num? capacidadeKg, String? tipoCarreta})?>
+  _perguntarCapacidade() async {
+    final controller = TextEditingController(
+      text: _capacidadeCargaKg == null
+          ? ''
+          : (_capacidadeCargaKg! / 1000)
+                .toStringAsFixed(_capacidadeCargaKg! % 1000 == 0 ? 0 : 1)
+                .replaceAll('.', ','),
+    );
+    // Tipo já conhecido fora da lista padrão continua selecionável/exibido.
+    final tipos = <String>[
+      ..._tiposCarreta,
+      if (_tipoCarreta != null && !_tiposCarreta.contains(_tipoCarreta))
+        _tipoCarreta!,
+    ];
+    String? tipoSelecionado = _tipoCarreta;
+    final resultado =
+        await showDialog<({num? capacidadeKg, String? tipoCarreta})>(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (dialogContext, setDialogState) => AlertDialog(
+              title: const Text('Capacidade do caminhão'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Informe quantas toneladas seu caminhão carrega e o '
+                      'tipo da carreta. Isso ajuda a chamar você só para '
+                      'cargas que cabem nele e combinam com o equipamento. '
+                      'Você pode pular e informar depois.',
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controller,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Capacidade (toneladas)',
+                        hintText: 'Ex.: 30',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String?>(
+                      value: tipoSelecionado,
+                      decoration: const InputDecoration(
+                        labelText: 'Tipo de carreta (opcional)',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Não informar'),
+                        ),
+                        for (final tipo in tipos)
+                          DropdownMenuItem<String?>(
+                            value: tipo,
+                            child: Text(
+                              tipo[0].toUpperCase() + tipo.substring(1),
+                            ),
+                          ),
+                      ],
+                      onChanged: (valor) =>
+                          setDialogState(() => tipoSelecionado = valor),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, (
+                    capacidadeKg: null,
+                    tipoCarreta: null,
+                  )),
+                  child: const Text('Pular'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final toneladas = double.tryParse(
+                      controller.text.trim().replaceAll(',', '.'),
+                    );
+                    if (toneladas == null || toneladas <= 0) {
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Informe uma capacidade válida ou toque em Pular.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(dialogContext, (
+                      capacidadeKg: (toneladas * 1000).round(),
+                      tipoCarreta: tipoSelecionado,
+                    ));
+                  },
+                  child: const Text('Ficar online'),
+                ),
+              ],
+            ),
+          ),
+        );
+    controller.dispose();
+    return resultado;
+  }
+
+  Future<void> _alternarDisponibilidade(bool ficarOnline) async {
+    num? capacidadeKg;
+    String? tipoCarreta;
+    // Pergunta ao ficar online enquanto faltar capacidade ou tipo de carreta;
+    // com os dois conhecidos, liga direto (o PUT omite e mantém os valores).
+    if (ficarOnline && (_capacidadeCargaKg == null || _tipoCarreta == null)) {
+      final resposta = await _perguntarCapacidade();
+      if (resposta == null || !mounted) return; // cancelou: segue offline
+      capacidadeKg = resposta.capacidadeKg;
+      tipoCarreta = resposta.tipoCarreta;
+    }
+    setState(() => _alternandoDisponibilidade = true);
+    try {
+      final dados = await ApiService.setDisponibilidadeFrete(
+        ficarOnline,
+        capacidadeKg,
+        tipoCarreta,
+      );
+      if (!mounted) return;
+      setState(() {
+        _disponivelFretes = dados['disponivel'] == true;
+        final capacidade =
+            dados['capacidade_carga_kg'] ?? capacidadeKg ?? _capacidadeCargaKg;
+        _capacidadeCargaKg = capacidade is num
+            ? capacidade
+            : num.tryParse('${capacidade ?? ''}');
+        final tipo = dados['tipo_carreta']?.toString().trim();
+        _tipoCarreta = (tipo != null && tipo.isNotEmpty)
+            ? tipo
+            : (tipoCarreta ?? _tipoCarreta);
+        _erroDisponibilidade = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ficarOnline
+                ? 'Você está online e pode receber chamadas de frete.'
+                : 'Você ficou offline e não recebe chamadas de frete.',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível atualizar sua disponibilidade agora.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _alternandoDisponibilidade = false);
+    }
+  }
+
+  Widget _cardDisponibilidadeFretes() {
+    final online = _disponivelFretes == true;
+    final ocupado = _carregandoDisponibilidade || _alternandoDisponibilidade;
+    final capacidadeTexto = _capacidadeCargaKg == null
+        ? null
+        : 'Capacidade do caminhão: '
+            '${(_capacidadeCargaKg! / 1000).toStringAsFixed(_capacidadeCargaKg! % 1000 == 0 ? 0 : 1).replaceAll('.', ',')} t';
+    return Card(
+      color: online ? Colors.green.shade50 : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              online ? Icons.local_shipping : Icons.local_shipping_outlined,
+              color: online ? const Color(0xFF1B5E20) : Colors.grey.shade600,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Disponível para fretes',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _carregandoDisponibilidade
+                        ? 'Carregando sua disponibilidade…'
+                        : _erroDisponibilidade
+                            ? 'Não foi possível carregar sua disponibilidade.'
+                            : online
+                                ? 'Você está online e pode receber chamadas de frete.'
+                                : 'Você está offline e não recebe chamadas de frete.',
+                    style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                  ),
+                  if (capacidadeTexto != null)
+                    Text(
+                      capacidadeTexto,
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  if (_tipoCarreta != null)
+                    Text(
+                      'Tipo de carreta: $_tipoCarreta',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  if (_erroDisponibilidade)
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _carregandoDisponibilidade = true;
+                          _erroDisponibilidade = false;
+                        });
+                        _carregarDisponibilidade();
+                      },
+                      child: const Text('Tentar novamente'),
+                    ),
+                ],
+              ),
+            ),
+            if (ocupado)
+              const SizedBox(
+                height: 24,
+                width: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Switch(
+                value: online,
+                onChanged: _erroDisponibilidade
+                    ? null
+                    : (valor) => _alternarDisponibilidade(valor),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   int _fretesEmAndamentoParaRastreamento(FinanceProvider finance) {
@@ -324,6 +625,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   _cardLocalizacao(finance),
+                  const SizedBox(height: 8),
+                  _cardDisponibilidadeFretes(),
                   const SizedBox(height: 8),
                   if (finance.planoBloqueado) const SizedBox(height: 16),
                   if (finance.error.isNotEmpty)
