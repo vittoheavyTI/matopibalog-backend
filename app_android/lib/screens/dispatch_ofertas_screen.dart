@@ -380,7 +380,6 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                             fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       onPressed: emAcao ? null : () => _aceitar(id),
-                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       child: emAcao
                           ? const SizedBox(
                               height: 16,
@@ -675,7 +674,6 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                             fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       onPressed: emAcao ? null : () => _aceitarChamada(id),
-                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       child: emAcao
                           ? const SizedBox(
                               height: 16,
