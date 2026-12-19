@@ -68,6 +68,29 @@ const TIPO_AUTH: Record<string, string> = {
   confirmacao_liberada_manual: 'Confirmação liberada manualmente',
 };
 
+// Métricas reais mínimas (Frente C): agregados da janela vindos de
+// GET /observabilidade/metricas. Fontes rotuladas pelo que são: chamada de
+// frete, rotas de ESCRITA auditadas (não é latência de leitura) e
+// incidentes 5xx/lentidão (rabo da distribuição).
+type JanelaMetricas = '24h' | '7d' | '30d';
+const JANELAS_METRICAS: { valor: JanelaMetricas; rotulo: string }[] = [
+  { valor: '24h', rotulo: '24 h' },
+  { valor: '7d', rotulo: '7 dias' },
+  { valor: '30d', rotulo: '30 dias' },
+];
+
+function formatarMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60000) return `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+  return `${(ms / 60000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} min`;
+}
+
+function formatarTaxa(taxa: number | null | undefined): string {
+  if (taxa == null || !Number.isFinite(taxa)) return '—';
+  return `${(taxa * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+}
+
 function iconeServico(status: string) {
   if (status === 'ok') return <CheckCircle2 className="h-5 w-5 text-green-700" aria-hidden />;
   if (status === 'erro') return <Siren className="h-5 w-5 text-red-700" aria-hidden />;
@@ -104,6 +127,27 @@ export const SaudeOperacao: React.FC = () => {
   const [iaSalvando, setIaSalvando] = useState(false);
   const [reconciliando, setReconciliando] = useState<string | null>(null);
   const [tetosEmpresa, setTetosEmpresa] = useState<Record<string, string>>({});
+  const [metricas, setMetricas] = useState<any>(null);
+  const [janelaMetricas, setJanelaMetricas] = useState<JanelaMetricas>('7d');
+  const [metricasErro, setMetricasErro] = useState<string | null>(null);
+  const [carregandoMetricas, setCarregandoMetricas] = useState(true);
+
+  // Métricas têm janela própria: trocar a janela não recarrega a página toda,
+  // e falha aqui não derruba o restante da Saúde.
+  const carregarMetricas = useCallback(async (janela: JanelaMetricas) => {
+    setCarregandoMetricas(true);
+    try {
+      const { data } = await api.get('/observabilidade/metricas', { params: { janela } });
+      setMetricas(data);
+      setMetricasErro(null);
+    } catch (e: any) {
+      setMetricasErro(e?.response?.data?.message || 'Não foi possível carregar as métricas da operação.');
+    } finally {
+      setCarregandoMetricas(false);
+    }
+  }, []);
+
+  useEffect(() => { void carregarMetricas(janelaMetricas); }, [carregarMetricas, janelaMetricas]);
 
   const carregar = useCallback(async (manual = false) => {
     if (manual) setAtualizando(true);
@@ -332,7 +376,7 @@ export const SaudeOperacao: React.FC = () => {
           </button>
         ))}
         <span className="ms-auto flex flex-wrap gap-2">
-          <button type="button" onClick={() => { void carregar(true); }} disabled={atualizando} aria-busy={atualizando} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60 disabled:cursor-wait disabled:opacity-70">
+          <button type="button" onClick={() => { void carregar(true); void carregarMetricas(janelaMetricas); }} disabled={atualizando} aria-busy={atualizando} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-green-600/60 disabled:cursor-wait disabled:opacity-70">
             <RefreshCw className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} aria-hidden /> {atualizando ? 'Atualizando…' : 'Atualizar'}
           </button>
           {user?.is_super_admin === true && (
@@ -713,6 +757,146 @@ export const SaudeOperacao: React.FC = () => {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+      )}
+
+      {/* Métricas reais mínimas, abaixo dos incidentes, na mesma Saúde. */}
+      {subpaginaEfetiva === 'saude' && (
+      <section aria-label="Métricas da operação" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-gray-900">Métricas</h2>
+          <div className="flex gap-2" role="group" aria-label="Janela das métricas">
+            {JANELAS_METRICAS.map(({ valor, rotulo }) => (
+              <button
+                key={valor}
+                type="button"
+                aria-pressed={janelaMetricas === valor}
+                onClick={() => setJanelaMetricas(valor)}
+                className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-green-600/60 ${janelaMetricas === valor ? 'bg-green-800 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+              >
+                {rotulo}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mb-4 text-sm text-gray-600">
+          Chamadas de frete, rotas de escrita e incidentes criados na janela
+          {metricas?.escopo === 'empresa' ? ', só da empresa em exibição' : ', da plataforma inteira'}.
+          {metricas?.geradoEm ? ` Gerado às ${new Date(metricas.geradoEm).toLocaleTimeString('pt-BR')}.` : ''}
+        </p>
+
+        {metricasErro && (
+          <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{metricasErro}</div>
+        )}
+        {(metricas?.avisos || []).map((aviso: string) => (
+          <div key={aviso} role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{aviso}</div>
+        ))}
+
+        {carregandoMetricas && !metricas ? (
+          <p className="py-8 text-center text-sm text-gray-500">Carregando métricas…</p>
+        ) : metricas && (
+          <div className="space-y-6">
+            <div>
+              <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-gray-500">Chamada de frete</h3>
+              {metricas.chamada?.disponivel ? (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {[
+                      ['Chamadas na janela', `${metricas.chamada.chamadas.total} (${metricas.chamada.chamadas.por_status.preenchida} preenchidas, ${metricas.chamada.chamadas.por_status.expirada} expiradas, ${metricas.chamada.chamadas.por_status.cancelada} canceladas, ${metricas.chamada.chamadas.por_status.aberta} abertas)`],
+                      ['Taxa de preenchimento', `${formatarTaxa(metricas.chamada.chamadas.taxa_preenchimento)} das encerradas (n=${metricas.chamada.chamadas.encerradas})`],
+                      ['Tempo mediano até o aceite', `${formatarMs(metricas.chamada.ofertas.por_status.aceita.tempos.p50_ms)} (n=${metricas.chamada.ofertas.por_status.aceita.tempos.n})`],
+                      ['Tempo até o aceite (p95)', `${formatarMs(metricas.chamada.ofertas.por_status.aceita.tempos.p95_ms)} (n=${metricas.chamada.ofertas.por_status.aceita.tempos.n})`],
+                      ['Taxa de recusa', `${formatarTaxa(metricas.chamada.ofertas.por_status.recusada.taxa_sobre_resolvidas)} das ofertas resolvidas (n=${metricas.chamada.ofertas.resolvidas})`],
+                      ['Taxa de expiração/perda', `${formatarTaxa(metricas.chamada.ofertas.resolvidas ? (metricas.chamada.ofertas.por_status.expirada.n + metricas.chamada.ofertas.por_status.perdida.n) / metricas.chamada.ofertas.resolvidas : null)} das ofertas resolvidas (n=${metricas.chamada.ofertas.resolvidas})`],
+                    ].map(([rotulo, valor]) => (
+                      <article key={rotulo} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{rotulo}</p>
+                        <p className="mt-1 text-base font-bold tabular-nums text-gray-900">{valor}</p>
+                      </article>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">
+                    Ofertas por chamada: {metricas.chamada.chamadas.ofertas_por_chamada ?? '—'} em média
+                    ({metricas.chamada.ofertas.total} ofertas, {metricas.chamada.ofertas.por_status.pendente.n} ainda pendentes).
+                    Tempo até preencher (aproximado, até o último aceite): mediano {formatarMs(metricas.chamada.chamadas.tempo_ate_preencher_aprox.p50_ms)},
+                    p95 {formatarMs(metricas.chamada.chamadas.tempo_ate_preencher_aprox.p95_ms)} (n={metricas.chamada.chamadas.tempo_ate_preencher_aprox.n}).
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-gray-600">{metricas.chamada?.aviso || 'Métricas da chamada indisponíveis.'}</p>
+              )}
+            </div>
+
+            <div>
+              <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-500">Rotas de escrita mais lentas (auditoria)</h3>
+              <p className="mb-2 text-xs text-gray-500">
+                Só requisições que alteram estado e foram auditadas (POST/PUT/PATCH/DELETE) — não mede leitura de tela.
+                Erro 5xx e lentidão acima de 3 s também aparecem na lista de incidentes acima.
+              </p>
+              {metricas.rotas?.escritas?.disponivel ? (
+                metricas.rotas.escritas.itens.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-gray-500">Nenhuma escrita auditada na janela.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead><tr className="text-xs uppercase tracking-wide text-gray-500">
+                        <th className="py-2 pr-3">Rota</th><th className="py-2 pr-3">n</th>
+                        <th className="py-2 pr-3">Erro</th><th className="py-2 pr-3">Mediano (p50)</th><th className="py-2">p95</th>
+                      </tr></thead>
+                      <tbody>
+                        {metricas.rotas.escritas.itens.map((rota: any) => (
+                          <tr key={`${rota.metodo} ${rota.rota}`} className="border-t border-gray-100">
+                            <td className="py-2 pr-3 font-mono text-xs font-semibold text-gray-800">{rota.metodo} {rota.rota}</td>
+                            <td className="py-2 pr-3 tabular-nums">{rota.n}</td>
+                            <td className="py-2 pr-3 tabular-nums">{formatarTaxa(rota.taxa_erro)} ({rota.erros_4xx + rota.erros_5xx})</td>
+                            <td className="py-2 pr-3 tabular-nums">{formatarMs(rota.tempos.p50_ms)}</td>
+                            <td className="py-2 tabular-nums">{formatarMs(rota.tempos.p95_ms)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : (
+                <p className="text-sm text-gray-600">{metricas.rotas?.escritas?.aviso || 'Métricas de rotas de escrita indisponíveis.'}</p>
+              )}
+            </div>
+
+            <div>
+              <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-gray-500">Incidentes por rota</h3>
+              <p className="mb-2 text-xs text-gray-500">
+                Somente erro 5xx, exceção e lentidão registrados como incidente — é o rabo da distribuição, não a latência normal da rota.
+              </p>
+              {metricas.rotas?.incidentes?.disponivel ? (
+                metricas.rotas.incidentes.itens.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-gray-500">Nenhum incidente na janela.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead><tr className="text-xs uppercase tracking-wide text-gray-500">
+                        <th className="py-2 pr-3">Rota</th><th className="py-2 pr-3">n</th>
+                        <th className="py-2 pr-3">Erro 5xx</th><th className="py-2 pr-3">Lentidão</th><th className="py-2">Duração p95</th>
+                      </tr></thead>
+                      <tbody>
+                        {metricas.rotas.incidentes.itens.map((rota: any) => (
+                          <tr key={`${rota.metodo} ${rota.rota}`} className="border-t border-gray-100">
+                            <td className="py-2 pr-3 font-mono text-xs font-semibold text-gray-800">{rota.metodo} {rota.rota}</td>
+                            <td className="py-2 pr-3 tabular-nums">{rota.n}</td>
+                            <td className="py-2 pr-3 tabular-nums">{rota.erro_5xx}</td>
+                            <td className="py-2 pr-3 tabular-nums">{rota.lentidao}</td>
+                            <td className="py-2 tabular-nums">{formatarMs(rota.tempos.p95_ms)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              ) : (
+                <p className="text-sm text-gray-600">{metricas.rotas?.incidentes?.aviso || 'Incidentes por rota indisponíveis.'}</p>
+              )}
+            </div>
+          </div>
         )}
       </section>
       )}
