@@ -37,6 +37,7 @@
       .splash-inicial{min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--splash-fundo);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;box-sizing:border-box}
       .splash-cartao{display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--splash-card);border:1px solid var(--splash-borda);border-radius:8px;padding:32px 40px;box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 2px 6px rgba(46,40,24,.15);max-width:min(92vw,360px);width:100%;box-sizing:border-box;text-align:center}
       .splash-ml{display:grid;place-items:center;width:56px;height:56px;border-radius:8px;background:var(--splash-botao);color:var(--splash-botao-texto);font-weight:800;font-size:18px;letter-spacing:.02em}
+      .splash-logo{display:block;max-width:260px;max-height:120px;width:auto;height:auto;object-fit:contain}
       .splash-titulo{font-size:19px;font-weight:800;color:var(--splash-titulo);margin:2px 0 0}
       .splash-sub{font-size:13px;color:var(--splash-suave);margin:0}
       .splash-barra{width:160px;max-width:70%;height:4px;border-radius:999px;background:var(--splash-borda);overflow:hidden;margin-top:8px}
@@ -48,7 +49,8 @@
   <body style="background:#e9e1cf">
     <!-- Splash inicial suave nas cores do tema salvo (sem verde forte/flash);
          o React substitui ao montar com o mesmo desenho. -->
-    <div id="root"><div class="splash-inicial" role="status" aria-label="Carregando"><div class="splash-cartao"><span class="splash-ml" aria-hidden="true">ML</span><p class="splash-titulo">Matopiba Log</p><p class="splash-sub">Carregando…</p><span class="splash-barra" aria-hidden="true"><i></i></span></div></div></div>
+    <div id="root"><div class="splash-inicial" role="status" aria-label="Carregando a página"><div class="splash-cartao"><span class="splash-ml" aria-hidden="true">ML</span><p class="splash-titulo">Matopiba Log</p><p class="splash-sub">Carregando a página</p><span class="splash-barra" aria-hidden="true"><i></i></span></div></div></div>
+    <script src="/splash-logo.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
