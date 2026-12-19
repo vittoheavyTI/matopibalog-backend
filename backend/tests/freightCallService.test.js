@@ -205,7 +205,15 @@ function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false } = {}) {
     oferta.status = 'recusada';
     oferta.decline_reason = p_reason || null;
     oferta.responded_at = new Date().toISOString();
-    return { ok: true, code: 'recusada', ...base };
+    // Migration 133: sem pendente capaz de preencher as vagas, encerra
+    // 'sem_motoristas' na mesma decisão (nunca 'cancelada').
+    const pendentes = db.freight_call_offers.filter((o) => o.call_id === chamada.id && o.status === 'pendente').length;
+    if (chamada.status === 'aberta' && pendentes === 0
+      && new Date(chamada.expires_at).getTime() > Date.now()
+      && base.confirmados < chamada.caminhoes_necessarios) {
+      chamada.status = 'sem_motoristas';
+    }
+    return { ok: true, code: 'recusada', ...base, chamada_status: chamada.status };
   }
 
   return {
@@ -573,6 +581,79 @@ test('recusarOferta: grava motivo, é idempotente e bloqueia aceite posterior', 
     }),
     (e) => e.status === 409 && e.code === 'oferta_nao_pendente',
   );
+});
+
+test('recusa da única oferta encerra sem_motoristas (nunca Aberta nem Cancelada)', async () => {
+  const { supabase, chamada } = await chamadaAberta({
+    peso: 15000, motoristas: [{ id: 'm1', nome: 'Jordão Teste', disponivel: true, capacidade: 20000 }],
+  });
+  assert.equal(chamada.ofertas.length, 1);
+  const oferta = chamada.ofertas[0];
+  const recusa = await service.recusarOferta(supabase, {
+    empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1',
+  });
+  assert.equal(recusa.chamada_status, 'sem_motoristas');
+  assert.equal(recusa.recusadas, 1);
+  assert.equal(recusa.pendentes, 0);
+  const itens = await service.listarChamadas(supabase, { empresaId: EMPRESA });
+  assert.equal(itens[0].status, 'sem_motoristas');
+  assert.equal(itens[0].status_efetivo, 'sem_motoristas');
+  assert.equal(itens[0].encerrada_sem_motoristas, true);
+  assert.equal(itens[0].recusadas, 1);
+  assert.equal(itens[0].pendentes, 0);
+  assert.equal(itens[0].confirmados, 0);
+  assert.equal(itens[0].ofertas[0].status, 'recusada');
+  assert.equal(itens[0].ofertas[0].motorista_nome, 'Jordão Teste');
+  await assert.rejects(
+    service.cancelarChamada(supabase, { empresaId: EMPRESA, callId: chamada.id, user: GESTOR }),
+    (e) => e.status === 409 && /sem motoristas/.test(e.message),
+  );
+});
+
+test('recusa com pendentes restantes segue Aberta mostrando quem recusou', async () => {
+  const { supabase, chamada } = await chamadaAberta({ peso: 15000 }); // 1 vaga, 3 ofertas
+  const oferta = chamada.ofertas[0];
+  const recusa = await service.recusarOferta(supabase, {
+    empresaId: EMPRESA, offerId: oferta.id, motoristaId: oferta.motorista_id,
+  });
+  assert.equal(recusa.chamada_status, 'aberta');
+  assert.equal(recusa.recusadas, 1);
+  assert.equal(recusa.pendentes, 2);
+  const itens = await service.listarChamadas(supabase, { empresaId: EMPRESA });
+  assert.equal(itens[0].status_efetivo, 'aberta');
+  assert.equal(itens[0].recusadas, 1);
+  assert.equal(itens[0].pendentes, 2);
+  const recusada = itens[0].ofertas.find((o) => o.status === 'recusada');
+  assert.equal(recusada.motorista_nome, `Motorista ${oferta.motorista_id}`);
+});
+
+test('listagem deriva sem_motoristas de chamada legada aberta e não confunde cancelada', async () => {
+  const base = {
+    empresa_id: EMPRESA, origem: 'Lem', destino: 'Barr', peso_total_kg: 10000,
+    caminhoes_necessarios: 1, expires_at: new Date(Date.now() + 3600000).toISOString(),
+    created_by: 'gestor-1', created_at: new Date().toISOString(),
+  };
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', nome: 'Quem Recusou', disponivel: true, capacidade: 20000 }]),
+    freight_calls: [
+      { ...base, id: 'c-legada', status: 'aberta' },
+      { ...base, id: 'c-cancelada', status: 'cancelada' },
+    ],
+    freight_call_offers: [
+      { id: 'o1', empresa_id: EMPRESA, call_id: 'c-legada', motorista_id: 'm1', status: 'recusada', created_at: new Date().toISOString() },
+      { id: 'o2', empresa_id: EMPRESA, call_id: 'c-cancelada', motorista_id: 'm1', status: 'recusada', created_at: new Date().toISOString() },
+    ],
+  });
+  const itens = await service.listarChamadas(supabase, { empresaId: EMPRESA });
+  const legada = itens.find((i) => i.id === 'c-legada');
+  assert.equal(legada.status, 'aberta'); // banco pré-133 intacto
+  assert.equal(legada.status_efetivo, 'sem_motoristas');
+  assert.equal(legada.recusadas, 1);
+  assert.equal(legada.ofertas[0].motorista_nome, 'Quem Recusou');
+  const cancelada = itens.find((i) => i.id === 'c-cancelada');
+  assert.equal(cancelada.status_efetivo, 'cancelada'); // operador ≠ recusa
+  assert.equal(cancelada.encerrada_sem_motoristas, false);
+  assert.equal(cancelada.recusadas, 1); // recusa anterior segue visível
 });
 
 // ---------------------------------------------------------------------------

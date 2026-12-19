@@ -58,7 +58,12 @@ class FreightCallError extends Error {
   }
 }
 
-const STATUS_CHAMADA = Object.freeze(['aberta', 'preenchida', 'cancelada', 'expirada']);
+// 'sem_motoristas': encerrada porque ninguém mais pode preencher as vagas
+// (todas as ofertas restantes recusadas, nenhuma pendente) — distinto de
+// 'cancelada' (operador). Persistido a partir da migration 133; antes dela
+// o CHECK da 129 rejeita o valor e o estado é derivado na leitura
+// (status_efetivo em resumirChamada), sem mascarar como cancelamento.
+const STATUS_CHAMADA = Object.freeze(['aberta', 'preenchida', 'cancelada', 'expirada', 'sem_motoristas']);
 const VALIDADE_PADRAO_MINUTOS = 30;
 const VALIDADE_MAXIMA_MINUTOS = 24 * 60;
 
@@ -873,11 +878,30 @@ async function buscarOfertasDaChamada(supabase, empresaId, callId) {
   return data || [];
 }
 
-function resumirChamada(chamada, ofertas) {
+function resumirChamada(chamada, ofertas, nomesPorMotorista = null) {
   const confirmados = ofertas.filter((o) => o.status === 'aceita').length;
+  const pendentes = ofertas.filter((o) => o.status === 'pendente').length;
+  const recusadas = ofertas.filter((o) => o.status === 'recusada').length;
+  const necessarios = Number(chamada.caminhoes_necessarios) || 0;
+  // Estado honesto da recusa: chamada ainda 'aberta' no banco, mas sem
+  // nenhuma oferta pendente capaz de preencher as vagas restantes e com ao
+  // menos uma recusa — na prática encerrou sem motoristas (caso real
+  // 2026-12-19: único motorista recusou e a Mesa seguiu "Aberta 0/1").
+  // Com pendentes restantes segue aberta, só exibindo as recusas. Chamada
+  // cancelada pelo operador NÃO vira sem_motoristas: os desfechos não se
+  // confundem, e as recusas anteriores continuam listadas nas ofertas.
+  // Prazo vencido é expiração, não recusa: chamada aberta vencida (expiração
+  // preguiçosa ainda não persistida) não deriva sem_motoristas.
+  const vencida = chamada.expires_at
+    && new Date(chamada.expires_at).getTime() <= Date.now();
+  const encerradaSemMotoristas = chamada.status === 'sem_motoristas'
+    || (chamada.status === 'aberta' && !vencida && ofertas.length > 0 && pendentes === 0
+      && recusadas > 0 && confirmados < necessarios);
+  const statusEfetivo = encerradaSemMotoristas ? 'sem_motoristas' : chamada.status;
   const pontos = Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [];
   const ofertasNormalizadas = ofertas.map((o) => ({
     ...o,
+    motorista_nome: nomesPorMotorista?.get(o.motorista_id) || o.motorista_nome || null,
     capacidade_kg: o.capacidade_kg === null || o.capacidade_kg === undefined
       ? null : Number(o.capacidade_kg),
     equipamento: o.equipamento ?? null,
@@ -902,7 +926,11 @@ function resumirChamada(chamada, ofertas) {
       ? arredondar2(Math.max(0, Number(chamada.peso_total_kg) - pesoAtribuidoKg))
       : null,
     confirmados,
-    pendentes: ofertas.filter((o) => o.status === 'pendente').length,
+    pendentes,
+    recusadas,
+    status_efetivo: statusEfetivo,
+    encerrada_sem_motoristas: encerradaSemMotoristas,
+    motivo_encerramento: encerradaSemMotoristas ? 'sem_motoristas_recusa' : null,
     ofertas: ofertasNormalizadas,
   };
 }
@@ -1243,7 +1271,20 @@ async function listarChamadas(supabase, { empresaId, status = null, limit = 100 
     if (!ofertasPorChamada.has(oferta.call_id)) ofertasPorChamada.set(oferta.call_id, []);
     ofertasPorChamada.get(oferta.call_id).push(oferta);
   }
-  return chamadas.map((chamada) => resumirChamada(chamada, ofertasPorChamada.get(chamada.id) || []));
+  // Quem recusou/aguarda: nome do motorista (usuarios.id == motoristas.id).
+  // Auxiliar de exibição — falha aqui não derruba a listagem (nome null).
+  const motoristaIds = [...new Set((ofertas || []).map((o) => o.motorista_id).filter(Boolean))];
+  const nomesPorMotorista = new Map();
+  if (motoristaIds.length) {
+    const { data: usuarios, error: usuariosError } = await supabase
+      .from('usuarios').select('id, nome').in('id', motoristaIds);
+    if (!usuariosError) {
+      for (const u of usuarios || []) if (u.nome) nomesPorMotorista.set(u.id, u.nome);
+    }
+  }
+  return chamadas.map((chamada) => resumirChamada(
+    chamada, ofertasPorChamada.get(chamada.id) || [], nomesPorMotorista,
+  ));
 }
 
 // ---------------------------------------------------------------------------
@@ -1263,7 +1304,9 @@ async function cancelarChamada(supabase, { empresaId, callId, user } = {}) {
     throw new FreightCallError(
       chamada.status === 'preenchida'
         ? 'Esta chamada já foi preenchida e não pode ser cancelada.'
-        : 'Esta chamada já expirou e não pode ser cancelada.',
+        : chamada.status === 'sem_motoristas'
+          ? 'Esta chamada já encerrou sem motoristas e não pode ser cancelada.'
+          : 'Esta chamada já expirou e não pode ser cancelada.',
       { status: 409, code: 'chamada_nao_cancelavel', details: { chamada_status: chamada.status } },
     );
   }
@@ -1583,12 +1626,54 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
     });
   }
   const { oferta, chamada } = await buscarOfertaEChamada(supabase, empresaId, offerId);
-  if (chamada) publicarRealtime(chamada, 'freight_call.offer_declined');
+  // Recusa que esgota as ofertas: sem pendente capaz de preencher as vagas
+  // restantes, a chamada encerra 'sem_motoristas' — nunca segue "Aberta"
+  // até expirar nem vira 'cancelada' (cancelamento é só do operador).
+  // A RPC da migration 133 já fecha atomicamente; este UPDATE condicional
+  // cobre a RPC anterior e é no-op se ela já fechou. Antes da 133 o CHECK
+  // da 129 rejeita o valor (23514): a recusa já está gravada e o estado é
+  // derivado na leitura (status_efetivo), então não falha a resposta.
+  let chamadaStatus = decisao.chamada_status || chamada?.status || null;
+  let pendentes = null;
+  let recusadas = null;
+  if (chamada) {
+    const ofertas = await buscarOfertasDaChamada(supabase, chamada.empresa_id, chamada.id);
+    pendentes = ofertas.filter((o) => o.status === 'pendente').length;
+    recusadas = ofertas.filter((o) => o.status === 'recusada').length;
+    const confirmados = ofertas.filter((o) => o.status === 'aceita').length;
+    const necessarios = Number(chamada.caminhoes_necessarios) || 0;
+    const vencida = chamada.expires_at
+      && new Date(chamada.expires_at).getTime() <= Date.now();
+    if (chamada.status === 'aberta' && !vencida && pendentes === 0 && recusadas > 0 && confirmados < necessarios) {
+      const { data: fechadas, error: fecharError } = await supabase
+        .from('freight_calls')
+        .update({ status: 'sem_motoristas' })
+        .eq('empresa_id', chamada.empresa_id)
+        .eq('id', chamada.id)
+        .eq('status', 'aberta')
+        .select('id');
+      if (!fecharError && fechadas?.length) {
+        chamadaStatus = 'sem_motoristas';
+      } else if (fecharError && fecharError.code !== '23514') {
+        console.error('[freight-calls:fechar-sem-motoristas]', fecharError.message || fecharError);
+      }
+      if (chamadaStatus === 'aberta') {
+        // 23514 (migration 133 pendente) ou corrida com cancelamento/aceite:
+        // relê o estado real; se segue aberta, o efetivo derivado encerra.
+        const atual = await buscarChamada(supabase, chamada.empresa_id, chamada.id);
+        chamadaStatus = atual?.status === 'aberta' ? 'sem_motoristas' : (atual?.status || chamadaStatus);
+      }
+    }
+    publicarRealtime({ ...chamada, status: chamadaStatus }, 'freight_call.offer_declined');
+  }
   return {
     oferta,
-    chamada_status: decisao.chamada_status || chamada?.status || null,
+    chamada_status: chamadaStatus,
+    status_efetivo: chamadaStatus,
     confirmados: decisao.confirmados,
     caminhoes_necessarios: decisao.caminhoes_necessarios,
+    pendentes,
+    recusadas,
   };
 }
 

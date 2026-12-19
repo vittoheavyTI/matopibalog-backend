@@ -67,13 +67,27 @@ type Preview = {
   distribuicao_sugerida?: DistribuicaoSugerida[];
 };
 
+type OfertaChamada = {
+  id: string;
+  motorista_id: string;
+  motorista_nome?: string | null;
+  status: string | null;
+  decline_reason?: string | null;
+};
+
 type Chamada = {
   id: string;
   origem: string | null;
   destino: string | null;
   caminhoes_necessarios: number | null;
   confirmados: number | null;
+  pendentes?: number | null;
+  recusadas?: number | null;
   status: string | null;
+  // Estado honesto derivado pelo backend: 'sem_motoristas' quando a recusa
+  // esgotou as ofertas (distinto de 'cancelada' pelo operador).
+  status_efetivo?: string | null;
+  ofertas?: OfertaChamada[] | null;
   expires_at: string | null;
   pontos_coleta?: Array<{ nome?: string | null }> | number | null;
   equipamento?: string | null;
@@ -81,7 +95,7 @@ type Chamada = {
 };
 
 const STATUS_ENCERRADOS = new Set([
-  'cancelada', 'cancelled', 'canceled', 'expirada', 'expired',
+  'cancelada', 'cancelled', 'canceled', 'expirada', 'expired', 'sem_motoristas',
   'preenchida', 'filled', 'concluida', 'concluída', 'completed',
   'encerrada', 'closed', 'finalizada',
 ]);
@@ -92,6 +106,7 @@ function rotuloStatus(status: string | null): string {
   if (['preenchida', 'filled', 'completed', 'concluida', 'concluída'].includes(s)) return 'Preenchida';
   if (['cancelada', 'cancelled', 'canceled'].includes(s)) return 'Cancelada';
   if (['expirada', 'expired'].includes(s)) return 'Expirada';
+  if (s === 'sem_motoristas') return 'Sem motoristas';
   if (['encerrada', 'closed', 'finalizada'].includes(s)) return 'Encerrada';
   return status || '—';
 }
@@ -194,21 +209,41 @@ export const ChamadaMotoristas: React.FC = () => {
       .catch(() => setEmpresas([]));
   }, [isSuper]);
 
-  const carregarChamadas = useCallback(async () => {
-    setCarregandoChamadas(true);
+  const carregarChamadas = useCallback(async (silencioso = false) => {
+    if (!silencioso) setCarregandoChamadas(true);
     try {
       const { data } = await api.get('/freight-calls', { params: empresaParams });
       const itens = Array.isArray(data?.itens) ? data.itens : Array.isArray(data) ? data : [];
       setChamadas(itens);
       setErroChamadas('');
     } catch (e: any) {
-      setErroChamadas(mensagemErro(e, 'Não foi possível carregar as chamadas recentes.'));
+      // Polling silencioso não apaga a lista nem pisca erro transitório.
+      if (!silencioso) {
+        setErroChamadas(mensagemErro(e, 'Não foi possível carregar as chamadas recentes.'));
+      }
     } finally {
-      setCarregandoChamadas(false);
+      if (!silencioso) setCarregandoChamadas(false);
     }
   }, [empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void carregarChamadas(); }, [carregarChamadas]);
+
+  // A resposta do motorista (aceite/recusa) precisa refletir na Mesa sem
+  // reload manual: polling curto enquanto a página está visível + refresh
+  // ao voltar o foco/visibilidade para a aba.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void carregarChamadas(true);
+    }, 10_000);
+    const aoVoltar = () => { if (!document.hidden) void carregarChamadas(true); };
+    document.addEventListener('visibilitychange', aoVoltar);
+    window.addEventListener('focus', aoVoltar);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', aoVoltar);
+      window.removeEventListener('focus', aoVoltar);
+    };
+  }, [carregarChamadas]);
 
   // Qualquer mudança que afete o cálculo invalida o preview exibido, para o
   // operador nunca chamar motoristas com base em um cálculo desatualizado.
@@ -797,6 +832,12 @@ export const ChamadaMotoristas: React.FC = () => {
             {chamadas.map((chamada) => {
               const necessarios = Number(chamada.caminhoes_necessarios) || 0;
               const confirmados = Number(chamada.confirmados) || 0;
+              const statusEfetivo = chamada.status_efetivo || chamada.status;
+              const ofertas = Array.isArray(chamada.ofertas) ? chamada.ofertas : [];
+              const recusadasOfertas = ofertas.filter((o) => o.status === 'recusada');
+              const recusadas = Number(chamada.recusadas ?? recusadasOfertas.length) || 0;
+              const pendentes = Number(chamada.pendentes
+                ?? ofertas.filter((o) => o.status === 'pendente').length) || 0;
               const pct = necessarios > 0 ? Math.min(100, Math.round((confirmados / necessarios) * 100)) : 0;
               return (
                 <li key={chamada.id} className="rounded-2xl border border-[#ddd6c6] bg-white p-4">
@@ -805,7 +846,7 @@ export const ChamadaMotoristas: React.FC = () => {
                       {chamada.origem || '—'} → {chamada.destino || '—'}
                     </p>
                     <span className="rounded-full bg-[#eef3ec] px-2 py-0.5 text-xs font-semibold text-green-800">
-                      {rotuloStatus(chamada.status)}
+                      {rotuloStatus(statusEfetivo)}
                     </span>
                     <span className="text-xs text-gray-500">Válida até {fmtValidade(chamada.expires_at)}</span>
                   </div>
@@ -823,7 +864,24 @@ export const ChamadaMotoristas: React.FC = () => {
                   ) : null}
                   <p className="mt-2 text-sm text-gray-600">
                     {confirmados} de {necessarios} caminhões confirmados
+                    {pendentes > 0 && ` · ${pendentes} aguardando resposta`}
+                    {recusadas > 0 && ` · ${recusadas} ${recusadas === 1 ? 'recusou' : 'recusaram'}`}
                   </p>
+                  {statusEfetivo === 'sem_motoristas' && (
+                    <p className="mt-1 text-sm font-medium text-amber-800">
+                      Encerrada sem motoristas — nenhuma oferta pendente restou para preencher as vagas.
+                    </p>
+                  )}
+                  {recusadasOfertas.length > 0 && (
+                    <p className="mt-1 text-sm text-gray-600">
+                      Recusaram:{' '}
+                      {recusadasOfertas.map((o) => (
+                        o.motorista_nome
+                          ? (o.decline_reason ? `${o.motorista_nome} (${o.decline_reason})` : o.motorista_nome)
+                          : 'Motorista (nome não informado)'
+                      )).join(', ')}
+                    </p>
+                  )}
                   <div
                     className="mt-1 h-2 overflow-hidden rounded-full bg-[#f2ead8]"
                     role="progressbar" aria-valuenow={confirmados} aria-valuemin={0} aria-valuemax={necessarios}
@@ -831,7 +889,7 @@ export const ChamadaMotoristas: React.FC = () => {
                   >
                     <div className="h-full rounded-full bg-green-700" style={{ width: `${pct}%` }} />
                   </div>
-                  {chamadaAberta(chamada.status) && (
+                  {chamadaAberta(statusEfetivo) && (
                     <button
                       type="button" onClick={() => void cancelar(chamada)}
                       disabled={cancelandoId === chamada.id}
