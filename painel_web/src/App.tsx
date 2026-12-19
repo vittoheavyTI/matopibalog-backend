@@ -169,7 +169,7 @@ const AppRoutes = () => {
           <Route path="termos-lgpd" element={<SuperAdminRoute><PainelTermosLGPD /></SuperAdminRoute>} />
           <Route path="faturas" element={<Navigate to="../financeiro?aba=faturas" replace />} />
         </Route>
-        <Route path="assinaturas" element={<PermissionRoute permissions={['documents.view', 'documents.manage', 'company.settings.manage']}><Assinaturas /></PermissionRoute>} />
+        <Route path="assinaturas" element={<PermissionRoute permissions={['documents.manage', 'company.settings.manage']}><Assinaturas /></PermissionRoute>} />
         <Route path="integracoes" element={<PermissionRoute permissions={['company.settings.manage', 'finance.tax.manage']}><Integracoes /></PermissionRoute>} />
         <Route path="contratacao" element={<Navigate to="/minhas-faturas?aba=contratacao" replace />} />
         {/* Hub com duas autoridades (useAreaAuthority): finanças OU contratação.
@@ -188,7 +188,7 @@ const AppRoutes = () => {
             abre em outra aba sem sidebar, mesmas permissões. */}
         <Route path="tickets" element={<Tickets />} />
         <Route path="tickets/:id" element={<Tickets />} />
-        <Route path="conversas" element={<Conversas />} />
+        <Route path="conversas" element={<PermissionRoute permissions={['conversations.view', 'conversations.support', 'tickets.view_all']}><Conversas /></PermissionRoute>} />
         <Route path="configuracoes" element={<PermissionRoute permission="company.settings.view"><Configuracoes /></PermissionRoute>} />
         {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
             cliente não vê a aba em Configurações nem acessa a rota direta. */}

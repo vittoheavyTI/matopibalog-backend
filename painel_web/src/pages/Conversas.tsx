@@ -159,7 +159,7 @@ export const Conversas: React.FC = () => {
     <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div><h1 className="text-xl font-bold">Conversas</h1><p className="text-sm text-[#5b6b5f]">O analista inicia pelo ticket. A conversa fica vinculada, sem virar chamado.</p></div>
       <nav className="flex flex-wrap gap-1.5" aria-label="Áreas de Conversas">
-        {(['conversas', 'campanhas', 'conexao', 'ativacao'] as const).filter((a) => a === 'conversas' || a === 'conexao' || cap.super_admin).map((a) =>
+        {(['conversas', 'campanhas', 'conexao', 'ativacao'] as const).filter((a) => a === 'conversas' || cap.super_admin).map((a) =>
           <button key={a} className={aba === a ? primary : btn} onClick={() => setAba(a)}>{a === 'conversas' ? 'Conversas' : a === 'campanhas' ? 'Campanhas internas' : a === 'conexao' ? 'Conexão QR' : 'Ativação por empresa'}</button>)}
       </nav>
     </header>
@@ -171,7 +171,7 @@ export const Conversas: React.FC = () => {
       <p className="mt-3 text-sm"><b>Status:</b> {conector?.conectado ? 'Conectado' : conector?.status === 'conectando' ? 'Conectando' : 'Desconectado'}{conector?.numero_mascarado ? ` · ${conector.numero_mascarado}` : ''}</p>
       {conector?.migration_pendente && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Migration 117 ainda não aplicada.</p>}
       {!conector?.habilitado && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm">Kill-switch desligado.</p>}
-      {qr?.qr_data_url && <div className="mt-3"><img src={qr.qr_data_url} alt="QR Code para conectar o WhatsApp de suporte" className="h-64 w-64 rounded-lg border border-[#d8cfb8] bg-white p-2" />
+      {cap.super_admin && qr?.qr_data_url && <div className="mt-3"><img src={qr.qr_data_url} alt="QR Code para conectar o WhatsApp de suporte" className="h-64 w-64 rounded-lg border border-[#d8cfb8] bg-white p-2" />
         <p className="mt-2 text-xs">No celular do número de suporte: WhatsApp → Aparelhos conectados → Conectar um aparelho. O código renova sozinho.</p></div>}
       {cap.super_admin ? <div className="mt-3 flex flex-wrap gap-2">
         <button className={primary} disabled={qrOcupado || conector?.conectado || !conector?.habilitado || conector?.migration_pendente} onClick={() => acaoQr('conectar')}>Conectar por QR</button>

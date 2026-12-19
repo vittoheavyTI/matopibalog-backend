@@ -214,8 +214,9 @@ async function notificarFila(ticket, excluirUsuarioId = null) {
 }
 
 function comRelogio(ticket) {
+  const { autorizacao_token_hash, ...publico } = ticket || {};
   return {
-    ...ticket, codigo: `ML-${ticket.numero}`, sla: relogioSla(ticket),
+    ...publico, codigo: `ML-${ticket.numero}`, sla: relogioSla(ticket),
     setor: setorDe(ticket), etapa: etapaDe(ticket.status),
   };
 }

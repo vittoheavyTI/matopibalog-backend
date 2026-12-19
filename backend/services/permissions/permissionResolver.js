@@ -23,6 +23,7 @@ const {
   LEGACY_TIPO_TO_TEMPLATE,
   templateBaselineMap,
   TEMPLATE_DEFAULT_FINANCIAL_VISIBILITY,
+  SUPPORT_TEMPLATE_KEYS,
 } = require('./permissionRegistry');
 const { comCacheAutoridade } = require('./authorityCache');
 
@@ -92,6 +93,18 @@ function computeEffectivePermissions(ctx = {}) {
     if (template && template.stable_key === 'embarcador') {
       permissions[key] = false;
       source[key] = 'external_boundary';
+      continue;
+    }
+
+    // 0b) FRONTEIRA DE PLATAFORMA: chave platformOnly (fila de suporte,
+    // conversas de suporte/campanhas) so e efetiva em template de suporte
+    // (ou super-admin, acima). Template customizado/override legado de
+    // cliente com a chave gravada nao concede — a escrita ja barra, isto
+    // fecha a leitura de contaminacao pre-existente.
+    if (perm.platformOnly
+      && !(template && SUPPORT_TEMPLATE_KEYS.includes(template.stable_key))) {
+      permissions[key] = false;
+      source[key] = 'platform_boundary';
       continue;
     }
 
