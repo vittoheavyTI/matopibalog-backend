@@ -21,6 +21,9 @@ type Candidato = {
   selecionado_no_calculo: boolean;
   equipamento?: string | null;
   tipo_carreta?: string | null;
+  vinculo_tipo?: string;
+  distancia_origem_km?: number | null;
+  remuneracao?: { mostrar_valor: boolean; valor_motorista_estimado: number | null; comissao_percentual: number | null };
 };
 
 type FracaoPreview = {
@@ -154,6 +157,10 @@ export const ChamadaMotoristas: React.FC = () => {
   const [carga, setCarga] = useState('');
   const [pesoToneladas, setPesoToneladas] = useState('');
   const [valorPorCaminhao, setValorPorCaminhao] = useState('');
+  const [modalidadeValor, setModalidadeValor] = useState('valor_fixo_caminhao');
+  const [escopoMotoristas, setEscopoMotoristas] = useState('frota_propria');
+  const [origemLatitude, setOrigemLatitude] = useState('');
+  const [origemLongitude, setOrigemLongitude] = useState('');
   const [validadeMinutos, setValidadeMinutos] = useState('30');
   const [incluirEmViagem, setIncluirEmViagem] = useState(false);
   // Multi-coleta: a ordem da lista é a sequência da rota (1 → 2 → 3 → destino)
@@ -238,6 +245,11 @@ export const ChamadaMotoristas: React.FC = () => {
 
   /** Campos opcionais do contrato: omitidos quando não informados. */
   const extrasContrato = () => ({
+    escopo_motoristas: escopoMotoristas,
+    modalidade_valor: modalidadeValor,
+    valor_unitario: parseNumeroPtBr(valorPorCaminhao),
+    ...(origemLatitude.trim() ? { origem_latitude: parseNumeroPtBr(origemLatitude) } : {}),
+    ...(origemLongitude.trim() ? { origem_longitude: parseNumeroPtBr(origemLongitude) } : {}),
     ...(pontosColeta.length > 0 ? { pontos_coleta: pontosPayload() ?? [] } : {}),
     ...(equipamento ? { equipamento, exigir_equipamento: exigirEquipamento } : {}),
   });
@@ -311,7 +323,7 @@ export const ChamadaMotoristas: React.FC = () => {
     }
     const valor = valorPorCaminhao.trim() ? parseNumeroPtBr(valorPorCaminhao) : null;
     if (valor == null || valor <= 0) {
-      setErro('Informe o valor por caminhão (maior que zero) para o motorista saber quanto vai receber.');
+      setErro(modalidadeValor === 'valor_por_tonelada' ? 'Informe o valor por tonelada (maior que zero).' : 'Informe o valor por caminhão (maior que zero).');
       return;
     }
     const validade = Number.parseInt(validadeMinutos, 10);
@@ -462,7 +474,25 @@ export const ChamadaMotoristas: React.FC = () => {
           </select>
         </div>
         <div>
-          <label htmlFor="chamada-valor" className={labelCls}>Valor por caminhão (R$)</label>
+          <label htmlFor="chamada-escopo" className={labelCls}>Quem chamar</label>
+          <select id="chamada-escopo" className={inputCls} value={escopoMotoristas}
+            onChange={(e) => { setEscopoMotoristas(e.target.value); invalidarPreview(); }}>
+            <option value="frota_propria">Frota própria</option>
+            <option value="externo_autonomo">Autônomos externos (mais próximos primeiro)</option>
+            <option value="frota_e_externo">Frota própria + autônomos externos</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="chamada-modalidade-valor" className={labelCls}>Forma de cálculo do valor</label>
+          <select id="chamada-modalidade-valor" className={inputCls} value={modalidadeValor}
+            onChange={(e) => { setModalidadeValor(e.target.value); invalidarPreview(); }}>
+            <option value="valor_fixo_caminhao">Valor fixo por caminhão</option>
+            <option value="valor_por_tonelada">Valor por tonelada</option>
+          </select>
+          <p className="mt-1 text-xs text-gray-500">Vinculado sem comissão não vê valor; com comissão vê só a comissão. Autônomo externo vê o valor integral.</p>
+        </div>
+        <div>
+          <label htmlFor="chamada-valor" className={labelCls}>{modalidadeValor === 'valor_por_tonelada' ? 'Valor por tonelada (R$)' : 'Valor por caminhão (R$)'}</label>
           <input
             id="chamada-valor" className={inputCls} value={valorPorCaminhao}
             onChange={(e) => setValorPorCaminhao(e.target.value)}
@@ -476,6 +506,14 @@ export const ChamadaMotoristas: React.FC = () => {
             onChange={(e) => setValidadeMinutos(e.target.value)}
             inputMode="numeric" autoComplete="off"
           />
+        </div>
+        <div>
+          <label htmlFor="chamada-origem-lat" className={labelCls}>Latitude da origem (proximidade, opcional)</label>
+          <input id="chamada-origem-lat" className={inputCls} value={origemLatitude} onChange={(e)=>{setOrigemLatitude(e.target.value);invalidarPreview();}} placeholder="Ex.: -12,1234" inputMode="decimal" />
+        </div>
+        <div>
+          <label htmlFor="chamada-origem-lng" className={labelCls}>Longitude da origem (proximidade, opcional)</label>
+          <input id="chamada-origem-lng" className={inputCls} value={origemLongitude} onChange={(e)=>{setOrigemLongitude(e.target.value);invalidarPreview();}} placeholder="Ex.: -45,1234" inputMode="decimal" />
         </div>
       </div>
 
@@ -710,6 +748,11 @@ export const ChamadaMotoristas: React.FC = () => {
                   {(c.equipamento || c.tipo_carreta) && (
                     <span className="text-gray-500">Carreta {c.equipamento || c.tipo_carreta}</span>
                   )}
+                  <span className="text-gray-500">{c.vinculo_tipo === 'externo_autonomo' ? 'Autônomo externo' : 'Vinculado'}</span>
+                  {c.distancia_origem_km != null && <span className="text-gray-500">{c.distancia_origem_km.toLocaleString('pt-BR')} km da origem</span>}
+                  <span className="text-gray-500">{c.remuneracao?.mostrar_valor && c.remuneracao.valor_motorista_estimado != null
+                    ? (c.vinculo_tipo === 'externo_autonomo' ? `Vê R$ ${c.remuneracao.valor_motorista_estimado.toLocaleString('pt-BR',{minimumFractionDigits:2})}` : `Comissão ${c.remuneracao.comissao_percentual}% · R$ ${c.remuneracao.valor_motorista_estimado.toLocaleString('pt-BR',{minimumFractionDigits:2})}`)
+                    : 'Não vê valor'}</span>
                   <span className={c.em_viagem ? 'text-amber-700' : 'text-green-700'}>
                     {c.em_viagem ? 'Em viagem' : 'Ativado'}
                   </span>

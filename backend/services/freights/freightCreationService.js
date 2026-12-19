@@ -104,6 +104,7 @@ function buildFreightInsertPayload({
   empresa,
   unidadeOperacionalId,
   forcedId = null,
+  empresaIdOverride = null,
 }) {
   const modalidade = normalizarModalidade(body.modalidade_calculo) || 'valor_fixo';
   let valorFreteFinal = body.valor_frete !== undefined ? Number(body.valor_frete) : null;
@@ -136,7 +137,7 @@ function buildFreightInsertPayload({
 
   const payload = {
     motorista_id: motoristaId,
-    empresa_id: motorista.empresa_id,
+    empresa_id: empresaIdOverride || motorista.empresa_id,
     unidade_operacional_id: unidadeOperacionalId,
     origem: body.origem,
     destino: body.destino,
@@ -229,6 +230,7 @@ async function createFreight(supabase, {
   motoristaId,
   resolveOperationalUnit,
   forcedId = null,
+  empresaIdOverride = null,
   clientRequestId = null,
   authorizeReplay,
 } = {}) {
@@ -271,6 +273,7 @@ async function createFreight(supabase, {
     empresa,
     unidadeOperacionalId,
     forcedId,
+    empresaIdOverride,
   });
   const intent = buildFreightIntent({ body, payload });
   const creationIntentHash = clientRequestId ? freightIntentFingerprint(intent) : null;
