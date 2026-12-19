@@ -16,10 +16,11 @@ const {
   usuarioAlvoEhPlataforma,
 } = require('../services/permissions/platformUsers');
 
-// Frente I (2026-12-19): alcance de Usuários por membership. Só morde em
+// Frentes I/J (2026-12-19): alcance de Usuários por membership. Só morde em
 // escopo enforced restrito (filial/regional LIMITED ou NO_ACCESS): usuário
-// sem membership alcançável fica fora da lista e update/delete respondem
-// 403 antes de qualquer escrita/exclusão, salvo o próprio ator.
+// sem membership alcançável fica fora da lista e update/delete, troca de
+// perfil de acesso e reset de senha respondem 403 antes de qualquer
+// escrita/exclusão, salvo o próprio ator.
 // Super-admin, empresa inteira/global, legado/não-enforced e Sênior de
 // Suporte (superfície própria, já recortada) seguem como antes.
 function escopoRestritoEnforced(scope) {
@@ -891,12 +892,19 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
       .select('id, empresa_id, is_super_admin, permission_template_id')
       .eq('id', id).eq('empresa_id', req.empresa_id).maybeSingle();
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
-    const escopo = await escopoSeniorSuporte(req);
-    if (escopo.senior && !(await alvoEhJuniorOuPleno(req, id))) {
+    // Nome distinto do `escopo` do corpo: antes o sombreamento fazia a
+    // autorização receber { super, senior } e o vínculo filial/região
+    // pedido pela tela nunca chegava a `autorizarAtribuicao`.
+    const escopoSenior = await escopoSeniorSuporte(req);
+    if (escopoSenior.senior && !(await alvoEhJuniorOuPleno(req, id))) {
       return res.status(403).json({ message: 'Analista Sênior só gerencia Júnior e Pleno de Suporte TI.' });
     }
-    if (!escopo.super && !escopo.senior && await alvoPlataformaParaCliente(req, alvo)) {
+    if (!escopoSenior.super && !escopoSenior.senior && await alvoPlataformaParaCliente(req, alvo)) {
       return res.status(404).json({ message: 'Usuário não encontrado.' });
+    }
+    // Frente J: guarda de escopo antes de autorizar/gravar perfil ou vínculo.
+    if (!escopoSenior.super && !escopoSenior.senior && await usuarioForaDoEscopo(req, id)) {
+      return res.status(403).json({ message: 'Acesso negado: usuário fora do seu escopo de unidade.' });
     }
 
     const autorizacao = await autorizarAtribuicao(supabase, {
@@ -1229,6 +1237,10 @@ exports.resetSenhaUsuario = async (req, res) => {
       if (pertenceError || !pertence || pertence.tipo !== 'motorista'
         || await alvoPlataformaParaCliente(req, pertence)) {
         return res.status(404).json({ message: 'Usuário não encontrado.' });
+      }
+      // Frente J: guarda de escopo antes de tocar a senha no Auth.
+      if (await usuarioForaDoEscopo(req, id)) {
+        return res.status(403).json({ message: 'Acesso negado: usuário fora do seu escopo de unidade.' });
       }
     }
 
