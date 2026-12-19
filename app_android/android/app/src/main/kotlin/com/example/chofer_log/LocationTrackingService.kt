@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
@@ -122,7 +123,38 @@ class LocationTrackingService : Service() {
             maxExpiresAt = intent.getLongExtra(EXTRA_MAX_EXPIRES_AT, 0L)
         }
 
-        startForeground(NOTIFICATION_ID, notification())
+        // Crash de abertura (2026-12-19): com targetSdk >= 34, FGS type=location
+        // sem permissao de localizacao concedida lanca SecurityException.
+        // Na redelivery (START_REDELIVER_INTENT) este caminho roda SEM passar
+        // pelo Dart (que checa permissao), ex.: permissao revogada/auto-revoke
+        // com viagem ativa persistida -> processo morria a cada abertura.
+        // Nunca derrubar o app: sem permissao ou SecurityException, encerra limpo.
+        if (!hasLocationPermission()) {
+            Thread { reportState("permissao_nao_concedida") }.start()
+            stopEverything(terminal = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification())
+            }
+        } catch (_: SecurityException) {
+            Thread { reportState("permissao_nao_concedida") }.start()
+            stopEverything(terminal = true)
+            stopSelf()
+            return START_NOT_STICKY
+        } catch (_: Exception) {
+            stopEverything(terminal = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (token == null || baseUrl == null) {
             // Redelivery sem credencial em memória (process-death com último intent sem token):
             // encerra limpo; o reconcile do app reemite ao voltar à atividade.
