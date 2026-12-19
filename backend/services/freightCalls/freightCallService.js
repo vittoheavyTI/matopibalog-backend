@@ -152,7 +152,7 @@ function textoEquipamento(valor) {
   return texto || null;
 }
 
-function calcularCaminhoes(pesoKg, candidatos = [], { equipamento = null } = {}) {
+function calcularCaminhoes(pesoKg, candidatos = [], { equipamento = null, ordenarProximidade = false } = {}) {
   const peso = Number(pesoKg);
   if (!Number.isFinite(peso) || peso <= 0) {
     throw new FreightCallError('Informe o peso total da carga em kg (maior que zero).', {
@@ -171,6 +171,11 @@ function calcularCaminhoes(pesoKg, candidatos = [], { equipamento = null } = {})
         : null,
     }))
     .sort((a, b) => {
+      if (ordenarProximidade) {
+        const da = a.distancia_origem_km === null || a.distancia_origem_km === undefined ? Infinity : Number(a.distancia_origem_km);
+        const db = b.distancia_origem_km === null || b.distancia_origem_km === undefined ? Infinity : Number(b.distancia_origem_km);
+        if (da !== db) return da - db;
+      }
       if (equipamentoPedido && a.equipamento_compativel !== b.equipamento_compativel) {
         return a.equipamento_compativel ? -1 : 1;
       }
@@ -243,6 +248,50 @@ const PESO_MAX_KG = 1000000;
 
 function arredondar2(n) {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+const MODALIDADES_VALOR = Object.freeze(['valor_fixo_caminhao', 'valor_por_tonelada']);
+const ESCOPOS_MOTORISTAS = Object.freeze(['frota_propria', 'externo_autonomo', 'frota_e_externo']);
+
+function normalizarModalidadeValor(valor) {
+  const modalidade = valor || 'valor_fixo_caminhao';
+  if (!MODALIDADES_VALOR.includes(modalidade)) throw new FreightCallError('Modalidade de valor inválida.', {status:422,code:'modalidade_valor_invalida'});
+  return modalidade;
+}
+function normalizarEscopoMotoristas(valor) {
+  const escopo = valor || 'frota_propria';
+  if (!ESCOPOS_MOTORISTAS.includes(escopo)) throw new FreightCallError('Escopo de motoristas inválido.', {status:422,code:'escopo_motoristas_invalido'});
+  return escopo;
+}
+function coordenada(valor,min,max,campo){
+ if(valor===null||valor===undefined||valor==='') return null;
+ const n=Number(valor); if(!Number.isFinite(n)||n<min||n>max) throw new FreightCallError('Coordenada da origem inválida.',{status:422,code:`${campo}_invalida`});
+ return n;
+}
+function distanciaKm(aLat,aLng,bLat,bLng){
+ if([aLat,aLng,bLat,bLng].some(v=>v===null||v===undefined)) return null;
+ const rad=x=>x*Math.PI/180, dLat=rad(bLat-aLat), dLng=rad(bLng-aLng);
+ const h=Math.sin(dLat/2)**2+Math.cos(rad(aLat))*Math.cos(rad(bLat))*Math.sin(dLng/2)**2;
+ return arredondar2(6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)));
+}
+// Remuneração exibida é por motorista: externo vê o bruto integral;
+// vinculado só vê valor se paga comissão (e vê a comissão, não o bruto);
+// vinculado sem comissão não recebe nenhum valor na oferta/notificação.
+function remuneracaoOferta({modalidadeValor,valorUnitario,pesoTotalKg,candidato,empresaChamadoraId}){
+ const unitario=valorUnitario===null||valorUnitario===undefined?null:Number(valorUnitario);
+ const toneladasEstimadas=arredondar2(Math.min((capacidadeConhecida(candidato)||pesoTotalKg)/1000,pesoTotalKg/1000));
+ const bruto=unitario===null?null:arredondar2(modalidadeValor==='valor_por_tonelada'?unitario*toneladasEstimadas:unitario);
+ const externo=candidato.empresa_id!==empresaChamadoraId || candidato.empresa_tipo==='autonomo';
+ const pct=Number(candidato.percentual_comissao);
+ const pagaComissao=!externo && candidato.paga_comissao===true && Number.isFinite(pct)&&pct>0;
+ return {
+  vinculo_tipo:externo?'externo_autonomo':'vinculado',
+  toneladas_estimadas:toneladasEstimadas,
+  valor_bruto_estimado:bruto,
+  mostrar_valor:externo||pagaComissao,
+  comissao_percentual:pagaComissao?pct:null,
+  valor_motorista_estimado:bruto===null?null:(externo?bruto:(pagaComissao?arredondar2(bruto*pct/100):null)),
+ };
 }
 
 // Valida/normaliza pontos_coleta e resolve o peso total: com pontos, o peso
@@ -455,29 +504,38 @@ function equipamentoDoRecurso(recurso) {
 
 async function listarCandidatos(supabase, {
   empresaId,
-  // Compatibilidade: aceito e ignorado (aprovado e ativo já participa).
   somenteDisponiveis = true,
   incluirEmViagem = false,
+  escopoMotoristas = 'frota_propria',
+  origemLatitude = null,
+  origemLongitude = null,
 } = {}) {
   void somenteDisponiveis;
-  const { data: motoristas, error: motoristasError } = await supabase
-    .from('motoristas')
-    // disponivel_desde (legado) entra só como sonda de schema: pré-migration
-    // 129 a coluna não existe e o preview responde 503 como as demais rotas.
-    // O valor não filtra nem ordena ninguém.
-    .select('id, placa_veiculo, unidade_operacional_id, disponivel_desde')
-    .eq('empresa_id', empresaId)
+  const escopo = normalizarEscopoMotoristas(escopoMotoristas);
+  const latOrigem = coordenada(origemLatitude,-90,90,'origem_latitude');
+  const lngOrigem = coordenada(origemLongitude,-180,180,'origem_longitude');
+  let motoristasQuery = supabase.from('motoristas')
+    .select('id, empresa_id, placa_veiculo, unidade_operacional_id, disponivel_desde, percentual_comissao, paga_comissao, empresas!left(tipo)')
     .eq('status_cadastro', 'aprovado');
+  if (escopo === 'frota_propria') motoristasQuery = motoristasQuery.eq('empresa_id', empresaId);
+  const { data: motoristasBrutos, error: motoristasError } = await motoristasQuery;
+  const motoristas = (motoristasBrutos || []).filter((m) => {
+    const tipo = Array.isArray(m.empresas) ? m.empresas[0]?.tipo : m.empresas?.tipo;
+    const externo = m.empresa_id !== empresaId && tipo === 'autonomo';
+    if (escopo === 'externo_autonomo') return externo;
+    if (escopo === 'frota_e_externo') return m.empresa_id === empresaId || externo;
+    return m.empresa_id === empresaId;
+  });
   throwDb(motoristasError, 'listar motoristas candidatos');
 
   const ids = (motoristas || []).map((m) => m.id).filter(Boolean);
   if (!ids.length) return [];
 
   const [usuariosRes, fretesRes, vinculosRes] = await Promise.all([
-    supabase.from('usuarios').select('id, nome, status').eq('empresa_id', empresaId).in('id', ids),
-    supabase.from('fretes').select('motorista_id').eq('empresa_id', empresaId).eq('status', 'ativo').in('motorista_id', ids),
+    supabase.from('usuarios').select('id, nome, status, empresa_id').in('id', ids),
+    supabase.from('fretes').select('motorista_id').eq('status', 'ativo').in('motorista_id', ids),
     supabase.from('driver_vehicle_assignments').select('driver_id, asset_id, composition_id')
-      .eq('empresa_id', empresaId).eq('assignment_status', 'active').is('valid_until', null).in('driver_id', ids),
+      .eq('assignment_status', 'active').is('valid_until', null).in('driver_id', ids),
   ]);
   throwDb(usuariosRes.error, 'listar motoristas candidatos');
   throwDb(fretesRes.error, 'verificar motoristas em viagem');
@@ -489,10 +547,10 @@ async function listarCandidatos(supabase, {
   const compositionIds = [...new Set(vinculos.map((v) => v.composition_id).filter(Boolean))];
   const [assetsRes, compositionsRes] = await Promise.all([
     assetIds.length
-      ? supabase.from('fleet_assets').select('id, status, plate, useful_capacity_kg, metadata').eq('empresa_id', empresaId).in('id', assetIds)
+      ? supabase.from('fleet_assets').select('id, status, plate, useful_capacity_kg, metadata').in('id', assetIds)
       : Promise.resolve({ data: [], error: null }),
     compositionIds.length
-      ? supabase.from('vehicle_compositions').select('id, status, metadata').eq('empresa_id', empresaId).in('id', compositionIds)
+      ? supabase.from('vehicle_compositions').select('id, status, metadata').in('id', compositionIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
   const assetsById = new Map((assetsRes.error ? [] : assetsRes.data || []).map((a) => [a.id, a]));
@@ -505,13 +563,13 @@ async function listarCandidatos(supabase, {
   if (compositionIds.length) {
     const membrosRes = await supabase.from('vehicle_composition_members')
       .select('composition_id, asset_id, member_role, valid_until')
-      .eq('empresa_id', empresaId).in('composition_id', compositionIds).is('valid_until', null);
+      .in('composition_id', compositionIds).is('valid_until', null);
     const membros = membrosRes.error ? [] : (membrosRes.data || []);
     const membroAssetIds = [...new Set(membros.map((m) => m.asset_id).filter((id) => id && !assetsById.has(id)))];
     if (membroAssetIds.length) {
       const membroAssetsRes = await supabase.from('fleet_assets')
         .select('id, status, plate, useful_capacity_kg, metadata')
-        .eq('empresa_id', empresaId).in('id', membroAssetIds);
+        .in('id', membroAssetIds);
       for (const a of (membroAssetsRes.error ? [] : membroAssetsRes.data || [])) assetsById.set(a.id, a);
     }
     for (const membro of membros) {
@@ -529,6 +587,13 @@ async function listarCandidatos(supabase, {
   const usuariosById = new Map((usuariosRes.data || []).map((u) => [u.id, u]));
   const emViagem = new Set((fretesRes.data || []).map((f) => f.motorista_id));
 
+  const localizacoesRes = await supabase.from('frete_ultima_localizacao')
+    .select('motorista_id, latitude, longitude, captured_at')
+    .in('motorista_id', ids).order('captured_at', { ascending: false });
+  const localizacaoPorMotorista = new Map();
+  for (const loc of (localizacoesRes.error ? [] : localizacoesRes.data || [])) {
+    if (!localizacaoPorMotorista.has(loc.motorista_id)) localizacaoPorMotorista.set(loc.motorista_id, loc);
+  }
   const candidatos = [];
   for (const motorista of motoristas || []) {
     const usuario = usuariosById.get(motorista.id);
@@ -582,6 +647,14 @@ async function listarCandidatos(supabase, {
       asset_id: asset && asset.status === 'active' ? asset.id : null,
       composition_id: composition && composition.status === 'active' ? composition.id : null,
       unidade_operacional_id: motorista.unidade_operacional_id || null,
+      empresa_id: motorista.empresa_id,
+      empresa_tipo: Array.isArray(motorista.empresas) ? motorista.empresas[0]?.tipo || null : motorista.empresas?.tipo || null,
+      percentual_comissao: motorista.percentual_comissao ?? null,
+      paga_comissao: motorista.paga_comissao ?? null,
+      distancia_origem_km: distanciaKm(latOrigem,lngOrigem,
+        localizacaoPorMotorista.get(motorista.id)?.latitude ?? null,
+        localizacaoPorMotorista.get(motorista.id)?.longitude ?? null),
+      localizacao_capturada_em: localizacaoPorMotorista.get(motorista.id)?.captured_at || null,
     });
   }
 
@@ -614,26 +687,36 @@ async function preview(supabase, {
   pontosColeta = null,
   equipamento = null,
   exigirEquipamento = false,
-  somenteDisponiveis = true, // compatibilidade: aceito e ignorado
+  somenteDisponiveis = true,
   incluirEmViagem = false,
+  escopoMotoristas = 'frota_propria',
+  modalidadeValor = 'valor_fixo_caminhao',
+  valorUnitario = null,
+  origemLatitude = null,
+  origemLongitude = null,
 } = {}) {
+  const escopo = normalizarEscopoMotoristas(escopoMotoristas);
+  const modalidade = normalizarModalidadeValor(modalidadeValor);
   const { pontos, pesoTotalKg: peso } = normalizarPontosColeta(pontosColeta, pesoTotalKg);
   const equipamentoPedido = textoEquipamento(equipamento);
   // Exigir sem informar o equipamento não filtra nada (nada a exigir).
   const exigir = exigirEquipamento === true && !!equipamentoPedido;
 
-  let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem });
+  let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude, origemLongitude });
   let excluidosEquipamento = [];
   if (exigir) {
     const filtro = filtrarEquipamentoExigido(candidatos, equipamentoPedido);
     candidatos = filtro.compativeis;
     excluidosEquipamento = filtro.excluidos;
   }
-  const calculo = calcularCaminhoes(peso, candidatos, { equipamento: equipamentoPedido });
+  const calculo = calcularCaminhoes(peso, candidatos, { equipamento: equipamentoPedido, ordenarProximidade: escopo !== 'frota_propria' });
   const selecionados = calculo.candidatos.filter((c) => c.selecionado_no_calculo === true);
   const { distribuicao_sugerida: distribuicaoSugerida, peso_nao_distribuido_kg: pesoNaoDistribuidoKg } =
     distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios);
   return {
+    escopo_motoristas: escopo,
+    modalidade_valor: modalidade,
+    valor_unitario: valorUnitario === null || valorUnitario === undefined ? null : Number(valorUnitario),
     peso_total_kg: calculo.peso_total_kg,
     pontos_coleta: pontos,
     equipamento: equipamentoPedido,
@@ -657,6 +740,11 @@ async function preview(supabase, {
       ativado: c.ativado === true,
       em_viagem: c.em_viagem,
       selecionado_no_calculo: c.selecionado_no_calculo === true,
+      empresa_id: c.empresa_id,
+      vinculo_tipo: c.empresa_id !== empresaId || c.empresa_tipo === 'autonomo' ? 'externo_autonomo' : 'vinculado',
+      distancia_origem_km: c.distancia_origem_km ?? null,
+      localizacao_capturada_em: c.localizacao_capturada_em || null,
+      remuneracao: remuneracaoOferta({modalidadeValor:modalidade,valorUnitario,pesoTotalKg:peso,candidato:c,empresaChamadoraId:empresaId}),
     })),
   };
 }
@@ -667,8 +755,10 @@ async function preview(supabase, {
 
 function notificarMotoristaOferta(oferta, chamada) {
   try {
-    const valor = chamada.valor_por_caminhao !== null && chamada.valor_por_caminhao !== undefined
-      ? ` Valor por caminhão: R$ ${Number(chamada.valor_por_caminhao).toFixed(2).replace('.', ',')}.`
+    const valor = oferta.mostrar_valor && oferta.valor_motorista_estimado !== null && oferta.valor_motorista_estimado !== undefined
+      ? (oferta.vinculo_tipo === 'externo_autonomo'
+        ? ` Valor do frete: R$ ${Number(oferta.valor_motorista_estimado).toFixed(2).replace('.', ',')}.`
+        : ` Sua comissão estimada (${oferta.comissao_percentual}%): R$ ${Number(oferta.valor_motorista_estimado).toFixed(2).replace('.', ',')}.`)
       : '';
     const pontos = Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [];
     const coleta = pontos.length
@@ -770,7 +860,6 @@ async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
   let query = supabase
     .from('freight_calls')
     .select('id')
-    .eq('empresa_id', empresaId)
     .eq('status', 'aberta')
     .lte('expires_at', new Date().toISOString());
   if (callIds && callIds.length) query = query.in('id', callIds);
@@ -782,7 +871,6 @@ async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
   const { data: expiradas, error: updateError } = await supabase
     .from('freight_calls')
     .update({ status: 'expirada' })
-    .eq('empresa_id', empresaId)
     .eq('status', 'aberta')
     .in('id', ids)
     .select('id');
@@ -792,7 +880,6 @@ async function expirarChamadasVencidas(supabase, empresaId, callIds = null) {
     const { error: ofertasError } = await supabase
       .from('freight_call_offers')
       .update({ status: 'expirada', responded_at: new Date().toISOString() })
-      .eq('empresa_id', empresaId)
       .eq('status', 'pendente')
       .in('call_id', expiradasIds);
     throwDb(ofertasError, 'expirar ofertas vencidas');
@@ -823,6 +910,11 @@ async function criarChamada(supabase, {
   equipamento = null,
   exigirEquipamento = false,
   valorPorCaminhao = null,
+  modalidadeValor = 'valor_fixo_caminhao',
+  valorUnitario = null,
+  escopoMotoristas = 'frota_propria',
+  origemLatitude = null,
+  origemLongitude = null,
   validadeMinutos = VALIDADE_PADRAO_MINUTOS,
   clientRequestId = null,
   motoristaIds = null,
@@ -837,11 +929,16 @@ async function criarChamada(supabase, {
   const { pontos, pesoTotalKg: peso } = normalizarPontosColeta(pontosColeta, pesoTotalKg);
   const equipamentoPedido = textoEquipamento(equipamento);
   const exigir = exigirEquipamento === true && !!equipamentoPedido;
+  const modalidade = normalizarModalidadeValor(modalidadeValor);
+  const escopo = normalizarEscopoMotoristas(escopoMotoristas);
+  const latOrigem = coordenada(origemLatitude,-90,90,'origem_latitude');
+  const lngOrigem = coordenada(origemLongitude,-180,180,'origem_longitude');
   let valor = null;
-  if (valorPorCaminhao !== null && valorPorCaminhao !== undefined && valorPorCaminhao !== '') {
-    valor = Number(valorPorCaminhao);
+  const valorInformado = valorUnitario ?? valorPorCaminhao;
+  if (valorInformado !== null && valorInformado !== undefined && valorInformado !== '') {
+    valor = Number(valorInformado);
     if (!Number.isFinite(valor) || valor < 0) {
-      throw new FreightCallError('Valor por caminhão inválido.', { status: 422, code: 'valor_por_caminhao_invalido' });
+      throw new FreightCallError('Valor da chamada inválido.', { status: 422, code: 'valor_chamada_invalido' });
     }
   }
   const validade = Number(validadeMinutos ?? VALIDADE_PADRAO_MINUTOS);
@@ -880,7 +977,7 @@ async function criarChamada(supabase, {
   let excluidos = [];
   if (Array.isArray(motoristaIds) && motoristaIds.length) {
     const todos = await listarCandidatos(supabase, {
-      empresaId, somenteDisponiveis: false, incluirEmViagem: true,
+      empresaId, somenteDisponiveis: false, incluirEmViagem: true, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
     });
     const porId = new Map(todos.map((c) => [c.motorista_id, c]));
     const vistos = new Set();
@@ -894,7 +991,7 @@ async function criarChamada(supabase, {
     }
   } else {
     destinatarios = await listarCandidatos(supabase, {
-      empresaId, somenteDisponiveis, incluirEmViagem,
+      empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
     });
   }
   // Equipamento exigido filtra também a seleção explícita do gestor (nunca
@@ -919,7 +1016,7 @@ async function criarChamada(supabase, {
     );
   }
 
-  const calculo = calcularCaminhoes(peso, destinatarios, { equipamento: equipamentoPedido });
+  const calculo = calcularCaminhoes(peso, destinatarios, { equipamento: equipamentoPedido, ordenarProximidade: escopo !== 'frota_propria' });
   // Sem nenhuma capacidade conhecida o cálculo devolve null; a chamada abre
   // com 1 vaga e a flag avisa o gestor (ver regra 4 de calcularCaminhoes).
   const caminhoesNecessarios = calculo.caminhoes_necessarios ?? 1;
@@ -936,7 +1033,12 @@ async function criarChamada(supabase, {
       pontos_coleta: pontos,
       equipamento: equipamentoPedido,
       peso_total_kg: peso,
-      valor_por_caminhao: valor,
+      valor_por_caminhao: modalidade === 'valor_fixo_caminhao' ? valor : null,
+      modalidade_valor: modalidade,
+      valor_unitario: valor,
+      escopo_motoristas: escopo,
+      origem_latitude: latOrigem,
+      origem_longitude: lngOrigem,
       caminhoes_necessarios: caminhoesNecessarios,
       status: 'aberta',
       expires_at: expiresAt,
@@ -965,6 +1067,9 @@ async function criarChamada(supabase, {
 
   const linhasOfertas = destinatarios.map((c) => ({
     empresa_id: empresaId,
+    motorista_empresa_id: c.empresa_id,
+    distancia_origem_km: c.distancia_origem_km ?? null,
+    ...remuneracaoOferta({modalidadeValor:modalidade,valorUnitario:valor,pesoTotalKg:peso,candidato:c,empresaChamadoraId:empresaId}),
     call_id: chamada.id,
     motorista_id: c.motorista_id,
     asset_id: c.asset_id || null,
@@ -1114,7 +1219,6 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
   let query = supabase
     .from('freight_call_offers')
     .select('*')
-    .eq('empresa_id', empresaId)
     .eq('motorista_id', motoristaId)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -1124,11 +1228,11 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
   if (!ofertas?.length) return [];
 
   const callIds = [...new Set(ofertas.map((o) => o.call_id))];
-  await expirarChamadasVencidas(supabase, empresaId, callIds);
+  await expirarChamadasVencidas(supabase, null, callIds);
 
   const [chamadasRes, todasOfertasRes] = await Promise.all([
-    supabase.from('freight_calls').select('*').eq('empresa_id', empresaId).in('id', callIds),
-    supabase.from('freight_call_offers').select('call_id, status').eq('empresa_id', empresaId).in('call_id', callIds),
+    supabase.from('freight_calls').select('*').in('id', callIds),
+    supabase.from('freight_call_offers').select('call_id, status').in('call_id', callIds),
   ]);
   throwDb(chamadasRes.error, 'listar suas ofertas de frete');
   throwDb(todasOfertasRes.error, 'listar suas ofertas de frete');
@@ -1152,6 +1256,8 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
       : oferta.status;
     return {
       ...oferta,
+      valor_bruto_estimado: oferta.mostrar_valor ? oferta.valor_bruto_estimado : null,
+      valor_motorista_estimado: oferta.mostrar_valor ? oferta.valor_motorista_estimado : null,
       status: statusOferta,
       capacidade_kg: oferta.capacidade_kg === null || oferta.capacidade_kg === undefined
         ? null : Number(oferta.capacidade_kg),
@@ -1165,7 +1271,10 @@ async function minhasOfertas(supabase, { empresaId, motoristaId, status = null }
         pontos_coleta: Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta : [],
         equipamento: chamada.equipamento ?? null,
         peso_total_kg: Number(chamada.peso_total_kg),
-        valor_por_caminhao: chamada.valor_por_caminhao === null ? null : Number(chamada.valor_por_caminhao),
+        modalidade_valor: chamada.modalidade_valor || 'valor_fixo_caminhao',
+        valor_unitario: oferta.mostrar_valor && chamada.valor_unitario !== null && chamada.valor_unitario !== undefined ? Number(chamada.valor_unitario) : null,
+        valor_por_caminhao: oferta.mostrar_valor && chamada.valor_por_caminhao !== null ? Number(chamada.valor_por_caminhao) : null,
+        escopo_motoristas: chamada.escopo_motoristas || 'frota_propria',
         caminhoes_necessarios: chamada.caminhoes_necessarios,
         confirmados: confirmadosPorChamada.get(chamada.id) || 0,
         status: chamada.status,
@@ -1207,12 +1316,11 @@ async function buscarOfertaEChamada(supabase, empresaId, offerId) {
   const { data: oferta, error } = await supabase
     .from('freight_call_offers')
     .select('*')
-    .eq('empresa_id', empresaId)
     .eq('id', offerId)
     .maybeSingle();
   throwDb(error, 'buscar a oferta');
   if (!oferta) return { oferta: null, chamada: null };
-  const chamada = await buscarChamada(supabase, empresaId, oferta.call_id);
+  const chamada = await buscarChamada(supabase, oferta.empresa_id, oferta.call_id);
   return { oferta, chamada };
 }
 
@@ -1244,16 +1352,21 @@ async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
       motoristaId: oferta.motorista_id,
       forcedId: deterministicUuid(`freight-call-offer:${oferta.id}`),
       resolveOperationalUnit: async () => chamada.unidade_operacional_id || null,
+      empresaIdOverride: chamada.empresa_id,
       body: {
         origem: origemFrete,
         destino: chamada.destino,
-        modalidade_calculo: 'valor_fixo',
-        valor_frete: chamada.valor_por_caminhao === null || chamada.valor_por_caminhao === undefined
-          ? 0
-          : Number(chamada.valor_por_caminhao),
+        modalidade_calculo: chamada.modalidade_valor === 'valor_por_tonelada' ? 'por_tonelada' : 'valor_fixo',
+        valor_tonelada: chamada.modalidade_valor === 'valor_por_tonelada' ? Number(chamada.valor_unitario || 0) : undefined,
+        quem_recebeu: oferta.vinculo_tipo === 'externo_autonomo' ? 'motorista' : undefined,
+        valor_frete: chamada.modalidade_valor === 'valor_por_tonelada'
+          ? Number(chamada.valor_unitario || 0) * (fracoes.length ? pesoAtribuidoKg / 1000 : (capacidadeKg ? Math.min(capacidadeKg, Number(chamada.peso_total_kg)) / 1000 : Number(chamada.peso_total_kg) / 1000))
+          : (chamada.valor_por_caminhao === null || chamada.valor_por_caminhao === undefined ? 0 : Number(chamada.valor_por_caminhao)),
         toneladas: fracoes.length
           ? Number((pesoAtribuidoKg / 1000).toFixed(5))
-          : (capacidadeKg ? capacidadeKg / 1000 : undefined),
+          : (chamada.modalidade_valor === 'valor_por_tonelada'
+            ? (capacidadeKg ? Math.min(capacidadeKg, Number(chamada.peso_total_kg)) / 1000 : Number(chamada.peso_total_kg) / 1000)
+            : (capacidadeKg ? capacidadeKg / 1000 : undefined)),
         unidade_operacional_id: chamada.unidade_operacional_id || undefined,
       },
     });
@@ -1324,7 +1437,7 @@ async function aceitarOferta(supabase, { empresaId, offerId, motoristaId, user }
     const detalheFracoes = fracoes.length
       ? ` Coleta atribuída: ${fracoes.map((f) => `${f.ponto_nome} (${Number(f.peso_kg)} kg)`).join(', ')}.`
       : '';
-    notificacaoService.criarParaEmpresa(empresaId, {
+    notificacaoService.criarParaEmpresa(chamada.empresa_id, {
       tipo: 'freight_call_aceita',
       titulo: 'Motorista aceitou a chamada de frete',
       mensagem: `Um motorista aceitou a chamada de ${chamada.origem} para ${chamada.destino} (${decisao.confirmados}/${decisao.caminhoes_necessarios} caminhões confirmados).${detalheFracoes}`,
@@ -1502,4 +1615,6 @@ module.exports = {
   normalizarPontosColeta,
   alocarFracoes,
   distribuirFracoes,
+  remuneracaoOferta,
+  distanciaKm,
 };

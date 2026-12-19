@@ -595,8 +595,12 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 [
                   if (carga != null && carga.isNotEmpty) carga,
                   'Peso total ${_fmtToneladas(chamada['peso_total_kg'])}',
-                  if (chamada['valor_por_caminhao'] != null)
-                    '${_fmtReais(chamada['valor_por_caminhao'])} por caminhão',
+                  if (chamada['mostrar_valor'] == true && chamada['valor_motorista_estimado'] != null)
+                    chamada['vinculo_tipo'] == 'externo_autonomo'
+                        ? 'Valor do frete: ${_fmtReais(chamada['valor_motorista_estimado'])}'
+                        : 'Sua comissão estimada (${chamada['comissao_percentual']}%): ${_fmtReais(chamada['valor_motorista_estimado'])}',
+                  if (chamada['mostrar_valor'] == true && chamada['modalidade_valor'] == 'valor_por_tonelada' && chamada['valor_unitario'] != null)
+                    '${_fmtReais(chamada['valor_unitario'])} por tonelada',
                 ].join(' · '),
                 style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
               ),

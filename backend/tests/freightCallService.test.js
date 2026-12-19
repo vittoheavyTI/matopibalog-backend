@@ -608,7 +608,7 @@ test('minhasOfertas: traz dados da chamada e confirmados', async () => {
   assert.equal(minhas[0].status, 'pendente');
   assert.equal(minhas[0].chamada.confirmados, 1);
   assert.equal(minhas[0].chamada.caminhoes_necessarios, 2);
-  assert.equal(minhas[0].chamada.valor_por_caminhao, 4500);
+  assert.equal(minhas[0].chamada.valor_por_caminhao, null); // vinculado sem comissão não vê valor
 });
 
 test('cancelarChamada: pendentes cancelam, aceita permanece, preenchida não cancela', async () => {
@@ -1077,4 +1077,15 @@ test('tipo de carreta só do ativo: declarado não compatibiliza equipamento exi
       && /cadastro da carreta/.test(e.message)
       && !/se declararem|no aplicativo/.test(e.message),
   );
+});
+
+test('remuneração: tonelada, comissão por motorista, sem comissão oculta e externo integral', () => {
+  const base = { modalidadeValor: 'valor_por_tonelada', valorUnitario: 100, pesoTotalKg: 35000, empresaChamadoraId: EMPRESA };
+  const com = service.remuneracaoOferta({ ...base, candidato: { empresa_id: EMPRESA, capacidade_kg: 50000, paga_comissao: true, percentual_comissao: 10 } });
+  assert.equal(com.valor_bruto_estimado, 3500); assert.equal(com.valor_motorista_estimado, 350); assert.equal(com.mostrar_valor, true);
+  const sem = service.remuneracaoOferta({ ...base, candidato: { empresa_id: EMPRESA, capacidade_kg: 50000, paga_comissao: false, percentual_comissao: 10 } });
+  assert.equal(sem.mostrar_valor, false); assert.equal(sem.valor_motorista_estimado, null);
+  const ext = service.remuneracaoOferta({ ...base, candidato: { empresa_id: 'outra', empresa_tipo: 'autonomo', capacidade_kg: 20000 } });
+  assert.equal(ext.vinculo_tipo, 'externo_autonomo'); assert.equal(ext.valor_motorista_estimado, 2000);
+  assert.ok(service.distanciaKm(0,0,0,1) > 111 && service.distanciaKm(0,0,0,1) < 112);
 });

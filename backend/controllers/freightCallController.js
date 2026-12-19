@@ -45,6 +45,11 @@ const preview = async (req, res) => {
       exigirEquipamento: req.body.exigir_equipamento === true,
       somenteDisponiveis: req.body.somente_disponiveis !== false,
       incluirEmViagem: req.body.incluir_em_viagem === true,
+      escopoMotoristas: req.body.escopo_motoristas || 'frota_propria',
+      modalidadeValor: req.body.modalidade_valor || 'valor_fixo_caminhao',
+      valorUnitario: req.body.valor_unitario ?? req.body.valor_por_caminhao ?? null,
+      origemLatitude: req.body.origem_latitude ?? null,
+      origemLongitude: req.body.origem_longitude ?? null,
     });
     return res.json(resultado);
   } catch (error) {
@@ -66,6 +71,11 @@ const criar = async (req, res) => {
       equipamento: req.body.equipamento || null,
       exigirEquipamento: req.body.exigir_equipamento === true,
       valorPorCaminhao: req.body.valor_por_caminhao ?? null,
+      modalidadeValor: req.body.modalidade_valor || 'valor_fixo_caminhao',
+      valorUnitario: req.body.valor_unitario ?? req.body.valor_por_caminhao ?? null,
+      escopoMotoristas: req.body.escopo_motoristas || 'frota_propria',
+      origemLatitude: req.body.origem_latitude ?? null,
+      origemLongitude: req.body.origem_longitude ?? null,
       validadeMinutos: req.body.validade_minutos ?? 30,
       clientRequestId: req.body.client_request_id || null,
       motoristaIds: req.body.motorista_ids || null,
