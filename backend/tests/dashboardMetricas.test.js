@@ -42,6 +42,7 @@ test('conta abertos, vencido, vencem em 7 dias e agendadas/adiadas sem dupla con
       { motorista_id: null, empresa_id: 'e3' },
     ],
     motoristasBloqueados: 4,
+    incidentesSaudeAbertos24h: 4,
   }, AGORA);
   assert.deepEqual(metricas, {
     pendencias_abertas: 5,
@@ -51,6 +52,7 @@ test('conta abertos, vencido, vencem em 7 dias e agendadas/adiadas sem dupla con
     motoristas_em_viagem: 2,
     motoristas_bloqueados: 4,
     empresas_em_frete: 3,
+    incidentes_saude_abertos_24h: 4,
   });
 });
 
@@ -63,5 +65,6 @@ test('sem chamados nem fretes, tudo zero (super-admin sem empresa não zera por 
     motoristas_em_viagem: 0,
     motoristas_bloqueados: 0,
     empresas_em_frete: 0,
+    incidentes_saude_abertos_24h: null,
   });
 });
