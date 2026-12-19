@@ -269,22 +269,28 @@ function tabelaAusente(error) {
 // Contexto da matriz da EMPRESA-ALVO (nunca do ator: super-admin não concede
 // capacidade que a empresa não contratou).
 async function carregarContextoMatriz(supabase, empresaId) {
-  const { data: empresa, error } = await supabase
-    .from('empresas')
-    .select('id, tipo, plano_id, operational_scope_mode, planos!empresas_plano_id_fkey(nome, categoria)')
-    .eq('id', empresaId)
-    .maybeSingle();
+  // Frente M (latência): o catálogo de funcionalidades não depende da
+  // empresa — as duas consultas vão em paralelo (uma camada a menos em
+  // toda tela que carrega o contexto). Semântica de erro preservada:
+  // empresa ausente continua null e erro do catálogo só lança com empresa.
+  const codigos = ['painel_administrador', 'estrutura_operacional'];
+  const [{ data: empresa, error }, { data: funcionalidades, error: fErr }] = await Promise.all([
+    supabase
+      .from('empresas')
+      .select('id, tipo, plano_id, operational_scope_mode, planos!empresas_plano_id_fkey(nome, categoria)')
+      .eq('id', empresaId)
+      .maybeSingle(),
+    supabase
+      .from('funcionalidades')
+      .select('id, codigo, ativo, status_ciclo_vida')
+      .in('codigo', codigos),
+  ]);
   if (error) throw error;
   if (!empresa) return null;
 
   const plano = Array.isArray(empresa.planos) ? empresa.planos[0] : empresa.planos;
   const planoNome = plano?.nome || null;
 
-  const codigos = ['painel_administrador', 'estrutura_operacional'];
-  const { data: funcionalidades, error: fErr } = await supabase
-    .from('funcionalidades')
-    .select('id, codigo, ativo, status_ciclo_vida')
-    .in('codigo', codigos);
   if (fErr && !tabelaAusente(fErr)) throw fErr;
   const porCodigo = new Map((funcionalidades || []).map((f) => [f.codigo, f]));
   const ids = (funcionalidades || []).map((f) => f.id).filter(Boolean);

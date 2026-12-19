@@ -712,6 +712,41 @@ exports.blockMotorista = async (req, res) => {
   }
 };
 
+// Frente M (latência, 2026-12-19): órfãos do Auth são só do super-admin e
+// custavam um listUsers(perPage=1000) em toda abertura/recarga da tela.
+// Cache em memória de TTL curto (mesmo padrão do authorityCache: padrão
+// 30 s, teto 60 s, ORFAOS_AUTH_CACHE_TTL_MS=0 desliga), só sucesso entra e
+// cargas simultâneas compartilham a mesma promessa. A lista cacheada nunca
+// é servida a não-super-admin (a chamada só acontece nesse ramo) e o órfão
+// é recalculado por requisição contra os ids do banco — usuário recém-criado
+// não duplica; exclusão no Auth pode refletir com até o TTL de atraso.
+let cacheOrfaosAuth = null; // { expiraEm, users }
+let cargaOrfaosAuthEmVoo = null;
+function ttlCacheOrfaosAuthMs() {
+  const bruto = Number(process.env.ORFAOS_AUTH_CACHE_TTL_MS);
+  if (!Number.isFinite(bruto) || bruto < 0) return 30000;
+  return Math.min(60000, bruto);
+}
+async function listarAuthUsersComCache() {
+  const ttl = ttlCacheOrfaosAuthMs();
+  if (ttl > 0 && cacheOrfaosAuth && cacheOrfaosAuth.expiraEm > Date.now()) {
+    return cacheOrfaosAuth.users;
+  }
+  if (cargaOrfaosAuthEmVoo) return cargaOrfaosAuthEmVoo;
+  cargaOrfaosAuthEmVoo = (async () => {
+    const { data, error } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+    if (error) return []; // como antes: sem órfãos, lista não cai; erro não cacheia
+    const users = data?.users || [];
+    if (ttl > 0) cacheOrfaosAuth = { expiraEm: Date.now() + ttl, users };
+    return users;
+  })();
+  try {
+    return await cargaOrfaosAuthEmVoo;
+  } finally {
+    cargaOrfaosAuthEmVoo = null;
+  }
+}
+
 // ─── Listar Administradores ───────────────────────────────────────────────────
 exports.getUsuarios = async (req, res) => {
   console.log('[adminController:getUsuarios] Listando todos os usuários...');
@@ -744,13 +779,19 @@ exports.getUsuarios = async (req, res) => {
     let usuariosDb = usuariosBrutos || [];
     if (error) throw error;
     if (!isSuperAdmin && !escopo.senior) {
-      const idsPlataforma = await idsUsuariosPlataforma(supabase, usuariosDb || []);
-      usuariosDb = usuariosDb.filter((u) => !idsPlataforma.has(u.id));
-    }
-    // Frente I: escopo restrito só lista usuário alcançável por membership
-    // (e o próprio ator); sem membership alcançável fica fora da lista.
-    if (!isSuperAdmin && !escopo.senior && empresaAlvo) {
-      usuariosDb = await filtrarUsuariosPorEscopo(req, usuariosDb, empresaAlvo);
+      // Frente M (latência): classificação de plataforma e recorte por
+      // membership são filtros independentes sobre a mesma lista — em
+      // paralelo, aplicando os dois (interseção, ordem preservada). Erro em
+      // qualquer um continua fail-closed (500, nunca lista sem recorte).
+      const [idsPlataforma, recortados] = await Promise.all([
+        idsUsuariosPlataforma(supabase, usuariosDb || []),
+        // Frente I: escopo restrito só lista usuário alcançável por
+        // membership (e o próprio ator); sem membership alcançável fica fora.
+        empresaAlvo
+          ? filtrarUsuariosPorEscopo(req, usuariosDb, empresaAlvo)
+          : Promise.resolve(usuariosDb),
+      ]);
+      usuariosDb = recortados.filter((u) => !idsPlataforma.has(u.id));
     }
 
     // Nome do perfil de acesso, para a lista responder "quem tem qual acesso?"
@@ -758,9 +799,22 @@ exports.getUsuarios = async (req, res) => {
     // não uma por linha.
     const templateIds = [...new Set((usuariosDb || []).map((u) => u.permission_template_id).filter(Boolean))];
     const idsUsuarios = (usuariosDb || []).map((u) => u.id).filter(Boolean);
-    // Templates, overrides e órfãos do Auth são independentes: em paralelo
-    // (antes eram 3 camadas sequenciais depois da lista).
-    const [tplsRes, overridesRes, authRes] = await Promise.all([
+    const empresasDistintas = [...new Set((usuariosDb || []).map((u) => u.empresa_id).filter(Boolean))];
+    // Selo honesto de escopo (matriz plano/estrutura): empresa inteira,
+    // Filial X, Região Y, Nacional — e impacto de downgrade quando o
+    // isolamento ficou congelado sem apagar/rebaixar ninguém.
+    // Frente M (latência): templates, overrides, órfãos do Auth, memberships
+    // do selo e contexto da matriz por empresa dependem só da lista já
+    // recortada — uma camada em paralelo (antes memberships e contexto
+    // eram 2 camadas sequenciais depois de templates/overrides/Auth).
+    // Selo continua fail-open: erro nele vira rótulo padrão, lista não cai.
+    let carregarContextoMatriz = null;
+    let rotuloEscopo = null;
+    try {
+      ({ carregarContextoMatriz, rotuloEscopoUsuario: rotuloEscopo } =
+        require('../services/permissions/perfilPlanoEstrutura'));
+    } catch (_) { /* selo é apresentação; lista não cai por ele */ }
+    const [tplsRes, overridesRes, authUsers, membershipsSelo, contextos] = await Promise.all([
       templateIds.length
         ? supabase.from('permission_templates').select('id, stable_key, display_name').in('id', templateIds)
         : Promise.resolve({ data: [] }),
@@ -768,8 +822,19 @@ exports.getUsuarios = async (req, res) => {
         ? supabase.from('user_permission_overrides').select('usuario_id, empresa_id').in('usuario_id', idsUsuarios)
         : Promise.resolve({ data: [] }),
       isSuperAdmin
-        ? supabase.auth.admin.listUsers({ perPage: 1000 })
-        : Promise.resolve({ data: null }),
+        ? listarAuthUsersComCache()
+        : Promise.resolve([]),
+      rotuloEscopo && idsUsuarios.length
+        ? supabase
+          .from('usuario_operacional_memberships')
+          .select('usuario_id, empresa_id, scope_level, unidade_operacional_id, regiao_operacional_id, grupo_id, status')
+          .in('usuario_id', idsUsuarios).eq('status', 'ativo')
+          .then((r) => r.data || [], () => [])
+        : Promise.resolve([]),
+      carregarContextoMatriz
+        ? Promise.all(empresasDistintas.map((empresaId) =>
+          carregarContextoMatriz(supabase, empresaId).catch(() => null)))
+        : Promise.resolve(empresasDistintas.map(() => null)),
     ]);
     const perfilPorId = new Map();
     const stablePorId = new Map();
@@ -777,32 +842,14 @@ exports.getUsuarios = async (req, res) => {
       perfilPorId.set(t.id, t.display_name || t.stable_key);
       stablePorId.set(t.id, t.stable_key || null);
     }
-
-    // Selo honesto de escopo (matriz plano/estrutura): empresa inteira,
-    // Filial X, Região Y, Nacional — e impacto de downgrade quando o
-    // isolamento ficou congelado sem apagar/rebaixar ninguém.
     const membershipsPorUsuario = new Map();
-    const contextoPorEmpresa = new Map();
-    let rotuloEscopo = null;
-    try {
-      const { carregarContextoMatriz, rotuloEscopoUsuario } = require('../services/permissions/perfilPlanoEstrutura');
-      if (idsUsuarios.length) {
-        const { data: memberships } = await supabase
-          .from('usuario_operacional_memberships')
-          .select('usuario_id, empresa_id, scope_level, unidade_operacional_id, regiao_operacional_id, grupo_id, status')
-          .in('usuario_id', idsUsuarios).eq('status', 'ativo');
-        for (const m of memberships || []) {
-          if (!membershipsPorUsuario.has(m.usuario_id)) membershipsPorUsuario.set(m.usuario_id, []);
-          membershipsPorUsuario.get(m.usuario_id).push(m);
-        }
-      }
-      const empresasDistintas = [...new Set((usuariosDb || []).map((u) => u.empresa_id).filter(Boolean))];
-      await Promise.all(empresasDistintas.map(async (empresaId) => {
-        try { contextoPorEmpresa.set(empresaId, await carregarContextoMatriz(supabase, empresaId)); }
-        catch (_) { contextoPorEmpresa.set(empresaId, null); }
-      }));
-      rotuloEscopo = rotuloEscopoUsuario;
-    } catch (_) { /* selo é apresentação; lista não cai por ele */ }
+    for (const m of membershipsSelo || []) {
+      if (!membershipsPorUsuario.has(m.usuario_id)) membershipsPorUsuario.set(m.usuario_id, []);
+      membershipsPorUsuario.get(m.usuario_id).push(m);
+    }
+    const contextoPorEmpresa = new Map(
+      empresasDistintas.map((empresaId, i) => [empresaId, contextos[i] || null]),
+    );
 
     // TEAM-UX-001: a lista informa QUANTOS ajustes individuais a pessoa tem, nunca
     // QUAIS. Saber que existe exceção é gestão de equipe; saber qual chave foi
@@ -844,8 +891,6 @@ exports.getUsuarios = async (req, res) => {
         projetarUsuario(u, { completo: camadas.completoUsuarios })));
     }
 
-    const authList = authRes.data;
-    const authUsers = authList?.users || [];
     const dbIds = new Set((usuariosComEmpresa || []).map(u => u.id));
 
     const orphans = authUsers
