@@ -462,15 +462,8 @@ describe('ChamadaMotoristas', () => {
       distancia_maxima_km: 120,
     }), expect.anything());
 
-    // Desmarcar um caminhão exige recalcular antes de chamar.
-    fireEvent.click(screen.getByLabelText('Usar João Silva nesta chamada'));
-    expect(screen.getByText(/desmarcou caminhões/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: /Chamar motoristas/ }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
-    await waitFor(() => expect(mockedApi.post).toHaveBeenCalledWith(
-      '/freight-calls/preview',
-      expect.objectContaining({ motoristas_excluidos_ids: ['m1'] }),
-      expect.anything(),
-    ));
+    // Anti-fraude: sem desmarcar motorista manualmente.
+    expect(screen.queryByLabelText('Usar João Silva nesta chamada')).toBeNull();
+    expect((screen.getByRole('button', { name: /Chamar motoristas/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

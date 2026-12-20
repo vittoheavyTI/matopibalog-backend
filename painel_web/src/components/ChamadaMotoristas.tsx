@@ -210,8 +210,6 @@ export const ChamadaMotoristas: React.FC = () => {
   const [avisoLocalizacao, setAvisoLocalizacao] = useState('');
   const [capacidadeMinimaT, setCapacidadeMinimaT] = useState('');
   const [distanciaMaximaKm, setDistanciaMaximaKm] = useState('');
-  const [excluidosManual, setExcluidosManual] = useState<string[]>([]);
-  const [recalculoPendente, setRecalculoPendente] = useState(false);
   // Mapa embutido: provedor definido pelo super-admin na config da
   // plataforma e replicado a todos os clientes (padrão OSM sem chave).
   const [mapaConfig, setMapaConfig] = useState<MapaMesaConfig>(MAPA_MESA_PADRAO);
@@ -350,7 +348,6 @@ export const ChamadaMotoristas: React.FC = () => {
     ...(parseNumeroPtBr(distanciaMaximaKm)
       ? { distancia_maxima_km: parseNumeroPtBr(distanciaMaximaKm) }
       : {}),
-    ...(excluidosManual.length > 0 ? { motoristas_excluidos_ids: excluidosManual } : {}),
   });
 
   const mensagemLocalizacaoInvalida = (texto: string) => (ehLinkCurtoMaps(texto)
@@ -430,7 +427,6 @@ export const ChamadaMotoristas: React.FC = () => {
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
       }, { params: empresaParams });
-      setRecalculoPendente(false);
       setPreview({
         ...data,
         candidatos: Array.isArray(data?.candidatos) ? data.candidatos : [],
@@ -716,7 +712,7 @@ export const ChamadaMotoristas: React.FC = () => {
           />
           <p className="mt-1 text-xs text-gray-500">
             Só entra quem tem localização conhecida dentro do raio. Na prévia você
-            também pode desmarcar caminhões específicos.
+            a elegibilidade é definida pelas regras do sistema, sem escolha manual de motorista.
           </p>
         </div>
       </div>
@@ -896,7 +892,7 @@ export const ChamadaMotoristas: React.FC = () => {
           {calculando ? 'Calculando…' : 'Calcular caminhões'}
         </button>
         <button
-          type="button" onClick={() => void chamar()} disabled={!preview || criando || calculando || recalculoPendente}
+          type="button" onClick={() => void chamar()} disabled={!preview || criando || calculando}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Megaphone size={16} aria-hidden="true" />
@@ -906,12 +902,6 @@ export const ChamadaMotoristas: React.FC = () => {
       {!preview && (
         <p className="mt-2 text-xs text-gray-500">
           Calcule os caminhões necessários para liberar a chamada aos motoristas.
-        </p>
-      )}
-      {preview && recalculoPendente && (
-        <p className="mt-2 text-xs font-medium text-amber-800" role="status">
-          Você desmarcou caminhões: clique em Calcular caminhões para atualizar a
-          divisão antes de chamar.
         </p>
       )}
 
@@ -1029,21 +1019,10 @@ export const ChamadaMotoristas: React.FC = () => {
                     c.selecionado_no_calculo ? 'bg-[#eef3ec] font-semibold text-gray-800' : 'text-gray-600'
                   }`}
                 >
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox" className="h-5 w-5 accent-green-700"
-                      aria-label={`Usar ${c.nome || 'motorista'} nesta chamada`}
-                      checked={!excluidosManual.includes(c.motorista_id)}
-                      onChange={(e) => {
-                        setExcluidosManual((atuais) => (e.target.checked
-                          ? atuais.filter((id) => id !== c.motorista_id)
-                          : [...atuais, c.motorista_id]));
-                        setRecalculoPendente(true);
-                      }}
-                    />
+                  <span className="flex min-h-11 items-center gap-2">
                     <Truck size={16} className={c.selecionado_no_calculo ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
                     <span>{c.nome || 'Motorista'}</span>
-                  </label>
+                  </span>
                   {c.placa && <span className="text-gray-500">{c.placa}</span>}
                   <span className="text-gray-500">
                     {c.capacidade_kg != null
@@ -1061,6 +1040,7 @@ export const ChamadaMotoristas: React.FC = () => {
                   <span className={c.em_viagem ? 'text-amber-700' : 'text-green-700'}>
                     {c.em_viagem ? 'Em viagem' : 'Ativado'}
                   </span>
+                  {c.capacidade_kg == null && (<span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Não elegível: sem ativo/capacidade cadastrada</span>)}
                   {c.selecionado_no_calculo && (
                     <span className="rounded-full bg-green-700 px-2 py-0.5 text-xs font-semibold text-white">
                       Selecionado no cálculo

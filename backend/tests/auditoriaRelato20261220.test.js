@@ -1,0 +1,15 @@
+const test=require('node:test');const assert=require('node:assert/strict');
+const fs=require('node:fs');const path=require('node:path');
+const svc=require('../services/freightCalls/freightCallService');
+test('anti-fraude: exclusão manual de motorista é recusada',()=>{
+ assert.throws(()=>svc.aplicarFiltrosEscolha([{motorista_id:'m1',capacidade_kg:50000}],{motoristasExcluidosIds:['m1']}),/Exclusão manual/);
+});
+test('regressões do relato não voltam no código',()=>{
+ const raiz=path.join(__dirname,'..','..');
+ const ler=(p)=>fs.readFileSync(path.join(raiz,p),'utf8');
+ assert.doesNotMatch(ler('painel_web/src/components/ChamadaMotoristas.tsx'),/motoristas_excluidos_ids|Usar .* nesta chamada/);
+ assert.doesNotMatch(ler('backend/services/motoristaCadastroEmailService.js'),/enviado em outro e-mail/);
+ assert.match(ler('app_android/lib/screens/motorista_codigo_screen.dart'),/TextCapitalization\.none/);
+ assert.match(ler('app_android/lib/screens/motorista_codigo_screen.dart'),/Icons\.visibility/);
+ assert.doesNotMatch(ler('app_android/lib/screens/configuracoes_screen.dart'),/title: const Text\('Perfil'\)/);
+});

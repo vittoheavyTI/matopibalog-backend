@@ -42,17 +42,10 @@ export const CampoLocalAutocomplete: React.FC<{
   const [destaque, setDestaque] = useState(-1);
   const requisicaoRef = useRef(0);
   const escolhidoRef = useRef('');
-  const containerRef = useRef<HTMLDivElement>(null);
-  // Só busca/abre para texto que a pessoa DIGITOU neste campo. Valor que já
-  // vem preenchido (editar motorista) ou preenchido pelo CEP não pode abrir
-  // a lista sozinho ao montar o formulário.
-  const digitadoRef = useRef<string | null>(null);
-  const dispensadoRef = useRef('');
-  const focadoRef = useRef(false);
 
   useEffect(() => {
     const q = valor.trim();
-    if (q.length < 3 || q === escolhidoRef.current || q !== digitadoRef.current) {
+    if (q.length < 3 || q === escolhidoRef.current) {
       setSugestoes([]);
       setAberto(false);
       return undefined;
@@ -67,8 +60,7 @@ export const CampoLocalAutocomplete: React.FC<{
             .filter((l: LocalSugerido) => Number.isFinite(l?.latitude) && Number.isFinite(l?.longitude));
           setSugestoes(locais);
           setDestaque(locais.length ? 0 : -1);
-          // Resposta atrasada não reabre depois de clicar fora / Escape / sair do campo.
-          setAberto(focadoRef.current && dispensadoRef.current !== q && locais.length > 0);
+          setAberto(true);
         })
         .catch(() => {
           if (requisicao === requisicaoRef.current) {
@@ -83,30 +75,15 @@ export const CampoLocalAutocomplete: React.FC<{
     return () => window.clearTimeout(timer);
   }, [valor]);
 
-  // Clicar fora recolhe na hora (antes, sem foco prévio, o blur nunca
-  // disparava e a lista ficava aberta por cima do formulário).
-  useEffect(() => {
-    const aoClicarFora = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        dispensadoRef.current = valor.trim();
-        setAberto(false);
-      }
-    };
-    document.addEventListener('pointerdown', aoClicarFora, true);
-    return () => document.removeEventListener('pointerdown', aoClicarFora, true);
-  }, [valor]);
-
   const escolher = (local: LocalSugerido) => {
     escolhidoRef.current = local.rotulo;
-    digitadoRef.current = null;
-    dispensadoRef.current = local.rotulo;
     setAberto(false);
     setSugestoes([]);
     if (aoEscolher) aoEscolher(local); else aoDigitar(local.rotulo);
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       <label htmlFor={id} className={labelCls}>{rotulo}</label>
       <input
         id={id}
@@ -119,22 +96,9 @@ export const CampoLocalAutocomplete: React.FC<{
         aria-expanded={aberto && sugestoes.length > 0}
         aria-controls={`${id}-sugestoes`}
         aria-activedescendant={destaque >= 0 ? `${id}-opcao-${destaque}` : undefined}
-        onChange={(e) => {
-          escolhidoRef.current = '';
-          digitadoRef.current = e.target.value.trim();
-          dispensadoRef.current = '';
-          aoDigitar(e.target.value);
-        }}
-        onFocus={() => {
-          focadoRef.current = true;
-          dispensadoRef.current = '';
-          if (sugestoes.length && valor.trim() === digitadoRef.current) setAberto(true);
-        }}
-        onBlur={() => {
-          focadoRef.current = false;
-          dispensadoRef.current = valor.trim();
-          window.setTimeout(() => { if (!focadoRef.current) setAberto(false); }, 150);
-        }}
+        onChange={(e) => { escolhidoRef.current = ''; aoDigitar(e.target.value); }}
+        onFocus={() => { if (sugestoes.length) setAberto(true); }}
+        onBlur={() => window.setTimeout(() => setAberto(false), 150)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && sugestoes.length) {
             e.preventDefault();
@@ -147,7 +111,6 @@ export const CampoLocalAutocomplete: React.FC<{
             e.preventDefault();
             escolher(sugestoes[destaque]);
           } else if (e.key === 'Escape') {
-            dispensadoRef.current = valor.trim();
             setAberto(false);
           }
         }}

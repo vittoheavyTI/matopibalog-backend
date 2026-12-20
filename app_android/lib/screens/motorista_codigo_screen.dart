@@ -23,6 +23,8 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
   String _empresaNome = '';
   String _erro = '';
   bool _carregando = false;
+  bool _showPass = false;
+  bool _showConfirmPass = false;
 
   @override
   void dispose() {
@@ -92,11 +94,13 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
     setState(() => _etapa = 2);
   }
 
-  InputDecoration _decoracao(String rotulo, String dica) => InputDecoration(
+  InputDecoration _decoracao(String rotulo, String dica, {Widget? suffixIcon}) => InputDecoration(
         labelText: rotulo,
         hintText: dica,
         border: const OutlineInputBorder(),
+        suffixIcon: suffixIcon,
       );
+  Widget _olhinho(bool visivel, VoidCallback alternar) => IconButton(icon: Icon(visivel ? Icons.visibility_off : Icons.visibility), onPressed: alternar);
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +157,9 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
               TextField(
                 controller: _emailCtrl,
                 keyboardType: TextInputType.emailAddress,
+                textCapitalization: TextCapitalization.none,
+                autocorrect: false,
+                enableSuggestions: false,
                 autocorrect: false,
                 decoration: _decoracao('E-mail cadastrado pela empresa', 'seu@email.com'),
               ),
@@ -165,14 +172,14 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _senhaCtrl,
-                obscureText: true,
-                decoration: _decoracao('Defina sua senha', 'Pelo menos 6 caracteres'),
+                obscureText: !_showPass,
+                decoration: _decoracao('Defina sua senha', 'Pelo menos 6 caracteres', suffixIcon: _olhinho(_showPass, () => setState(() => _showPass = !_showPass))),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _confirmarCtrl,
-                obscureText: true,
-                decoration: _decoracao('Confirme a senha', 'Repita a senha'),
+                obscureText: !_showConfirmPass,
+                decoration: _decoracao('Confirme a senha', 'Repita a senha', suffixIcon: _olhinho(_showConfirmPass, () => setState(() => _showConfirmPass = !_showConfirmPass))),
               ),
               const SizedBox(height: 16),
               SizedBox(

@@ -23,9 +23,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // em isolate proprio com app minimizado, terminado ou tela bloqueada.
   if (!PushService._ehChamadaFrete(message.data)) return;
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) await Firebase.initializeApp();
   } catch (_) {
-    return; // sem google-services.json: nada a fazer
+    if (Firebase.apps.isEmpty) return;
   }
   await PushService._mostrarChamadaTocando(message.data);
 }
@@ -143,16 +143,21 @@ class PushService {
     final mensagem =
         (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.')
             .toString();
-    final tocandoNativo = await FreightCallRing.start(
-      titulo: titulo,
-      mensagem: mensagem,
-      ofertaId: (dados['entidade_id'] ??
-              dados['oferta_id'] ??
-              dados['referencia_id'] ??
-              dados['id'])
-          ?.toString(),
-      timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
-    );
+    bool tocandoNativo = false;
+    try {
+      tocandoNativo = await FreightCallRing.start(
+        titulo: titulo,
+        mensagem: mensagem,
+        ofertaId: (dados['entidade_id'] ??
+                dados['oferta_id'] ??
+                dados['referencia_id'] ??
+                dados['id'])
+            ?.toString(),
+        timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
+      ).timeout(const Duration(seconds: 5), onTimeout: () => false);
+    } catch (_) {
+      tocandoNativo = false; // fallback: notificação com som abaixo
+    }
     const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _local.initialize(
       const InitializationSettings(android: initAndroid),
@@ -226,10 +231,15 @@ class PushService {
       await pararChamada();
       return;
     }
-    final tocandoNativo = await FreightCallRing.start(
-      ofertaId: ofertaId,
-      timeoutSeconds: _segundosAteExpirar(expiraEm),
-    );
+    bool tocandoNativo = false;
+    try {
+      tocandoNativo = await FreightCallRing.start(
+        ofertaId: ofertaId,
+        timeoutSeconds: _segundosAteExpirar(expiraEm),
+      ).timeout(const Duration(seconds: 5), onTimeout: () => false);
+    } catch (_) {
+      tocandoNativo = false;
+    }
     if (!tocandoNativo) {
       await _mostrarChamadaTocando(const {});
     }

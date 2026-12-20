@@ -11,8 +11,6 @@ import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
 import '../services/app_lock_service.dart';
 import '../services/disponibilidade_service.dart';
-import 'perfil_screen.dart';
-import 'situacao_comercial_screen.dart';
 
 /// Configurações do app (dentro do "Mais"): reúne num lugar só o que
 /// antes ficava espalhado — toque/volume da chamada (estava no Perfil),
@@ -369,29 +367,6 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
             subtitle: const Text('4 a 6 números, funciona sem internet.'),
             trailing: const Icon(Icons.chevron_right),
             onTap: _definirPin,
-          ),
-          const _TituloSecao('Conta'),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.person_outline),
-            title: const Text('Perfil'),
-            subtitle: const Text('Dados, foto e senha'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PerfilScreen()),
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.workspace_premium_outlined),
-            title: const Text('Minha conta'),
-            subtitle: const Text('Plano e situação comercial'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const SituacaoComercialScreen(),
-              ),
-            ),
           ),
           const _TituloSecao('Sobre / Diagnóstico'),
           _linha('Versão', '${BuildInfo.appVersion}+${BuildInfo.appBuildNumber}'),

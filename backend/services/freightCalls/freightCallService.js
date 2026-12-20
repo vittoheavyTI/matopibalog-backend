@@ -267,7 +267,7 @@ function calcularCaminhoes(pesoKg, candidatos = [], { equipamento = null, ordena
   if (suficiente) {
     caminhoesNecessarios = selecionados;
   } else if (conhecidos.length > 0) {
-    const maiorCapacidade = conhecidos[0].capacidade_kg;
+    const maiorCapacidade = Math.max(...conhecidos.map((c) => c.capacidade_kg));
     const deficit = peso - capacidadeSelecionadaKg;
     caminhoesNecessarios = selecionados + Math.ceil(deficit / maiorCapacidade);
   } else {
@@ -830,6 +830,9 @@ function aplicarFiltrosEscolha(candidatos, {
   const excluidosManual = new Set(
     (Array.isArray(motoristasExcluidosIds) ? motoristasExcluidosIds : []).filter(Boolean),
   );
+  if (excluidosManual.size > 0) {
+    throw new FreightCallError('Exclusão manual de motorista não é permitida: a elegibilidade é definida pelas regras do sistema.', { status: 422, code: 'exclusao_manual_nao_permitida' });
+  }
   const filtrados = [];
   const excluidos = { manual: [], capacidade_minima: [], distancia_maxima: [] };
   for (const candidato of candidatos || []) {
@@ -937,6 +940,8 @@ async function preview(supabase, {
       ativado: c.ativado === true,
       em_viagem: c.em_viagem,
       selecionado_no_calculo: c.selecionado_no_calculo === true,
+      elegivel: c.capacidade_kg != null,
+      motivo_inelegibilidade: c.capacidade_kg == null ? 'sem_capacidade_cadastrada' : null,
       empresa_id: c.empresa_id,
       vinculo_tipo: c.empresa_id !== empresaId || c.empresa_tipo === 'autonomo' ? 'externo_autonomo' : 'vinculado',
       distancia_origem_km: c.distancia_origem_km ?? null,
@@ -1302,6 +1307,9 @@ async function criarChamada(supabase, {
   let destinatarios;
   let excluidos = [];
   if (Array.isArray(motoristaIds) && motoristaIds.length) {
+    throw new FreightCallError('Seleção manual de motoristas não é permitida: a elegibilidade é definida pelas regras do sistema.', { status: 422, code: 'selecao_manual_nao_permitida' });
+  }
+  if (false) {
     const todos = await listarCandidatos(supabase, {
       empresaId, somenteDisponiveis: false, incluirEmViagem: true, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
     });
@@ -1332,7 +1340,7 @@ async function criarChamada(supabase, {
   const escolha = aplicarFiltrosEscolha(destinatarios, {
     capacidadeMinimaKg, distanciaMaximaKm, motoristasExcluidosIds,
   });
-  destinatarios = escolha.filtrados;
+  destinatarios = escolha.filtrados.filter((c) => capacidadeConhecida(c) !== null);
   excluidos = [
     ...excluidos,
     ...escolha.excluidos.manual,

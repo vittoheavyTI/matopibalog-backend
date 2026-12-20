@@ -8,19 +8,21 @@ const {
 test('e-mail de cadastro traz dados, código, instruções e validação', () => {
   const email = montarEmailCadastroMotorista({
     nome: 'Pedro <Teste>', email: 'pedro@x.com', empresaNome: 'Bravo',
-    codigoConvite: 'MATO-ABC123', cpf: '52998224725', placaVeiculo: 'ABC1D23',
+    codigoConvite: 'MATO-ABC123', cpf: '52998224725', placaVeiculo: 'ABC1D23', codigoValidacao: '123456',
   });
   assert.match(email.texto, /MATO-ABC123/);
   assert.match(email.texto, /Tenho código da empresa/);
-  assert.match(email.texto, /código de 6 números/);
+  assert.match(email.texto, /código de validação do e-mail é: 123456/);
+  assert.doesNotMatch(email.texto, /outro e-mail|http/);
   assert.match(email.texto, /código sozinho não libera/);
   assert.match(email.texto, /\*\*\*\.\*\*\*\.247-25/);
   assert.doesNotMatch(email.html, /Pedro <Teste>/);
   assert.match(email.html, /Pedro &lt;Teste&gt;/);
 });
 
-test('envio busca empresa/código e dispara dados + confirmação', async () => {
+test('envio único com dados + OTP, sem segundo e-mail', async () => {
   const supabase = {
+    auth: { admin: { generateLink: async () => ({ data: { properties: { email_otp: '654321' } }, error: null }) } },
     from() {
       return {
         select() { return this; },
@@ -46,5 +48,6 @@ test('envio busca empresa/código e dispara dados + confirmação', async () => 
   assert.equal(r.confirmacao_enviada, true);
   assert.match(enviado.msg.texto, /MATO-ABC123/);
   assert.equal(enviado.deps.usarSmtpSalvo, true);
-  assert.equal(confirmacao, 'pedro@x.com');
+  assert.equal(confirmacao, null);
+  assert.match(enviado.msg.texto, /654321/);
 });
