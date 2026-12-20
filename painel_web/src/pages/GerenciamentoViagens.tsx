@@ -10,7 +10,7 @@ import api, { newClientRequestId } from '../api';
 import { gerarPdfEnvelopeDigital } from '../utils/formalEnvelopePdf';
 import { gerarPdfFechamentoFrete } from '../utils/freightClosurePdf';
 import { mensagemErro } from '../utils/mensagemErro';
-import { erroSanidadeTonKm, erroSanidadeValorFixo, TONELADAS_MAX } from '../utils/limitesFrete';
+import { erroSanidadePorTonelada, erroSanidadeTonKm, erroSanidadeValorFixo, TONELADAS_MAX } from '../utils/limitesFrete';
 import { freteTonKmIncompativelAtual, montarRecuperacaoInlineFrete, obterErroLimiteFrete, type InlineFreteRecovery } from '../utils/freteOperationalLimit';
 import {
   limparRequestIdFreteFinancialCorrection,
@@ -279,6 +279,7 @@ export const GerenciamentoViagens: React.FC = () => {
     valor_frete: '',
     toneladas: '',
     valor_tonelada_km: '',
+    valor_tonelada: '',
     km_inicial: '',
     km_final: '',
     quem_recebeu: 'proprietario',
@@ -351,7 +352,7 @@ export const GerenciamentoViagens: React.FC = () => {
         km_inicial: f.km_inicial, km_final: f.km_final,
         kmInicial: f.km_inicial, kmFinal: f.km_final,
         modalidade_calculo: f.modalidade_calculo || 'valor_fixo',
-        toneladas: f.toneladas, valor_tonelada_km: f.valor_tonelada_km,
+        toneladas: f.toneladas, valor_tonelada_km: f.valor_tonelada_km, valor_tonelada: f.valor_tonelada,
         // Estimativa da Mesa: sem preservar, a coluna KM perde o
         // fallback "≈ X km (estimativa)" na visão por motorista.
         rota_estimativa: f.rota_estimativa || null,
@@ -628,6 +629,7 @@ export const GerenciamentoViagens: React.FC = () => {
       valor_frete: '',
       toneladas: '',
       valor_tonelada_km: '',
+      valor_tonelada: '',
       km_inicial: '',
       km_final: '',
       quem_recebeu: 'proprietario',
@@ -665,6 +667,7 @@ export const GerenciamentoViagens: React.FC = () => {
       valor_frete: frete.valor_frete != null ? String(frete.valor_frete) : '',
       toneladas: frete.toneladas != null ? String(frete.toneladas) : '',
       valor_tonelada_km: frete.valor_tonelada_km != null ? String(frete.valor_tonelada_km) : '',
+      valor_tonelada: frete.valor_tonelada != null ? String(frete.valor_tonelada) : '',
       km_inicial: frete.km_inicial ? String(frete.km_inicial) : '',
       km_final: frete.km_final ? String(frete.km_final) : '',
       quem_recebeu: frete.quem_recebeu,
@@ -684,8 +687,11 @@ export const GerenciamentoViagens: React.FC = () => {
       if (!numeroIgual(formData[campo], editingFrete[campo])) fields[campo] = numeroOuNull(formData[campo]);
     }
 
-    if (formData.modalidade_calculo === 'tonelada_km') {
-      for (const campo of ['toneladas', 'valor_tonelada_km'] as const) {
+    if (formData.modalidade_calculo === 'tonelada_km' || formData.modalidade_calculo === 'por_tonelada') {
+      const campos = formData.modalidade_calculo === 'por_tonelada'
+        ? (['toneladas', 'valor_tonelada'] as const)
+        : (['toneladas', 'valor_tonelada_km'] as const);
+      for (const campo of campos) {
         if (!numeroIgual(formData[campo], editingFrete[campo])) fields[campo] = numeroOuNull(formData[campo]);
       }
     } else if (!numeroIgual(formData.valor_frete, editingFrete.valor_frete)) {
@@ -728,7 +734,13 @@ export const GerenciamentoViagens: React.FC = () => {
     //    frete é CALCULADO no backend (na finalização, com o km_final) — não é digitado.
     //  - valor fixo: exige o valor do frete > 0 (comportamento histórico).
     const isTonKm = formData.modalidade_calculo === 'tonelada_km';
-    if (isTonKm) {
+    const isPorTonelada = formData.modalidade_calculo === 'por_tonelada';
+    if (isPorTonelada) {
+      const ton = parseFloat(formData.toneladas);
+      const vt = parseFloat(formData.valor_tonelada);
+      if (!formData.toneladas || isNaN(ton) || ton <= 0) { alert('Informe as toneladas (maior que zero).'); return; }
+      if (!formData.valor_tonelada || isNaN(vt) || vt <= 0) { alert('Informe o valor por tonelada (maior que zero).'); return; }
+    } else if (isTonKm) {
       const ton = parseFloat(formData.toneladas);
       const vtk = parseFloat(formData.valor_tonelada_km);
       if (!formData.toneladas || isNaN(ton) || ton <= 0) { alert('Informe as toneladas (maior que zero).'); return; }
@@ -739,7 +751,12 @@ export const GerenciamentoViagens: React.FC = () => {
     }
     // Guardrail de sanidade (espelha o backend): mesma checagem do botão desabilitado,
     // aqui como rede de segurança caso o clique escape. Bloqueia antes de chamar a API.
-    const erroSanidade = isTonKm
+    const erroSanidade = isPorTonelada
+      ? erroSanidadePorTonelada({
+          toneladas: formData.toneladas,
+          valorTonelada: formData.valor_tonelada,
+        })
+      : isTonKm
       ? erroSanidadeTonKm({
           toneladas: formData.toneladas,
           valorToneladaKm: formData.valor_tonelada_km,
@@ -764,7 +781,11 @@ export const GerenciamentoViagens: React.FC = () => {
         status: formData.status,
         data: formData.data
       };
-      if (isTonKm) {
+      if (isPorTonelada) {
+        // valor_frete = toneladas × valor_tonelada, derivado no backend.
+        payload.toneladas = parseFloat(formData.toneladas);
+        payload.valor_tonelada = parseFloat(formData.valor_tonelada);
+      } else if (isTonKm) {
         // valor_frete é derivado no backend; enviamos só os insumos.
         payload.toneladas = parseFloat(formData.toneladas);
         payload.valor_tonelada_km = parseFloat(formData.valor_tonelada_km);
@@ -2062,7 +2083,12 @@ export const GerenciamentoViagens: React.FC = () => {
   // Guardrail de sanidade do modal (espelha as travas do backend em utils/limitesFrete):
   // avisa/bloqueia valores absurdos ANTES de salvar. Só reprova campos preenchidos, então
   // não alarma enquanto o formulário está incompleto. null = sem problema de sanidade.
-  const sanidadeFreteErro = formData.modalidade_calculo === 'tonelada_km'
+  const sanidadeFreteErro = formData.modalidade_calculo === 'por_tonelada'
+    ? erroSanidadePorTonelada({
+        toneladas: formData.toneladas,
+        valorTonelada: formData.valor_tonelada,
+      })
+    : formData.modalidade_calculo === 'tonelada_km'
     ? erroSanidadeTonKm({
         toneladas: formData.toneladas,
         valorToneladaKm: formData.valor_tonelada_km,
@@ -2220,12 +2246,42 @@ export const GerenciamentoViagens: React.FC = () => {
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Modalidade de Cálculo</label>
                   <select disabled={financeiroReadOnly} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.modalidade_calculo} onChange={e => setFormData({...formData, modalidade_calculo: e.target.value})}>
                     <option value="valor_fixo">Valor fixo</option>
+                    <option value="por_tonelada">Valor por tonelada</option>
                     <option value="tonelada_km">Tonelada / km</option>
                   </select>
                 </div>
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Data</label><input type="date" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.data} onChange={e => setFormData({...formData, data: e.target.value})} /></div>
               </div>
-              {formData.modalidade_calculo === 'tonelada_km' ? (
+              {formData.modalidade_calculo === 'por_tonelada' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Toneladas *</label>
+                      <input disabled={financeiroReadOnly} type="number" step="0.001" min="0" max={TONELADAS_MAX} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.toneladas} onChange={e => setFormData({...formData, toneladas: e.target.value})} placeholder="Ex.: 30" />
+                      <p className="text-[10px] text-gray-400 mt-0.5">Peso da carga neste caminhão, até {TONELADAS_MAX} t.</p>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Valor por Tonelada (R$/t) *</label>
+                      <input disabled={financeiroReadOnly} type="number" step="0.01" min="0" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.valor_tonelada} onChange={e => setFormData({...formData, valor_tonelada: e.target.value})} placeholder="Ex.: 95,50" />
+                      <p className="text-[10px] text-gray-400 mt-0.5">Valor fechado por tonelada, sem depender do km.</p>
+                    </div>
+                  </div>
+                  {sanidadeFreteErro ? (
+                    <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-start">
+                      <AlertTriangle size={14} className="mr-1.5 mt-0.5 shrink-0" />
+                      <span>{sanidadeFreteErro}</span>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2 text-xs text-blue-800">
+                      {Number(formData.toneladas) > 0 && Number(formData.valor_tonelada) > 0 ? (
+                        <span><b>Valor do frete:</b> {formatCurrency(Math.round(Number(formData.toneladas) * Number(formData.valor_tonelada) * 100) / 100)} <span className="text-blue-500">({formData.toneladas} t × {formatCurrency(Number(formData.valor_tonelada))}/t)</span></span>
+                      ) : (
+                        <span>Informe toneladas e valor por tonelada para ver o valor do frete.</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : formData.modalidade_calculo === 'tonelada_km' ? (
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
