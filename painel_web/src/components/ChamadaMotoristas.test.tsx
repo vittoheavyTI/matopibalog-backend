@@ -422,4 +422,57 @@ describe('ChamadaMotoristas', () => {
     expect(screen.queryByLabelText('Empresa da chamada')).toBeNull();
     expect(window.localStorage.getItem(CHAVE_MESA)).toBe(EMPRESA_BRAVO);
   });
+
+  it('colar localização do WhatsApp preenche lat/lng, mostra mapa OSM e envia filtros', async () => {
+    mockedApi.post.mockResolvedValue({ data: preview });
+    render(<ChamadaMotoristas />);
+
+    fireEvent.change(screen.getByLabelText(/Colar localização da origem/), {
+      target: { value: 'Localização: https://maps.google.com/?q=-12.1234,-45.1234' },
+    });
+    expect((screen.getByLabelText(/Latitude da origem/) as HTMLInputElement).value).toBe('-12.1234');
+    expect((screen.getByLabelText(/Longitude da origem/) as HTMLInputElement).value).toBe('-45.1234');
+    expect(screen.getByText(/Origem localizada/)).toBeTruthy();
+    const mapa = screen.getByTitle(/Mapa da origem/) as HTMLIFrameElement;
+    expect(mapa.src).toContain('openstreetmap.org/export/embed.html');
+    expect(mapa.src).toContain('marker=-12.1234,-45.1234');
+    expect(screen.getByText(/OpenStreetMap contributors/)).toBeTruthy();
+
+    // Link curto: aviso honesto, coordenadas anteriores preservadas.
+    fireEvent.change(screen.getByLabelText(/Colar localização da origem/), {
+      target: { value: 'https://maps.app.goo.gl/AbCdEf123' },
+    });
+    expect(screen.getByText(/link curto do Google Maps/)).toBeTruthy();
+    expect((screen.getByLabelText(/Latitude da origem/) as HTMLInputElement).value).toBe('-12.1234');
+
+    fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), {
+      target: { value: '800' },
+    });
+    fireEvent.change(screen.getByLabelText(/Capacidade mínima da carreta/), {
+      target: { value: '25' },
+    });
+    fireEvent.change(screen.getByLabelText(/Distância máxima/), {
+      target: { value: '120' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() => expect(screen.getByText('Caminhões necessários')).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls/preview', expect.objectContaining({
+      peso_total_kg: 800000,
+      origem_latitude: -12.1234,
+      origem_longitude: -45.1234,
+      capacidade_minima_kg: 25000,
+      distancia_maxima_km: 120,
+    }), expect.anything());
+
+    // Desmarcar um caminhão exige recalcular antes de chamar.
+    fireEvent.click(screen.getByLabelText('Usar João Silva nesta chamada'));
+    expect(screen.getByText(/desmarcou caminhões/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Chamar motoristas/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() => expect(mockedApi.post).toHaveBeenCalledWith(
+      '/freight-calls/preview',
+      expect.objectContaining({ motoristas_excluidos_ids: ['m1'] }),
+      expect.anything(),
+    ));
+  });
 });
