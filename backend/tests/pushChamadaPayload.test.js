@@ -1,12 +1,20 @@
 // Chamada de frete com app fechado: o push precisa ser data-only de alta
 // prioridade (sem notification, senao o app nao acorda) e carregar
 // oferta_id/entidade_id + expires_at para o toque parar no prazo.
-process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://example.supabase.co';
-process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-key';
+// pushService exige config/supabase no topo (client real, process.exit sem
+// env). Intercepta antes de carregar, mesmo padrão de dispatchService.test.js:
+// aqui só interessa a montagem pura do payload.
+const Module = require('node:module');
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === '../config/supabase') return { from: () => ({}) };
+  return originalLoad.apply(this, arguments);
+};
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const pushService = require('../services/pushService');
+Module._load = originalLoad;
 
 test('chamada de frete: data-only high, ttl, collapseKey e aliases', () => {
   const msg = pushService._montarMensagem(['tok-1'], {
