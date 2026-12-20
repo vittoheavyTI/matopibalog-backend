@@ -573,7 +573,26 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         appBar: _aba == 0
             ? AppBar(
                 automaticallyImplyLeading: false,
-                title: Text(auth.nome),
+                title: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: AppTokens.primario,
+                      backgroundImage: auth.fotoUrl.isNotEmpty
+                          ? NetworkImage(auth.fotoUrl)
+                          : null,
+                      child: auth.fotoUrl.isEmpty
+                          ? Text(inicial,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 16))
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(auth.nome, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
                 actions: [
                   IconButton(
                     tooltip: 'Notificações',

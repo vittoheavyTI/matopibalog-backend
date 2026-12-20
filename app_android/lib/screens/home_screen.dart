@@ -7,7 +7,6 @@ import '../providers/finance_provider.dart';
 import '../utils/regime_motorista.dart';
 import '../services/app_logger.dart';
 import '../services/realtime_service.dart';
-import 'historico_screen.dart';
 import 'detalhe_viagem_screen.dart';
 import 'minhas_faturas_screen.dart';
 import '../services/api_service.dart';
@@ -386,49 +385,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  // Histórico de Fretes — acesso PERMANENTE, independe de haver frete no
-                  // mês. Fica visualmente separado do bloco "Últimos Fretes" abaixo.
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.history, color: Theme.of(context).colorScheme.primary, size: 26),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text('Histórico de ${finance.regime.palavraPlural}',
-                                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text('Consulte ${finance.regime.palavraPlural.toLowerCase()} de meses anteriores',
-                              style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
-                          const SizedBox(height: 12),
-                          // Botão grande e de alto contraste: onSurface = preto no claro,
-                          // branco no escuro (resolve o verde ilegível no dark).
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _navegarERefresh(const HistoricoScreen()),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Theme.of(context).colorScheme.onSurface,
-                                minimumSize: const Size(0, 48),
-                                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                              ),
-                              icon: const Icon(Icons.history, size: 20),
-                              label: const Text('Ver histórico completo'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
 
                   // Últimos Fretes: só quando houver fretes recentes (ativos/mês vigente).
                   // Em erro de carga NÃO mostramos "Nenhum frete" (o banner de erro acima
