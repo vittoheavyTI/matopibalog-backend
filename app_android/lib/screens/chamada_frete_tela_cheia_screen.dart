@@ -424,19 +424,22 @@ class _ChamadaFreteTelaCheiaScreenState
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(22),
                             ),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                             textStyle: const TextStyle(
-                              fontSize: 21,
+                              fontSize: 20,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
-                          icon: const Icon(Icons.call_end, size: 28),
-                          label: const Text('Recusar'),
+                          icon: const Icon(Icons.call_end, size: 26),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Recusar', softWrap: false),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
-                      flex: 2,
                       child: SizedBox(
                         height: 76,
                         child: ElevatedButton.icon(
@@ -448,7 +451,7 @@ class _ChamadaFreteTelaCheiaScreenState
                               borderRadius: BorderRadius.circular(22),
                             ),
                             textStyle: const TextStyle(
-                              fontSize: 23,
+                              fontSize: 20,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
@@ -462,7 +465,7 @@ class _ChamadaFreteTelaCheiaScreenState
                                   ),
                                 )
                               : const Icon(Icons.check_circle, size: 30),
-                          label: const Text('Aceitar frete'),
+                          label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Aceitar frete', softWrap: false)),
                         ),
                       ),
                     ),
