@@ -833,6 +833,9 @@ function notificarMotoristaOferta(oferta, chamada) {
       entidade_id: oferta.id,
       entidade_tipo: 'freight_call_offer',
       dedupe_key: `freight_call_offer:${oferta.id}`,
+      // Prazo da chamada no push data-only: o toque para na expiracao mesmo
+      // com o app encerrado (sem depender de abrir a tela de ofertas).
+      metadata: { expires_at: chamada.expires_at || null },
     });
   } catch { /* best-effort */ }
 }

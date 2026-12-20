@@ -49,6 +49,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int get _naoLidas => NotificacoesBadge.naoLidas.value;
   int _suporteAguardando = 0;
   bool _verificouOnboardingLocalizacao = false;
+
+  /// Chamada pendente já apresentada nesta sessão (não reabre a tela de
+  /// ofertas a cada resume/aba para a mesma oferta; oferta nova reabre).
+  String? _ofertaChamadaApresentadaId;
+  bool _verificandoChamada = false;
+  DateTime? _ultimaVerificacaoChamada;
   StreamSubscription<List<ConnectivityResult>>? _conectividadeSub;
 
   /// Aba ativa: 0 Início, 1 Histórico, 2 Minha viagem, 3 Avisos,
@@ -80,6 +86,37 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
     });
     OfflineSync.syncPendingTasks();
+    // Oferta pendente ao abrir qualquer tela (não só Ofertas): se o push
+    // não chegou com o app fechado, a chamada aparece tocando já na
+    // abertura. Token re-registrado junto (pode ter girado com app fechado).
+    PushService.registrarTokenAposLogin();
+    _verificarChamadaPendente();
+  }
+
+  /// Sincroniza o toque com a pendência real e abre as ofertas uma vez por
+  /// oferta nova. Throttle curto para troca de aba não virar polling.
+  Future<void> _verificarChamadaPendente() async {
+    if (_verificandoChamada) return;
+    final agora = DateTime.now();
+    final ultima = _ultimaVerificacaoChamada;
+    if (ultima != null && agora.difference(ultima).inSeconds < 10) return;
+    _ultimaVerificacaoChamada = agora;
+    _verificandoChamada = true;
+    try {
+      final pendente = await PushService.verificarOfertaPendente();
+      if (!mounted) return;
+      if (pendente == null) {
+        _ofertaChamadaApresentadaId = null;
+        return;
+      }
+      final id = pendente['id']?.toString();
+      if (id != null && id != _ofertaChamadaApresentadaId) {
+        _ofertaChamadaApresentadaId = id;
+        await _navegarPara(const DispatchOfertasScreen());
+      }
+    } finally {
+      _verificandoChamada = false;
+    }
   }
 
   @override
@@ -103,6 +140,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _onEventoNotificacao();
       // Voltou do segundo plano: tenta enviar a fila offline.
       OfflineSync.syncPendingTasks();
+      // Chamada pendente ao voltar (push pode ter falhado com app fechado)
+      // + token re-registrado (pode ter girado enquanto estava fechado).
+      PushService.registrarTokenAposLogin();
+      _verificarChamadaPendente();
     }
   }
 
@@ -141,6 +182,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // Ao sair de Avisos o motorista pode ter marcado itens como lidos;
     // ao entrar, o badge precisa refletir o servidor.
     _carregarContador();
+    // Abrir qualquer aba também confere chamada pendente (com throttle).
+    _verificarChamadaPendente();
   }
 
   void _onDestino(DestinoApp destino) {

@@ -1,6 +1,11 @@
 package br.com.matopibalog.freight_call_ring
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -60,7 +65,45 @@ class FreightCallRingPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 FreightCallRingService.stop(ctx)
                 result.success(true)
             }
+            "isIgnoringBatteryOptimizations" ->
+                result.success(isIgnoringBatteryOptimizations(ctx))
+            "requestIgnoreBatteryOptimizations" ->
+                result.success(requestIgnoreBatteryOptimizations(ctx))
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Isenção de otimização de bateria: sem ela, vários OEMs atrasam ou
+     * matam o push/serviço com o app fechado e a chamada não toca. Antes
+     * do Android 6 não existe otimização — conta como isento.
+     */
+    private fun isIgnoringBatteryOptimizations(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+
+    /** Abre a tela do sistema para o motorista conceder a isenção. */
+    private fun requestIgnoreBatteryOptimizations(ctx: Context): Boolean {
+        if (isIgnoringBatteryOptimizations(ctx)) return true
+        val direto = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${ctx.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            ctx.startActivity(direto)
+            true
+        } catch (_: Exception) {
+            try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 

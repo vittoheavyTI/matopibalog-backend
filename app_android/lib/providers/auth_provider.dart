@@ -214,6 +214,11 @@ class AuthProvider extends ChangeNotifier {
       // token. Mantém a sessão restaurada das prefs (nome/role/uid já lidos) e
       // segue autenticado; as telas refazem o fetch quando o backend voltar.
       _status = AuthStatus.authenticated;
+      // Sessão mantida também registra o token: sem isto, uma abertura com
+      // falha transitória deixava o aparelho sem push até o próximo login.
+      if (!skipExternalSideEffectsForTesting) {
+        PushService.registrarTokenAposLogin();
+      }
       AppLogger.action(
         'try_auto_login',
         params: {'result': 'transient_kept', 'status': resultado.status},

@@ -22,9 +22,17 @@ import 'config.dart';
 /// tocar num push, mesmo fora da árvore de widgets.
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// Tarefa periódica de prontidão para chamadas (sobrevive a boot pelo
+/// WorkManager): re-registra token e confere oferta pendente em segundo
+/// plano, sem foreground permanente.
+const String tarefaProntidaoChamadas = 'prontidao_chamadas';
+
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
+    if (task == tarefaProntidaoChamadas) {
+      await PushService.prontidaoBackground();
+    }
     await OfflineSync.syncPendingTasks();
     return Future.value(true);
   });
@@ -32,6 +40,12 @@ void callbackDispatcher() {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Handler de push em background/terminado registrado já, antes do
+  // runApp: é esse registro que permite ao FCM acordar o app encerrado
+  // para a chamada tocar. Só no init tardio, fechar o app logo após
+  // instalar/atualizar podia deixar a chamada sem quem a exibisse.
+  PushService.registrarHandlerBackground();
 
   // Abertura nunca pode depender de plugin/servico externo: runApp primeiro,
   // inicializacoes depois, cada uma com timeout e guarda. Build sem
@@ -60,15 +74,29 @@ Future<void> _inicializarServicos(ThemeProvider themeProvider) async {
     }
   }
 
-  await protegido(() => SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-      ]));
-  await protegido(() => Workmanager().initialize(callbackDispatcher));
-  await protegido(themeProvider.init);
-  await protegido(LocationTrackingService.restoreSnapshot);
+  // Push primeiro: token/handler não podem esperar os demais serviços
+  // (cada um pode consumir o timeout de 5s e o auto-login concluía antes,
+  // descartando o registro do token).
   await protegido(() async {
     await PushService.init(rootNavigatorKey);
   });
+  await protegido(() => SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]));
+  await protegido(() async {
+    await Workmanager().initialize(callbackDispatcher);
+    // Prontidão periódica (mínimo do Android: 15 min), mantida entre
+    // aberturas e após boot. Sem serviço permanente: só janelas curtas.
+    await Workmanager().registerPeriodicTask(
+      tarefaProntidaoChamadas,
+      tarefaProntidaoChamadas,
+      frequency: const Duration(minutes: 15),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+      constraints: Constraints(networkType: NetworkType.connected),
+    );
+  });
+  await protegido(themeProvider.init);
+  await protegido(LocationTrackingService.restoreSnapshot);
 }
 
 class MatopibaLogApp extends StatelessWidget {

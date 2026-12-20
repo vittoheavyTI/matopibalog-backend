@@ -48,6 +48,27 @@ class PushService {
   static bool _configurado = false;
   static GlobalKey<NavigatorState>? _navigatorKey;
 
+  /// Registro de token pedido antes do [init] terminar (corrida da abertura:
+  /// o auto-login pode concluir antes do Firebase inicializar). Sem esta
+  /// fila, o pedido era descartado em silêncio e o aparelho ficava sem token
+  /// no backend — chamada com app fechado nunca chegava. O [init] cumpre o
+  /// pedido pendente ao concluir.
+  static bool _registroTokenPendente = false;
+  static bool _ouvindoRenovacaoToken = false;
+
+  /// Registra o handler de background o quanto antes (chamado no main(),
+  /// antes do runApp): é esse registro que grava o callback que o FCM usa
+  /// para acordar o app terminado. Registrado só no [init] tardio, fechar o
+  /// app logo após instalar/atualizar podia deixar o handler sem registro.
+  /// Não exige Firebase inicializado; best-effort.
+  static void registrarHandlerBackground() {
+    try {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    } catch (_) {
+      /* sem Firebase neste build: segue sem push */
+    }
+  }
+
   /// Callback opcional para a UI (AppShell) recarregar o contador do sino ao
   /// receber um push em primeiro plano.
   static void Function()? onPushRecebido;
@@ -122,7 +143,10 @@ class PushService {
     final tocandoNativo = await FreightCallRing.start(
       titulo: titulo,
       mensagem: mensagem,
-      ofertaId: (dados['entidade_id'] ?? dados['oferta_id'] ?? dados['id'])
+      ofertaId: (dados['entidade_id'] ??
+              dados['oferta_id'] ??
+              dados['referencia_id'] ??
+              dados['id'])
           ?.toString(),
       timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
     );
@@ -233,6 +257,75 @@ class PushService {
     }
   }
 
+  /// Oferta de chamada pendente e ainda vigente (a que vence primeiro), ou
+  /// null. Pura, para teste: status PENDING e expires_at no futuro (sem
+  /// expires_at conta como vigente — quem expira é o backend).
+  static Map<String, dynamic>? ofertaPendenteVigente(
+    List<Map<String, dynamic>> ofertas, {
+    DateTime? agora,
+  }) {
+    final referencia = agora ?? DateTime.now();
+    final pendentes = ofertas.where((o) {
+      if (o['status'] != 'PENDING') return false;
+      final expira = DateTime.tryParse(o['expires_at']?.toString() ?? '');
+      return expira == null || expira.isAfter(referencia);
+    }).toList()
+      ..sort((a, b) {
+        final ea = DateTime.tryParse(a['expires_at']?.toString() ?? '');
+        final eb = DateTime.tryParse(b['expires_at']?.toString() ?? '');
+        if (ea == null || eb == null) return 0;
+        return ea.compareTo(eb);
+      });
+    return pendentes.isEmpty ? null : pendentes.first;
+  }
+
+  /// Confere no backend se há chamada pendente e sincroniza o toque com a
+  /// pendência real (toca se houver, para se não houver). Chamado ao abrir
+  /// o app / voltar do segundo plano / trocar de aba — não só na tela de
+  /// ofertas: se o push não chegou com o app fechado, abrir qualquer tela
+  /// ainda apresenta a chamada tocando. Retorna a oferta pendente (para a
+  /// UI abrir as ofertas) ou null. Falha de rede não mexe no toque.
+  static Future<Map<String, dynamic>?> verificarOfertaPendente() async {
+    try {
+      final ofertas = await ApiService.getFreightCallOffers();
+      final pendente = ofertaPendenteVigente(ofertas);
+      if (pendente != null) {
+        await retocarChamada(
+          ofertaId: pendente['id']?.toString(),
+          expiraEm: pendente['expires_at'],
+        );
+      } else {
+        await pararChamada();
+      }
+      return pendente;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Prontidão em segundo plano (WorkManager periódico, sobrevive a boot):
+  /// re-registra o token FCM na sessão salva e sincroniza o toque com a
+  /// pendência real, sem abrir tela nem pedir permissão. É a rede de
+  /// segurança para token girado/push perdido com o app encerrado — quem
+  /// acorda na hora continua sendo o push data-only de alta prioridade.
+  /// Best-effort, nunca lança.
+  static Future<void> prontidaoBackground() async {
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {
+      return; // sem google-services.json: nada a fazer
+    }
+    try {
+      final token = await _messaging.getToken();
+      if (token != null && token.isNotEmpty) {
+        await ApiService.registrarPushToken(token);
+      }
+    } catch (_) {
+      /* sem sessão/rede: próxima janela tenta de novo */
+    }
+    await verificarOfertaPendente();
+  }
+
   static bool get configurado => _configurado;
 
   /// Inicializa o Firebase e o pipeline de mensagens. Retorna false (sem lançar)
@@ -250,7 +343,7 @@ class PushService {
 
     _configurado = true;
     try {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      registrarHandlerBackground();
 
       const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
       await _local.initialize(
@@ -279,13 +372,23 @@ class PushService {
     } catch (e) {
       AppLogger.error('PushService', 'Falha ao configurar messaging', e);
     }
+    // Cumpre o registro de token pedido durante a corrida da abertura.
+    if (_registroTokenPendente) {
+      _registroTokenPendente = false;
+      await registrarTokenAposLogin();
+    }
     return true;
   }
 
   /// Pede permissão (Android 13+/iOS), obtém o token FCM e registra no backend.
   /// Chamado após o login. Best-effort: falha nunca quebra o login.
   static Future<void> registrarTokenAposLogin() async {
-    if (!_configurado) return;
+    if (!_configurado) {
+      // Init ainda não terminou: enfileira em vez de descartar (o init
+      // cumpre ao concluir). Sem isto o aparelho ficava sem token.
+      _registroTokenPendente = true;
+      return;
+    }
     try {
       await _messaging.requestPermission(alert: true, badge: true, sound: true);
       // Android 14+: fullScreenIntent de chamada precisa de liberação do
@@ -302,10 +405,14 @@ class PushService {
       if (token != null && token.isNotEmpty) {
         await ApiService.registrarPushToken(token);
       }
-      // Renovação do token: re-registra automaticamente.
-      _messaging.onTokenRefresh.listen((novo) {
-        if (novo.isNotEmpty) ApiService.registrarPushToken(novo);
-      });
+      // Renovação do token: re-registra automaticamente (uma escuta só,
+      // mesmo com registrarTokenAposLogin chamado a cada abertura/resume).
+      if (!_ouvindoRenovacaoToken) {
+        _ouvindoRenovacaoToken = true;
+        _messaging.onTokenRefresh.listen((novo) {
+          if (novo.isNotEmpty) ApiService.registrarPushToken(novo);
+        });
+      }
     } catch (e) {
       AppLogger.error('PushService', 'Falha ao registrar token', e);
     }
@@ -313,6 +420,7 @@ class PushService {
 
   /// Desativa o token atual no backend (logout). Best-effort.
   static Future<void> removerTokenNoLogout() async {
+    _registroTokenPendente = false;
     if (!_configurado) return;
     try {
       final token = await _messaging.getToken();

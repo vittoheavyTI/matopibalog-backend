@@ -56,6 +56,13 @@ void main() {
     expect(chamadas.last.method, 'preview');
   });
 
+  test('bateria: consulta e pedido de isenção chamam o nativo', () async {
+    expect(await FreightCallRing.isIgnoringBatteryOptimizations(), isTrue);
+    expect(chamadas.last.method, 'isIgnoringBatteryOptimizations');
+    expect(await FreightCallRing.requestIgnoreBatteryOptimizations(), isTrue);
+    expect(chamadas.last.method, 'requestIgnoreBatteryOptimizations');
+  });
+
   test('fora do Android não chama o canal e retorna false', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
 

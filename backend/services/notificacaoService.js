@@ -140,6 +140,11 @@ async function criarNotificacao({
         tipo,
         referencia_tipo: entidade_tipo,
         referencia_id: entidade_id,
+        // Chamada de frete com app fechado: o handler do app le oferta_id/
+        // entidade_id + expires_at para tocar identificado e parar no prazo.
+        entidade_id,
+        ...(tipo === 'freight_call_offer' ? { oferta_id: entidade_id } : {}),
+        ...(metadata?.expires_at ? { expires_at: metadata.expires_at } : {}),
       },
     }).catch(() => {});
 
