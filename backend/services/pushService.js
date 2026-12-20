@@ -95,6 +95,46 @@ const CODIGOS_TOKEN_INVALIDO = new Set([
   'messaging/invalid-argument',
 ]);
 
+// Monta a mensagem FCM. Chamada de frete: data-only de alta prioridade, sem
+// bloco notification — assim o handler do app roda mesmo com app minimizado/
+// terminado/tela bloqueada e exibe a chamada em tela cheia tocando em loop
+// (fullScreenIntent + FLAG_INSISTENT), como Uber. Com notification, o sistema
+// exibiria um aviso comum e o app nem acordaria. Os aliases oferta_id/
+// entidade_id e o expires_at vao no data para o app identificar a oferta e
+// parar o toque no prazo dela (o app nao le referencia_id). collapseKey por
+// oferta: se o aparelho estiver offline, so a chamada mais recente daquela
+// oferta e entregue ao reconectar, sem empilhar toques vencidos.
+function montarMensagem(tokens, { titulo, mensagem, data = {} } = {}) {
+  const ehChamadaFrete = data?.tipo === 'freight_call_offer';
+  if (!ehChamadaFrete) {
+    return {
+      tokens,
+      notification: { title: titulo, body: mensagem },
+      data: normalizarData(data),
+      android: {
+        priority: 'high',
+        notification: { channelId: 'matopibalog_notificacoes', sound: 'default' },
+      },
+    };
+  }
+  const ofertaId = data.oferta_id || data.entidade_id || data.referencia_id || '';
+  return {
+    tokens,
+    data: normalizarData({
+      ...data,
+      titulo,
+      mensagem,
+      oferta_id: ofertaId,
+      entidade_id: ofertaId,
+    }),
+    android: {
+      priority: 'high',
+      ttl: 5 * 60 * 1000,
+      ...(ofertaId ? { collapseKey: `freight_call_offer:${ofertaId}` } : {}),
+    },
+  };
+}
+
 /**
  * Envia um push best-effort para todos os aparelhos ativos de um usuario.
  * Nunca lanca: qualquer erro e apenas registrado. Retorna um resumo simples.
@@ -107,25 +147,9 @@ async function enviarParaUsuario(usuario_id, { titulo, mensagem, data = {} } = {
     const tokens = await tokensAtivos(usuario_id);
     if (!tokens.length) return { enviados: 0, motivo: 'sem_tokens' };
 
-    // Chamada de frete estilo Uber: data-only de alta prioridade, sem bloco
-    // notification — assim o handler do app roda mesmo com app minimizado/
-    // terminado/tela bloqueada e exibe a chamada em tela cheia tocando em
-    // loop (fullScreenIntent + FLAG_INSISTENT), como Uber. Com notification,
-    // o sistema exibiria um aviso comum e o app nem acordaria.
-    const ehChamadaFrete = data?.tipo === 'freight_call_offer';
-    const resposta = await messaging.sendEachForMulticast(ehChamadaFrete ? {
-      tokens,
-      data: normalizarData({ ...data, titulo, mensagem }),
-      android: { priority: 'high', ttl: 5 * 60 * 1000 },
-    } : {
-      tokens,
-      notification: { title: titulo, body: mensagem },
-      data: normalizarData(data),
-      android: {
-        priority: 'high',
-        notification: { channelId: 'matopibalog_notificacoes', sound: 'default' },
-      },
-    });
+    const resposta = await messaging.sendEachForMulticast(
+      montarMensagem(tokens, { titulo, mensagem, data }),
+    );
 
     // Coleta tokens que o FCM reportou como invalidos para desativa-los.
     const invalidos = [];
@@ -147,4 +171,5 @@ module.exports = {
   enviarParaUsuario,
   // Exposto para diagnostico/tests (ex.: confirmar se o Firebase esta configurado).
   _inicializar: inicializar,
+  _montarMensagem: montarMensagem,
 };

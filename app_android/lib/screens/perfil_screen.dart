@@ -25,6 +25,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
   bool _salvando = false;
   String _error = '';
   double _volumeToque = 0.8;
+  bool _bateriaIsenta = true;
 
   final _telefoneCtrl = TextEditingController();
   final _cepCtrl = TextEditingController();
@@ -39,6 +40,9 @@ class _PerfilScreenState extends State<PerfilScreen> {
     _fetchPerfil();
     FreightCallRing.getVolume().then((v) {
       if (mounted) setState(() => _volumeToque = v);
+    });
+    FreightCallRing.isIgnoringBatteryOptimizations().then((v) {
+      if (mounted) setState(() => _bateriaIsenta = v);
     });
   }
 
@@ -423,6 +427,30 @@ class _PerfilScreenState extends State<PerfilScreen> {
                 minimumSize: const Size(double.infinity, 44),
               ),
             ),
+            if (!_bateriaIsenta) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Para a chamada tocar com o aplicativo fechado e após '
+                'ligar o aparelho, permita que o Matopiba Log fique fora '
+                'da otimização de bateria. Sem isso, o aparelho pode '
+                'atrasar ou bloquear a chamada.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await FreightCallRing.requestIgnoreBatteryOptimizations();
+                  final isenta =
+                      await FreightCallRing.isIgnoringBatteryOptimizations();
+                  if (mounted) setState(() => _bateriaIsenta = isenta);
+                },
+                icon: const Icon(Icons.battery_saver_outlined, size: 18),
+                label: const Text('Permitir chamadas com app fechado'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 44),
+                ),
+              ),
+            ],
 
             const SizedBox(height: 16),
             _secao('Sobre / Diagnóstico'),
