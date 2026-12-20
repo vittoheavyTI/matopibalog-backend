@@ -58,6 +58,7 @@ void main() {
       expect(recusar.width, closeTo(aceitar.width, 0.1));
       expect(recusar.height, aceitar.height);
       expect(find.text('Recusar'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 }
