@@ -34,6 +34,7 @@ import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoP
 import { CampoBusca } from '../components/CampoBusca';
 import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
 import { CampoValorReais } from '../components/CampoValorReais';
+import { NovoFretePassos, type PassoNovoFrete } from '../components/NovoFretePassos';
 import { correspondeBusca } from '../utils/busca';
 import { exibicaoKmFrete, seloPesoFrete } from '../utils/freteKmPeso';
 
@@ -76,7 +77,9 @@ const numeroIgual = (a: unknown, b: unknown): boolean => {
 };
 
 export const GerenciamentoViagens: React.FC = () => {
-  const { can } = usePermissions();
+  const { can, canAny } = usePermissions();
+  const podeFiscalNovoFrete = canAny('finance.tax.view', 'finance.operational.view');
+  const [passoNovoFrete, setPassoNovoFrete] = useState<PassoNovoFrete | null>(null);
   const { user } = useAuth();
   const canCreateFreight = can('freight.create');
   const [fretes, setFretes] = useState<any[]>([]);
@@ -927,7 +930,14 @@ export const GerenciamentoViagens: React.FC = () => {
           currentCreationIntent,
         );
       }
-      setShowModal(false);
+      if (!editingFrete && podeFiscalNovoFrete) {
+        // Fluxo completo numa janela só: frete criado -> passo Fiscal dele,
+        // documentos salvos no frete e pacote ao motorista, sem trocar de página.
+        setEditingFrete({ ...(freteResultante || {}), id: freteId });
+        setPassoNovoFrete('fiscal');
+      } else {
+        setShowModal(false);
+      }
       selecionarFotoInicial(null);
       setDocumentosNovoFrete([]);
       setTipoDocumentoNovoFrete('cte');
@@ -2113,12 +2123,29 @@ export const GerenciamentoViagens: React.FC = () => {
 
       {showModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
               <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
+              <NovoFretePassos
+                passo={passoNovoFrete}
+                setPasso={setPassoNovoFrete}
+                podeChamar={canCreateFreight}
+                podeFiscal={podeFiscalNovoFrete}
+                freteId={editingFrete?.id}
+                onEstimativa={(e: any) => {
+                  setRotaEstimativa(e);
+                  if (e?.origin || e?.destination) {
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      origem: e.origin || prev.origem,
+                      destino: e.destination || prev.destino,
+                    }));
+                  }
+                }}
+              />
               {!editingFrete && (
                 <div className="relative">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motorista *</label>

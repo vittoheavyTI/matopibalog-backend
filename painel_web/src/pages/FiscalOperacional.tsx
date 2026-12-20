@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = {
 const campo = 'mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm';
 const rotulo = 'text-sm font-medium text-gray-700';
 
-export const FiscalOperacional: React.FC = () => {
+export const FiscalOperacional: React.FC<{ freteIdInicial?: string }> = ({ freteIdInicial }) => {
   const [fretes, setFretes] = useState<Frete[]>([]);
   const [documentos, setDocumentos] = useState<Doc[]>([]);
   const [resumo, setResumo] = useState<Record<string, number>>({});
@@ -54,6 +54,16 @@ export const FiscalOperacional: React.FC = () => {
     setCarregando(false);
   }, [busca]);
   useEffect(() => { carregar(); }, [carregar]);
+  // Aberto pelo passo Fiscal do Novo Frete: já entra nos documentos daquele
+  // frete (salvos nele), sem o operador procurar na lista.
+  const freteInicialAberto = React.useRef('');
+  useEffect(() => {
+    if (freteIdInicial && freteInicialAberto.current !== freteIdInicial) {
+      freteInicialAberto.current = freteIdInicial;
+      void abrirFrete({ id: freteIdInicial, origem: '', destino: '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [freteIdInicial]);
 
   const abrirFrete = async (f: Frete) => {
     setFreteSel(f); setMensagem('');
