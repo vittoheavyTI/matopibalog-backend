@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
+import '../services/notificacoes_badge.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
 import '../services/offline_sync.dart';
@@ -45,7 +46,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  int _naoLidas = 0;
+  int get _naoLidas => NotificacoesBadge.naoLidas.value;
   int _suporteAguardando = 0;
   bool _verificouOnboardingLocalizacao = false;
   StreamSubscription<List<ConnectivityResult>>? _conectividadeSub;
@@ -63,6 +64,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    NotificacoesBadge.naoLidas.addListener(_aoMudarBadge);
     _carregarContador();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onboardLocationPermissionIfNeeded();
@@ -82,6 +84,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    NotificacoesBadge.naoLidas.removeListener(_aoMudarBadge);
     _conectividadeSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     // Evita segurar referência a este State após ser descartado.
@@ -107,6 +110,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// atualiza o badge e recarrega os dados financeiros. `loadData` mantém
   /// o conteúdo atual visível (o spinner central só aparece na 1ª carga), então
   /// o refresh é silencioso. Não gera loop: loadData não dispara notificação.
+  void _aoMudarBadge() {
+    if (mounted) setState(() {});
+  }
+
   void _onEventoNotificacao() {
     _carregarContador();
     if (mounted) context.read<FinanceProvider>().loadData();
@@ -118,8 +125,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final count = await ApiService.contarNotificacoesNaoLidas();
     final suporte = await SuporteService.aguardandoVoce();
     if (mounted) {
+      NotificacoesBadge.definir(count);
       setState(() {
-        _naoLidas = count;
         _suporteAguardando = suporte;
       });
     }

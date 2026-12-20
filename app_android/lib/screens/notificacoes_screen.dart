@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/notificacoes_badge.dart';
 import '../services/app_logger.dart';
 import '../services/push_service.dart';
 
@@ -38,12 +39,16 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
             .toList();
         _loading = false;
       });
+      NotificacoesBadge.definir(
+          _notificacoes.where((i) => i['lida'] == false).length);
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _erro = 'Não foi possível carregar as notificações.';
         _loading = false;
       });
+      NotificacoesBadge.definir(
+          _notificacoes.where((i) => i['lida'] == false).length);
     }
   }
 
@@ -58,6 +63,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
           'read_at': DateTime.now().toIso8601String(),
         };
       });
+      NotificacoesBadge.decrementar();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Não foi possível marcar como lida.')),
@@ -75,6 +81,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
             .toList();
       });
       // Nada mais está não lido: limpa a bandeja/badge do sistema.
+      NotificacoesBadge.zerar();
       PushService.limparNotificacoesBandeja();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
