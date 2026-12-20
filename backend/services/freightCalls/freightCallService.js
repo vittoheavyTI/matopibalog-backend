@@ -325,7 +325,7 @@ function normalizarEscopoMotoristas(valor) {
 }
 function coordenada(valor,min,max,campo){
  if(valor===null||valor===undefined||valor==='') return null;
- const n=Number(valor); if(!Number.isFinite(n)||n<min||n>max) throw new FreightCallError('Coordenada da origem inválida.',{status:422,code:`${campo}_invalida`});
+ const n=Number(valor); if(!Number.isFinite(n)||n<min||n>max) throw new FreightCallError('Coordenada inválida.',{status:422,code:`${campo}_invalida`});
  return n;
 }
 function distanciaKm(aLat,aLng,bLat,bLng){
@@ -401,10 +401,22 @@ function normalizarPontosColeta(pontosInput, pesoTotalInformado) {
       });
     }
     const endereco = typeof ponto?.endereco === 'string' ? ponto.endereco.trim() : '';
+    // Localização colada (WhatsApp/Google Maps/coordenadas): par completo
+    // ou nenhum — meia coordenada não localiza nada e não é gravada.
+    const temLat = ponto?.latitude !== null && ponto?.latitude !== undefined && ponto?.latitude !== '';
+    const temLng = ponto?.longitude !== null && ponto?.longitude !== undefined && ponto?.longitude !== '';
+    if (temLat !== temLng) {
+      throw new FreightCallError(
+        `Informe latitude e longitude juntas no ponto de coleta ${indice + 1} (ou nenhuma das duas).`,
+        { status: 422, code: 'pontos_coleta_invalidos', details: { ponto: indice + 1 } },
+      );
+    }
     return {
       nome: nome.slice(0, 300),
       endereco: endereco ? endereco.slice(0, 300) : null,
       peso_kg: arredondar2(pesoPonto),
+      latitude: temLat ? coordenada(ponto.latitude, -90, 90, 'latitude') : null,
+      longitude: temLng ? coordenada(ponto.longitude, -180, 180, 'longitude') : null,
     };
   });
 
@@ -470,10 +482,35 @@ function alocarFracoes(pontosColeta, {
 // caminhões selecionados no cálculo, na ordem do cálculo (o i-ésimo
 // selecionado simula o i-ésimo aceite; é "última vaga" quando i+1 alcança
 // caminhoes_necessarios). Sem pontos, não há distribuição (coleta única).
-function distribuirFracoes(pontosColeta, selecionados = [], caminhoesNecessarios = null) {
+function distribuirFracoes(pontosColeta, selecionados = [], caminhoesNecessarios = null, pesoTotalKg = null) {
   const pontos = Array.isArray(pontosColeta) ? pontosColeta : [];
   if (!pontos.length) {
-    return { distribuicao_sugerida: [], peso_nao_distribuido_kg: 0 };
+    // Coleta única (ex.: 800 t): a prévia divide o peso total entre os
+    // caminhões selecionados, cada um até a própria capacidade; o que
+    // sobra fica explícito em peso_nao_distribuido_kg (nunca some).
+    const peso = Number(pesoTotalKg);
+    if (!Number.isFinite(peso) || peso <= 0 || !(selecionados || []).length) {
+      return { distribuicao_sugerida: [], peso_nao_distribuido_kg: 0 };
+    }
+    let restante = arredondar2(peso);
+    const distribuicao = (selecionados || []).map((candidato) => {
+      const capacidade = capacidadeConhecida(candidato);
+      const atribuido = capacidade === null || restante <= 0
+        ? 0
+        : arredondar2(Math.min(capacidade, restante));
+      restante = arredondar2(restante - atribuido);
+      return {
+        motorista_id: candidato.motorista_id,
+        nome: candidato.nome ?? null,
+        capacidade_kg: capacidade,
+        fracoes: [],
+        peso_atribuido_kg: atribuido,
+      };
+    });
+    return {
+      distribuicao_sugerida: distribuicao,
+      peso_nao_distribuido_kg: arredondar2(Math.max(0, restante)),
+    };
   }
   const jaAtribuidoPorSequencia = {};
   let totalAtribuido = 0;
@@ -737,6 +774,56 @@ function filtrarEquipamentoExigido(candidatos, equipamento) {
   return { compativeis, excluidos };
 }
 
+// Filtros de escolha dos caminhões na Mesa (operador decide, sistema não
+// inventa): capacidade mínima da carreta, distância máxima até a origem e
+// motoristas desmarcados manualmente. Capacidade/distância desconhecidas
+// (null) NÃO passam no filtro correspondente — desconhecido não é zero.
+// Retorna quem ficou fora e por qual filtro, para a prévia ser honesta.
+function aplicarFiltrosEscolha(candidatos, {
+  capacidadeMinimaKg = null,
+  distanciaMaximaKm = null,
+  motoristasExcluidosIds = null,
+} = {}) {
+  const capMin = capacidadeMinimaKg === null || capacidadeMinimaKg === undefined || capacidadeMinimaKg === ''
+    ? null : Number(capacidadeMinimaKg);
+  if (capMin !== null && (!Number.isFinite(capMin) || capMin <= 0)) {
+    throw new FreightCallError('Capacidade mínima inválida.', { status: 422, code: 'capacidade_minima_invalida' });
+  }
+  const distMax = distanciaMaximaKm === null || distanciaMaximaKm === undefined || distanciaMaximaKm === ''
+    ? null : Number(distanciaMaximaKm);
+  if (distMax !== null && (!Number.isFinite(distMax) || distMax <= 0)) {
+    throw new FreightCallError('Distância máxima inválida.', { status: 422, code: 'distancia_maxima_invalida' });
+  }
+  const excluidosManual = new Set(
+    (Array.isArray(motoristasExcluidosIds) ? motoristasExcluidosIds : []).filter(Boolean),
+  );
+  const filtrados = [];
+  const excluidos = { manual: [], capacidade_minima: [], distancia_maxima: [] };
+  for (const candidato of candidatos || []) {
+    if (excluidosManual.has(candidato.motorista_id)) {
+      excluidos.manual.push(candidato.motorista_id);
+    } else if (capMin !== null
+      && !(capacidadeConhecida(candidato) !== null && capacidadeConhecida(candidato) >= capMin)) {
+      excluidos.capacidade_minima.push(candidato.motorista_id);
+    } else if (distMax !== null
+      && !(candidato.distancia_origem_km !== null && candidato.distancia_origem_km !== undefined
+        && Number(candidato.distancia_origem_km) <= distMax)) {
+      excluidos.distancia_maxima.push(candidato.motorista_id);
+    } else {
+      filtrados.push(candidato);
+    }
+  }
+  return {
+    filtrados,
+    excluidos,
+    filtros: {
+      capacidade_minima_kg: capMin,
+      distancia_maxima_km: distMax,
+      motoristas_excluidos_ids: [...excluidosManual],
+    },
+  };
+}
+
 // Preview do gestor: quantos caminhões, quem entra no cálculo e — com pontos
 // de coleta — a distribuição sugerida das frações entre os selecionados,
 // sem gravar nada. Peso: soma dos pontos quando enviados (divergência com
@@ -754,6 +841,9 @@ async function preview(supabase, {
   valorUnitario = null,
   origemLatitude = null,
   origemLongitude = null,
+  capacidadeMinimaKg = null,
+  distanciaMaximaKm = null,
+  motoristasExcluidosIds = null,
 } = {}) {
   const escopo = normalizarEscopoMotoristas(escopoMotoristas);
   const modalidade = normalizarModalidadeValor(modalidadeValor);
@@ -769,11 +859,17 @@ async function preview(supabase, {
     candidatos = filtro.compativeis;
     excluidosEquipamento = filtro.excluidos;
   }
+  const escolha = aplicarFiltrosEscolha(candidatos, {
+    capacidadeMinimaKg, distanciaMaximaKm, motoristasExcluidosIds,
+  });
+  candidatos = escolha.filtrados;
   const calculo = calcularCaminhoes(peso, candidatos, { equipamento: equipamentoPedido, ordenarProximidade: escopo !== 'frota_propria' });
   const selecionados = calculo.candidatos.filter((c) => c.selecionado_no_calculo === true);
   const { distribuicao_sugerida: distribuicaoSugerida, peso_nao_distribuido_kg: pesoNaoDistribuidoKg } =
-    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios);
+    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios, peso);
   return {
+    filtros_escolha: escolha.filtros,
+    excluidos_filtros: escolha.excluidos,
     escopo_motoristas: escopo,
     modalidade_valor: modalidade,
     valor_unitario: valorUnitario === null || valorUnitario === undefined ? null : Number(valorUnitario),
@@ -1106,6 +1202,9 @@ async function criarChamada(supabase, {
   motoristaIds = null,
   somenteDisponiveis = true, // compatibilidade: aceito e ignorado
   incluirEmViagem = false,
+  capacidadeMinimaKg = null,
+  distanciaMaximaKm = null,
+  motoristasExcluidosIds = null,
   unidadeOperacionalId = null,
 } = {}) {
   const origemTexto = textoObrigatorio(origem, 'origem', 'Origem');
@@ -1189,6 +1288,16 @@ async function criarChamada(supabase, {
     destinatarios = filtro.compativeis;
     excluidos = [...excluidos, ...filtro.excluidos];
   }
+  const escolha = aplicarFiltrosEscolha(destinatarios, {
+    capacidadeMinimaKg, distanciaMaximaKm, motoristasExcluidosIds,
+  });
+  destinatarios = escolha.filtrados;
+  excluidos = [
+    ...excluidos,
+    ...escolha.excluidos.manual,
+    ...escolha.excluidos.capacidade_minima,
+    ...escolha.excluidos.distancia_maxima,
+  ];
   if (!destinatarios.length) {
     throw new FreightCallError(
       exigir
@@ -1312,8 +1421,10 @@ async function criarChamada(supabase, {
 
   const selecionados = calculo.candidatos.filter((c) => c.selecionado_no_calculo === true);
   const { distribuicao_sugerida: distribuicaoSugerida, peso_nao_distribuido_kg: pesoNaoDistribuidoKg } =
-    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios);
+    distribuirFracoes(pontos, selecionados, calculo.caminhoes_necessarios, peso);
   const resultado = {
+    filtros_escolha: escolha.filtros,
+    excluidos_filtros: escolha.excluidos,
     ...resumirChamada(chamada, ofertas || []),
     replay: false,
     exigir_equipamento: exigir,
@@ -1912,6 +2023,7 @@ module.exports = {
   normalizarPontosColeta,
   alocarFracoes,
   distribuirFracoes,
+  aplicarFiltrosEscolha,
   remuneracaoOferta,
   distanciaKm,
 };

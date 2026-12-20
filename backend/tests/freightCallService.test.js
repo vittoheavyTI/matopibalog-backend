@@ -426,7 +426,12 @@ test('criarChamada: grava chamada+ofertas, calcula vagas e notifica cada motoris
   assert.deepEqual(chamada.pontos_coleta, []);
   assert.equal(chamada.equipamento, null);
   assert.equal(chamada.peso_atribuido_kg, null);
-  assert.deepEqual(chamada.distribuicao_sugerida, []);
+  // Coleta única também tem prévia de divisão: 25 t = 20 t (m1) + 5 t (m2).
+  assert.deepEqual(
+    chamada.distribuicao_sugerida.map((d) => [d.motorista_id, d.peso_atribuido_kg]),
+    [['m1', 20000], ['m2', 5000]],
+  );
+  assert.equal(chamada.peso_nao_distribuido_kg, 0);
   assert.ok(chamada.ofertas.every((o) => o.equipamento === null && Array.isArray(o.fracoes) && o.fracoes.length === 0));
   assert.equal(notificacoesUsuario.length, 4);
   assert.ok(notificacoesUsuario.every((n) => n.dados.tipo === 'freight_call_offer'
