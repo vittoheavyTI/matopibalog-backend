@@ -1369,3 +1369,12 @@ test('criarChamada pós-132: schema_132_pendente false e colunas gravadas', asyn
   assert.equal(chamada.schema_132_pendente, false);
   assert.equal(supabase._db.freight_calls[0].modalidade_valor, 'valor_por_tonelada');
 });
+
+test('disponibilidade: descansando/férias/fora do horário/em viagem não recebe chamada', () => {
+  const agora = new Date('2026-12-21T02:00:00Z'); // 23h em UTC-3
+  assert.equal(service.avaliarDisponibilidade({ disponibilidade_status: 'descansando' }, agora).disponivel, false);
+  assert.equal(service.avaliarDisponibilidade({ disponibilidade_status: 'ferias', disponibilidade_ate: '2027-01-05T00:00:00Z' }, agora).disponivel, false);
+  assert.equal(service.avaliarDisponibilidade({ horario_chamada_inicio_min: 360, horario_chamada_fim_min: 1320, fuso_offset_min: -180 }, agora).motivo, 'fora_do_horario');
+  assert.equal(service.avaliarDisponibilidade({}, agora, true).disponivel, false);
+  assert.equal(service.avaliarDisponibilidade({}, new Date('2026-12-20T13:00:00Z')).disponivel, true);
+});

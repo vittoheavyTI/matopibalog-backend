@@ -188,6 +188,9 @@ const atualizarDisponibilidade = async (req, res) => {
       disponivel: req.body.disponivel,
       capacidadeCargaKg: req.body.capacidade_carga_kg,
       tipoCarreta: req.body.tipo_carreta,
+      status: req.body.status, ate: req.body.ate,
+      horarioInicioMin: req.body.horario_inicio_min, horarioFimMin: req.body.horario_fim_min,
+      fusoOffsetMin: req.body.fuso_offset_min, pausaAutomaticaDescanso: req.body.pausa_automatica_descanso,
     });
     return res.json(resultado);
   } catch (error) {

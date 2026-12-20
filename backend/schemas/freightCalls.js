@@ -151,6 +151,12 @@ const declineFreightCallOfferSchema = z.object({
 // aceitos e ignorados pelo service; o app novo pode nem enviar disponivel.
 const disponibilidadeSchema = z.object({
   disponivel: z.boolean().optional(),
+  status: z.enum(['disponivel','descansando','ferias']).optional(),
+  ate: z.union([z.null(), z.string().datetime()]).optional(),
+  horario_inicio_min: z.union([z.null(), z.number().int().min(0).max(1439)]).optional(),
+  horario_fim_min: z.union([z.null(), z.number().int().min(0).max(1439)]).optional(),
+  fuso_offset_min: z.number().int().min(-720).max(840).optional(),
+  pausa_automatica_descanso: z.boolean().optional(),
   // Ignorado: capacidade é do cadastro da carreta, não do app do motorista.
   capacidade_carga_kg: z.union([
     z.null(),

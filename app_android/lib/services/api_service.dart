@@ -1792,6 +1792,16 @@ class ApiService {
   /// Ofertas de chamada de frete do PRÓPRIO motorista, já normalizadas
   /// (ver freight_call_offer.dart): a chamada pode vir aninhada em `call`
   /// ou achatada na oferta — a tela sempre recebe o mesmo formato.
+  static Future<bool> atualizarDisponibilidade(Map<String, dynamic> v) async {
+    try {
+      final r = await _authenticatedJsonRequest('PUT',
+        Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
+        body: {...v, 'fuso_offset_min': DateTime.now().timeZoneOffset.inMinutes},
+        retryAfterAuthResponse: true);
+      return r.statusCode == 200;
+    } catch (_) { return false; }
+  }
+
   static Future<List<Map<String, dynamic>>> getFreightCallOffers() async {
     try {
       final response = await _getAutenticado(

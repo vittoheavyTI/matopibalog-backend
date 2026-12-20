@@ -1,7 +1,7 @@
 name: chofer_log
 description: Matopiba Log - Gestão de frotas para motoristas.
 publish_to: 'none'
-version: 1.0.16+17
+version: 1.0.17+18
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
