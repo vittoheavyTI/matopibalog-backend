@@ -13,6 +13,7 @@ import {
 } from '../hooks/useLoginConfig';
 import { useAuth } from '../contexts/AuthContext';
 import { BotaoCopiarCodigo } from '../components/BotaoCopiarCodigo';
+import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
 import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 import { LOGIN_TEMPLATES, TelaLoginVisual, TITULO_LOGIN_PADRAO, SUBTITULO_LOGIN_PADRAO } from '../components/LoginVisual';
 import { carregarTema, DISPOSITIVOS, type Dispositivo } from '../theme/interfaceTheme';
@@ -779,7 +780,7 @@ export const Configuracoes: React.FC = () => {
             <CampoPerfil label="Telefone" type="tel" placeholder={PLACEHOLDER_TELEFONE} value={perfil.telefone} onChange={(v) => setPerfil({ ...perfil, telefone: maskPhone(v) })} />
             <CampoPerfil label="Celular" type="tel" placeholder={PLACEHOLDER_TELEFONE} value={perfil.celular} onChange={(v) => setPerfil({ ...perfil, celular: maskPhone(v) })} />
             <CampoPerfil label="CEP" value={perfil.cep} onChange={(v) => setPerfil({ ...perfil, cep: maskCEP(v) })} />
-            <CampoPerfil label="Cidade" value={perfil.cidade} onChange={(v) => setPerfil({ ...perfil, cidade: v })} />
+            <CampoLocalAutocomplete id="perfil-cidade" rotulo="Cidade" valor={perfil.cidade} placeholder="Cidade" inputCls="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" labelCls="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1" ajuda={null} aoDigitar={(t) => setPerfil({ ...perfil, cidade: t })} />
             <CampoPerfil label="Endereço" value={perfil.endereco} onChange={(v) => setPerfil({ ...perfil, endereco: v })} className="md:col-span-2" />
             <CampoPerfil label="Bairro" value={perfil.bairro} onChange={(v) => setPerfil({ ...perfil, bairro: v })} />
           </div>
@@ -846,8 +847,7 @@ export const Configuracoes: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Cidade</label>
-                  <input type="text" className="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" value={company.cidade} onChange={(e) => setCompany({ ...company, cidade: e.target.value })} />
+                  <CampoLocalAutocomplete id="empresa-cidade" rotulo="Cidade" valor={company.cidade} placeholder="Cidade" inputCls="w-full border-2 border-gray-50 rounded-xl p-3 outline-none focus:border-green-700 bg-gray-50/50" labelCls="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1" ajuda={null} aoDigitar={(t) => setCompany({ ...company, cidade: t })} />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Estado (UF)</label>
