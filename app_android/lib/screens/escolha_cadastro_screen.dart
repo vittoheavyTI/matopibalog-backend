@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'cadastro_screen.dart';
+import 'motorista_codigo_screen.dart';
 
 /// Tela intermediária entre o Login e o formulário de cadastro.
 /// O usuário escolhe o tipo de conta antes de preencher os dados.
@@ -46,8 +47,11 @@ class EscolhaCadastroScreen extends StatelessWidget {
               icone: Icons.badge_outlined,
               titulo: 'Motorista vinculado',
               descricao:
-                  'Você recebeu um código de uma empresa. Sua conta fica vinculada a ela.',
-              onTap: () => _abrirCadastro(context, TipoCadastro.vinculado),
+                  'A empresa já cadastrou você e enviou o código por e-mail. Valide o e-mail e ative seu acesso.',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MotoristaCodigoScreen()),
+              ),
             ),
             const SizedBox(height: 16),
             _CartaoOpcao(

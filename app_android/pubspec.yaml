@@ -1,7 +1,7 @@
 name: chofer_log
 description: Matopiba Log - Gestão de frotas para motoristas.
 publish_to: 'none'
-version: 1.0.12+13
+version: 1.0.14+15
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -16,6 +16,8 @@ dependencies:
   provider: ^6.1.1
   shared_preferences: ^2.2.2
   flutter_secure_storage: ^9.2.2
+  # Bloqueio por inatividade: biometria digital/facial do aparelho.
+  local_auth: ^2.3.0
   image_picker: ^1.0.4
   # Seleção de documentos fiscais do frete (PDF/XML/imagem) no detalhe do frete.
   # image_picker só pega imagens/galeria; file_picker cobre PDF e XML.
