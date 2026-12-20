@@ -27,7 +27,7 @@ type Resumo = {
   criticos: number; atencao: number; em_andamento: number;
   ocorrencias_abertas: number; epods_pendentes: number; sem_comprovacao: number;
 };
-type Foco = '' | 'criticos' | 'atencao' | 'ocorrencias' | 'comprovacoes';
+type Foco = '' | 'criticos' | 'atencao' | 'ocorrencias' | 'comprovacoes' | 'sem_comprovante';
 
 export const MesaFreteGerencial: React.FC = () => {
   const { can } = usePermissions();
@@ -58,12 +58,16 @@ export const MesaFreteGerencial: React.FC = () => {
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // A fila usa a MESMA base dos cards do resumo: finalizado sem comprovante
+  // conta em "Precisam de atenção"/"Sem comprovante" e precisa aparecer aqui
+  // para intervenção — excluir finalizado fazia o card dizer 5 e a fila vazia.
   const fila = itens
-    .filter((i) => i.status !== 'cancelado' && i.status !== 'finalizado')
+    .filter((i) => i.status !== 'cancelado')
     .filter((i) => foco === 'criticos' ? i.nivel === 'critico'
       : foco === 'atencao' ? i.nivel === 'atencao'
       : foco === 'ocorrencias' ? i.ocorrencias.abertas > 0
       : foco === 'comprovacoes' ? i.epod.pendente_real === true
+      : foco === 'sem_comprovante' ? i.epod.sem_comprovacao === true
       : i.nivel === 'critico' || i.nivel === 'atencao')
     .slice(0, 10);
 
@@ -116,8 +120,8 @@ export const MesaFreteGerencial: React.FC = () => {
             ativo={foco === 'ocorrencias'} onClick={() => setFoco(foco === 'ocorrencias' ? '' : 'ocorrencias')} />
           <ResumoCard label="Comprovações pendentes" valor={String(resumo.epods_pendentes)} acao="Analisar comprovantes" Icon={CheckCircle2}
             ativo={foco === 'comprovacoes'} onClick={() => setFoco(foco === 'comprovacoes' ? '' : 'comprovacoes')} />
-          <ResumoCard label="Sem comprovante" valor={String(resumo.sem_comprovacao)} acao="Abrir Torre de Controle"
-            onClick={() => { window.location.href = '/relatorios/torre-controle'; }} />
+          <ResumoCard label="Sem comprovante" valor={String(resumo.sem_comprovacao)} acao="Ver sem comprovante"
+            ativo={foco === 'sem_comprovante'} onClick={() => setFoco(foco === 'sem_comprovante' ? '' : 'sem_comprovante')} />
         </div>
       )}
 

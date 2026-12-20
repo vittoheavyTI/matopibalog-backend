@@ -306,3 +306,31 @@ test('platformOnly: template de cliente/override legado nao concede chave de sup
   });
   assert.equal(hasPermission(analista, 'tickets.view_all'), true);
 });
+
+test('teto por profissão: template antigo amplo de Gestor/Comercial não reabre governança', () => {
+  const gestorAntigo = tpl('gestor', {
+    permissions: { ...templateBaselineMap('administrador') },
+  });
+  const effGestor = computeEffectivePermissions({
+    user: { tipo: 'admin', empresa_id: 'empresa-teste' },
+    template: gestorAntigo,
+    overrides: { 'permissions.manage': 'allow' },
+  });
+  for (const k of ['users.manage', 'permissions.manage', 'company.settings.manage', 'finance.saas.view']) {
+    assert.equal(hasPermission(effGestor, k), false, `gestor sem ${k}`);
+    assert.equal(effGestor.source[k], 'role_ceiling');
+  }
+  assert.equal(hasPermission(effGestor, 'launch.approve'), true);
+
+  const comercialAntigo = tpl('comercial', {
+    permissions: { ...templateBaselineMap('administrador') },
+  });
+  const effComercial = computeEffectivePermissions({
+    user: { tipo: 'admin', empresa_id: 'empresa-teste' },
+    template: comercialAntigo,
+  });
+  for (const k of ['users.view', 'users.manage', 'permissions.manage', 'finance.operational.view', 'launch.approve']) {
+    assert.equal(hasPermission(effComercial, k), false, `comercial sem ${k}`);
+  }
+  assert.equal(hasPermission(effComercial, 'freight.create'), true);
+});

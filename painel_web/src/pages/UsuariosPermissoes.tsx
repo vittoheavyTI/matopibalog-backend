@@ -18,6 +18,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   launch: 'Lançamentos', documents: 'Documentos', drivers: 'Motoristas', fleet: 'Frota',
   'finance.operational': 'Financeiro operacional', 'finance.saas': 'Financeiro SaaS',
   reports: 'Relatórios', governance: 'Governança / Integrações',
+  campaign: 'Campanhas de escoamento', partner_network: 'Rede de parceiros',
+  shipper_portal: 'Portal do Embarcador', conversations: 'Conversas', support: 'Suporte',
 };
 const VIS_LABEL: Record<string, string> = {
   commission_only: 'Somente minha comissão',
@@ -38,14 +40,33 @@ export function UsuariosPermissoes({ permissions, templates, visModes }:
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+  const [busca, setBusca] = useState('');
 
   useEffect(() => {
-    api.get('/admin/usuarios').then((r) => setUsuarios((r.data || []).filter((u: any) => (
-      u.id && u.nome && (ehSuperAdmin
-        || (u.is_super_admin !== true && !/Analista.*Suporte/.test(u.perfil_acesso_nome || '')))
-    ))))
-      .catch(() => setErro('Falha ao listar usuários.'));
+    let vivo = true;
+    setCarregando(true);
+    api.get('/admin/usuarios').then((r) => {
+      if (!vivo) return;
+      // Aceita array legado e envelope paginado { dados } — tratar só array
+      // deixava a aba vazia quando a resposta vinha em envelope.
+      const lista = Array.isArray(r.data) ? r.data : (r.data?.dados || []);
+      setUsuarios(lista.filter((u: any) => (
+        u.id && u.nome && (ehSuperAdmin
+          || (u.is_super_admin !== true && !/Analista.*Suporte/.test(u.perfil_acesso_nome || '')))
+      )));
+    })
+      .catch(() => { if (vivo) setErro('Falha ao listar usuários.'); })
+      .finally(() => { if (vivo) setCarregando(false); });
+    return () => { vivo = false; };
   }, [ehSuperAdmin]);
+
+  const usuariosFiltrados = usuarios.filter((u) => {
+    const termo = busca.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    if (!termo) return true;
+    return [u.nome, u.tipo, u.perfil_acesso_nome || '']
+      .some((v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(termo));
+  });
 
   const porCategoria = useMemo(() => {
     const g: Record<string, PermDef[]> = {};
@@ -55,6 +76,7 @@ export function UsuariosPermissoes({ permissions, templates, visModes }:
 
   const abrir = async (u: Usuario) => {
     setSel(u); setErro(null); setOk(null); setMot(null);
+    setTemplateId(''); setOverrides({}); setEffective({});
     try {
       const r = await api.get(`/admin/permissions/usuarios/${u.id}`);
       setTemplateId(r.data.permission_template_id || '');
@@ -109,16 +131,27 @@ export function UsuariosPermissoes({ permissions, templates, visModes }:
       {ok && <div className="mb-3 rounded bg-green-50 text-green-700 px-4 py-2 text-sm">{ok}</div>}
 
       {!sel && (
+        <>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar usuário por nome ou perfil..."
+          aria-label="Buscar usuário"
+          className="mb-3 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm" />
         <div className="grid gap-2 sm:grid-cols-2">
-          {usuarios.map((u) => (
+          {usuariosFiltrados.map((u) => (
             <button key={u.id} onClick={() => abrir(u)}
               className="text-left rounded border border-gray-200 dark:border-gray-700 p-3 hover:border-green-500 bg-white dark:bg-gray-800">
               <div className="font-medium text-gray-800 dark:text-gray-100">{u.nome}</div>
-              <div className="text-xs text-gray-500">{u.tipo} · {u.status}</div>
+              <div className="text-xs text-gray-500">{u.perfil_acesso_nome || u.tipo} · {u.status}</div>
             </button>
           ))}
-          {usuarios.length === 0 && <div className="text-sm text-gray-500">Nenhum usuário.</div>}
+          {carregando && <div className="text-sm text-gray-500">Carregando usuários…</div>}
+          {!carregando && usuariosFiltrados.length === 0 && (
+            <div className="text-sm text-gray-500">
+              {usuarios.length === 0 ? 'Nenhum usuário encontrado nesta conta.' : 'Nenhum usuário corresponde à busca.'}
+            </div>
+          )}
         </div>
+        </>
       )}
 
       {sel && (

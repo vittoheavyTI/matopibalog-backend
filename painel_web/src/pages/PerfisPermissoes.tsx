@@ -31,6 +31,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   launch: 'Lançamentos', documents: 'Documentos', drivers: 'Motoristas', fleet: 'Frota',
   'finance.operational': 'Financeiro operacional', 'finance.saas': 'Financeiro SaaS',
   reports: 'Relatórios', governance: 'Governança / Integrações',
+  campaign: 'Campanhas de escoamento', partner_network: 'Rede de parceiros',
+  shipper_portal: 'Portal do Embarcador', conversations: 'Conversas', support: 'Suporte',
 };
 
 // §87 — defesa em profundidade na UI: backend já filtra, mas perfil/chave da

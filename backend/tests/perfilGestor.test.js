@@ -11,23 +11,29 @@ const {
 // Gestor da Empresa (2026-12-11): todas as permissões da empresa, menos a
 // parte de super-admin. Super-admin é flag de plataforma (is_super_admin),
 // fora do catálogo — nenhum template a concede.
-test('gestor: todas as chaves do tenant, exceto a resposta do motorista', () => {
+test('gestor: aprova/comanda operação, sem administração nem governança', () => {
   const gestor = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR];
   assert.ok(gestor, 'baseline do gestor existe');
-  const faltam = PERMISSION_KEYS.filter((k) => !gestor.includes(k));
-  // Lote 7: chaves de suporte (fila de todas as empresas) são do analista/
-  // super-admin — gestor da empresa não as recebe.
-  assert.deepEqual(faltam, [
-    'campaign.dispatch_respond',
-    'tickets.view_all', 'tickets.view_new', 'tickets.view_team', 'tickets.assign',
-    'support.ranking.view', 'support.feedback.validate', 'support.team.manage', 'tickets.pause_sla',
-    'conversations.campaigns.manage', 'conversations.support', 'support.impersonate_audited',
-  ]);
-  // Mesmo conjunto do Administrador; a diferença é a autoridade de
-  // plataforma, que nenhum dos dois templates concede.
-  assert.deepEqual([...gestor].sort(), [...TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR]].sort());
+  for (const chave of ['launch.approve', 'freight.manage', 'fleet.manage', 'drivers.manage']) {
+    assert.ok(gestor.includes(chave), `gestor precisa de ${chave}`);
+  }
+  for (const chave of [
+    'company.settings.manage', 'users.manage', 'permissions.manage',
+    'fleet.delete', 'finance.operational.manage', 'finance.tax.view',
+    'finance.tax.manage', 'finance.saas.view', 'shipper_portal.manage',
+    'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
+    'acesso_corporativo_sso.gerenciar', 'campaign.dispatch_respond',
+  ]) {
+    assert.ok(!gestor.includes(chave), `gestor não pode ter ${chave}`);
+  }
+  assert.notDeepEqual([...gestor].sort(), [...TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.ADMINISTRADOR]].sort());
   assert.ok(UI_ENABLED_TEMPLATE_KEYS.includes(TEMPLATE_KEYS.GESTOR));
-  assert.match(TEMPLATE_META[TEMPLATE_KEYS.GESTOR].descricao, /sem acesso de super-administrador/);
+  assert.match(TEMPLATE_META[TEMPLATE_KEYS.GESTOR].descricao, /Sem administração de usuários/);
+  const comercial = TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.COMERCIAL];
+  for (const chave of ['users.view', 'users.manage', 'permissions.manage',
+    'finance.operational.view', 'finance.tax.view', 'finance.saas.view', 'launch.approve']) {
+    assert.ok(!comercial.includes(chave), `comercial não pode ter ${chave}`);
+  }
 });
 
 test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {

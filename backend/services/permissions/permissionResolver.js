@@ -108,6 +108,41 @@ function computeEffectivePermissions(ctx = {}) {
       continue;
     }
 
+    // 0c) TETO POR PROFISSÃO: Gestor aprova/comanda e Comercial fecha frete;
+    // administração de usuários/perfis/configurações, financeiro SaaS e
+    // governança são do Administrador. Template antigo no banco (Gestor =
+    // Administrador, Comercial amplo) não reabre essas chaves nem por
+    // override — a poda vale na leitura, sem depender de migration.
+    const stableKey = template && template.stable_key;
+    if (stableKey === 'gestor' && [
+      'company.settings.manage', 'users.manage', 'permissions.manage',
+      'fleet.delete', 'finance.operational.manage', 'finance.tax.view',
+      'finance.tax.manage', 'finance.saas.view', 'shipper_portal.manage',
+      'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
+      'acesso_corporativo_sso.gerenciar',
+    ].includes(key)) {
+      permissions[key] = false;
+      source[key] = 'role_ceiling';
+      continue;
+    }
+    if (stableKey === 'comercial' && [
+      'company.settings.manage', 'users.view', 'users.manage',
+      'permissions.manage', 'launch.approve', 'launch.reject', 'launch.cancel',
+      'drivers.manage', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
+      'campaign.approve', 'campaign.manage', 'campaign.dispatch',
+      'finance.operational.view', 'finance.operational.manage',
+      'finance.tax.view', 'finance.tax.manage', 'finance.saas.view',
+      'reports.financial.view', 'audit.view', 'shipper_portal.manage',
+      'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+      'conversations.view', 'conversations.manage',
+      'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
+      'acesso_corporativo_sso.gerenciar',
+    ].includes(key)) {
+      permissions[key] = false;
+      source[key] = 'role_ceiling';
+      continue;
+    }
+
     // 1) ENTITLEMENT (antes de override/template): se exige e não tem → DENY.
     if (perm.entitlementCodigo && entitlements[perm.entitlementCodigo] !== true) {
       permissions[key] = false;
