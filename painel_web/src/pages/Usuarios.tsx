@@ -76,6 +76,7 @@ export const Usuarios: React.FC = () => {
           // hoje vale 'admin' para todo usuário interno (D-069). Sem este campo a
           // lista chamaria de 'Administrador' até quem é Operador.
           perfilAcessoNome: u.perfil_acesso_nome || null,
+          perfilAcessoStableKey: u.perfil_acesso_stable_key || null,
           perfilAcessoId: u.permission_template_id || null,
           escopoRotulo: u.escopo_rotulo || null,
           ajustesDeAcesso: Number(u.ajustes_de_acesso) || 0,
@@ -496,8 +497,8 @@ export const Usuarios: React.FC = () => {
   const getCategoriaUsuario = (user: any): 'admins' | 'vinculados' | 'autonomos' | 'superadmins' | 'outros' => {
     if (user.is_super_admin === true) return 'superadmins';
     if (user.empresaTipo === 'autonomo') return 'autonomos';
+    if (user.perfilAcessoStableKey === 'motorista' || user.nivel === 'motorista') return 'vinculados';
     if (user.nivel === 'admin') return 'admins';
-    if (user.nivel === 'motorista') return 'vinculados';
     return 'outros';
   };
 

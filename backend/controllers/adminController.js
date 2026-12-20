@@ -768,8 +768,11 @@ function categoriaUsuarioLista(u) {
   const empresaTipo = u.empresa_tipo
     ?? (Array.isArray(u.empresas) ? u.empresas[0]?.tipo || null : u.empresas?.tipo || null);
   if (empresaTipo === 'autonomo') return 'autonomos';
+  // Perfil manda sobre a classe legada: motorista vinculado tem tipo='admin'
+  // (D-069) e caía em "Empresas/Admins", quebrando o filtro da tela.
+  const perfil = u.perfil_acesso_stable_key || u._perfil_stable_key || null;
+  if (perfil === 'motorista' || u.tipo === 'motorista') return 'vinculados';
   if (u.tipo === 'admin') return 'admins';
-  if (u.tipo === 'motorista') return 'vinculados';
   return 'outros';
 }
 function lerPaginacaoUsuarios(query) {
@@ -863,6 +866,17 @@ exports.getUsuarios = async (req, res) => {
     // para o super-admin, com os órfãos do Auth no fim — mesma ordem e
     // mesmo conjunto que o painel filtrava em memória. Sem paginação,
     // nada muda: base do enriquecimento é a lista inteira.
+    // Stable key do perfil de TODOS os usuários recortados, para a categoria
+    // do filtro enxergar motorista antes de paginar (uma consulta só).
+    if (paginacao && (usuariosDb || []).length) {
+      const idsTpl = [...new Set(usuariosDb.map((u) => u.permission_template_id).filter(Boolean))];
+      if (idsTpl.length) {
+        const { data: tplsCat } = await supabase
+          .from('permission_templates').select('id, stable_key').in('id', idsTpl);
+        const stableCat = new Map((tplsCat || []).map((t) => [t.id, t.stable_key]));
+        usuariosDb = usuariosDb.map((u) => ({ ...u, _perfil_stable_key: stableCat.get(u.permission_template_id) || null }));
+      }
+    }
     let authUsersPaginacao = null;
     let itensPagina = null; // itens da página (linhas do banco + órfãos)
     let metaPaginacao = null;

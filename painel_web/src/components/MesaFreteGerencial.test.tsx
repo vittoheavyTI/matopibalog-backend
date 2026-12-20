@@ -27,6 +27,19 @@ describe('MesaFreteGerencial', () => {
     expect(screen.getByRole('button', { name: 'Cancelar frete' })).toBeTruthy();
   });
 
+  it('finalizado sem comprovante aparece na fila (mesma base do card)', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: {
+      resumo: { criticos: 0, atencao: 1, em_andamento: 0, ocorrencias_abertas: 0, epods_pendentes: 0, sem_comprovacao: 1 },
+      itens: [{
+        frete_id: 'f2', motorista_nome: 'Pedro', origem: 'LEM', destino: 'BARR',
+        status: 'finalizado', nivel: 'atencao', situacao: 'Sem comprovante', motivo: 'Entrega sem ePOD',
+        ocorrencias: { abertas: 0 }, epod: { sem_comprovacao: true },
+      }],
+    } });
+    render(<MemoryRouter><MesaFreteGerencial /></MemoryRouter>);
+    expect(await screen.findByText(/LEM → BARR/)).toBeTruthy();
+  });
+
   it('erro do painel não derruba a Mesa: mostra tentar novamente', async () => {
     vi.mocked(api.get).mockRejectedValue({ response: { data: { message: 'Falha temporária.' } } });
     render(<MemoryRouter><MesaFreteGerencial /></MemoryRouter>);

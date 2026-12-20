@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Handshake, Route as RouteIcon, ClipboardCheck, Truck, Plus,
+  Handshake, Route as RouteIcon, ClipboardCheck, Truck,
   ShieldCheck, TowerControl, Landmark, FileText, TrendingUp, Receipt, History,
 } from 'lucide-react';
 import { RotaInteligente } from './RotaInteligente';
 import { usePermissions } from '../hooks/usePermissions';
 import { MesaFreteGerencial } from '../components/MesaFreteGerencial';
 import { ChamadaMotoristas } from '../components/ChamadaMotoristas';
+import { MesaLancamentoFrete } from '../components/MesaLancamentoFrete';
+import { MesaFinanceiroResumo } from '../components/MesaFinanceiroResumo';
 
 // Mesa de Frete organizada por profissional/fluxo: cada etapa tem dono e só
 // aparece para quem já tem a permissão daquela etapa (nenhuma função some,
@@ -52,13 +54,6 @@ export const MesaFrete: React.FC = () => {
       else next.set('etapa', id);
       return next;
     }, { replace: true });
-  };
-
-  const lancar = () => {
-    try {
-      if (estimativa?.ok) sessionStorage.setItem('matopiba:rota-estimativa', JSON.stringify(estimativa));
-      else sessionStorage.removeItem('matopiba:rota-estimativa');
-    } catch { /* armazenamento indisponível: lançamento segue manual */ }
   };
 
   const linkAtalho = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50';
@@ -122,13 +117,8 @@ export const MesaFrete: React.FC = () => {
         <RotaInteligente onEstimate={setEstimativa} />
       </section>
 
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Link
-          to="/relatorios/viagens?novoFrete=1" onClick={lancar}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800"
-        >
-          <Plus size={16} aria-hidden="true" /> Lançar frete para aprovação
-        </Link>
+      <div className="mt-4 flex flex-wrap items-start gap-3">
+        <MesaLancamentoFrete estimativa={estimativa} />
         {can('shipper_portal.requests.review') && (
           <Link to="/solicitacoes-embarcadores" className={linkAtalho}>
             Solicitações de embarcadores
@@ -183,6 +173,7 @@ export const MesaFrete: React.FC = () => {
         aria-labelledby="mesa-aba-financeiro"
         hidden={etapa !== 'financeiro'}
       >
+        {can('reports.financial.view') && <MesaFinanceiroResumo ativo={etapa === 'financeiro'} />}
         <p className="mb-4 max-w-2xl text-sm text-gray-500">
           Depois que o frete roda, o fechamento acontece aqui: documentos
           fiscais, rentabilidade, acerto com o motorista e histórico. Esta

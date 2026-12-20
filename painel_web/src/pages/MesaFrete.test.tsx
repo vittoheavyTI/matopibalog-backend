@@ -33,13 +33,13 @@ describe('MesaFrete', () => {
     permissoes.superAdmin = false;
   });
 
-  it('rota inteligente como etapa e lançamento para aprovação', () => {
+  it('rota inteligente como etapa e lançamento inline na Mesa (sem ir a Relatórios)', () => {
     renderMesa();
     expect(screen.getByRole('heading', { name: 'Mesa de Frete' })).toBeTruthy();
     expect(screen.getByText(/1\. Estimar rota e custos/)).toBeTruthy();
     expect(screen.getByLabelText('Origem')).toBeVisible();
-    const lancar = screen.getByRole('link', { name: /Lançar frete para aprovação/ });
-    expect(lancar.getAttribute('href')).toContain('novoFrete=1');
+    expect(screen.getByRole('button', { name: /Lançar frete na Mesa/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Lançar frete/ })).toBeNull();
   });
 
   it('comercial/operador: só Comercial e Operação, sem empilhar gerencial', () => {
