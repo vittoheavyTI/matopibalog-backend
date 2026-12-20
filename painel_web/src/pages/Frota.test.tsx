@@ -204,6 +204,14 @@ describe('Frota operacional', () => {
     render(<Frota />);
     expect(await screen.findByText('Documentos do ativo (opcional)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Adicionar documento' })).not.toBeInTheDocument();
+    // Um só bloco de documentos: sem duplicar campos nem botão de enviar.
+    expect(screen.getAllByPlaceholderText('Tipo de documento')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Enviar documento/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Documento para ativo já cadastrado' }));
+    expect(await screen.findByRole('button', { name: /Enviar documento/ })).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText('Tipo de documento')).toHaveLength(1);
+    expect(screen.queryByPlaceholderText('Identificador interno')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Novo ativo' }));
     fireEvent.click(screen.getByRole('button', { name: /Atribuir motorista/ }));
     const busca = await screen.findByLabelText('Buscar motorista');
     fireEvent.focus(busca); fireEvent.change(busca, { target: { value: 'Ana' } });
