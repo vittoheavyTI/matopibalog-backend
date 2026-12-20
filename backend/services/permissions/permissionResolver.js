@@ -56,6 +56,35 @@ function baselineTemplateFromRegistry(stableKey) {
  * @returns {{permissions:{key:boolean}, driverFinancialVisibility:string|null, isSuperAdmin:boolean,
  *            templateStableKey:string|null, source:{[key]:'super_admin'|'entitlement_denied'|'override'|'template'|'legacy'|'default_deny'}}}
  */
+// Padrão seguro por profissão: chaves fora do padrão de Gestor/Comercial.
+// NÃO é teto rígido: a empresa pode liberar conforme sua particularidade —
+// por exceção individual (override allow) ou marcando no perfil da empresa
+// (origem 'empresa'/'super_admin', gravada com autor e auditoria). O que não
+// vale é herança do seed antigo amplo (Gestor = Administrador) sem decisão
+// explícita registrada da empresa.
+const FORA_DO_PADRAO_POR_PERFIL = {
+  gestor: [
+    'company.settings.manage', 'users.manage', 'permissions.manage',
+    'fleet.delete', 'finance.operational.manage', 'finance.tax.view',
+    'finance.tax.manage', 'finance.saas.view', 'shipper_portal.manage',
+    'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
+    'acesso_corporativo_sso.gerenciar',
+  ],
+  comercial: [
+    'company.settings.manage', 'users.view', 'users.manage',
+    'permissions.manage', 'launch.approve', 'launch.reject', 'launch.cancel',
+    'drivers.manage', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
+    'campaign.approve', 'campaign.manage', 'campaign.dispatch',
+    'finance.operational.view', 'finance.operational.manage',
+    'finance.tax.view', 'finance.tax.manage', 'finance.saas.view',
+    'reports.financial.view', 'audit.view', 'shipper_portal.manage',
+    'partner_network.manage', 'partner_network.share', 'partner_network.respond',
+    'conversations.view', 'conversations.manage',
+    'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
+    'acesso_corporativo_sso.gerenciar',
+  ],
+};
+
 function computeEffectivePermissions(ctx = {}) {
   const user = ctx.user || {};
   const template = ctx.template || null;
@@ -108,38 +137,27 @@ function computeEffectivePermissions(ctx = {}) {
       continue;
     }
 
-    // 0c) TETO POR PROFISSÃO: Gestor aprova/comanda e Comercial fecha frete;
-    // administração de usuários/perfis/configurações, financeiro SaaS e
-    // governança são do Administrador. Template antigo no banco (Gestor =
-    // Administrador, Comercial amplo) não reabre essas chaves nem por
-    // override — a poda vale na leitura, sem depender de migration.
+    // 0c) PADRÃO SEGURO POR PROFISSÃO (flexível por empresa): chave fora do
+    // padrão só vale com liberação explícita registrada — exceção individual
+    // do profissional (override allow) ou liberação no perfil da empresa
+    // (template.liberadas, origem empresa/super_admin com autor). Seed antigo
+    // amplo sem essa marca não concede. Deny individual sempre vence.
     const stableKey = template && template.stable_key;
-    if (stableKey === 'gestor' && [
-      'company.settings.manage', 'users.manage', 'permissions.manage',
-      'fleet.delete', 'finance.operational.manage', 'finance.tax.view',
-      'finance.tax.manage', 'finance.saas.view', 'shipper_portal.manage',
-      'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
-      'acesso_corporativo_sso.gerenciar',
-    ].includes(key)) {
-      permissions[key] = false;
-      source[key] = 'role_ceiling';
-      continue;
-    }
-    if (stableKey === 'comercial' && [
-      'company.settings.manage', 'users.view', 'users.manage',
-      'permissions.manage', 'launch.approve', 'launch.reject', 'launch.cancel',
-      'drivers.manage', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
-      'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-      'finance.operational.view', 'finance.operational.manage',
-      'finance.tax.view', 'finance.tax.manage', 'finance.saas.view',
-      'reports.financial.view', 'audit.view', 'shipper_portal.manage',
-      'partner_network.manage', 'partner_network.share', 'partner_network.respond',
-      'conversations.view', 'conversations.manage',
-      'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar',
-      'acesso_corporativo_sso.gerenciar',
-    ].includes(key)) {
-      permissions[key] = false;
-      source[key] = 'role_ceiling';
+    const foraDoPadrao = (FORA_DO_PADRAO_POR_PERFIL[stableKey] || []).includes(key);
+    if (foraDoPadrao) {
+      if (overrides[key] === 'deny') {
+        permissions[key] = false; source[key] = 'override'; continue;
+      }
+      const liberada = overrides[key] === 'allow'
+        || (template && template.liberadas && template.liberadas[key] === true);
+      if (!liberada) {
+        permissions[key] = false; source[key] = 'role_ceiling'; continue;
+      }
+      if (perm.entitlementCodigo && entitlements[perm.entitlementCodigo] !== true) {
+        permissions[key] = false; source[key] = 'entitlement_denied'; continue;
+      }
+      permissions[key] = true;
+      source[key] = overrides[key] === 'allow' ? 'override' : 'company_release';
       continue;
     }
 
@@ -372,18 +390,33 @@ async function carregarTemplate(supabase, { id, empresaId, stableKey } = {}) {
   const { data: tpl } = await q.maybeSingle();
   if (!tpl) return null;
   if (empresaId && tpl.empresa_id && tpl.empresa_id !== empresaId) return null;
-  const { data: perms } = await supabase
+  // origem (migration 138): 'empresa'/'super_admin' = liberação explícita
+  // registrada daquela empresa; ausência da coluna = só padrão seguro.
+  let permsRes = await supabase
     .from('permission_template_permissions')
-    .select('permission_key, allowed')
+    .select('permission_key, allowed, origem')
     .eq('template_id', tpl.id);
+  if (permsRes.error) {
+    permsRes = await supabase
+      .from('permission_template_permissions')
+      .select('permission_key, allowed')
+      .eq('template_id', tpl.id);
+  }
   const permissions = {};
-  for (const p of perms || []) if (p.allowed === true) permissions[p.permission_key] = true;
+  const liberadas = {};
+  for (const p of permsRes.data || []) {
+    if (p.allowed === true) {
+      permissions[p.permission_key] = true;
+      if (p.origem === 'empresa' || p.origem === 'super_admin') liberadas[p.permission_key] = true;
+    }
+  }
   return {
     id: tpl.id,
     stable_key: tpl.stable_key,
     display_name: tpl.display_name,
     driver_financial_visibility_mode: tpl.driver_financial_visibility_mode || null,
     permissions,
+    liberadas,
   };
 }
 
@@ -417,6 +450,7 @@ function tabelaAusente(error) {
 }
 
 module.exports = {
+  FORA_DO_PADRAO_POR_PERFIL,
   computeEffectivePermissions,
   carregarEntitlements,
   loadEffectivePermissions,

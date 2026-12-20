@@ -307,16 +307,19 @@ test('platformOnly: template de cliente/override legado nao concede chave de sup
   assert.equal(hasPermission(analista, 'tickets.view_all'), true);
 });
 
-test('teto por profissão: template antigo amplo de Gestor/Comercial não reabre governança', () => {
+test('padrão seguro: template antigo amplo de Gestor/Comercial não reabre governança sem liberação', () => {
   const gestorAntigo = tpl('gestor', {
     permissions: { ...templateBaselineMap('administrador') },
   });
   const effGestor = computeEffectivePermissions({
     user: { tipo: 'admin', empresa_id: 'empresa-teste' },
     template: gestorAntigo,
+    // Exceção individual explícita da empresa libera só aquela chave.
     overrides: { 'permissions.manage': 'allow' },
   });
-  for (const k of ['users.manage', 'permissions.manage', 'company.settings.manage', 'finance.saas.view']) {
+  assert.equal(hasPermission(effGestor, 'permissions.manage'), true);
+  assert.equal(effGestor.source['permissions.manage'], 'override');
+  for (const k of ['users.manage', 'company.settings.manage', 'finance.saas.view']) {
     assert.equal(hasPermission(effGestor, k), false, `gestor sem ${k}`);
     assert.equal(effGestor.source[k], 'role_ceiling');
   }
@@ -333,4 +336,39 @@ test('teto por profissão: template antigo amplo de Gestor/Comercial não reabre
     assert.equal(hasPermission(effComercial, k), false, `comercial sem ${k}`);
   }
   assert.equal(hasPermission(effComercial, 'freight.create'), true);
+});
+
+
+test('flexibilidade: padrão seguro segura seed amplo, liberação da empresa abre', () => {
+  const { computeEffectivePermissions } = require('../services/permissions/permissionResolver');
+  const user = { id: 'u1', tipo: 'admin', empresa_id: 'e1' };
+  // Seed antigo amplo (sem marca de liberação): não concede fora do padrão.
+  const seed = computeEffectivePermissions({
+    user, template: { stable_key: 'gestor', permissions: { 'users.manage': true } },
+    overrides: {}, entitlements: {},
+  });
+  assert.equal(seed.permissions['users.manage'], false);
+  assert.equal(seed.source['users.manage'], 'role_ceiling');
+  // Empresa liberou no perfil (origem empresa/super_admin): concede.
+  const liberado = computeEffectivePermissions({
+    user,
+    template: { stable_key: 'gestor', permissions: { 'users.manage': true }, liberadas: { 'users.manage': true } },
+    overrides: {}, entitlements: {},
+  });
+  assert.equal(liberado.permissions['users.manage'], true);
+  assert.equal(liberado.source['users.manage'], 'company_release');
+  // Exceção individual do profissional: concede mesmo sem liberação no perfil.
+  const excecao = computeEffectivePermissions({
+    user, template: { stable_key: 'comercial', permissions: {} },
+    overrides: { 'finance.operational.view': 'allow' }, entitlements: {},
+  });
+  assert.equal(excecao.permissions['finance.operational.view'], true);
+  assert.equal(excecao.source['finance.operational.view'], 'override');
+  // Deny individual vence liberação do perfil.
+  const negado = computeEffectivePermissions({
+    user,
+    template: { stable_key: 'gestor', permissions: { 'users.manage': true }, liberadas: { 'users.manage': true } },
+    overrides: { 'users.manage': 'deny' }, entitlements: {},
+  });
+  assert.equal(negado.permissions['users.manage'], false);
 });
