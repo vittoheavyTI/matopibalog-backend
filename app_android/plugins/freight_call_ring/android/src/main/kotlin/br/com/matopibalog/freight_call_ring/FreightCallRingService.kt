@@ -42,7 +42,8 @@ import android.os.VibratorManager
  * - stop idempotente via [stop] (aceitar/recusar/expirar/cancelar/
  *   preencher/sem pendências, decididos no Dart pela pendência real).
  * - respeita o modo do aparelho: silencioso/vibrar = sem som, só vibração;
- *   volume configurável pelo motorista no perfil (padrão 80%).
+ *   volume e toque configuráveis pelo motorista em Configurações
+ * (padrão: campainha atual a 80%).
  * - START_NOT_STICKY: se o sistema matar, não ressuscita tocando por uma
  *   oferta provavelmente expirada.
  *
@@ -90,11 +91,19 @@ class FreightCallRingService : Service() {
         // antes de qualquer outra coisa (inclusive num start redundante).
         promoverForeground(titulo, mensagem)
 
+        // Prévia é descartável: outra prévia (trocar de toque na tela)
+        // ou uma chamada real chegando durante a prévia reinicia o som
+        // certo — a chamada real nunca fica sem vibração nem com o
+        // toque da prévia. Chamada real tocando nunca é interrompida.
+        if (tocando && preview) pararTudo()
+
         if (!tocando) {
             tocando = true
             ofertaAtual = ofertaId
             preview = intent?.getBooleanExtra(EXTRA_PREVIEW, false) == true
-            iniciarToque(timeoutMs)
+            // Prévia pode pedir um toque específico (ouvir antes de
+            // salvar); chamada real usa o toque salvo no aparelho.
+            iniciarToque(timeoutMs, intent?.getStringExtra(EXTRA_TOQUE))
             agendarTimeout(timeoutMs)
         } else if (ofertaId != null && ofertaId != ofertaAtual) {
             // Oferta nova enquanto outra tocava: mantém o som, renova o teto.
@@ -132,7 +141,7 @@ class FreightCallRingService : Service() {
         handler.postDelayed(pararPorTimeout, restante)
     }
 
-    private fun iniciarToque(timeoutMs: Long) {
+    private fun iniciarToque(timeoutMs: Long, toquePreview: String? = null) {
         // CPU acordada só durante o toque (teto no próprio wakelock também),
         // para o loop/vibração/timeout valerem com a tela apagada.
         try {
@@ -154,22 +163,23 @@ class FreightCallRingService : Service() {
                 audioManager?.ringerMode == AudioManager.RINGER_MODE_VIBRATE
         if (!modoSilencioso) {
             pedirFocoDeAudio(audioManager)
-            tocarCampainhaEmLoop()
+            tocarEmLoop(normalizarToque(toquePreview ?: toque(this)))
         }
         if (!preview) vibrarEmLoop()
     }
 
     /**
-     * Campainha própria estilo chamada Uber: dois sinos sintetizados
-     * (880 Hz + harmônicos, depois 659 Hz) com decaimento, pausa curta e
-     * loop. Gerada em código (PCM), sem arquivo de áudio nem copyright —
-     * substitui o ringtone telefônico do sistema. Volume = preferência
-     * do motorista (0–1) sobre o stream de ringtone.
+     * Toque próprio estilo chamada Uber, sintetizado em código (PCM),
+     * sem arquivo de áudio nem copyright — substitui o ringtone
+     * telefônico do sistema. O motorista escolhe em Configurações
+     * entre a campainha atual e alternativas também sintetizadas
+     * ([gerarToque]); volume = preferência dele (0–1) sobre o stream
+     * de ringtone.
      */
-    private fun tocarCampainhaEmLoop() {
+    private fun tocarEmLoop(toque: String) {
         try {
             val sampleRate = 44100
-            val pcm = gerarCampainha(sampleRate)
+            val pcm = gerarToque(sampleRate, toque)
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -199,28 +209,79 @@ class FreightCallRingService : Service() {
         }
     }
 
-    private fun gerarCampainha(sampleRate: Int): ShortArray {
-        // 2,4 s: sino agudo, sino grave, pausa — chama atenção sem ser telefone.
+    /**
+     * PCM de 2,4 s do toque pedido (loop com pausa curta no fim).
+     * "campainha" é EXATAMENTE o som atual (sinos 880/659/880 Hz);
+     * as alternativas mudam notas/ritmo, nunca o volume nem o loop.
+     * Id desconhecido cai na campainha.
+     */
+    private fun gerarToque(sampleRate: Int, toque: String): ShortArray {
         val duracao = (sampleRate * 2.4).toInt()
         val pcm = ShortArray(duracao)
+
+        fun somar(idx: Int, valor: Double) {
+            if (idx in 0 until duracao) {
+                pcm[idx] = (pcm[idx] + valor)
+                    .coerceIn(-32768.0, 32767.0).toInt().toShort()
+            }
+        }
+
+        // Sino: fundamental + harmônicos com decaimento exponencial.
         fun sino(inicioSeg: Double, freq: Double) {
             val inicio = (inicioSeg * sampleRate).toInt()
             val amostras = (0.9 * sampleRate).toInt()
             for (i in 0 until amostras) {
-                val idx = inicio + i
-                if (idx >= duracao) break
                 val t = i.toDouble() / sampleRate
                 val envelope = kotlin.math.exp(-3.5 * t)
                 val onda = kotlin.math.sin(2 * Math.PI * freq * t) * 0.7 +
                     kotlin.math.sin(2 * Math.PI * freq * 2 * t) * 0.2 +
                     kotlin.math.sin(2 * Math.PI * freq * 3 * t) * 0.1
-                val valor = (pcm[idx] + onda * envelope * Short.MAX_VALUE * 0.9)
-                pcm[idx] = valor.coerceIn(-32768.0, 32767.0).toInt().toShort()
+                somar(inicio + i, onda * envelope * Short.MAX_VALUE * 0.9)
             }
         }
-        sino(0.0, 880.0)
-        sino(0.55, 659.25)
-        sino(1.15, 880.0)
+
+        // Pulso de alerta: tom curto e cheio, com entrada/saída suaves
+        // para não estalar no alto-falante.
+        fun pulso(inicioSeg: Double, freq: Double) {
+            val inicio = (inicioSeg * sampleRate).toInt()
+            val amostras = (0.18 * sampleRate).toInt()
+            for (i in 0 until amostras) {
+                val t = i.toDouble() / sampleRate
+                val envelope = kotlin.math.sin(Math.PI * i / amostras)
+                val onda = kotlin.math.sin(2 * Math.PI * freq * t) * 0.8 +
+                    kotlin.math.sin(2 * Math.PI * freq * 3 * t) * 0.2
+                somar(inicio + i, onda * envelope * Short.MAX_VALUE * 0.85)
+            }
+        }
+
+        when (toque) {
+            "sino_duplo" -> {
+                sino(0.0, 1174.66)
+                sino(0.45, 880.0)
+                sino(0.9, 1174.66)
+                sino(1.35, 880.0)
+            }
+            "melodia" -> {
+                sino(0.0, 523.25)
+                sino(0.35, 659.25)
+                sino(0.7, 783.99)
+                sino(1.05, 1046.5)
+            }
+            "alerta" -> {
+                pulso(0.0, 1567.98)
+                pulso(0.3, 1567.98)
+                pulso(0.6, 1567.98)
+                pulso(1.1, 1567.98)
+                pulso(1.4, 1567.98)
+                pulso(1.7, 1567.98)
+            }
+            else -> {
+                // Campainha atual — não mudar sem o motorista ouvir.
+                sino(0.0, 880.0)
+                sino(0.55, 659.25)
+                sino(1.15, 880.0)
+            }
+        }
         return pcm
     }
 
@@ -394,8 +455,12 @@ class FreightCallRingService : Service() {
         private const val EXTRA_OFERTA_ID = "ofertaId"
         private const val EXTRA_TIMEOUT_MS = "timeoutMs"
         private const val EXTRA_PREVIEW = "preview"
+        private const val EXTRA_TOQUE = "toque"
         private const val PREFS = "matopibalog_toque"
         private const val PREF_VOLUME = "volume"
+        private const val PREF_TOQUE = "toque"
+        const val TOQUE_CAMPAINHA = "campainha"
+        private val TOQUES = setOf(TOQUE_CAMPAINHA, "sino_duplo", "melodia", "alerta")
 
         fun volume(context: Context): Float =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -406,13 +471,31 @@ class FreightCallRingService : Service() {
                 .putFloat(PREF_VOLUME, volume.coerceIn(0f, 1f)).apply()
         }
 
-        /** Prévia de ~4 s da campainha no volume salvo, sem vibração. */
-        fun preview(context: Context): Boolean {
+        /** Id desconhecido/ausente sempre vira a campainha atual. */
+        fun normalizarToque(toque: String?): String =
+            if (toque in TOQUES) toque!! else TOQUE_CAMPAINHA
+
+        fun toque(context: Context): String = normalizarToque(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(PREF_TOQUE, TOQUE_CAMPAINHA)
+        )
+
+        fun definirToque(context: Context, toque: String?) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(PREF_TOQUE, normalizarToque(toque)).apply()
+        }
+
+        /**
+         * Prévia de ~4 s no volume salvo, sem vibração. Sem [toque],
+         * o escolhido; com [toque], aquele (ouvir antes de salvar).
+         */
+        fun preview(context: Context, toque: String? = null): Boolean {
             val intent = Intent(context, FreightCallRingService::class.java).apply {
                 putExtra(EXTRA_TITULO, "Testando toque da chamada")
                 putExtra(EXTRA_MENSAGEM, "É assim que a chamada de frete vai tocar.")
                 putExtra(EXTRA_PREVIEW, true)
                 putExtra(EXTRA_TIMEOUT_MS, 4_000L)
+                if (toque != null) putExtra(EXTRA_TOQUE, normalizarToque(toque))
             }
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
