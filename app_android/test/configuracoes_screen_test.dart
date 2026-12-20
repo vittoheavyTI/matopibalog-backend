@@ -13,6 +13,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const channel = MethodChannel('br.com.matopibalog/freight_call_ring');
+  // Canais que a tela consulta ao abrir (permissão de localização e
+  // device ID do diagnóstico): mockados para o teste não depender de
+  // plugin nativo nem de erro assíncrono de canal ausente.
+  const geolocatorChannel = MethodChannel('flutter.baseflow.com/geolocator');
+  const secureStorageChannel =
+      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   final chamadas = <MethodCall>[];
 
   setUp(() {
@@ -28,12 +34,23 @@ void main() {
         _ => true,
       };
     });
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // LocationPermission.whileInUse = 2 no canal do geolocator.
+    messenger.setMockMethodCallHandler(geolocatorChannel, (call) async => 2);
+    messenger.setMockMethodCallHandler(
+      secureStorageChannel,
+      (call) async => call.method == 'read' ? 'device-test-123' : null,
+    );
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(geolocatorChannel, null);
+    messenger.setMockMethodCallHandler(secureStorageChannel, null);
   });
 
   testWidgets(
@@ -52,7 +69,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Configurações'), findsOneWidget);
     // Campainha atual + alternativas, volume e testar.
@@ -73,8 +90,7 @@ void main() {
 
     // Tocar num toque escolhe, salva e toca a prévia dele.
     await tester.tap(find.text('Melodia curta'));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       chamadas.where((c) => c.method == 'setToque').single.arguments,
       {'toque': 'melodia'},
@@ -85,9 +101,9 @@ void main() {
     );
 
     // Testar toque repete a prévia do escolhido.
+    await tester.ensureVisible(find.text('Testar toque'));
     await tester.tap(find.text('Testar toque'));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       chamadas.where((c) => c.method == 'preview').length,
       greaterThanOrEqualTo(2),
