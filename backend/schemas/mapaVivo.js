@@ -32,4 +32,18 @@ const consultaRotaSchema = z.object({
   corredor_km: z.coerce.number().min(1).max(100).optional(),
 });
 
-module.exports = { registrarRelatoSchema, consultaRaioSchema, consultaRotaSchema };
+// Contrato do painel (PR #828): GET /estradas/rotas?origem=&destino=
+// [&origem_latitude=&origem_longitude=] — destino_latitude/longitude
+// aceitos se um dia o painel passar (hoje não passa).
+const estradasRotasSchema = z.object({
+  origem: z.string().trim().min(1, 'Informe a origem.').max(300),
+  destino: z.string().trim().min(1, 'Informe o destino.').max(300),
+  origem_latitude: latitude.optional(),
+  origem_longitude: longitude.optional(),
+  destino_latitude: latitude.optional(),
+  destino_longitude: longitude.optional(),
+});
+
+module.exports = {
+  registrarRelatoSchema, consultaRaioSchema, consultaRotaSchema, estradasRotasSchema,
+};

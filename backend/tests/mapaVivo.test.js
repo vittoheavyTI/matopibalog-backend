@@ -258,6 +258,99 @@ test('mapa vivo: consulta de rota usa corredor e estima tempo pelos trechos', as
   assert.ok(resultado.estimativa.tempo_estimado_min >= 9 && resultado.estimativa.tempo_estimado_min <= 11);
 });
 
+test('estradas/rotas: contrato exato do painel com origem+destino coordenados', async () => {
+  const db = criarDbFalso({
+    estrada_relatos: [
+      relato({ id: 'a', tipo: 'atoleiro', latitude: -12.05, longitude: -45.8, observacao: 'Perto da ponte' }),
+      relato({ id: 'b', tipo: 'terra_ruim', latitude: -12.06, longitude: -45.8 }),
+      relato({ id: 'c', tipo: 'dormida', latitude: -12.04, longitude: -45.8 }),
+    ],
+    estrada_trechos: [{
+      chave: '-12.00,-45.80>-12.01,-45.80', celula_origem: '-12.00,-45.80',
+      celula_destino: '-12.01,-45.80', centro_latitude: -12.05, centro_longitude: -45.8,
+      distancia_m: 1112, tempo_s: 60, velocidade_media_kmh: 66.7, amostras: 4,
+      ultima_amostra_em: '2026-12-20T10:00:00Z',
+    }],
+  });
+  const service = criarMapaVivoService(db);
+  const resposta = await service.consultarEstradasRotas({
+    origem: 'Fazenda A', destino: 'Porto B',
+    origemCoords: { latitude: -12.0, longitude: -45.8 },
+    destinoCoords: { latitude: -12.1, longitude: -45.8 },
+    agora: AGORA,
+  });
+  assert.deepEqual(Object.keys(resposta).sort(), ['alertas', 'atualizado_em', 'fonte', 'rotas']);
+  assert.equal(resposta.fonte, 'relatos de motoristas');
+  assert.ok(resposta.atualizado_em);
+  assert.equal(resposta.rotas.length, 1);
+  const rota = resposta.rotas[0];
+  assert.deepEqual(Object.keys(rota).sort(), [
+    'alertas', 'condicoes', 'distancia_km', 'id', 'nome', 'tempo_min', 'velocidade_media_kmh',
+  ]);
+  assert.equal(rota.nome, 'Fazenda A → Porto B');
+  assert.ok(rota.distancia_km > 10 && rota.distancia_km < 12);
+  assert.ok(rota.tempo_min >= 9 && rota.tempo_min <= 11);
+  assert.equal(rota.velocidade_media_kmh, 66.7);
+  const atoleiro = rota.condicoes.find((c) => c.tipo === 'atoleiro');
+  assert.deepEqual(Object.keys(atoleiro).sort(), ['descricao', 'severidade', 'tipo', 'trecho']);
+  assert.equal(atoleiro.severidade, 'critica');
+  assert.match(atoleiro.descricao, /Atoleiro/);
+  // terra_ruim vira tipo 'terra' do painel, severidade media, e é alerta;
+  // dormida é condição de apoio, não alerta.
+  const terra = rota.condicoes.find((c) => c.tipo === 'terra');
+  assert.equal(terra.severidade, 'media');
+  assert.match(terra.descricao, /Terra ruim/);
+  assert.deepEqual(rota.alertas.map((a) => a.tipo).sort(), ['atoleiro', 'terra']);
+  assert.deepEqual(resposta.alertas, rota.alertas);
+  assert.equal(JSON.stringify(resposta).includes('mot-1'), false);
+});
+
+test('estradas/rotas: só origem coordenada (contrato atual) não inventa distância/tempo', async () => {
+  const db = criarDbFalso({
+    estrada_relatos: [relato({ id: 'a', tipo: 'buraco', latitude: -12.1, longitude: -45.8 })],
+  });
+  const service = criarMapaVivoService(db);
+  const resposta = await service.consultarEstradasRotas({
+    origem: 'Fazenda A', destino: 'Porto B',
+    origemCoords: { latitude: -12.1, longitude: -45.8 },
+    agora: AGORA,
+  });
+  assert.equal(resposta.rotas.length, 1);
+  assert.equal(resposta.rotas[0].distancia_km, null);
+  assert.equal(resposta.rotas[0].tempo_min, null);
+  assert.equal(resposta.rotas[0].velocidade_media_kmh, null);
+  assert.equal(resposta.rotas[0].condicoes[0].tipo, 'buraco');
+  assert.equal(resposta.rotas[0].condicoes[0].severidade, 'alta');
+});
+
+test('estradas/rotas: sem coordenada e sem relato responde vazio honesto', async () => {
+  const service = criarMapaVivoService(criarDbFalso());
+  const semCoord = await service.consultarEstradasRotas({
+    origem: 'Fazenda A', destino: 'Porto B', agora: AGORA,
+  });
+  assert.deepEqual(semCoord.rotas, []);
+  assert.deepEqual(semCoord.alertas, []);
+  assert.equal(semCoord.fonte, 'relatos de motoristas');
+  const comCoordSemRelato = await service.consultarEstradasRotas({
+    origem: 'Fazenda A', destino: 'Porto B',
+    origemCoords: { latitude: -12.1, longitude: -45.8 }, agora: AGORA,
+  });
+  assert.deepEqual(comCoordSemRelato.rotas, []);
+});
+
+test('estradas/rotas: coordenadas coladas no texto são aproveitadas', async () => {
+  const db = criarDbFalso({
+    estrada_relatos: [relato({ id: 'a', tipo: 'fiscalizacao', latitude: -12.1, longitude: -45.8 })],
+  });
+  const service = criarMapaVivoService(db);
+  const resposta = await service.consultarEstradasRotas({
+    origem: '-12.1000, -45.8000', destino: 'Porto B', agora: AGORA,
+  });
+  assert.equal(resposta.rotas.length, 1);
+  assert.equal(resposta.alertas[0].tipo, 'fiscalizacao');
+  assert.equal(resposta.alertas[0].severidade, 'media');
+});
+
 test('mapa vivo: sem migration 135 responde 503 mapa_vivo_schema_missing', async () => {
   const dbSemSchema = {
     from: () => {
@@ -274,4 +367,26 @@ test('mapa vivo: sem migration 135 responde 503 mapa_vivo_schema_missing', async
     service.consultarRaio({ latitude: -12.1, longitude: -45.8 }),
     (err) => err instanceof MapaVivoError && err.status === 503 && err.code === 'mapa_vivo_schema_missing',
   );
+});
+
+test('estradas/rotas: sem migration 135 responde contrato vazio (UI tolerante)', async () => {
+  const dbSemSchema = {
+    from: () => {
+      const q = {
+        select: () => q, eq: () => q, gte: () => q, lte: () => q,
+        order: () => q, limit: () => q,
+        then: (resolve) => resolve({ data: null, error: { code: 'PGRST205', message: 'no table' } }),
+      };
+      return q;
+    },
+  };
+  const service = criarMapaVivoService(dbSemSchema);
+  const resposta = await service.consultarEstradasRotas({
+    origem: 'Fazenda A', destino: 'Porto B',
+    origemCoords: { latitude: -12.1, longitude: -45.8 }, agora: AGORA,
+  });
+  assert.deepEqual(resposta.rotas, []);
+  assert.deepEqual(resposta.alertas, []);
+  assert.equal(resposta.fonte, 'relatos de motoristas');
+  assert.ok(resposta.atualizado_em);
 });

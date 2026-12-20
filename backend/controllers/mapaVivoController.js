@@ -12,7 +12,9 @@
 
 const supabase = require('../config/supabase');
 const { criarMapaVivoService, MapaVivoError } = require('../services/mapaVivo/mapaVivoService');
-const { consultaRaioSchema, consultaRotaSchema } = require('../schemas/mapaVivo');
+const {
+  consultaRaioSchema, consultaRotaSchema, estradasRotasSchema,
+} = require('../schemas/mapaVivo');
 
 const service = criarMapaVivoService(supabase);
 const STATUS_VIAGEM_ATIVA = ['ativo', 'em_viagem', 'em_andamento'];
@@ -125,4 +127,29 @@ const consultarRota = async (req, res) => {
   }
 };
 
-module.exports = { registrarRelato, consultarCondicoes, consultarAlertas, consultarRota };
+// GET /estradas/rotas — contrato exato consumido pelo painel (PR #828).
+const consultarEstradasRotas = async (req, res) => {
+  const parsed = estradasRotasSchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Informe origem e destino.' });
+  }
+  const q = parsed.data;
+  const ponto = (lat, lng) => (lat !== undefined && lng !== undefined
+    ? { latitude: lat, longitude: lng }
+    : null);
+  try {
+    const resultado = await service.consultarEstradasRotas({
+      origem: q.origem,
+      destino: q.destino,
+      origemCoords: ponto(q.origem_latitude, q.origem_longitude),
+      destinoCoords: ponto(q.destino_latitude, q.destino_longitude),
+    });
+    return res.json(resultado);
+  } catch (err) {
+    return responderErro(req, res, err);
+  }
+};
+
+module.exports = {
+  registrarRelato, consultarCondicoes, consultarAlertas, consultarRota, consultarEstradasRotas,
+};

@@ -13,6 +13,8 @@ const {
   fundirTrecho,
   resumirCondicoes,
   caixaDelimitadora,
+  parseCoordenadasTexto,
+  montarRespostaEstradasRotas,
   ROTULOS_TIPO,
 } = require('./mapaVivoDomain');
 
@@ -245,7 +247,39 @@ const criarMapaVivoService = (db) => {
     };
   };
 
-  return { registrarRelato, consultarRaio, consultarRota, aprenderTrechosDaTrilha };
+  // Contrato do painel (PR #828): GET /estradas/rotas?origem=&destino=
+  // [&origem_latitude=&origem_longitude=]. Coordenadas do destino são
+  // aceitas se vierem (destino_latitude/destino_longitude) ou coladas no
+  // texto; sem elas, consulta o raio da origem e distância/tempo vão
+  // null. Sem coordenada nenhuma ou sem a migration 135, responde o
+  // contrato vazio honesto (rotas/alertas vazios) — a UI do painel já
+  // trata vazio sem fingir estrada livre.
+  const consultarEstradasRotas = async ({
+    origem, destino, origemCoords = null, destinoCoords = null, agora = Date.now(),
+  }) => {
+    const origemPonto = origemCoords || parseCoordenadasTexto(origem);
+    const destinoPonto = destinoCoords || parseCoordenadasTexto(destino);
+    if (!origemPonto) {
+      return montarRespostaEstradasRotas({ origem, destino, consulta: null, agora });
+    }
+    try {
+      const consulta = destinoPonto
+        ? await consultarRota({ origem: origemPonto, destino: destinoPonto, agora })
+        : await consultarRaio({
+          latitude: origemPonto.latitude, longitude: origemPonto.longitude, raioKm: 50, agora,
+        });
+      return montarRespostaEstradasRotas({ origem, destino, consulta, agora });
+    } catch (err) {
+      if (err instanceof MapaVivoError && err.code === 'mapa_vivo_schema_missing') {
+        return montarRespostaEstradasRotas({ origem, destino, consulta: null, agora });
+      }
+      throw err;
+    }
+  };
+
+  return {
+    registrarRelato, consultarRaio, consultarRota, consultarEstradasRotas, aprenderTrechosDaTrilha,
+  };
 };
 
 module.exports = { criarMapaVivoService, MapaVivoError };

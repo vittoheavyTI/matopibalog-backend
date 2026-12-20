@@ -211,6 +211,9 @@ app.use('/route-intelligence', require('./routes/routeIntelligence'));
 // trechos distância/tempo/velocidade derivados da trilha. Sem dado
 // comercial; 503 mapa_vivo_schema_missing enquanto a 135 não for aplicada.
 app.use('/mapa-vivo', require('./routes/mapaVivo'));
+// Contrato do painel (PR #828): GET /estradas/rotas?origem=&destino=
+// [&origem_latitude=&origem_longitude=] sobre o mesmo mapa vivo.
+app.use('/estradas', require('./routes/estradas'));
 // ERP Integration Hub E3.7A — superfície INTERNA, read-only e production-inert.
 // Reusa sessão interna + tenant + permissão efetiva; tokens de portais externos
 // são recusados por verifyToken antes de qualquer resolução de tenant.
@@ -298,7 +301,7 @@ const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dis
   '/fretes', '/despesas', '/abastecimentos', '/vales', '/dashboard', '/relatorios',
   '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
   '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',
-  '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence', '/mapa-vivo',
+  '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence', '/mapa-vivo', '/estradas',
   '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health', '/tickets', '/conversas'];
 app.use((req, res, next) => {
   const caminho = req.path || '';

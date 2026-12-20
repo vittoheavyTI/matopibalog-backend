@@ -230,7 +230,125 @@ const caixaDelimitadora = (centro, raioKm) => {
   };
 };
 
+// ---------------------------------------------------------------------------
+// Contrato do painel (PR #828): GET /estradas/rotas?origem=&destino=
+//   [&origem_latitude=&origem_longitude=]
+//   -> { rotas: [{ id, nome, distancia_km, tempo_min,
+//                  velocidade_media_kmh,
+//                  condicoes: [{ tipo, descricao, trecho, severidade }],
+//                  alertas: [...] }],
+//        alertas: [...], fonte, atualizado_em }
+// Tipos do painel são mais grossos (asfalto/terra); a distinção bom/ruim
+// vai na descrição + severidade.
+// ---------------------------------------------------------------------------
+const TIPO_PAINEL = Object.freeze({
+  asfalto_bom: 'asfalto',
+  asfalto_ruim: 'asfalto',
+  terra_boa: 'terra',
+  terra_ruim: 'terra',
+  buraco: 'buraco',
+  ponte: 'ponte',
+  atoleiro: 'atoleiro',
+  fiscalizacao: 'fiscalizacao',
+  parada: 'parada',
+  dormida: 'dormida',
+});
+
+const SEVERIDADE_TIPO = Object.freeze({
+  atoleiro: 'critica',
+  buraco: 'alta',
+  asfalto_ruim: 'media',
+  terra_ruim: 'media',
+  fiscalizacao: 'media',
+  ponte: 'baixa',
+  asfalto_bom: null,
+  terra_boa: null,
+  parada: null,
+  dormida: null,
+});
+
+// Coordenadas coladas no texto de origem/destino ("-12.1234, -45.6789",
+// inclusive link de Maps com @lat,lng) — a Mesa já cola localização assim.
+const parseCoordenadasTexto = (texto) => {
+  const m = String(texto || '').match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const latitude = Number(m[1]);
+  const longitude = Number(m[2]);
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+};
+
+// Relatos vigentes -> condicoes/alertas do contrato, agregados por tipo
+// (descricao traz o rótulo fino + contagem/observação mais recente).
+const condicoesDoContrato = (relatos, agora = Date.now()) => {
+  const vigentes = (relatos || []).filter((r) => relatoVigente(r, agora));
+  const porTipo = new Map();
+  for (const r of vigentes) {
+    const grupo = porTipo.get(r.tipo) || [];
+    grupo.push(r);
+    porTipo.set(r.tipo, grupo);
+  }
+  const condicoes = [...porTipo.entries()].map(([tipo, grupo]) => {
+    const recente = [...grupo].sort(
+      (a, b) => new Date(b.criado_em) - new Date(a.criado_em),
+    )[0];
+    const partes = [ROTULOS_TIPO[tipo]];
+    if (grupo.length > 1) partes.push(`${grupo.length} relatos`);
+    if (recente.observacao) partes.push(recente.observacao);
+    return {
+      tipoOriginal: tipo,
+      tipo: TIPO_PAINEL[tipo] || tipo,
+      descricao: partes.join(' — '),
+      trecho: celulaDe(Number(recente.latitude), Number(recente.longitude)),
+      severidade: SEVERIDADE_TIPO[tipo] ?? null,
+    };
+  });
+  const alertas = condicoes
+    .filter((c) => TIPOS_ALERTA.includes(c.tipoOriginal))
+    .map(({ tipoOriginal, ...c }) => c);
+  return { condicoes: condicoes.map(({ tipoOriginal, ...c }) => c), alertas };
+};
+
+// Monta a resposta exata do contrato a partir de uma consulta interna
+// (consultarRota com os dois pontos, ou consultarRaio só com a origem).
+// Sem coordenadas do destino não há distância/tempo honestos: vão null
+// (o painel mostra "Indisponível", nunca número inventado).
+const montarRespostaEstradasRotas = ({
+  origem, destino, consulta = null, agora = Date.now(),
+}) => {
+  const atualizadoEm = new Date(agora).toISOString();
+  if (!consulta || (!consulta.relatos?.length && !consulta.trechos?.length)) {
+    return {
+      rotas: [],
+      alertas: [],
+      fonte: 'relatos de motoristas',
+      atualizado_em: atualizadoEm,
+    };
+  }
+  const { condicoes, alertas } = condicoesDoContrato(consulta.relatos, agora);
+  const estimativa = consulta.estimativa || null;
+  return {
+    rotas: [{
+      id: 'mapa-vivo-1',
+      nome: `${origem} → ${destino}`,
+      distancia_km: estimativa ? estimativa.distancia_reta_km : null,
+      tempo_min: estimativa ? estimativa.tempo_estimado_min : null,
+      velocidade_media_kmh: estimativa ? estimativa.velocidade_media_kmh : null,
+      condicoes,
+      alertas,
+    }],
+    alertas,
+    fonte: 'relatos de motoristas',
+    atualizado_em: atualizadoEm,
+  };
+};
+
 module.exports = {
+  TIPO_PAINEL,
+  SEVERIDADE_TIPO,
+  parseCoordenadasTexto,
+  condicoesDoContrato,
+  montarRespostaEstradasRotas,
   TIPOS_RELATO,
   ROTULOS_TIPO,
   TIPOS_ALERTA,
