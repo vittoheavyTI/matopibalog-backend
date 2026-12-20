@@ -47,6 +47,8 @@ export const MapaClicavel: React.FC<{
   const [tamanho, setTamanho] = useState({ largura: 800, altura: 320 });
   const [vista, setVista] = useState(() => enquadrar([...pontos, ...geometria], 800, 320));
   const arrastoRef = useRef<{ x: number; y: number; moveu: boolean } | null>(null);
+  const tamanhoRef = useRef(tamanho);
+  tamanhoRef.current = tamanho;
   const assinatura = useMemo(
     () => [...pontos, ...geometria].map((p) => `${p.latitude},${p.longitude}`).join(';'),
     [pontos, geometria],
@@ -59,6 +61,41 @@ export const MapaClicavel: React.FC<{
     medir();
     window.addEventListener('resize', medir);
     return () => window.removeEventListener('resize', medir);
+  }, []);
+
+  // Ctrl + rodinha amplia/reduz mirando o ponteiro. Precisa ser listener
+  // NATIVO com passive:false: o onWheel do React é registrado como passivo
+  // na raiz, então o preventDefault era ignorado e o Chrome fazia zoom da
+  // página inteira em vez do mapa (defeito visto em produção 2026-12-20).
+  useEffect(() => {
+    const el = caixaRef.current;
+    if (!el) return undefined;
+    const aoRolar = (e: WheelEvent) => {
+      if (!e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = el.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const { largura, altura } = tamanhoRef.current;
+      setVista((v) => {
+        const zoom = Math.max(4, Math.min(17, v.zoom + (e.deltaY < 0 ? 1 : -1)));
+        if (zoom === v.zoom) return v;
+        // Mantém o ponto sob o ponteiro parado na tela ao trocar o zoom.
+        const escala = 2 ** (zoom - v.zoom);
+        const pontoX = (mundoX(v.centro.longitude, v.zoom) - largura / 2 + px) * escala;
+        const pontoY = (mundoY(v.centro.latitude, v.zoom) - altura / 2 + py) * escala;
+        return {
+          zoom,
+          centro: {
+            longitude: lngDeX(pontoX - (px - largura / 2), zoom),
+            latitude: latDeY(pontoY - (py - altura / 2), zoom),
+          },
+        };
+      });
+    };
+    el.addEventListener('wheel', aoRolar, { passive: false });
+    return () => el.removeEventListener('wheel', aoRolar);
   }, []);
 
   useEffect(() => {
@@ -110,17 +147,8 @@ export const MapaClicavel: React.FC<{
         role={aoClicar ? 'button' : 'img'}
         aria-label={instrucaoClique || 'Mapa do trecho entre origem e destino'}
         tabIndex={aoClicar ? 0 : undefined}
+        data-mapa-zoom={zoom}
         className="relative h-80 w-full touch-none select-none overflow-hidden rounded-2xl border border-[#ddd6c6] bg-[#e9e1cf]"
-        onWheel={(e) => {
-          // Ctrl + rodinha amplia/reduz mirando o ponteiro, sem rolar a página.
-          if (!e.ctrlKey) return;
-          e.preventDefault();
-          const ponto = pontoDoEvento(e as unknown as React.PointerEvent);
-          setVista((v) => {
-            const zoom = Math.max(4, Math.min(17, v.zoom + (e.deltaY < 0 ? 1 : -1)));
-            return zoom === v.zoom || !ponto ? v : { zoom, centro: ponto };
-          });
-        }}
         onPointerDown={(e) => { arrastoRef.current = { x: e.clientX, y: e.clientY, moveu: false }; }}
         onPointerMove={(e) => {
           const arrasto = arrastoRef.current;
