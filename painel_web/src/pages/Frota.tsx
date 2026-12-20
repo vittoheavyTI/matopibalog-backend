@@ -361,6 +361,7 @@ export const Frota: React.FC = () => {
   const [tireForm, setTireForm] = useState({ fire_number: '', brand: '', model: '', size: '', current_asset_id: '', position_label: '' });
   const [maintenanceForm, setMaintenanceForm] = useState({ asset_id: '', maintenance_type: 'preventive', category: '', category_custom: '', status: 'open', supplier: '', work_order: '', cost: '', odometer_km: '', scheduled_at: '', completed_at: '', downtime_minutes: '', notes: '' });
   const [documentForm, setDocumentForm] = useState({ asset_id: '', document_type: '', nome_documento: '', descricao: '', expires_at: '', file: null as File | null });
+  const [documentoParaExistente, setDocumentoParaExistente] = useState(false);
   const [odometerForm, setOdometerForm] = useState({ asset_id: '', reading_km: '', event_type: 'manual' });
   const [memberForm, setMemberForm] = useState({ asset_id: '', member_role: 'trailer' });
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -914,7 +915,7 @@ export const Frota: React.FC = () => {
                       <>
                         <button type="button" onClick={() => visualizarDocumento(registro.documento!)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver documento</button>
                         <button type="button" onClick={() => abrirAtivo(registro.documento!.asset_id)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Ver ativo</button>
-                        {canManage && <button type="button" onClick={() => { setDocumentForm({ asset_id: registro.documento!.asset_id, document_type: registro.documento!.document_type, nome_documento: registro.documento!.nome_documento || '', descricao: '', expires_at: '', file: null }); irParaFormulario('asset'); }} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">Substituir documento</button>}
+                        {canManage && <button type="button" onClick={() => { setDocumentForm({ asset_id: registro.documento!.asset_id, document_type: registro.documento!.document_type, nome_documento: registro.documento!.nome_documento || '', descricao: '', expires_at: '', file: null }); setDocumentoParaExistente(true); irParaFormulario('asset'); }} className="rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800">Substituir documento</button>}
                       </>
                     )}
                   </div>
@@ -941,6 +942,13 @@ export const Frota: React.FC = () => {
           </div>
 
           {panel === 'asset' && (
+            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Modo de cadastro do ativo">
+              <button type="button" aria-pressed={!documentoParaExistente} onClick={() => setDocumentoParaExistente(false)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${!documentoParaExistente ? 'bg-green-700 text-white' : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>Novo ativo</button>
+              <button type="button" aria-pressed={documentoParaExistente} onClick={() => setDocumentoParaExistente(true)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${documentoParaExistente ? 'bg-green-700 text-white' : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>Documento para ativo já cadastrado</button>
+            </div>
+          )}
+
+          {panel === 'asset' && !documentoParaExistente && (
             <form onSubmit={criarAtivo} className="grid gap-3 md:grid-cols-6">
               <select value={assetForm.asset_type} onChange={(event) => setAssetForm({ ...assetForm, asset_type: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
                 {Object.entries(assetTypeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -1044,7 +1052,7 @@ export const Frota: React.FC = () => {
             </form>
           )}
 
-          {panel === 'asset' && (
+          {panel === 'asset' && documentoParaExistente && (
             <form onSubmit={registrarDocumento} className="grid gap-3 md:grid-cols-6">
               <SearchableSelect required value={documentForm.asset_id} onChange={(value) => setDocumentForm({ ...documentForm, asset_id: value })} placeholder="Buscar ativo já cadastrado" options={overview.assets.map((asset) => ({ value: asset.id, label: assetLabel(asset) }))} />
               <input required value={documentForm.document_type} onChange={(event) => setDocumentForm({ ...documentForm, document_type: event.target.value })} placeholder="Tipo de documento" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
