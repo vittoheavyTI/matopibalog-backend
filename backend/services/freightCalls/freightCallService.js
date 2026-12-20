@@ -575,6 +575,26 @@ function pesoDasFracoes(fracoes) {
 // aceito por compatibilidade com painel/app antigos e IGNORADO: todos os
 // aprovados e ativos participam. O cálculo roda sobre o conjunto filtrado.
 
+// Disponibilidade: Descansando/Férias (até quando houver) e fora do horário
+// de chamada não recebe chamada nem toque. Em viagem, pausa automática
+// bloqueia novas chamadas sem afetar a viagem em curso.
+function avaliarDisponibilidade(m = {}, agora = new Date(), emViagem = false) {
+  if (emViagem && m.pausa_automatica_descanso !== false) return { disponivel: false, motivo: 'em_viagem_descanso' };
+  const status = m.disponibilidade_status || 'disponivel';
+  if (status !== 'disponivel') {
+    const ate = m.disponibilidade_ate ? new Date(m.disponibilidade_ate) : null;
+    if (!ate || Number.isNaN(ate.getTime()) || agora < ate) return { disponivel: false, motivo: status };
+  }
+  const ini = m.horario_chamada_inicio_min, fim = m.horario_chamada_fim_min;
+  if (Number.isInteger(ini) && Number.isInteger(fim) && ini !== fim) {
+    const local = new Date(agora.getTime() + (Number(m.fuso_offset_min ?? -180)) * 60000);
+    const min = local.getUTCHours() * 60 + local.getUTCMinutes();
+    const dentro = ini < fim ? (min >= ini && min < fim) : (min >= ini || min < fim);
+    if (!dentro) return { disponivel: false, motivo: 'fora_do_horario' };
+  }
+  return { disponivel: true, motivo: null };
+}
+
 function capacidadeDoRecurso(recurso, tipo) {
   if (!recurso) return null;
   if (tipo === 'asset') {
@@ -612,10 +632,15 @@ async function listarCandidatos(supabase, {
   const latOrigem = coordenada(origemLatitude,-90,90,'origem_latitude');
   const lngOrigem = coordenada(origemLongitude,-180,180,'origem_longitude');
   let motoristasQuery = supabase.from('motoristas')
-    .select('id, empresa_id, placa_veiculo, unidade_operacional_id, disponivel_desde, percentual_comissao, paga_comissao, empresas!left(tipo)')
+    .select('id, empresa_id, placa_veiculo, unidade_operacional_id, disponivel_desde, percentual_comissao, paga_comissao, disponibilidade_status, disponibilidade_ate, horario_chamada_inicio_min, horario_chamada_fim_min, fuso_offset_min, pausa_automatica_descanso, empresas!left(tipo)')
     .eq('status_cadastro', 'aprovado');
   if (escopo === 'frota_propria') motoristasQuery = motoristasQuery.eq('empresa_id', empresaId);
-  const { data: motoristasBrutos, error: motoristasError } = await motoristasQuery;
+  let { data: motoristasBrutos, error: motoristasError } = await motoristasQuery;
+  if (motoristasError && /disponibilidade_|horario_chamada|pausa_automatica|fuso_offset/.test(motoristasError.message || '')) {
+    let q = supabase.from('motoristas').select('id, empresa_id, placa_veiculo, unidade_operacional_id, disponivel_desde, percentual_comissao, paga_comissao, empresas!left(tipo)').eq('status_cadastro', 'aprovado');
+    if (escopo === 'frota_propria') q = q.eq('empresa_id', empresaId);
+    ({ data: motoristasBrutos, error: motoristasError } = await q);
+  }
   const motoristas = (motoristasBrutos || []).filter((m) => {
     const tipo = Array.isArray(m.empresas) ? m.empresas[0]?.tipo : m.empresas?.tipo;
     const externo = m.empresa_id !== empresaId && tipo === 'autonomo';
@@ -742,7 +767,9 @@ async function listarCandidatos(supabase, {
       equipamento,
       // Aprovado e ativo já nasce ativado; disponivel=true mantém o contrato
       // com painel/app antigos sem exigir toggle de ninguém.
-      disponivel: true,
+      disponivel: avaliarDisponibilidade(motorista, new Date(), emViagem.has(motorista.id)).disponivel,
+      disponibilidade_motivo: avaliarDisponibilidade(motorista, new Date(), emViagem.has(motorista.id)).motivo,
+      disponibilidade_status: motorista.disponibilidade_status || 'disponivel',
       ativado: true,
       disponivel_desde: motorista.disponivel_desde || null,
       em_viagem: emViagem.has(motorista.id),
@@ -762,6 +789,7 @@ async function listarCandidatos(supabase, {
 
   return candidatos.filter((c) => {
     if (!incluirEmViagem && c.em_viagem) return false;
+    if (!c.disponivel && !c.em_viagem) return false;
     return true;
   });
 }
@@ -1918,10 +1946,16 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
 async function buscarMotoristaProprio(supabase, empresaId, motoristaId) {
   const { data, error } = await supabase
     .from('motoristas')
-    .select('id, status_cadastro, disponivel_desde')
+    .select('id, status_cadastro, disponivel_desde, disponibilidade_status, disponibilidade_ate, horario_chamada_inicio_min, horario_chamada_fim_min, fuso_offset_min, pausa_automatica_descanso')
     .eq('empresa_id', empresaId)
     .eq('id', motoristaId)
     .maybeSingle();
+  if (error && /disponibilidade_|horario_chamada|pausa_automatica|fuso_offset/.test(error.message || '')) {
+    const fb = await supabase.from('motoristas').select('id, status_cadastro, disponivel_desde').eq('empresa_id', empresaId).eq('id', motoristaId).maybeSingle();
+    throwDb(fb.error, 'buscar sua disponibilidade');
+    if (!fb.data) throw new FreightCallError('Cadastro de motorista não encontrado para o seu usuário.', { status: 404, code: 'motorista_nao_encontrado' });
+    return { ...fb.data, _semMigration139: true };
+  }
   throwDb(error, 'buscar sua disponibilidade');
   if (!data) {
     throw new FreightCallError('Cadastro de motorista não encontrado para o seu usuário.', {
@@ -1976,6 +2010,13 @@ function resumirDisponibilidade(motorista, vinculado = {}) {
     capacidade_carga_kg: vinculado.capacidadeKg ?? null,
     tipo_carreta: vinculado.equipamento ?? null,
     desde: motorista.disponivel_desde || null,
+    status: motorista.disponibilidade_status || 'disponivel',
+    ate: motorista.disponibilidade_ate || null,
+    horario_inicio_min: motorista.horario_chamada_inicio_min ?? null,
+    horario_fim_min: motorista.horario_chamada_fim_min ?? null,
+    pausa_automatica_descanso: motorista.pausa_automatica_descanso !== false,
+    pode_receber_chamada: ativado && avaliarDisponibilidade(motorista).disponivel,
+    motivo_indisponibilidade: avaliarDisponibilidade(motorista).motivo,
   };
 }
 
@@ -1987,6 +2028,7 @@ async function obterDisponibilidade(supabase, { empresaId, motoristaId } = {}) {
 
 async function atualizarDisponibilidade(supabase, {
   empresaId, motoristaId, disponivel, capacidadeCargaKg, tipoCarreta,
+  status, ate, horarioInicioMin, horarioFimMin, fusoOffsetMin, pausaAutomaticaDescanso,
 } = {}) {
   // Payload do app antigo é aceito e ignorado (ver comentário da seção):
   // valida só o tipo, para não aceitar lixo em silêncio, e devolve o estado
@@ -2006,7 +2048,20 @@ async function atualizarDisponibilidade(supabase, {
     }
   }
   void tipoCarreta;
-  const motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
+  let motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
+  const patch = {};
+  if (status !== undefined) patch.disponibilidade_status = status;
+  else if (disponivel !== undefined) patch.disponibilidade_status = disponivel ? 'disponivel' : 'descansando';
+  if (ate !== undefined) patch.disponibilidade_ate = ate;
+  if (horarioInicioMin !== undefined) patch.horario_chamada_inicio_min = horarioInicioMin;
+  if (horarioFimMin !== undefined) patch.horario_chamada_fim_min = horarioFimMin;
+  if (fusoOffsetMin !== undefined) patch.fuso_offset_min = fusoOffsetMin;
+  if (pausaAutomaticaDescanso !== undefined) patch.pausa_automatica_descanso = pausaAutomaticaDescanso;
+  if (Object.keys(patch).length && !motorista._semMigration139) {
+    const upd = await supabase.from('motoristas').update(patch).eq('empresa_id', empresaId).eq('id', motoristaId);
+    throwDb(upd.error, 'atualizar sua disponibilidade');
+    motorista = { ...motorista, ...patch };
+  }
   const vinculado = await capacidadeEquipamentoVinculado(supabase, empresaId, motoristaId);
   return resumirDisponibilidade(motorista, vinculado);
 }
@@ -2016,6 +2071,7 @@ module.exports = {
   STATUS_CHAMADA,
   calcularCaminhoes,
   listarCandidatos,
+  avaliarDisponibilidade,
   preview,
   criarChamada,
   listarChamadas,

@@ -10,6 +10,7 @@ import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
 import '../services/app_lock_service.dart';
+import '../services/disponibilidade_service.dart';
 import 'perfil_screen.dart';
 import 'situacao_comercial_screen.dart';
 
@@ -34,6 +35,7 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   int _bloqueioMinutos = AppLockService.padraoMinutos;
   bool _biometriaDisponivel = false;
   bool _temPin = false;
+  Map<String, dynamic> _disp = {'status': 'disponivel', 'pausa_automatica_descanso': true};
 
   @override
   void initState() {
@@ -55,6 +57,7 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
     AppLockService.biometriaDisponivel().then((v) {
       if (mounted) setState(() => _biometriaDisponivel = v);
     });
+    DisponibilidadeService.ler().then((v) { if (mounted) setState(() => _disp = v); });
     AppLockService.temPin().then((v) {
       if (mounted) setState(() => _temPin = v);
     });
@@ -116,6 +119,20 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
     }
   }
 
+  String _hora(int min) => '${(min ~/ 60).toString().padLeft(2, '0')}:${(min % 60).toString().padLeft(2, '0')}';
+  Future<void> _salvarDisp(Map<String, dynamic> v) async {
+    setState(() => _disp = v);
+    await DisponibilidadeService.salvar(v);
+    await ApiService.atualizarDisponibilidade(v);
+  }
+  Future<void> _definirHorario() async {
+    final ini = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 6, minute: 0), helpText: 'Chamadas a partir de');
+    if (ini == null || !mounted) return;
+    final fim = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 22, minute: 0), helpText: 'Chamadas até');
+    if (fim == null) return;
+    await _salvarDisp({..._disp, 'horario_inicio_min': ini.hour * 60 + ini.minute, 'horario_fim_min': fim.hour * 60 + fim.minute});
+  }
+
   Future<void> _definirPin() async {
     final pinCtrl = TextEditingController();
     final confirmarCtrl = TextEditingController();
@@ -162,6 +179,35 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          const _TituloSecao('Disponibilidade para chamadas'),
+          const Text('Descansando ou de férias, a chamada não toca. '
+              'Fora do horário definido, também não. Em viagem, novas '
+              'chamadas pausam automaticamente para seu descanso.'),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'disponivel', label: Text('Disponível')),
+              ButtonSegment(value: 'descansando', label: Text('Descansando')),
+              ButtonSegment(value: 'ferias', label: Text('Férias')),
+            ],
+            selected: {'${_disp['status'] ?? 'disponivel'}'},
+            onSelectionChanged: (s) => _salvarDisp({..._disp, 'status': s.first}),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Pausa automática em viagem/descanso'),
+            value: _disp['pausa_automatica_descanso'] != false,
+            onChanged: (v) => _salvarDisp({..._disp, 'pausa_automatica_descanso': v}),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule_outlined),
+            title: const Text('Horário de chamada'),
+            subtitle: Text(_disp['horario_inicio_min'] == null
+                ? 'Qualquer horário'
+                : '${_hora(_disp['horario_inicio_min'] as int)} às ${_hora(_disp['horario_fim_min'] as int)}'),
+            trailing: TextButton(onPressed: _definirHorario, child: const Text('Definir')),
+          ),
           const _TituloSecao('Chamada de frete'),
           const Text(
             'Toque que toca sem parar até aceitar ou recusar. '

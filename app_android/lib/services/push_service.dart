@@ -9,6 +9,7 @@ import 'package:freight_call_ring/freight_call_ring.dart';
 import '../screens/chamada_frete_tela_cheia_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import 'api_service.dart';
+import 'disponibilidade_service.dart';
 import 'app_logger.dart';
 
 /// Handler de mensagens recebidas com o app em segundo plano ou terminado.
@@ -135,6 +136,8 @@ class PushService {
   /// foreground service, cai no canal com som + FLAG_INSISTENT de antes.
   static Future<void> _mostrarChamadaTocando(
       Map<String, dynamic> dados) async {
+    // Descansando/Férias/fora do horário: não toca, nem com app fechado.
+    if (!await DisponibilidadeService.podeTocarAgora()) return;
     _tocandoDesde ??= DateTime.now();
     final titulo = (dados['titulo'] ?? 'Nova chamada de frete').toString();
     final mensagem =
@@ -216,6 +219,7 @@ class PushService {
   /// passado ele, para em vez de tocar para sempre.
   static Future<void> retocarChamada(
       {String? ofertaId, Object? expiraEm}) async {
+    if (!await DisponibilidadeService.podeTocarAgora()) { await pararChamada(); return; }
     final agora = DateTime.now();
     _tocandoDesde ??= agora;
     if (agora.difference(_tocandoDesde!) >= const Duration(minutes: 2)) {
