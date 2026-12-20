@@ -1,6 +1,7 @@
 'use strict';
 
 const emailService = require('./emailService');
+const confirmacaoOtpService = require('./confirmacaoOtpService');
 
 function escaparHtml(valor) {
   return String(valor ?? '')
@@ -31,7 +32,7 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
     `- Código da empresa: ${codigoConvite || '-'}`,
     '',
     'Para ativar seu acesso:',
-    '1. Abra o e-mail de confirmação enviado pelo Matopiba Log e clique no link para validar este e-mail.',
+    '1. No aplicativo, digite o código de 6 números enviado em outro e-mail para validar este endereço.',
     '2. Instale e abra o aplicativo Matopiba Log.',
     '3. Toque em "Tenho código da empresa".',
     '4. Informe o código da empresa acima, este e-mail e seu CPF.',
@@ -53,25 +54,9 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
 }
 
 async function enviarConfirmacaoSupabase(email, deps = {}) {
-  const env = deps.env || process.env;
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !email) {
-    return { enviado: false, motivo: 'confirmacao_nao_configurada' };
-  }
-  try {
-    const criarCliente = deps.criarClienteAnon
-      || ((url, chave) => require('@supabase/supabase-js').createClient(url, chave, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }));
-    const anon = criarCliente(env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
-    const redirect = `${String(env.FRONTEND_URL || 'https://matopibalog.com.br').replace(/\/$/, '')}/confirmado`;
-    const { error } = await anon.auth.resend({
-      type: 'signup', email, options: { emailRedirectTo: redirect },
-    });
-    if (error) return { enviado: false, motivo: 'erro_confirmacao', codigo: error.code || null };
-    return { enviado: true, canal: 'supabase_auth' };
-  } catch (error) {
-    return { enviado: false, motivo: 'erro_confirmacao', codigo: error?.code || null };
-  }
+  const enviarOtp = deps.enviarCodigoConfirmacao || confirmacaoOtpService.enviarCodigoConfirmacao;
+  const r = await enviarOtp(email, deps.otpDeps || {});
+  return r.enviado ? { enviado: true, canal: 'supabase_auth_otp' } : { enviado: false, motivo: r.motivo || 'erro_confirmacao' };
 }
 
 async function enviarEmailCadastroMotorista(supabase, {

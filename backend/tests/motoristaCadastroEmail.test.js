@@ -12,7 +12,7 @@ test('e-mail de cadastro traz dados, código, instruções e validação', () =>
   });
   assert.match(email.texto, /MATO-ABC123/);
   assert.match(email.texto, /Tenho código da empresa/);
-  assert.match(email.texto, /validar este e-mail/);
+  assert.match(email.texto, /código de 6 números/);
   assert.match(email.texto, /código sozinho não libera/);
   assert.match(email.texto, /\*\*\*\.\*\*\*\.247-25/);
   assert.doesNotMatch(email.html, /Pedro <Teste>/);
@@ -40,17 +40,11 @@ test('envio busca empresa/código e dispara dados + confirmação', async () => 
       enviado = { msg, deps };
       return { enviado: true, canal: 'smtp' };
     },
-    env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon' },
-    criarClienteAnon: () => ({
-      auth: {
-        resend: async (payload) => { confirmacao = payload; return { error: null }; },
-      },
-    }),
+    enviarCodigoConfirmacao: async (email) => { confirmacao = email; return { enviado: true }; },
   });
   assert.equal(r.enviado, true);
   assert.equal(r.confirmacao_enviada, true);
   assert.match(enviado.msg.texto, /MATO-ABC123/);
   assert.equal(enviado.deps.usarSmtpSalvo, true);
-  assert.equal(confirmacao.type, 'signup');
-  assert.equal(confirmacao.email, 'pedro@x.com');
+  assert.equal(confirmacao, 'pedro@x.com');
 });

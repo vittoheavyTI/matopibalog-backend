@@ -129,13 +129,13 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
         ok: false,
         status: 403,
         codigo: 'email_nao_confirmado',
-        message: 'Valide seu e-mail antes de ativar o acesso. Enviamos um link de confirmação para o e-mail cadastrado; clique nele e tente novamente.',
+        message: 'Valide seu e-mail antes de ativar o acesso. Enviamos um código de 6 números para o e-mail cadastrado; confirme no app e tente novamente.',
       };
     }
   }
 
   // Define a senha do motorista. O e-mail NÃO é auto-confirmado aqui:
-  // ele já foi validado pelo link acima.
+  // ele já foi validado pelo código acima.
   const { error: authError } = await supabase.auth.admin.updateUserById(usuario.id, {
     password: senha,
   });

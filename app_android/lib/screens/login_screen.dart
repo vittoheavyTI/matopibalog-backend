@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import 'escolha_cadastro_screen.dart';
 import 'motorista_codigo_screen.dart';
+import 'confirmacao_otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -99,17 +100,18 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     setState(() => _reenviando = true);
-    final ok = await ApiService.reenviarConfirmacao(email);
+    final ok = await ApiService.enviarCodigoConfirmacao(email);
     if (!mounted) return;
     setState(() => _reenviando = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok
-            ? 'Se houver um cadastro pendente, reenviamos o link de confirmação.'
-            : 'Não foi possível reenviar agora. Tente novamente.'),
-        backgroundColor: ok ? Colors.green.shade700 : Colors.red.shade700,
-      ),
-    );
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: const Text('Não foi possível enviar o código agora.'), backgroundColor: Colors.red.shade700),
+      );
+      return;
+    }
+    await Navigator.push<bool>(context, MaterialPageRoute(
+      builder: (_) => ConfirmacaoOtpScreen(email: email),
+    ));
   }
 
   @override
@@ -186,7 +188,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
-                                              'Confirme seu e-mail antes de entrar. Não recebeu o link?',
+                                              'Confirme seu e-mail antes de entrar com o código de 6 números.',
                                               style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
                                             ),
                                           ),
@@ -203,7 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                                   width: 16,
                                                   child: CircularProgressIndicator(strokeWidth: 2),
                                                 )
-                                              : const Text('Reenviar confirmação'),
+                                              : const Text('Confirmar com código'),
                                         ),
                                       ),
                                     ],
