@@ -48,6 +48,14 @@ void main() {
     expect(chamadas.single.method, 'stop');
   });
 
+  test('volume e prévia chamam o nativo', () async {
+    expect(await FreightCallRing.setVolume(0.5), isTrue);
+    expect(chamadas.last.method, 'setVolume');
+    expect(chamadas.last.arguments, {'volume': 0.5});
+    expect(await FreightCallRing.preview(), isTrue);
+    expect(chamadas.last.method, 'preview');
+  });
+
   test('fora do Android não chama o canal e retorna false', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
 

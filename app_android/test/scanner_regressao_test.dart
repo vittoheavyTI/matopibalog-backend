@@ -38,6 +38,9 @@ void main() {
       expect(svc.contains('TargetPlatform.android'), isTrue,
           reason: 'O guard de plataforma (Android) do scanner sumiu.');
       expect(svc.contains('cunning_document_scanner'), isTrue);
+      // Captura automática com recorte/correção (ML Kit full), não foto manual.
+      expect(svc.contains('AndroidScannerMode.full'), isTrue,
+          reason: 'Scanner precisa do modo full (auto-captura + recorte).');
     });
   });
 
