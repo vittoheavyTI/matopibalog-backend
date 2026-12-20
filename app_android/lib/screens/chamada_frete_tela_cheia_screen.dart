@@ -256,9 +256,17 @@ class _ChamadaFreteTelaCheiaScreenState
       child: Scaffold(
         backgroundColor: const Color(0xFF10251A),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-            child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
+                      child: IntrinsicHeight(
+                        child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
@@ -471,7 +479,13 @@ class _ChamadaFreteTelaCheiaScreenState
                     ),
                   ],
                 ),
-              ],
+                        ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
