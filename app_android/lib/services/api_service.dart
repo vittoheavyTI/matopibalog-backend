@@ -13,6 +13,7 @@ import '../models/fatura.dart';
 import 'app_logger.dart';
 import 'document_viewer_service.dart';
 import 'freight_call_offer.dart';
+import 'mapa_vivo.dart';
 
 /// Erro de carregamento (GET) com mensagem já pronta para o usuário. Serve para
 /// o caminho da Home distinguir "erro real" (403/500/rede/timeout) de "lista
@@ -1367,6 +1368,41 @@ class ApiService {
     } catch (e) {
       AppLogger.warning('ApiService', 'estado de localizacao nao enviado');
       return false;
+    }
+  }
+
+  /// Mapa vivo das estradas agro: relato do motorista durante a viagem
+  /// (POST /mapa-vivo/relatos). Retorna o corpo da resposta; em erro,
+  /// {'_error': true, 'message': ...} no mesmo padrão de finalizarViagem.
+  static Future<Map<String, dynamic>> relatarEstrada({
+    required String tipo,
+    required double latitude,
+    required double longitude,
+    String? freteId,
+  }) async {
+    try {
+      final response = await _postJsonAutenticado(
+        Uri.parse('$_baseUrl/mapa-vivo/relatos'),
+        body: montarRelatoEstradaBody(
+          tipo: tipo,
+          latitude: latitude,
+          longitude: longitude,
+          freteId: freteId,
+        ),
+        retryAfterAuthResponse: true,
+      );
+      AppLogger.api(
+          'ApiService', 'POST /mapa-vivo/relatos', response.statusCode);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 200 && response.statusCode < 300) return body;
+      return {
+        '_error': true,
+        ...body,
+        'message': body['message'] ?? 'Não foi possível registrar o relato.',
+      };
+    } catch (e) {
+      AppLogger.error('ApiService', 'POST /mapa-vivo/relatos exception', e);
+      return {'_error': true, 'message': _mensagemErroRede(e)};
     }
   }
 

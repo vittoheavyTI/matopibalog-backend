@@ -7,6 +7,8 @@ import '../services/realtime_service.dart';
 import '../services/document_scanner_service.dart';
 import '../services/document_upload_service.dart';
 import '../services/location_tracking_service.dart';
+import '../services/mapa_vivo.dart';
+import 'package:geolocator/geolocator.dart';
 import '../widgets/foto_preview.dart';
 import 'document_preview_screen.dart';
 import 'document_scan_review_screen.dart';
@@ -47,6 +49,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
   String? _abrindoEvidId;
   bool _loading = true;
   bool _finalizando = false;
+  bool _relatandoEstrada = false;
   bool _alterandoRastreamento = false;
   String _rastreamentoMensagem = '';
   String _error = '';
@@ -240,6 +243,83 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       _rastreamentoMensagem = _mensagemRastreamento(result);
     });
     await LocationTrackingService.openOperationalSettings(result);
+  }
+
+  /// Mapa vivo das estradas agro: folha com os tipos de relato; um toque
+  /// registra a condição da via na posição atual, durante a viagem.
+  Future<void> _abrirRelatoEstrada() async {
+    final tipo = await showModalBottomSheet<TipoRelatoEstrada>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Como está a estrada aqui?',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final t in tiposRelatoEstrada)
+                    ActionChip(
+                      avatar: Icon(t.icone, size: 18),
+                      label: Text(t.rotulo),
+                      onPressed: () => Navigator.of(sheetContext).pop(t),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (tipo == null || !mounted) return;
+    await _enviarRelatoEstrada(tipo);
+  }
+
+  Future<void> _enviarRelatoEstrada(TipoRelatoEstrada tipo) async {
+    setState(() => _relatandoEstrada = true);
+    String mensagem;
+    try {
+      final servicoAtivo = await Geolocator.isLocationServiceEnabled();
+      var permissao = await Geolocator.checkPermission();
+      if (permissao == LocationPermission.denied) {
+        permissao = await Geolocator.requestPermission();
+      }
+      if (!servicoAtivo ||
+          permissao == LocationPermission.denied ||
+          permissao == LocationPermission.deniedForever) {
+        mensagem =
+            'Ative a localização do aparelho para relatar a estrada.';
+      } else {
+        final posicao = await Geolocator.getCurrentPosition(
+          locationSettings:
+              const LocationSettings(accuracy: LocationAccuracy.high),
+        );
+        final resultado = await ApiService.relatarEstrada(
+          tipo: tipo.codigo,
+          latitude: posicao.latitude,
+          longitude: posicao.longitude,
+          freteId: _frete['id']?.toString(),
+        );
+        mensagem = resultado['_error'] == true
+            ? (resultado['message']?.toString() ??
+                'Não foi possível registrar o relato.')
+            : resultado['duplicado'] == true
+                ? '${tipo.rotulo} já relatado aqui há pouco. Obrigado!'
+                : '${tipo.rotulo} registrado no mapa vivo. Obrigado!';
+      }
+    } catch (_) {
+      mensagem = 'Não foi possível registrar o relato agora.';
+    }
+    if (!mounted) return;
+    setState(() => _relatandoEstrada = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
   String _mensagemRastreamento(LocationTrackingStartResult result) {
@@ -1500,6 +1580,25 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                         ],
                         _cardResumo(f),
                         const SizedBox(height: 16),
+                        if (_podeRastrearViagem) ...[
+                          SizedBox(
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              icon: _relatandoEstrada
+                                  ? const SizedBox(
+                                      height: 18,
+                                      width: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.add_road_outlined),
+                              label: const Text('RELATAR ESTRADA'),
+                              onPressed: _relatandoEstrada
+                                  ? null
+                                  : _abrirRelatoEstrada,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         if (_podeFinalizar())
                           SizedBox(
                             height: 48,
