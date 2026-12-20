@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const supabase = require('../config/supabase');
 const { buscarFreteComAcesso, negarSeNaoGerenciaFrete } = require('./freteAcesso');
 const notificacaoService = require('../services/notificacaoService');
+const offlineAntiFraude = require('../services/offlineAntiFraude');
 
 // ePOD — comprovacao de entrega digital (1 por frete). Espelha o padrao dos
 // documentos fiscais: bucket PRIVADO + path por empresa/frete + signed URL.
@@ -124,6 +125,16 @@ exports.registrar = async (req, res) => {
   if (error) {
     console.error('[freteEpod:registrar] Falha ao inserir', error.message);
     return res.status(500).json({ message: 'Erro ao registrar a comprovação de entrega.' });
+  }
+  // Offline anti-fraude: comprovação registrada sem rede fica auditada e,
+  // com divergência, pendente de validação do gestor (alerta).
+  const offline = offlineAntiFraude.extrairOffline(req.body || {});
+  if (offline) {
+    const ctxSrv = await offlineAntiFraude.contextoServidor(supabase, offline);
+    const divergencias = offlineAntiFraude.validarRegistroOffline(offline, ctxSrv);
+    await offlineAntiFraude.registrarAuditoriaOffline(supabase, {
+      offline, tipo: 'epod_registro', frete, divergencias, actorId: req.user?.uid,
+    });
   }
   res.status(201).json(inserido);
 };

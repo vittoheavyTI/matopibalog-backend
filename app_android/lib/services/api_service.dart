@@ -1397,12 +1397,13 @@ class ApiService {
       if (response.statusCode >= 200 && response.statusCode < 300) return body;
       return {
         '_error': true,
+        'status': response.statusCode,
         ...body,
         'message': body['message'] ?? 'Não foi possível registrar o relato.',
       };
     } catch (e) {
       AppLogger.error('ApiService', 'POST /mapa-vivo/relatos exception', e);
-      return {'_error': true, 'message': _mensagemErroRede(e)};
+      return {'_error': true, 'status': 0, 'message': _mensagemErroRede(e)};
     }
   }
 
@@ -1910,6 +1911,7 @@ class ApiService {
       final payload = <String, dynamic>{};
       if (kmInicial != null) payload['km_inicial'] = kmInicial;
       if (kmFinal != null) payload['km_final'] = kmFinal;
+      if (offlineFields != null) payload.addAll(offlineFields);
       final response = await http
           .post(
             Uri.parse('$_baseUrl/fretes/$freteId/finalizar'),
@@ -1927,12 +1929,13 @@ class ApiService {
       final msgOperacional = _mensagemLimiteOperacionalFrete(body);
       return {
         '_error': true,
+        'status': response.statusCode,
         ...body,
         'message': msgOperacional ?? body['message'] ?? 'Erro ao finalizar.',
       };
     } catch (e) {
       AppLogger.error('ApiService', 'POST /fretes/finalizar exception', e);
-      return {'_error': true, 'message': _mensagemErroRede(e)};
+      return {'_error': true, 'status': 0, 'message': _mensagemErroRede(e)};
     }
   }
 
@@ -2035,6 +2038,7 @@ class ApiService {
       );
       request.headers.addAll(await _getHeaders());
       request.headers.remove('Content-Type');
+      if (offlineFields != null) request.fields.addAll(offlineFields);
       request.files.add(
         await http.MultipartFile.fromPath(
           'foto',
@@ -2056,11 +2060,12 @@ class ApiService {
       if (response.statusCode == 200) return {'ok': true, ...body};
       return {
         'ok': false,
+        'status': response.statusCode,
         'message': body['message'] ?? 'Erro ao enviar foto do odômetro.',
       };
     } catch (e) {
       AppLogger.error('ApiService', 'upload foto odometro exception', e);
-      return {'ok': false, 'message': _mensagemErroRede(e)};
+      return {'ok': false, 'status': 0, 'message': _mensagemErroRede(e)};
     }
   }
 
@@ -2130,6 +2135,7 @@ class ApiService {
       if (descricao != null && descricao.trim().isNotEmpty) {
         request.fields['descricao'] = descricao.trim();
       }
+      if (offlineFields != null) request.fields.addAll(offlineFields);
       request.files.add(
         await http.MultipartFile.fromPath(
           'documento',
@@ -2280,6 +2286,7 @@ class ApiService {
       if (observacao != null && observacao.trim().isNotEmpty) {
         corpo['observacao'] = observacao.trim();
       }
+      if (offlineFields != null) corpo.addAll(offlineFields);
       final response = await http
           .post(
             Uri.parse('$_baseUrl/fretes/$freteId/epod'),
@@ -2307,7 +2314,7 @@ class ApiService {
       return {'ok': false, 'status': response.statusCode, 'message': msg};
     } catch (e) {
       AppLogger.error('ApiService', 'POST epod frete exception', e);
-      return {'ok': false, 'message': _mensagemErroRede(e)};
+      return {'ok': false, 'status': 0, 'message': _mensagemErroRede(e)};
     }
   }
 
@@ -2336,6 +2343,7 @@ class ApiService {
       if (clientRequestId != null && clientRequestId.trim().isNotEmpty) {
         request.fields['client_request_id'] = clientRequestId.trim();
       }
+      if (offlineFields != null) request.fields.addAll(offlineFields);
       request.files.add(
         await http.MultipartFile.fromPath(
           'evidencia',

@@ -1,5 +1,6 @@
 const supabase = require('../config/supabase');
 const notificacaoService = require('../services/notificacaoService');
+const offlineAntiFraude = require('../services/offlineAntiFraude');
 const { calcularComissao, carregarFlagsComissao, colunaComissaoAusente, resolverTipoRemuneracao, TIPOS_REMUNERACAO } = require('../utils/comissao');
 
 // Percentual + flag de comissão do motorista, tolerante à coluna
@@ -1635,6 +1636,27 @@ exports.finalizar = async (req, res) => {
       updatePayload.valor_frete = calc;
     }
 
+    // Offline anti-fraude: finalização registrada sem rede chega assinada;
+    // divergência não bloqueia o motorista, mas fica pendente de validação
+    // do gestor (auditoria + alerta), nunca verdade absoluta.
+    const offline = offlineAntiFraude.extrairOffline(req.body || {});
+    let offlineResultado = null;
+    if (offline) {
+      const ctxSrv = await offlineAntiFraude.contextoServidor(supabase, offline);
+      if (ctxSrv.duplicado && frete.status === 'finalizado') {
+        return res.status(200).json({ ...frete, offline_duplicado: true });
+      }
+      const divergencias = offlineAntiFraude.validarRegistroOffline(offline, {
+        ...ctxSrv,
+        freteCriadoEm: frete.created_at,
+        kmInicial: updatePayload.km_inicial ?? frete.km_inicial,
+        kmFinal: updatePayload.km_final ?? frete.km_final,
+        distanciaEstimadaKm: frete.distancia_estimada_km ?? frete.distancia_km ?? null,
+      });
+      offlineResultado = await offlineAntiFraude.registrarAuditoriaOffline(supabase, {
+        offline, tipo: 'finalizar_frete', frete, divergencias, actorId: req.user?.uid,
+      });
+    }
     const resultado = await finalizarFreteComEnvelope(supabase, req, {
       freteId: id,
       empresaId: frete.empresa_id,
