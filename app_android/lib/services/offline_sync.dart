@@ -157,8 +157,8 @@ class OfflineSync {
     // Sequência + cadeia de hashes a partir do último registro da fila.
     final ultimos = await db.query('sync_queue',
         columns: ['sequencia', 'hash'], orderBy: 'sequencia DESC', limit: 1);
-    final sequencia = ((ultimos.firstOrNull?['sequencia'] as int?) ?? 0) + 1;
-    final hashAnterior = (ultimos.firstOrNull?['hash'] as String?) ?? '';
+    final sequencia = ((ultimos.isEmpty ? null : ultimos.first['sequencia'] as int?) ?? 0) + 1;
+    final hashAnterior = (ultimos.isEmpty ? null : ultimos.first['hash'] as String?) ?? '';
     final criadoEm = agora.toUtc().toIso8601String();
     final deviceId = await ApiService.currentDeviceId();
     final hash = hashRegistro(

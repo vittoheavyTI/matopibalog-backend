@@ -945,7 +945,6 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
 
     var enviados = 0;
     String? ultimaMensagemErro;
-    DocumentUploadController? retryController;
     for (final caminho in caminhos) {
       final controller = DocumentUploadController(
         DocumentUploadOperation.create(caminho),
@@ -1010,16 +1009,6 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ultimaMensagemErro ?? 'Erro ao anexar documento.'),
-          action: retryController == null
-              ? null
-              : SnackBarAction(
-                  label: 'Tentar novamente',
-                  onPressed: () => _retryDocumento(
-                    tipo: tipo,
-                    metadata: metadata,
-                    controller: retryController!,
-                  ),
-                ),
         ),
       );
     }
