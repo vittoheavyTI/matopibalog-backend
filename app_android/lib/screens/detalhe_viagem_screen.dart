@@ -1014,34 +1014,6 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
     }
   }
 
-  Future<void> _retryDocumento({
-    required String tipo,
-    required DocumentUploadController controller,
-    _DocumentoOutroMetadata? metadata,
-  }) async {
-    if (_enviandoDoc) return;
-    final freteId = _frete['id']?.toString() ?? '';
-    setState(() => _enviandoDoc = true);
-    final op = await controller.upload(
-      uploader: (filePath, clientRequestId) => ApiService.uploadDocumentoFrete(
-        freteId,
-        tipo,
-        filePath,
-        clientRequestId: clientRequestId,
-        documentContractVersion: 2,
-        nomeDocumento: metadata?.nomeDocumento,
-        descricao: metadata?.descricao,
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _enviandoDoc = false);
-    if (op.state == DocumentUploadState.success) {
-      _snack('Documento anexado.');
-      _fetchDetalhes();
-    } else {
-      _snack(op.lastFailure?.message ?? 'Erro ao anexar documento.');
-    }
-  }
 
   // Anexa um documento ao frete: escolhe o tipo (CT-e/MDF-e/NF-e/Outro), depois a
   // origem (scanner, câmera, galeria ou arquivo) e envia. Bucket privado no backend.
