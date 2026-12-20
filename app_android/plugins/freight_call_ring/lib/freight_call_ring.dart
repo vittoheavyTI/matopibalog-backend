@@ -1,6 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// Um toque de chamada disponível: [id] é o valor persistido no aparelho
+/// (o nativo sintetiza o som a partir dele; sem arquivo de áudio).
+class ToqueChamada {
+  const ToqueChamada(this.id, this.nome, this.descricao);
+
+  final String id;
+  final String nome;
+  final String descricao;
+}
+
 /// Toque contínuo nativo da chamada de frete (Android): campainha própria
 /// sintetizada (sem arquivo/copyright), volume configurável pelo motorista.
 ///
@@ -16,8 +26,42 @@ import 'package:flutter/services.dart';
 /// no-op. Retornam false fora do Android ou se o sistema recusar o
 /// foreground service (ex.: restrição de início em background), para o
 /// chamador cair no comportamento anterior (notificação com som).
+///
+
 class FreightCallRing {
   FreightCallRing._();
+
+  /// Campainha atual (padrão de quem nunca escolheu outro toque).
+  static const String toqueCampainha = 'campainha';
+
+  /// Catálogo de toques sintetizados no nativo, na ordem da tela de
+  /// Configurações. Id desconhecido (versão futura rebaixada, por
+  /// exemplo) sempre cai na campainha — nunca fica sem toque.
+  static const List<ToqueChamada> toques = [
+    ToqueChamada(
+      toqueCampainha,
+      'Campainha',
+      'Sinos alternados, o toque atual da chamada.',
+    ),
+    ToqueChamada(
+      'sino_duplo',
+      'Sino duplo',
+      'Dois sinos agudos alternando, mais chamativo.',
+    ),
+    ToqueChamada(
+      'melodia',
+      'Melodia curta',
+      'Quatro notas subindo, mais suave.',
+    ),
+    ToqueChamada(
+      'alerta',
+      'Alerta pulsante',
+      'Pulsos curtos repetidos, difícil de ignorar.',
+    ),
+  ];
+
+  static String toqueValido(String? id) =>
+      toques.any((t) => t.id == id) ? id! : toqueCampainha;
 
   static const MethodChannel _channel =
       MethodChannel('br.com.matopibalog/freight_call_ring');
@@ -65,11 +109,37 @@ class FreightCallRing {
     } catch (_) { return false; }
   }
 
-  /// Prévia curta da campainha no volume atual (respeita silencioso/vibrar).
-  static Future<bool> preview() async {
+  /// Toque escolhido pelo motorista, persistido no aparelho.
+  /// Padrão: a campainha atual.
+  static Future<String> getToque() async {
+    if (!_android) return toqueCampainha;
+    try {
+      return toqueValido(await _channel.invokeMethod<String>('getToque'));
+    } catch (_) {
+      return toqueCampainha;
+    }
+  }
+
+  static Future<bool> setToque(String toque) async {
     if (!_android) return false;
     try {
-      return await _channel.invokeMethod<bool>('preview') ?? false;
+      return await _channel.invokeMethod<bool>(
+            'setToque', {'toque': toqueValido(toque)}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Prévia curta no volume atual (respeita silencioso/vibrar).
+  /// Sem [toque], toca o escolhido; com [toque], toca aquele sem
+  /// precisar salvar antes (ouvir antes de decidir).
+  static Future<bool> preview({String? toque}) async {
+    if (!_android) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'preview', {'toque': toque == null ? null : toqueValido(toque)}) ??
+          false;
     } catch (_) { return false; }
   }
 

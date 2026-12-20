@@ -5,7 +5,6 @@ import '../config.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/finance_provider.dart';
-import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../services/notificacoes_badge.dart';
 import '../services/app_logger.dart';
@@ -21,6 +20,7 @@ import 'add_frete_screen.dart';
 import 'add_despesa_screen.dart';
 import 'add_abastecimento_screen.dart';
 import 'add_vale_screen.dart';
+import 'configuracoes_screen.dart';
 import 'perfil_screen.dart';
 import 'situacao_comercial_screen.dart';
 import 'notificacoes_screen.dart';
@@ -344,11 +344,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// empilhadas por cima do Mais.
   Widget _paginaMais(
     AuthProvider auth, {
-    required bool isDark,
     required String inicial,
   }) {
     // Lista rolável: com todos os destinos preservados, uma coluna
-    // fixa estouraria em tela pequena e esconderia tema/Sair no fim.
+    // fixa estouraria em tela pequena e esconderia o Sair no fim.
     return ListView(
       padding: EdgeInsets.zero,
       children: [
@@ -464,7 +463,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             _navegarPara(const AssistenteIaScreen());
           },
         ),
-        const _TituloSecaoMais('Perfil e aparência'),
+        const _TituloSecaoMais('Perfil e configurações'),
         ListTile(
           leading: const Icon(Icons.person_outline),
           title: const Text('Perfil'),
@@ -484,45 +483,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             _navegarPara(const SituacaoComercialScreen());
           },
         ),
-        const Divider(),
-        // Aparência só Claro/Escuro, na própria página,
-        // para o motorista ver a troca na hora.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Row(
-            children: [
-              Icon(
-                isDark
-                    ? Icons.dark_mode_outlined
-                    : Icons.wb_sunny_outlined,
-              ),
-              const SizedBox(width: 12),
-              const Text('Aparência'),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment(
-                value: ThemeMode.light,
-                icon: Icon(Icons.wb_sunny_outlined),
-                label: Text('Claro'),
-              ),
-              ButtonSegment(
-                value: ThemeMode.dark,
-                icon: Icon(Icons.dark_mode_outlined),
-                label: Text('Escuro'),
-              ),
-            ],
-            selected: {context.watch<ThemeProvider>().themeMode},
-            onSelectionChanged: (selecao) {
-              context
-                  .read<ThemeProvider>()
-                  .setThemeMode(selecao.first);
-            },
-          ),
+        // Configurações: toque/volume da chamada, aparência
+        // Claro/Escuro (saiu daqui para a página própria),
+        // localização e diagnóstico, num lugar só.
+        ListTile(
+          leading: const Icon(Icons.settings_outlined),
+          title: const Text('Configurações'),
+          subtitle: const Text('Toque da chamada, aparência e mais'),
+          onTap: () {
+            AppLogger.action('menu_nav', params: {'destino': 'configuracoes'});
+            _navegarPara(const ConfiguracoesScreen());
+          },
         ),
         const Divider(),
         ListTile(
@@ -563,7 +534,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     context.watch<FinanceProvider>(); // rebuild ao mudar plano/saldo
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final inicial = auth.nome.isNotEmpty ? auth.nome[0].toUpperCase() : 'M';
 
     // Voltar do sistema fora do Início retorna ao Início (padrão familiar),
@@ -648,7 +618,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             else
               const SizedBox.shrink(),
             if (_abasVisitadas.contains(5))
-              _paginaMais(auth, isDark: isDark, inicial: inicial)
+              _paginaMais(auth, inicial: inicial)
             else
               const SizedBox.shrink(),
           ],

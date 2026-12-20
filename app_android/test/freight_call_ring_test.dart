@@ -54,6 +54,27 @@ void main() {
     expect(chamadas.last.arguments, {'volume': 0.5});
     expect(await FreightCallRing.preview(), isTrue);
     expect(chamadas.last.method, 'preview');
+    expect(chamadas.last.arguments, {'toque': null});
+  });
+
+  test('toque escolhido persiste e prévia toca o pedido', () async {
+    expect(await FreightCallRing.setToque('melodia'), isTrue);
+    expect(chamadas.last.method, 'setToque');
+    expect(chamadas.last.arguments, {'toque': 'melodia'});
+    expect(await FreightCallRing.preview(toque: 'alerta'), isTrue);
+    expect(chamadas.last.method, 'preview');
+    expect(chamadas.last.arguments, {'toque': 'alerta'});
+  });
+
+  test('toque desconhecido cai na campainha atual', () async {
+    expect(FreightCallRing.toqueValido('inexistente'),
+        FreightCallRing.toqueCampainha);
+    expect(FreightCallRing.toqueValido(null), FreightCallRing.toqueCampainha);
+    expect(await FreightCallRing.setToque('inexistente'), isTrue);
+    expect(chamadas.last.arguments, {'toque': 'campainha'});
+    // Catálogo: campainha atual primeiro, alternativas depois.
+    expect(FreightCallRing.toques.first.id, 'campainha');
+    expect(FreightCallRing.toques.length, greaterThan(1));
   });
 
   test('fora do Android não chama o canal e retorna false', () async {

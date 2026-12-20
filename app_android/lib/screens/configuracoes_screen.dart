@@ -1,0 +1,312 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:freight_call_ring/freight_call_ring.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+
+import '../config/build_info.dart';
+import '../providers/theme_provider.dart';
+import '../services/api_service.dart';
+import '../services/app_logger.dart';
+import '../services/location_tracking_service.dart';
+import 'perfil_screen.dart';
+import 'situacao_comercial_screen.dart';
+
+/// Configurações do app (dentro do "Mais"): reúne num lugar só o que
+/// antes ficava espalhado — toque/volume da chamada (estava no Perfil),
+/// aparência Claro/Escuro (estava no próprio Mais), permissão de
+/// localização da viagem e o Sobre/Diagnóstico. Nenhuma função nova
+/// além da escolha do toque: são os mesmos controles existentes.
+class ConfiguracoesScreen extends StatefulWidget {
+  const ConfiguracoesScreen({super.key});
+
+  @override
+  State<ConfiguracoesScreen> createState() => _ConfiguracoesScreenState();
+}
+
+class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
+  double _volumeToque = 0.8;
+  String _toque = FreightCallRing.toqueCampainha;
+  bool _testando = false;
+  String _localizacao = 'Verificando…';
+
+  @override
+  void initState() {
+    super.initState();
+    AppLogger.action('screen_open', params: {'tela': 'configuracoes'});
+    FreightCallRing.getVolume().then((v) {
+      if (mounted) setState(() => _volumeToque = v);
+    });
+    FreightCallRing.getToque().then((t) {
+      if (mounted) setState(() => _toque = t);
+    });
+    _atualizarLocalizacao();
+  }
+
+  Future<void> _atualizarLocalizacao() async {
+    String texto;
+    try {
+      final permissao = await Geolocator.checkPermission();
+      texto = switch (permissao) {
+        LocationPermission.always ||
+        LocationPermission.whileInUse =>
+          'Permitida — usada só durante viagens em andamento.',
+        LocationPermission.deniedForever =>
+          'Bloqueada. Libere nas configurações do aparelho.',
+        _ => 'Ainda não permitida.',
+      };
+    } catch (_) {
+      texto = 'Não foi possível verificar agora.';
+    }
+    if (mounted) setState(() => _localizacao = texto);
+  }
+
+  Future<void> _permitirLocalizacao() async {
+    final resultado =
+        await LocationTrackingService.requestPermissionFromOnboarding();
+    if (!mounted) return;
+    if (resultado == LocationTrackingStartResult.deniedForever ||
+        resultado == LocationTrackingStartResult.approximateOnly) {
+      await LocationTrackingService.openOperationalSettings(resultado);
+    }
+    await _atualizarLocalizacao();
+  }
+
+  /// Tocar num toque já escolhe, salva no aparelho e toca a prévia —
+  /// o motorista ouve exatamente o que vai tocar na chamada real.
+  Future<void> _escolherToque(String toque) async {
+    setState(() => _toque = toque);
+    AppLogger.action('config_toque_chamada', params: {'toque': toque});
+    await FreightCallRing.setToque(toque);
+    await _testarToque();
+  }
+
+  Future<void> _testarToque() async {
+    if (_testando) return;
+    setState(() => _testando = true);
+    await FreightCallRing.setVolume(_volumeToque);
+    final ok = await FreightCallRing.preview(toque: _toque);
+    if (!mounted) return;
+    setState(() => _testando = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível tocar a prévia. Verifique o silencioso.',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = context.watch<ThemeProvider>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Configurações')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          const _TituloSecao('Chamada de frete'),
+          const Text(
+            'Toque que toca sem parar até aceitar ou recusar. '
+            'Toque numa opção para ouvir e já deixar escolhida. '
+            'No silencioso/vibrar, só vibra.',
+          ),
+          const SizedBox(height: 8),
+          for (final toque in FreightCallRing.toques)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                toque.id == _toque
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                color: toque.id == _toque
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+              title: Text(toque.nome),
+              subtitle: Text(toque.descricao),
+              trailing: const Icon(Icons.play_arrow_outlined),
+              selected: toque.id == _toque,
+              onTap: () => _escolherToque(toque.id),
+            ),
+          const SizedBox(height: 8),
+          const Text('Volume da chamada'),
+          Row(
+            children: [
+              const Icon(Icons.volume_down_outlined),
+              Expanded(
+                child: Slider(
+                  value: _volumeToque,
+                  min: 0,
+                  max: 1,
+                  divisions: 10,
+                  label: '${(_volumeToque * 100).round()}%',
+                  onChanged: (v) => setState(() => _volumeToque = v),
+                  onChangeEnd: (v) => FreightCallRing.setVolume(v),
+                ),
+              ),
+              const Icon(Icons.volume_up_outlined),
+              SizedBox(
+                width: 48,
+                child: Text(
+                  '${(_volumeToque * 100).round()}%',
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+          OutlinedButton.icon(
+            onPressed: _testando ? null : _testarToque,
+            icon: const Icon(Icons.notifications_active_outlined, size: 18),
+            label: const Text('Testar toque'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 44),
+            ),
+          ),
+          const _TituloSecao('Aparência'),
+          SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.light,
+                icon: Icon(Icons.wb_sunny_outlined),
+                label: Text('Claro'),
+              ),
+              ButtonSegment(
+                value: ThemeMode.dark,
+                icon: Icon(Icons.dark_mode_outlined),
+                label: Text('Escuro'),
+              ),
+            ],
+            selected: {tema.themeMode},
+            onSelectionChanged: (selecao) {
+              context.read<ThemeProvider>().setThemeMode(selecao.first);
+            },
+          ),
+          const _TituloSecao('Localização da viagem'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.location_on_outlined),
+            title: const Text('Localização precisa'),
+            subtitle: Text(_localizacao),
+            trailing: TextButton(
+              onPressed: _permitirLocalizacao,
+              child: const Text('Permitir'),
+            ),
+          ),
+          const _TituloSecao('Conta'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Perfil'),
+            subtitle: const Text('Dados, foto e senha'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PerfilScreen()),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.workspace_premium_outlined),
+            title: const Text('Minha conta'),
+            subtitle: const Text('Plano e situação comercial'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const SituacaoComercialScreen(),
+              ),
+            ),
+          ),
+          const _TituloSecao('Sobre / Diagnóstico'),
+          _linha('Versão', '${BuildInfo.appVersion}+${BuildInfo.appBuildNumber}'),
+          _linha('Build (SHA)', BuildInfo.gitShaShort),
+          FutureBuilder<String>(
+            future: ApiService.currentDeviceId(),
+            builder: (context, snap) {
+              final id = snap.data ?? '';
+              final curto = id.isEmpty
+                  ? '--'
+                  : id.substring(0, id.length >= 12 ? 12 : id.length);
+              return _linha('Device ID', curto);
+            },
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final deviceId = await ApiService.currentDeviceId();
+              await Clipboard.setData(
+                ClipboardData(
+                  text: 'build=${BuildInfo.gitSha} '
+                      'versao=${BuildInfo.appVersion}+${BuildInfo.appBuildNumber} '
+                      'device=$deviceId',
+                ),
+              );
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Diagnóstico copiado.')),
+              );
+            },
+            icon: const Icon(Icons.copy_all_outlined, size: 18),
+            label: const Text('Copiar diagnóstico'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 44),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _linha(String label, String valor) {
+    final corLabel =
+        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.75);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(label, style: TextStyle(color: corLabel)),
+          ),
+          Expanded(
+            child: Text(
+              valor,
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TituloSecao extends StatelessWidget {
+  const _TituloSecao(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            texto,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Divider(height: 1),
+        ],
+      ),
+    );
+  }
+}

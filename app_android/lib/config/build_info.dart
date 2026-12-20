@@ -3,7 +3,7 @@
 /// Os valores são injetados em tempo de build via `--dart-define` no workflow da CI
 /// (`.github/workflows/app-ci.yml`). Em build local sem os defines, caem em 'dev'.
 ///
-/// Objetivo: exibir NA TELA (Perfil → Sobre/Diagnóstico) qual binário está rodando,
+/// Objetivo: exibir NA TELA (Mais → Configurações → Sobre/Diagnóstico) qual binário está rodando,
 /// eliminando a dúvida "qual APK está no device?" que travou o recheck físico do
 /// SEC-1 (ver docs/sec-1 — laudo forense da sessão client_type=web).
 class BuildInfo {
