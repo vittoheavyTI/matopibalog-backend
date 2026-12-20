@@ -8,6 +8,8 @@ import '../services/document_scanner_service.dart';
 import '../services/document_upload_service.dart';
 import '../services/location_tracking_service.dart';
 import '../services/mapa_vivo.dart';
+import '../services/offline_sync.dart';
+import 'package:uuid/uuid.dart';
 import 'package:geolocator/geolocator.dart';
 import '../widgets/foto_preview.dart';
 import 'document_preview_screen.dart';
@@ -571,6 +573,33 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
             freteId, 'final', fotoFinal.path);
         if (!mounted) return;
         if (upload['ok'] != true) {
+          if (upload['status'] == 0) {
+            // Sem rede: foto + finalização vão para a fila offline assinada.
+            await OfflineSync.addPendingTask(
+              id: const Uuid().v4(),
+              taskType: 'FOTO_ODOMETRO_FINAL',
+              fields: {'frete_id': freteId},
+              localPath: fotoFinal.path,
+            );
+            await OfflineSync.addPendingTask(
+              id: const Uuid().v4(),
+              taskType: 'FINALIZAR_FRETE',
+              fields: {
+                'frete_id': freteId,
+                if (kmColetado['km_inicial'] != null)
+                  'km_inicial': '${kmColetado['km_inicial']}',
+                if (kmColetado['km_final'] != null)
+                  'km_final': '${kmColetado['km_final']}',
+              },
+            );
+            if (!mounted) return;
+            setState(() => _frete['status'] = 'finalizacao_pendente');
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text(
+                    'Sem conexão: finalização registrada no aparelho e será enviada ao voltar o sinal (pendente de validação).')));
+            Navigator.pop(context, true);
+            return;
+          }
           final msg = upload['message']?.toString() ??
               'Erro ao enviar foto do odômetro final.';
           ScaffoldMessenger.of(context)
@@ -600,6 +629,24 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Frete finalizado com sucesso!')),
         );
+        Navigator.pop(context, true);
+      } else if (result?['status'] == 0) {
+        await OfflineSync.addPendingTask(
+          id: const Uuid().v4(),
+          taskType: 'FINALIZAR_FRETE',
+          fields: {
+            'frete_id': freteId,
+            if (kmColetado['km_inicial'] != null)
+              'km_inicial': '${kmColetado['km_inicial']}',
+            if (kmColetado['km_final'] != null)
+              'km_final': '${kmColetado['km_final']}',
+          },
+        );
+        if (!mounted) return;
+        setState(() => _frete['status'] = 'finalizacao_pendente');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Sem conexão: finalização registrada no aparelho e será enviada ao voltar o sinal (pendente de validação).')));
         Navigator.pop(context, true);
       } else {
         final msg = result?['message'] ?? 'Erro ao finalizar.';
@@ -898,7 +945,6 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
 
     var enviados = 0;
     String? ultimaMensagemErro;
-    DocumentUploadController? retryController;
     for (final caminho in caminhos) {
       final controller = DocumentUploadController(
         DocumentUploadOperation.create(caminho),
@@ -918,12 +964,27 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       if (!mounted) return;
       if (op.state == DocumentUploadState.success) {
         enviados++;
+      } else if (op.state == DocumentUploadState.retryableError) {
+        // Sem rede: documento vai para a fila offline assinada.
+        await OfflineSync.addPendingTask(
+          id: const Uuid().v4(),
+          taskType: 'DOCUMENTO_FRETE',
+          fields: {
+            'frete_id': freteId,
+            'tipo_documento': tipo,
+            if (metadata?.nomeDocumento != null)
+              'nome_documento': metadata!.nomeDocumento!,
+            if (metadata?.descricao != null)
+              'descricao': metadata!.descricao!,
+          },
+          localPath: caminho,
+        );
+        enviados++;
+        ultimaMensagemErro =
+            'Sem conexão: documento guardado no aparelho e será enviado ao voltar o sinal.';
       } else {
         ultimaMensagemErro =
             op.lastFailure?.message ?? 'Erro ao anexar documento.';
-        if (op.state == DocumentUploadState.retryableError) {
-          retryController ??= controller;
-        }
       }
     }
 
@@ -948,49 +1009,11 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ultimaMensagemErro ?? 'Erro ao anexar documento.'),
-          action: retryController == null
-              ? null
-              : SnackBarAction(
-                  label: 'Tentar novamente',
-                  onPressed: () => _retryDocumento(
-                    tipo: tipo,
-                    metadata: metadata,
-                    controller: retryController!,
-                  ),
-                ),
         ),
       );
     }
   }
 
-  Future<void> _retryDocumento({
-    required String tipo,
-    required DocumentUploadController controller,
-    _DocumentoOutroMetadata? metadata,
-  }) async {
-    if (_enviandoDoc) return;
-    final freteId = _frete['id']?.toString() ?? '';
-    setState(() => _enviandoDoc = true);
-    final op = await controller.upload(
-      uploader: (filePath, clientRequestId) => ApiService.uploadDocumentoFrete(
-        freteId,
-        tipo,
-        filePath,
-        clientRequestId: clientRequestId,
-        documentContractVersion: 2,
-        nomeDocumento: metadata?.nomeDocumento,
-        descricao: metadata?.descricao,
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _enviandoDoc = false);
-    if (op.state == DocumentUploadState.success) {
-      _snack('Documento anexado.');
-      _fetchDetalhes();
-    } else {
-      _snack(op.lastFailure?.message ?? 'Erro ao anexar documento.');
-    }
-  }
 
   // Anexa um documento ao frete: escolhe o tipo (CT-e/MDF-e/NF-e/Outro), depois a
   // origem (scanner, câmera, galeria ou arquivo) e envia. Bucket privado no backend.
@@ -1159,7 +1182,20 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       if (!mounted) return;
       setState(() => _enviandoEpod = false);
       if (reg['ok'] != true) {
-        if (reg['status'] == 409) {
+        if (reg['status'] == 0) {
+          await OfflineSync.addPendingTask(
+            id: const Uuid().v4(),
+            taskType: 'EPOD_REGISTRO',
+            fields: {
+              'frete_id': freteId,
+              if ((dados['recebido_por'] ?? '').isNotEmpty)
+                'recebido_por': dados['recebido_por']!,
+              if ((dados['observacao'] ?? '').isNotEmpty)
+                'observacao': dados['observacao']!,
+            },
+          );
+          jaExistia = true; // registro na fila; evidência entra depois dele
+        } else if (reg['status'] == 409) {
           // 409 = já existe comprovação (estado desatualizado). NÃO diz "enviado"
           // genérico: recarrega o estado real e segue anexando à existente.
           jaExistia = true;
@@ -1197,6 +1233,16 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
       if (!mounted) return;
       if (op.state == DocumentUploadState.success) {
         enviadas++;
+      } else if (op.state == DocumentUploadState.retryableError) {
+        await OfflineSync.addPendingTask(
+          id: const Uuid().v4(),
+          taskType: 'EPOD_EVIDENCIA',
+          fields: {'frete_id': freteId},
+          localPath: caminho,
+        );
+        enviadas++;
+        erro =
+            'Sem conexão: comprovante guardado no aparelho e será enviado ao voltar o sinal.';
       } else {
         erro = op.lastFailure?.message;
       }
