@@ -61,6 +61,12 @@ type Item = {
     ultima_enviada_em: string | null;
     recebida_em: string | null;
     accuracy_m: number | null;
+    idade_seg?: number | null;
+    bateria_pct?: number | null;
+    carregando?: boolean | null;
+    velocidade_kmh?: number | null;
+    latitude?: number | null;
+    longitude?: number | null;
     ativa: boolean;
     estado?: string | null;
     rotulo?: string | null;
@@ -180,10 +186,22 @@ const localizacaoDetalhe = (item: Item) => {
   if (!loc?.rotulo) return '';
   const partes = [loc.rotulo];
   if (loc.ultima_enviada_em) {
-    partes.push(`última localização enviada: ${fmtDataHora(loc.ultima_enviada_em)}`);
+    partes.push(`última posição: ${fmtDataHora(loc.ultima_enviada_em)}`);
+    const idadeSeg = Math.max(0, Math.round((Date.now() - new Date(loc.ultima_enviada_em).getTime()) / 1000));
+    if (Number.isFinite(idadeSeg)) {
+      partes.push(idadeSeg < 90 ? 'há menos de 1 min'
+        : idadeSeg < 3600 ? `há ${Math.round(idadeSeg / 60)} min`
+        : `há ${Math.floor(idadeSeg / 3600)}h${String(Math.floor((idadeSeg % 3600) / 60)).padStart(2, '0')}`);
+    }
   }
   if (loc.accuracy_m != null) {
     partes.push(`precisão ${Math.round(loc.accuracy_m)} m`);
+  }
+  if (loc.bateria_pct != null) {
+    partes.push(`bateria ${Math.round(loc.bateria_pct)}%${loc.carregando ? ' (carregando)' : ''}`);
+  }
+  if (loc.velocidade_kmh != null && loc.velocidade_kmh >= 1) {
+    partes.push(`${Math.round(loc.velocidade_kmh)} km/h`);
   }
   return partes.join(' - ');
 };

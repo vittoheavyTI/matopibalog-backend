@@ -112,12 +112,18 @@ async function carregarCommandCenter(supabase, {
       aplicarEmpresasAutorizadasQuery(supabase.from('frete_ocorrencias').select('id, frete_id, empresa_id, tipo, status, impacto, ocorrido_em, created_at'), operationalScope, empresaAlvo).in('frete_id', ids),
       aplicarEmpresasAutorizadasQuery(supabase.from('frete_epod').select('id, frete_id, empresa_id, status, comprovado_em, validado_em'), operationalScope, empresaAlvo).in('frete_id', ids),
       aplicarEmpresasAutorizadasQuery(supabase.from('frete_epod_evidencias').select('id, frete_id, empresa_id, status, created_at'), operationalScope, empresaAlvo).in('frete_id', ids),
-      aplicarEmpresasAutorizadasQuery(supabase.from('frete_ultima_localizacao').select('frete_id, empresa_id, motorista_id, accuracy_m, captured_at, received_at'), operationalScope, empresaAlvo).in('frete_id', ids),
+      aplicarEmpresasAutorizadasQuery(supabase.from('frete_ultima_localizacao').select('frete_id, empresa_id, motorista_id, latitude, longitude, accuracy_m, bateria_pct, carregando, velocidade_kmh, captured_at, received_at'), operationalScope, empresaAlvo).in('frete_id', ids),
       aplicarEmpresasAutorizadasQuery(supabase.from('frete_localizacao_estado').select('frete_id, empresa_id, motorista_id, estado, detalhe, atualizado_em, ultima_localizacao_em'), operationalScope, empresaAlvo).in('frete_id', ids),
     ]);
-    for (const r of [ocRes, epodRes, evidRes, locRes, locEstadoRes]) { if (r.error) throw r.error; }
+    // Migration 134 (bateria/velocidade) pode nao estar aplicada ainda:
+    // repete a leitura da ultima posicao sem telemetria em vez de derrubar a Torre.
+    let locFinal = locRes;
+    if (locFinal.error && /PGRST204|42703|bateria_pct|carregando|velocidade_kmh/.test(`${locFinal.error.code || ''} ${locFinal.error.message || ''}`)) {
+      locFinal = await aplicarEmpresasAutorizadasQuery(supabase.from('frete_ultima_localizacao').select('frete_id, empresa_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at'), operationalScope, empresaAlvo).in('frete_id', ids);
+    }
+    for (const r of [ocRes, epodRes, evidRes, locFinal, locEstadoRes]) { if (r.error) throw r.error; }
     ocorrencias = ocRes.data || []; epods = epodRes.data || []; evidencias = evidRes.data || [];
-    localizacoes = locRes.data || []; localizacaoEstados = locEstadoRes.data || [];
+    localizacoes = locFinal.data || []; localizacaoEstados = locEstadoRes.data || [];
   }
 
   let torre = montarTorreControle({ fretes, ocorrencias, epods, evidencias, localizacoes, localizacaoEstados, financialVisibility });

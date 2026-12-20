@@ -1,6 +1,7 @@
 const supabase = require('../config/supabase');
 const { buscarFreteComAcesso } = require('./freteAcesso');
 const { montarLocalizacao } = require('../utils/torreControle');
+const { avaliarPonto } = require('../utils/rastreabilidade');
 
 const STATUS_ATIVOS = new Set(['ativo', 'em_viagem', 'em_andamento']);
 const STATUS_ENCERRADOS = new Set(['finalizado', 'cancelado']);
@@ -24,6 +25,9 @@ const sanitizarLocalizacao = (linha) => {
     captured_at: linha.captured_at,
     received_at: linha.received_at,
     accuracy_m: linha.accuracy_m,
+    bateria_pct: linha.bateria_pct ?? null,
+    carregando: typeof linha.carregando === 'boolean' ? linha.carregando : null,
+    velocidade_kmh: linha.velocidade_kmh ?? null,
     source: linha.source,
     latitude: linha.latitude,
     longitude: linha.longitude,
@@ -59,19 +63,60 @@ const removerUltimaSeEncerrado = async (frete) => {
   });
 };
 
+// Dedupe EXATO por captured_at: reenvio do mesmo ponto (flush offline
+// repetido) nao duplica, mas pontos frequentes (15-60s) da trilha sao
+// preservados — a janela antiga de +-60s apagava a trilha frequente.
 const dedupePonto = async ({ freteId, capturedAt }) => {
-  const inicio = new Date(capturedAt);
-  if (Number.isNaN(inicio.getTime())) return false;
-  const janelaInicio = new Date(inicio.getTime() - 60 * 1000).toISOString();
-  const janelaFim = new Date(inicio.getTime() + 60 * 1000).toISOString();
   const { count, error } = await supabase
     .from('frete_localizacoes')
     .select('id', { count: 'exact', head: true })
     .eq('frete_id', freteId)
-    .gte('captured_at', janelaInicio)
-    .lte('captured_at', janelaFim);
+    .eq('captured_at', capturedAt);
   if (error) throw error;
   return (count || 0) > 0;
+};
+
+// Colunas de telemetria (migration 134) podem ainda nao existir em
+// producao: escrita/leitura tenta o formato completo e, se o schema
+// ainda nao tiver as colunas, repete sem elas em vez de quebrar o
+// rastreamento. Apos aplicar a 134, bateria/velocidade passam a gravar.
+const COLUNAS_TELEMETRIA = ['bateria_pct', 'carregando', 'velocidade_kmh'];
+const COLUNAS_ULTIMA_BASE = 'frete_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at, source';
+const COLUNAS_ULTIMA = `${COLUNAS_ULTIMA_BASE}, ${COLUNAS_TELEMETRIA.join(', ')}`;
+
+const erroColunaAusente = (error) => {
+  if (!error) return false;
+  const texto = `${error.code || ''} ${error.message || ''}`;
+  return /PGRST204|42703/.test(texto)
+    || COLUNAS_TELEMETRIA.some((c) => texto.includes(c));
+};
+
+const semTelemetria = (payload) => {
+  const copia = { ...payload };
+  COLUNAS_TELEMETRIA.forEach((c) => { delete copia[c]; });
+  return copia;
+};
+
+// executar(payload, colunas) -> { data, error }; repete sem telemetria
+// somente quando o erro prova coluna ausente (schema pre-134).
+const comFallbackTelemetria = async (payload, executar) => {
+  const completo = await executar(payload, COLUNAS_ULTIMA);
+  if (!completo.error || !erroColunaAusente(completo.error)) return completo;
+  return executar(semTelemetria(payload), COLUNAS_ULTIMA_BASE);
+};
+
+const selecionarUltima = async (freteId) => {
+  const completo = await supabase
+    .from('frete_ultima_localizacao')
+    .select(COLUNAS_ULTIMA)
+    .eq('frete_id', freteId)
+    .maybeSingle();
+  if (!completo.error || !erroColunaAusente(completo.error)) return completo;
+  return supabase
+    .from('frete_ultima_localizacao')
+    .select(COLUNAS_ULTIMA_BASE)
+    .eq('frete_id', freteId)
+    .maybeSingle();
 };
 
 // Definição CANÔNICA de "viagem apta ao rastreamento" (mesma usada pela sessão de
@@ -111,12 +156,18 @@ const buscarFretesParaTelemetria = async (req) => {
 
 const listarUltimasPorFrete = async (ids) => {
   if (!ids.length) return new Map();
-  const { data, error } = await supabase
+  let resultado = await supabase
     .from('frete_ultima_localizacao')
-    .select('frete_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at, source')
+    .select(COLUNAS_ULTIMA)
     .in('frete_id', ids);
-  if (error) throw error;
-  return new Map((data || []).map((l) => [l.frete_id, l]));
+  if (resultado.error && erroColunaAusente(resultado.error)) {
+    resultado = await supabase
+      .from('frete_ultima_localizacao')
+      .select(COLUNAS_ULTIMA_BASE)
+      .in('frete_id', ids);
+  }
+  if (resultado.error) throw resultado.error;
+  return new Map((resultado.data || []).map((l) => [l.frete_id, l]));
 };
 
 const listarEstadosPorFrete = async (ids) => {
@@ -158,31 +209,53 @@ const gravarPontoNoFrete = async (frete, body) => {
     latitude: body.latitude,
     longitude: body.longitude,
     accuracy_m: body.accuracy_m ?? null,
+    bateria_pct: body.bateria_pct ?? null,
+    carregando: typeof body.carregando === 'boolean' ? body.carregando : null,
+    velocidade_kmh: body.velocidade_kmh ?? null,
     captured_at: body.captured_at,
     received_at: receivedAt,
     source: body.source || 'app_foreground_service',
   };
 
+  const { data: ultimaAtual, error: ultimaError } = await selecionarUltima(frete.id);
+  if (ultimaError) throw ultimaError;
+  const avaliacao = avaliarPonto(ultimaAtual, payload);
+
+  // Salto de GPS (teleporte): descarta o ponto e mantem a ultima posicao
+  // confiavel na Torre. Nao grava na trilha para nao poluir o historico.
+  if (avaliacao.tipo === 'salto') {
+    return { ultima: ultimaAtual, deduplicado: false, salto_descartado: true, avaliacao };
+  }
+
   const jaExiste = await dedupePonto({ freteId: frete.id, capturedAt: payload.captured_at });
   if (!jaExiste) {
-    const { error: insertError } = await supabase
+    const { error: insertError } = await comFallbackTelemetria(payload, (p) => supabase
       .from('frete_localizacoes')
-      .insert(payload);
+      .insert(p));
     if (insertError) throw insertError;
   }
 
-  const { data: ultima, error: upsertError } = await supabase
-    .from('frete_ultima_localizacao')
-    .upsert(payload, { onConflict: 'frete_id' })
-    .select('frete_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at, source')
-    .single();
+  // Ponto offline antigo (sync ao reconectar): entra na trilha acima, mas
+  // NUNCA regride a ultima posicao nem o estado da Torre.
+  if (avaliacao.tipo === 'historico') {
+    return { ultima: ultimaAtual, deduplicado: jaExiste, historico: true, avaliacao };
+  }
+
+  const { data: ultima, error: upsertError } = await comFallbackTelemetria(
+    payload,
+    (p, colunas) => supabase
+      .from('frete_ultima_localizacao')
+      .upsert(p, { onConflict: 'frete_id' })
+      .select(colunas)
+      .single(),
+  );
   if (upsertError) throw upsertError;
 
   await registrarEstadoFrete(frete, 'atualizada', {
     ultimaLocalizacaoEm: payload.captured_at,
   });
 
-  return { ultima, deduplicado: jaExiste };
+  return { ultima, deduplicado: jaExiste, avaliacao };
 };
 
 exports.obterSessao = async (req, res) => {
@@ -245,6 +318,8 @@ exports.registrarSessao = async (req, res) => {
         frete_id: frete.id,
         ultima: sanitizarLocalizacao(resultado.ultima),
         deduplicado: resultado.deduplicado,
+        salto_descartado: resultado.salto_descartado === true,
+        historico: resultado.historico === true,
       });
     }
 
@@ -317,6 +392,8 @@ exports.registrar = async (req, res) => {
       ok: true,
       ultima: sanitizarLocalizacao(resultado.ultima),
       deduplicado: resultado.deduplicado,
+      salto_descartado: resultado.salto_descartado === true,
+      historico: resultado.historico === true,
     });
   } catch (error) {
     console.error('[freteLocalizacao:registrar] Falha ao registrar localizacao', {
@@ -338,25 +415,31 @@ exports.obter = async (req, res) => {
       await removerUltimaSeEncerrado(frete);
       const { data: historico, error: histError } = await supabase
         .from('frete_localizacoes')
-        .select('frete_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at, source')
+        .select(COLUNAS_ULTIMA)
         .eq('frete_id', frete.id)
         .order('captured_at', { ascending: false })
         .limit(MAX_HISTORICO);
-      if (histError) throw histError;
+      let historicoFinal = historico;
+      if (histError && erroColunaAusente(histError)) {
+        const retry = await supabase
+          .from('frete_localizacoes')
+          .select(COLUNAS_ULTIMA_BASE)
+          .eq('frete_id', frete.id)
+          .order('captured_at', { ascending: false })
+          .limit(MAX_HISTORICO);
+        if (retry.error) throw retry.error;
+        historicoFinal = retry.data;
+      } else if (histError) throw histError;
       return res.status(200).json({
         ativa: false,
         ultima: null,
         estado: { estado: 'rastreamento_encerrado', rotulo: 'Rastreamento encerrado' },
-        historico: (historico || []).map(sanitizarLocalizacao),
+        historico: (historicoFinal || []).map(sanitizarLocalizacao),
       });
     }
 
     const [{ data: ultima, error: ultimaError }, { data: estado, error: estadoError }] = await Promise.all([
-      supabase
-        .from('frete_ultima_localizacao')
-        .select('frete_id, motorista_id, latitude, longitude, accuracy_m, captured_at, received_at, source')
-        .eq('frete_id', frete.id)
-        .maybeSingle(),
+      selecionarUltima(frete.id),
       supabase
         .from('frete_localizacao_estado')
         .select('frete_id, motorista_id, estado, detalhe, atualizado_em, ultima_localizacao_em')
