@@ -185,6 +185,24 @@ class LocationQueueLogicTest {
         )
     }
 
+    @Test fun salto_de_gps_teleporte_e_detectado() {
+        // ~111 km em 60 s: impossivel para caminhao.
+        assertTrue(LocationQueueLogic.isJump(-12.0, -45.0, 10f, 0L, -11.0, -45.0, 10f, 60_000L))
+    }
+
+    @Test fun deslocamento_plausivel_nao_e_salto() {
+        // ~2,2 km em 60 s (~133 km/h implicitos).
+        assertFalse(LocationQueueLogic.isJump(-12.0, -45.0, 10f, 0L, -11.98, -45.0, 10f, 60_000L))
+    }
+
+    @Test fun teleporte_apos_periodo_offline_longo_nao_e_salto() {
+        assertFalse(LocationQueueLogic.isJump(-12.0, -45.0, 10f, 0L, -11.0, -45.0, 10f, 2 * 3600_000L))
+    }
+
+    @Test fun jitter_parado_com_precisao_ruim_nao_e_salto() {
+        assertFalse(LocationQueueLogic.isJump(-12.0, -45.0, 400f, 0L, -11.996, -45.0, 400f, 30_000L))
+    }
+
     private fun now() = System.currentTimeMillis()
 
     @Test fun reconexao_flush_reenfileira_falha_transitoria_sem_perder() {

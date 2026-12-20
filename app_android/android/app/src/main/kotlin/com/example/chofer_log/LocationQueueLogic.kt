@@ -113,6 +113,35 @@ object LocationQueueLogic {
         return (nowMs - lastFreshFixAtMs) > staleMs
     }
 
+    /**
+     * Filtro de salto de GPS (teleporte), mesma regra do backend
+     * (utils/rastreabilidade.js): velocidade implícita > 160 km/h com
+     * deslocamento efetivo > 500 m, descontada a precisão dos dois fixes.
+     * Autocorretivo: após período offline longo o dt cresce e o ponto
+     * legítimo deixa de ser salto. Sem referência ou dt <= 0 → não é salto.
+     */
+    fun isJump(
+        prevLat: Double, prevLon: Double, prevAccuracyM: Float, prevTimeMs: Long,
+        lat: Double, lon: Double, accuracyM: Float, timeMs: Long,
+    ): Boolean {
+        val dtSeg = (timeMs - prevTimeMs) / 1000.0
+        if (dtSeg <= 0.0) return false
+        val distancia = haversineMetros(prevLat, prevLon, lat, lon)
+        val efetivo = maxOf(0.0, distancia - prevAccuracyM - accuracyM)
+        val velocidadeKmh = (efetivo / dtSeg) * 3.6
+        return velocidadeKmh > 160.0 && efetivo > 500.0
+    }
+
+    fun haversineMetros(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val raio = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        return 2 * raio * Math.asin(minOf(1.0, Math.sqrt(h)))
+    }
+
     fun orderedDedupCap(existingKeys: List<String>, newKeys: List<String>, limit: Int): List<String> {
         val out = ArrayList<String>(limit)
         val seen = HashSet<String>()

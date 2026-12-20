@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -259,6 +260,15 @@ class LocationTrackingService : Service() {
         // Fix UTILIZÁVEL/FRESCO recebido — marca a saúde do stream ANTES do filtro de envio
         // (parado + <100m também é "saudável"; o watchdog não deve recuperar só por não enviar).
         lastFreshFixAt = System.currentTimeMillis()
+        // Filtro de salto: teleporte de GPS nao e enviado nem enfileirado e
+        // nao vira referencia (lastSent intacto). O backend repete a regra.
+        val referencia = lastSent
+        if (referencia != null && LocationQueueLogic.isJump(
+                referencia.latitude, referencia.longitude,
+                if (referencia.hasAccuracy()) referencia.accuracy else 0f, referencia.time,
+                location.latitude, location.longitude,
+                if (location.hasAccuracy()) location.accuracy else 0f, location.time,
+            )) return
         if (!shouldSend(location)) return
         if (!inFlight.compareAndSet(false, true)) return
         Thread {
@@ -448,10 +458,14 @@ class LocationTrackingService : Service() {
             q
         }
         if (batch.length() == 0) return
+        // Trilha offline sincroniza em ordem cronologica de captura
+        // (a fila guarda os mais novos primeiro para o teto reter o recente).
+        val ordenado = ArrayList<JSONObject>()
+        for (i in 0 until batch.length()) batch.optJSONObject(i)?.let { ordenado.add(it) }
+        ordenado.sortBy { parseIso(it.optString("captured_at")) }
         var parar = false
         val falhas = ArrayList<JSONObject>()
-        for (i in 0 until batch.length()) {
-            val payload = batch.optJSONObject(i) ?: continue
+        for (payload in ordenado) {
             if (parar) { falhas.add(payload); continue }
             var res = try {
                 postJson("$base/fretes/localizacao/sessao", payload)
@@ -557,8 +571,32 @@ class LocationTrackingService : Service() {
             .put("latitude", String.format(Locale.US, "%.7f", location.latitude).toDouble())
             .put("longitude", String.format(Locale.US, "%.7f", location.longitude).toDouble())
             .put("accuracy_m", if (location.hasAccuracy()) (location.accuracy * 100.0).roundToInt() / 100.0 else JSONObject.NULL)
+            .put("velocidade_kmh", if (location.hasSpeed()) (location.speed * 3.6 * 100.0).roundToInt() / 100.0 else JSONObject.NULL)
+            .put("bateria_pct", bateriaPct() ?: JSONObject.NULL)
+            .put("carregando", carregando() ?: JSONObject.NULL)
             .put("captured_at", capturedAt)
             .put("source", "app_foreground_service")
+    }
+
+    // Bateria via intent sticky (sem permissao nova). Ausente -> null honesto.
+    private fun bateriaIntent(): Intent? = try {
+        registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (_: Exception) { null }
+
+    private fun bateriaPct(): Int? {
+        val intent = bateriaIntent() ?: return null
+        val nivel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val escala = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (nivel < 0 || escala <= 0) return null
+        return (nivel * 100 / escala).coerceIn(0, 100)
+    }
+
+    private fun carregando(): Boolean? {
+        val intent = bateriaIntent() ?: return null
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        if (status < 0) return null
+        return status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
     }
 
     private fun enqueue(payload: JSONObject) = enqueueAll(listOf(payload))
@@ -678,18 +716,23 @@ class LocationTrackingService : Service() {
         private const val HEADER_DEVICE = "X-Tracking-Device"
         private const val CHANNEL_ID = "matopibalog_localizacao_viagem"
         private const val NOTIFICATION_ID = 4227
-        // Intervalo desejado dos updates do Fused; envio real e filtrado por shouldSend (100m/heartbeat).
-        private const val INTERVAL_MS = 60 * 1000L
-        private const val MIN_UPDATE_INTERVAL_MS = 30 * 1000L
-        private const val HEARTBEAT_MS = 15 * 60 * 1000L
+        // Rastreabilidade em camadas (internet frequente): fix a cada 30s;
+        // envio filtrado por shouldSend (50m ou heartbeat de 60s). Sem
+        // internet, os pontos vao para a fila offline e sincronizam ao
+        // reconectar em ordem cronologica.
+        private const val INTERVAL_MS = 30 * 1000L
+        private const val MIN_UPDATE_INTERVAL_MS = 15 * 1000L
+        private const val HEARTBEAT_MS = 60 * 1000L
         private const val RENEW_THRESHOLD_MS = 60 * 60 * 1000L
-        private const val MIN_DISTANCE_METERS = 100f
+        private const val MIN_DISTANCE_METERS = 50f
         // Frescor: descarta fixes mais velhos que isto (nao atualizar Torre com stale).
         private const val MAX_FIX_AGE_MS = 3 * 60 * 1000L
         // Watchdog: periodo do check e limiar de "ausencia anormal" de fix fresco/utilizavel.
         private const val WATCHDOG_INTERVAL_MS = 8 * 60 * 1000L
         private const val WATCHDOG_STALE_MS = 5 * 60 * 1000L
-        private const val QUEUE_LIMIT = 20
+        // 500 pontos a ~1/min = mais de 8h de trilha offline retida (payload
+        // pequeno em SharedPreferences). O teto retem os mais recentes.
+        private const val QUEUE_LIMIT = 500
         private const val PREFS = "matopibalog_location_tracking"
         private const val KEY_QUEUE = "queue"
 
