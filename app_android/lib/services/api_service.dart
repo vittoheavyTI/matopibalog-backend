@@ -1904,6 +1904,7 @@ class ApiService {
     String freteId, {
     int? kmInicial,
     int? kmFinal,
+    Map<String, String>? offlineFields,
   }) async {
     try {
       // Série 1.5 (145B): envia KM como body JSON quando o app coletou.
@@ -2019,8 +2020,9 @@ class ApiService {
   static Future<Map<String, dynamic>> uploadFotoOdometro(
     String freteId,
     String tipo,
-    String filePath,
-  ) async {
+    String filePath, {
+    Map<String, String>? offlineFields,
+  }) async {
     try {
       if (tipo != 'inicial' && tipo != 'final') {
         return {'ok': false, 'message': 'Tipo de foto do odômetro inválido.'};
@@ -2105,6 +2107,7 @@ class ApiService {
     int? documentContractVersion,
     String? nomeDocumento,
     String? descricao,
+    Map<String, String>? offlineFields,
   }) async {
     try {
       final contentType = _contentTypeDocumento(filePath);
@@ -2275,6 +2278,7 @@ class ApiService {
     String freteId, {
     String? recebidoPor,
     String? observacao,
+    Map<String, String>? offlineFields,
   }) async {
     try {
       final headers = await _getHeaders();
@@ -2324,6 +2328,7 @@ class ApiService {
     String freteId,
     String filePath, {
     String? clientRequestId,
+    Map<String, String>? offlineFields,
   }) async {
     try {
       final contentType = _contentTypeDocumento(filePath);
