@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Toque contínuo nativo da chamada de frete (Android).
+/// Toque contínuo nativo da chamada de frete (Android): campainha própria
+/// sintetizada (sem arquivo/copyright), volume configurável pelo motorista.
 ///
 /// Plugin local (não pacote pub) de propósito: plugins declarados no
 /// pubspec são registrados também no isolate de background do FCM, então
@@ -46,6 +47,30 @@ class FreightCallRing {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Volume do toque (0.0–1.0), persistido no aparelho. Padrão 0.8.
+  static Future<double> getVolume() async {
+    if (!_android) return 0.8;
+    try {
+      return await _channel.invokeMethod<double>('getVolume') ?? 0.8;
+    } catch (_) { return 0.8; }
+  }
+
+  static Future<bool> setVolume(double volume) async {
+    if (!_android) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setVolume', {'volume': volume.clamp(0.0, 1.0)}) ?? false;
+    } catch (_) { return false; }
+  }
+
+  /// Prévia curta da campainha no volume atual (respeita silencioso/vibrar).
+  static Future<bool> preview() async {
+    if (!_android) return false;
+    try {
+      return await _channel.invokeMethod<bool>('preview') ?? false;
+    } catch (_) { return false; }
   }
 
   /// Para o toque e encerra o serviço. Idempotente.

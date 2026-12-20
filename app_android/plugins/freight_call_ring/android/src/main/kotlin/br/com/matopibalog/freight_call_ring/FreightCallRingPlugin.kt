@@ -50,6 +50,12 @@ class FreightCallRingPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     call.argument<Int>("timeoutSeconds")?.toLong(),
                 )
             )
+            "getVolume" -> result.success(FreightCallRingService.volume(ctx).toDouble())
+            "setVolume" -> {
+                FreightCallRingService.definirVolume(ctx, (call.argument<Double>("volume") ?: 0.8).toFloat())
+                result.success(true)
+            }
+            "preview" -> result.success(FreightCallRingService.preview(ctx))
             "stop" -> {
                 FreightCallRingService.stop(ctx)
                 result.success(true)

@@ -11,10 +11,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaPlayer
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.net.Uri
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -32,7 +30,7 @@ import android.os.VibratorManager
  * por vários aparelhos/OEMs (o ringtone toca uma vez só) e repostar a mesma
  * notificação ongoing não re-alerta — foi o comportamento visto em aparelho
  * real (notificação chegava e persistia, mas só tocava na chegada). Quem
- * garante o loop é este serviço: MediaPlayer com isLooping no stream de
+ * garante o loop é este serviço: campainha sintetizada em loop no stream de
  * ringtone + vibração repetida, enquanto houver oferta pendente.
  *
  * Contrato:
@@ -44,7 +42,7 @@ import android.os.VibratorManager
  * - stop idempotente via [stop] (aceitar/recusar/expirar/cancelar/
  *   preencher/sem pendências, decididos no Dart pela pendência real).
  * - respeita o modo do aparelho: silencioso/vibrar = sem som, só vibração;
- *   volume é o do stream de ringtone do usuário.
+ *   volume configurável pelo motorista no perfil (padrão 80%).
  * - START_NOT_STICKY: se o sistema matar, não ressuscita tocando por uma
  *   oferta provavelmente expirada.
  *
@@ -55,8 +53,8 @@ import android.os.VibratorManager
 class FreightCallRingService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
-    private var ringtoneFallback: Ringtone? = null
+    private var audioTrack: AudioTrack? = null
+    private var preview = false
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -95,6 +93,7 @@ class FreightCallRingService : Service() {
         if (!tocando) {
             tocando = true
             ofertaAtual = ofertaId
+            preview = intent?.getBooleanExtra(EXTRA_PREVIEW, false) == true
             iniciarToque(timeoutMs)
             agendarTimeout(timeoutMs)
         } else if (ofertaId != null && ofertaId != ofertaAtual) {
@@ -155,52 +154,74 @@ class FreightCallRingService : Service() {
                 audioManager?.ringerMode == AudioManager.RINGER_MODE_VIBRATE
         if (!modoSilencioso) {
             pedirFocoDeAudio(audioManager)
-            tocarRingtoneEmLoop()
+            tocarCampainhaEmLoop()
         }
-        vibrarEmLoop()
+        if (!preview) vibrarEmLoop()
     }
 
-    private fun tocarRingtoneEmLoop() {
-        val uri: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        if (uri == null) return
+    /**
+     * Campainha própria estilo chamada Uber: dois sinos sintetizados
+     * (880 Hz + harmônicos, depois 659 Hz) com decaimento, pausa curta e
+     * loop. Gerada em código (PCM), sem arquivo de áudio nem copyright —
+     * substitui o ringtone telefônico do sistema. Volume = preferência
+     * do motorista (0–1) sobre o stream de ringtone.
+     */
+    private fun tocarCampainhaEmLoop() {
         try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(
+            val sampleRate = 44100
+            val pcm = gerarCampainha(sampleRate)
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
-                setDataSource(this@FreightCallRingService, uri)
-                isLooping = true
-                setOnErrorListener { _, _, _ -> true }
-                prepare()
-                start()
-            }
-        } catch (_: Exception) {
-            // Ringtone do usuário ilegível/ausente: tenta o Ringtone do sistema.
-            try {
-                player?.release()
-            } catch (_: Exception) {
-            }
-            player = null
-            try {
-                ringtoneFallback = RingtoneManager.getRingtone(this, uri)?.apply {
-                    audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        isLooping = true
-                    }
-                    play()
-                }
-            } catch (_: Exception) {
-                ringtoneFallback = null
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.setLoopPoints(0, pcm.size, -1)
+            val vol = volume(this)
+            track.setVolume(vol)
+            audioTrack = track
+            track.play()
+        } catch (_: Exception) {
+            try { audioTrack?.release() } catch (_: Exception) {}
+            audioTrack = null
+        }
+    }
+
+    private fun gerarCampainha(sampleRate: Int): ShortArray {
+        // 2,4 s: sino agudo, sino grave, pausa — chama atenção sem ser telefone.
+        val duracao = (sampleRate * 2.4).toInt()
+        val pcm = ShortArray(duracao)
+        fun sino(inicioSeg: Double, freq: Double) {
+            val inicio = (inicioSeg * sampleRate).toInt()
+            val amostras = (0.9 * sampleRate).toInt()
+            for (i in 0 until amostras) {
+                val idx = inicio + i
+                if (idx >= duracao) break
+                val t = i.toDouble() / sampleRate
+                val envelope = kotlin.math.exp(-3.5 * t)
+                val onda = kotlin.math.sin(2 * Math.PI * freq * t) * 0.7 +
+                    kotlin.math.sin(2 * Math.PI * freq * 2 * t) * 0.2 +
+                    kotlin.math.sin(2 * Math.PI * freq * 3 * t) * 0.1
+                val valor = (pcm[idx] + onda * envelope * Short.MAX_VALUE * 0.9)
+                pcm[idx] = valor.coerceIn(-32768.0, 32767.0).toInt().toShort()
             }
         }
+        sino(0.0, 880.0)
+        sino(0.55, 659.25)
+        sino(1.15, 880.0)
+        return pcm
     }
 
     private fun vibrarEmLoop() {
@@ -266,20 +287,11 @@ class FreightCallRingService : Service() {
         ofertaAtual = null
         ultimoTitulo = null
         ultimaMensagem = null
-        try {
-            player?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            player?.release()
-        } catch (_: Exception) {
-        }
-        player = null
-        try {
-            ringtoneFallback?.stop()
-        } catch (_: Exception) {
-        }
-        ringtoneFallback = null
+        try { audioTrack?.pause(); audioTrack?.flush() } catch (_: Exception) {}
+        try { audioTrack?.stop() } catch (_: Exception) {}
+        try { audioTrack?.release() } catch (_: Exception) {}
+        audioTrack = null
+        preview = false
         try {
             vibrator?.cancel()
         } catch (_: Exception) {
@@ -381,6 +393,34 @@ class FreightCallRingService : Service() {
         private const val EXTRA_MENSAGEM = "mensagem"
         private const val EXTRA_OFERTA_ID = "ofertaId"
         private const val EXTRA_TIMEOUT_MS = "timeoutMs"
+        private const val EXTRA_PREVIEW = "preview"
+        private const val PREFS = "matopibalog_toque"
+        private const val PREF_VOLUME = "volume"
+
+        fun volume(context: Context): Float =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getFloat(PREF_VOLUME, 0.8f).coerceIn(0f, 1f)
+
+        fun definirVolume(context: Context, volume: Float) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putFloat(PREF_VOLUME, volume.coerceIn(0f, 1f)).apply()
+        }
+
+        /** Prévia de ~4 s da campainha no volume salvo, sem vibração. */
+        fun preview(context: Context): Boolean {
+            val intent = Intent(context, FreightCallRingService::class.java).apply {
+                putExtra(EXTRA_TITULO, "Testando toque da chamada")
+                putExtra(EXTRA_MENSAGEM, "É assim que a chamada de frete vai tocar.")
+                putExtra(EXTRA_PREVIEW, true)
+                putExtra(EXTRA_TIMEOUT_MS, 4_000L)
+            }
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else context.startService(intent)
+                true
+            } catch (_: Exception) { false }
+        }
 
         /**
          * Inicia o toque. Retorna false se o sistema recusar o foreground
