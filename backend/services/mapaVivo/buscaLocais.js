@@ -21,6 +21,16 @@ const normalizarChave = (texto) => String(texto || '').trim().toLowerCase()
 const dentroDoBrasil = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng)
   && lat >= -34 && lat <= 6 && lng >= -74 && lng <= -34;
 
+const TIPOS_PT_BR = {
+  municipality: 'município', city: 'cidade', town: 'cidade', village: 'povoado',
+  hamlet: 'povoado', suburb: 'bairro', neighbourhood: 'bairro', district: 'distrito',
+  county: 'município', state: 'estado', country: 'país', locality: 'localidade',
+  farm: 'fazenda', isolated_dwelling: 'sítio', allotments: 'chácara',
+  industrial: 'área industrial', commercial: 'área comercial', residential: 'área residencial',
+  house: 'endereço', street: 'rua', road: 'estrada',
+};
+const tipoPtBr = (tipo) => TIPOS_PT_BR[String(tipo || '').toLowerCase()] || 'local';
+
 function rotuloLocal(props) {
   const partes = [props.name, props.city, props.county, props.state]
     .filter((p, i, arr) => p && arr.indexOf(p) === i);
@@ -45,7 +55,7 @@ function normalizarLocais(data) {
     locais.push({
       nome: String(props.name),
       rotulo,
-      tipo: String(props.osm_value || props.type || 'local'),
+      tipo: tipoPtBr(props.osm_value || props.type),
       latitude: lat,
       longitude: lng,
     });

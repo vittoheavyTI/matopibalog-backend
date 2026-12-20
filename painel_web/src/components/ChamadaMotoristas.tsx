@@ -6,6 +6,7 @@ import { empresaMesaExisteNaLista, empresaMesaInicial, persistirEmpresaMesa } fr
 import { ehLinkCurtoMaps, extrairCoordenadas, formatarCoordenadas } from '../utils/localizacaoColada';
 import { MAPA_MESA_PADRAO, normalizarMapaMesa } from '../utils/mapaMesa';
 import type { MapaMesaConfig } from '../utils/mapaMesa';
+import { CampoValorReais } from './CampoValorReais';
 import { CampoLocalAutocomplete } from './CampoLocalAutocomplete';
 import { MapaVivoEstradas } from './MapaVivoEstradas';
 
@@ -641,11 +642,7 @@ export const ChamadaMotoristas: React.FC = () => {
         </div>
         <div>
           <label htmlFor="chamada-valor" className={labelCls}>{modalidadeValor === 'valor_por_tonelada' ? 'Valor por tonelada (R$)' : 'Valor por caminhão (R$)'}</label>
-          <input
-            id="chamada-valor" className={inputCls} value={valorPorCaminhao}
-            onChange={(e) => setValorPorCaminhao(e.target.value)}
-            placeholder="Ex.: 4.500,00" inputMode="decimal" autoComplete="off"
-          />
+          <CampoValorReais id="chamada-valor" className={inputCls} valor={valorPorCaminhao} aoMudar={setValorPorCaminhao} placeholder="Ex.: 4.500,00" />
         </div>
         <div>
           <label htmlFor="chamada-validade" className={labelCls}>Validade da chamada (minutos)</label>

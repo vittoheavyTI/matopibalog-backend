@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Route as RouteIcon, Fuel, MapPin, Info, AlertTriangle } from 'lucide-react';
 import api from '../api';
 import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
+import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
+import { CampoValorReais } from '../components/CampoValorReais';
 
 // Route Intelligence V1 — estimativa read-only. Sempre mostra a FONTE (Manual /
 // Provedor / Indisponível) e nunca apresenta dado desconhecido como zero.
@@ -87,21 +89,15 @@ export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => 
       </p>
 
       <div className="grid gap-3 rounded-2xl border border-gray-100 bg-white p-5 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-gray-600">Origem</span>
-          <input aria-label="Origem" value={origin} onChange={(e) => setOrigin(e.target.value)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Ex.: Luís Eduardo Magalhães/BA" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-gray-600">Destino</span>
-          <input aria-label="Destino" value={destination} onChange={(e) => setDestination(e.target.value)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Ex.: Salvador/BA" />
-        </label>
+        <CampoLocalAutocomplete id="rota-origem" rotulo="Origem" valor={origin} placeholder="Ex.: Luís Eduardo Magalhães/BA" inputCls="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" labelCls="font-medium text-gray-600 text-sm" ajuda={null} aoDigitar={setOrigin} />
+        <CampoLocalAutocomplete id="rota-destino" rotulo="Destino" valor={destination} placeholder="Ex.: Salvador/BA" inputCls="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" labelCls="font-medium text-gray-600 text-sm" ajuda={null} aoDigitar={setDestination} />
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-gray-600">Distância manual (km) <span className="font-normal text-gray-400">opcional</span></span>
           <input aria-label="Distância manual" inputMode="decimal" value={manualDistance} onChange={(e) => setManualDistance(e.target.value)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Só se quiser corrigir a automática" />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-gray-600">Pedágio manual (R$) <span className="font-normal text-gray-400">opcional</span></span>
-          <input aria-label="Pedágio manual" inputMode="decimal" value={manualTolls} onChange={(e) => setManualTolls(e.target.value)} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Ex.: 180,00" />
+          <CampoValorReais ariaLabel="Pedágio manual" valor={manualTolls} aoMudar={setManualTolls} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="Ex.: 180,00" />
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1 text-sm">

@@ -2,6 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import api from '../api';
 
+const TIPOS_PT_BR: Record<string, string> = {
+  municipality: 'município', city: 'cidade', town: 'cidade', village: 'povoado',
+  hamlet: 'povoado', suburb: 'bairro', neighbourhood: 'bairro', district: 'distrito',
+  county: 'município', state: 'estado', country: 'país', locality: 'localidade',
+  farm: 'fazenda', isolated_dwelling: 'sítio', allotments: 'chácara',
+  industrial: 'área industrial', commercial: 'área comercial', residential: 'área residencial',
+  house: 'endereço', street: 'rua', road: 'estrada', locality_: 'localidade', local: 'local',
+};
+export const tipoLocalPtBr = (tipo: string) => TIPOS_PT_BR[String(tipo || '').toLowerCase()] || 'local';
+
 export type LocalSugerido = {
   nome: string;
   rotulo: string;
@@ -22,8 +32,10 @@ export const CampoLocalAutocomplete: React.FC<{
   inputCls: string;
   labelCls: string;
   aoDigitar: (texto: string) => void;
-  aoEscolher: (local: LocalSugerido) => void;
-}> = ({ id, rotulo, valor, placeholder, inputCls, labelCls, aoDigitar, aoEscolher }) => {
+  aoEscolher?: (local: LocalSugerido) => void;
+  ajuda?: string | null;
+  disabled?: boolean;
+}> = ({ id, rotulo, valor, placeholder, inputCls, labelCls, aoDigitar, aoEscolher, ajuda, disabled }) => {
   const [sugestoes, setSugestoes] = useState<LocalSugerido[]>([]);
   const [aberto, setAberto] = useState(false);
   const [buscando, setBuscando] = useState(false);
@@ -67,7 +79,7 @@ export const CampoLocalAutocomplete: React.FC<{
     escolhidoRef.current = local.rotulo;
     setAberto(false);
     setSugestoes([]);
-    aoEscolher(local);
+    if (aoEscolher) aoEscolher(local); else aoDigitar(local.rotulo);
   };
 
   return (
@@ -79,6 +91,7 @@ export const CampoLocalAutocomplete: React.FC<{
         value={valor}
         placeholder={placeholder}
         autoComplete="off"
+        disabled={disabled}
         role="combobox"
         aria-expanded={aberto && sugestoes.length > 0}
         aria-controls={`${id}-sugestoes`}
@@ -102,10 +115,12 @@ export const CampoLocalAutocomplete: React.FC<{
           }
         }}
       />
-      <p className="mt-1 text-xs text-gray-500">
-        Digite o nome e escolha na lista, cole a localização ou marque no mapa abaixo.
-        {buscando ? ' Buscando…' : ''}
-      </p>
+      {ajuda !== null && (
+        <p className="mt-1 text-xs text-gray-500">
+          {ajuda || 'Digite o nome e escolha na lista, cole a localização ou marque no mapa abaixo.'}
+          {buscando ? ' Buscando…' : ''}
+        </p>
+      )}
       {aberto && sugestoes.length > 0 && (
         <ul
           id={`${id}-sugestoes`}
@@ -127,7 +142,7 @@ export const CampoLocalAutocomplete: React.FC<{
                 <MapPin size={15} className="mt-0.5 shrink-0 text-green-700" aria-hidden="true" />
                 <span>
                   <span className="font-semibold text-gray-800">{local.rotulo}</span>
-                  <span className="block text-xs text-gray-500">{local.tipo}</span>
+                  <span className="block text-xs text-gray-500">{tipoLocalPtBr(local.tipo)}</span>
                 </span>
               </button>
             </li>

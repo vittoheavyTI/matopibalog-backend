@@ -111,6 +111,16 @@ export const MapaClicavel: React.FC<{
         aria-label={instrucaoClique || 'Mapa do trecho entre origem e destino'}
         tabIndex={aoClicar ? 0 : undefined}
         className="relative h-80 w-full touch-none select-none overflow-hidden rounded-2xl border border-[#ddd6c6] bg-[#e9e1cf]"
+        onWheel={(e) => {
+          // Ctrl + rodinha amplia/reduz mirando o ponteiro, sem rolar a página.
+          if (!e.ctrlKey) return;
+          e.preventDefault();
+          const ponto = pontoDoEvento(e as unknown as React.PointerEvent);
+          setVista((v) => {
+            const zoom = Math.max(4, Math.min(17, v.zoom + (e.deltaY < 0 ? 1 : -1)));
+            return zoom === v.zoom || !ponto ? v : { zoom, centro: ponto };
+          });
+        }}
         onPointerDown={(e) => { arrastoRef.current = { x: e.clientX, y: e.clientY, moveu: false }; }}
         onPointerMove={(e) => {
           const arrasto = arrastoRef.current;
@@ -171,7 +181,7 @@ export const MapaClicavel: React.FC<{
           </button>
         </div>
         <p className="absolute bottom-2 left-2 rounded bg-white/90 px-2 py-1 text-[11px] text-gray-600">
-          © OpenStreetMap contributors (ODbL)
+          © OpenStreetMap contributors (ODbL) · Ctrl + rodinha do mouse amplia
         </p>
       </div>
       {instrucaoClique && <p className="mt-1 text-xs text-gray-500">{instrucaoClique}</p>}

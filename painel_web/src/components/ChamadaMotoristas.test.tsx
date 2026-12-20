@@ -79,7 +79,7 @@ describe('ChamadaMotoristas', () => {
       target: { value: '90' },
     });
     fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
-      target: { value: '4000' },
+      target: { value: '400000' },
     });
 
     const chamar = screen.getByRole('button', { name: /Chamar motoristas/ });
@@ -134,7 +134,7 @@ describe('ChamadaMotoristas', () => {
       target: { value: '90' },
     });
     fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
-      target: { value: '4000' },
+      target: { value: '400000' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
     await waitFor(() => expect(screen.getByText(/não é suficiente/)).toBeTruthy());
