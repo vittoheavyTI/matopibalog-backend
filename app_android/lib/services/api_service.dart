@@ -641,6 +641,7 @@ class ApiService {
         '_error': true,
         '_status': response.statusCode,
         'message': decoded is Map ? decoded['message']?.toString() : null,
+        'code': decoded is Map ? decoded['code']?.toString() : null,
       };
     } catch (e) {
       return {'_error': true, '_status': 0, 'message': 'Sem conexão. Tente novamente.'};
@@ -878,6 +879,27 @@ class ApiService {
       return response.statusCode == 200;
     } catch (e) {
       return false;
+    }
+  }
+
+  static Future<bool> enviarCodigoConfirmacao(String email) async {
+    try {
+      final r = await http.post(Uri.parse('$_baseUrl/auth/confirmacao-otp/enviar'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'email': email})).timeout(_timeoutPostJson);
+      return r.statusCode == 200;
+    } catch (_) { return false; }
+  }
+
+  static Future<Map<String, dynamic>> verificarCodigoConfirmacao(String email, String codigo) async {
+    try {
+      final r = await http.post(Uri.parse('$_baseUrl/auth/confirmacao-otp/verificar'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'email': email, 'codigo': codigo})).timeout(_timeoutPostJson);
+      final dados = r.body.isNotEmpty ? jsonDecode(r.body) : <String, dynamic>{};
+      return {'ok': r.statusCode == 200, if (dados is Map) ...Map<String, dynamic>.from(dados)};
+    } catch (_) {
+      return {'ok': false, 'message': 'Sem conexão para confirmar. Tente novamente.'};
     }
   }
 

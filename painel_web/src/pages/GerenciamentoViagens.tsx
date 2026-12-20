@@ -33,6 +33,8 @@ import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
 import { ComboboxParametro } from '../components/CardParametros';
 import { CampoBusca } from '../components/CampoBusca';
+import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
+import { CampoValorReais } from '../components/CampoValorReais';
 import { correspondeBusca } from '../utils/busca';
 import { exibicaoKmFrete, seloPesoFrete } from '../utils/freteKmPeso';
 
@@ -2178,8 +2180,8 @@ export const GerenciamentoViagens: React.FC = () => {
               )}
               <div className="grid grid-cols-2 gap-3">
                 {rotaEstimativa && !editingFrete && (<div className="col-span-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">Estimativa da Mesa de Frete: <b>{rotaEstimativa.distance_km ?? '—'} km</b>{rotaEstimativa.duration_minutes ? <> · {Math.floor(rotaEstimativa.duration_minutes/60)}h {rotaEstimativa.duration_minutes%60}min</> : null}{rotaEstimativa.cost?.estimated_route_cost != null ? <> · custo estimado <b>{Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b>{rotaEstimativa.cost.partial ? ' (parcial)' : ''}</> : null} · fonte {rotaEstimativa.provider || rotaEstimativa.route_source}. Será salva junto ao frete.</div>)}
-                <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Origem *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.origem} onChange={e => setFormData({...formData, origem: e.target.value})} placeholder="Cidade de origem" /></div>
-                <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Destino *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.destino} onChange={e => setFormData({...formData, destino: e.target.value})} placeholder="Cidade de destino" /></div>
+                <CampoLocalAutocomplete id="frete-origem" rotulo="Origem *" valor={formData.origem} placeholder="Cidade, povoado, sítio ou fazenda" inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" labelCls="block text-xs font-bold text-gray-600 uppercase mb-1" ajuda={null} aoDigitar={(t) => setFormData({...formData, origem: t})} />
+                <CampoLocalAutocomplete id="frete-destino" rotulo="Destino *" valor={formData.destino} placeholder="Cidade, povoado, sítio ou fazenda" inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" labelCls="block text-xs font-bold text-gray-600 uppercase mb-1" ajuda={null} aoDigitar={(t) => setFormData({...formData, destino: t})} />
               </div>
               {!editingFrete && (
                 <MapaVivoEstradas origem={formData.origem || ''} destino={formData.destino || ''} />
@@ -2334,7 +2336,7 @@ export const GerenciamentoViagens: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Valor do Frete *</label>
-                    <input disabled={financeiroReadOnly} type="number" step="0.01" min="0" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.valor_frete} onChange={e => setFormData({...formData, valor_frete: e.target.value})} placeholder="0,00" />
+                    <CampoValorReais disabled={financeiroReadOnly} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" valor={formData.valor_frete} aoMudar={(v) => setFormData({...formData, valor_frete: v})} placeholder="0,00" />
                     {sanidadeFreteErro && (
                       <p className="text-[11px] text-red-600 mt-1 flex items-start"><AlertTriangle size={12} className="mr-1 mt-0.5 shrink-0" />{sanidadeFreteErro}</p>
                     )}

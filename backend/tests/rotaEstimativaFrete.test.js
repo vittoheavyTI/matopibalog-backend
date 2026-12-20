@@ -27,3 +27,14 @@ test('estimativa inválida vira null e não entra no payload do frete', () => {
   });
   assert.equal(payload.rota_estimativa.distance_km, 10);
 });
+
+test('createFreteSchema preserva data e rota_estimativa da Mesa (sem strip)', () => {
+  const { createFreteSchema } = require('../schemas/fretes');
+  const r = createFreteSchema.safeParse({
+    origem: 'Luís Eduardo Magalhães', destino: 'Barreiras', valor_frete: 5000,
+    data: '2026-12-20', rota_estimativa: { origin: 'LEM', destination: 'Barreiras', distance_km: 90 },
+  });
+  assert.equal(r.success, true);
+  assert.equal(r.data.data, '2026-12-20');
+  assert.equal(r.data.rota_estimativa.distance_km, 90);
+});

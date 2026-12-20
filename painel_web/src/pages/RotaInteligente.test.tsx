@@ -59,7 +59,7 @@ describe('RotaInteligente', () => {
     fireEvent.change(screen.getByLabelText('Consumo'), { target: { value: '2,5' } });
     fireEvent.change(screen.getByLabelText(/diesel/i), { target: { value: '6,00' } });
     fireEvent.click(screen.getByText('Estimar rota'));
-    await waitFor(() => expect(screen.getByText(/OpenStreetMap contributors/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText(/OpenStreetMap contributors/)[0]).toBeInTheDocument());
     expect(mockApi.post).toHaveBeenCalledWith('/route-intelligence/estimate', expect.objectContaining({
       manual: { tolls_amount: 180.5 },
       params: { consumption_km_per_liter: 2.5, fuel_price_per_liter: 6 },

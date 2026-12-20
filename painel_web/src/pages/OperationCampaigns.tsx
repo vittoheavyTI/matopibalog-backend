@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, CheckCircle2, ChevronDown, ClipboardCheck, ExternalLink, Factory, MapPin, Play, RefreshCw, Route, ShieldAlert, Sparkles, Target, Users, XCircle , Share2 } from 'lucide-react';
 import api from '../api';
 import { CompartilharLacunaModal } from '../components/CompartilharLacunaModal';
+import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
 import { useAuth } from '../contexts/AuthContext';
 import { useLancamentosRealtime } from '../hooks/useLancamentosRealtime';
 
@@ -341,7 +342,7 @@ export function OperationCampaigns() {
                   <span className="flex items-center gap-1 text-sm font-medium text-slate-700"><MapPin size={15} /> De onde (quanto em cada origem)</span>
                   {objectiveForm.origins.map((entry, index) => (
                     <div key={index} className="flex gap-2">
-                      <input required placeholder={`Origem ${index + 1}`} value={entry.name} onChange={(e) => atualizarOrigem(index, { name: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                      <div className="flex-1"><CampoLocalAutocomplete id={`campanha-origem-${index}`} rotulo={`Origem ${index + 1}`} valor={entry.name} placeholder={`Origem ${index + 1}`} inputCls="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" labelCls="sr-only" ajuda={null} aoDigitar={(t) => atualizarOrigem(index, { name: t })} /></div>
                       <input required type="number" min="0" step="0.001" placeholder="Qtd." value={entry.target_quantity} onChange={(e) => atualizarOrigem(index, { target_quantity: e.target.value === '' ? '' : Number(e.target.value) })} className="w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                       <select value={entry.quantity_unit} onChange={(e) => atualizarOrigem(index, { quantity_unit: e.target.value })} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
                         <option value="ton">t</option>
@@ -359,7 +360,7 @@ export function OperationCampaigns() {
                 </div>
                 <label className="block space-y-1 text-sm font-medium text-slate-700">
                   <span className="flex items-center gap-1"><Factory size={15} /> Para onde</span>
-                  <input required placeholder="Destino" value={objectiveForm.destination} onChange={(e) => setObjectiveForm({ ...objectiveForm, destination: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  <CampoLocalAutocomplete id="campanha-destino" rotulo="Destino" valor={objectiveForm.destination} placeholder="Destino" inputCls="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" labelCls="sr-only" ajuda={null} aoDigitar={(t) => setObjectiveForm({ ...objectiveForm, destination: t })} />
                 </label>
 
                 <button type="button" onClick={() => setShowAdvanced((v) => !v)} className="flex w-full items-center justify-between rounded-lg px-1 py-1 text-xs font-semibold uppercase text-slate-500 hover:text-slate-700">

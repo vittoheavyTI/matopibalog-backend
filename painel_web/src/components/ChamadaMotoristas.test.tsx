@@ -79,7 +79,7 @@ describe('ChamadaMotoristas', () => {
       target: { value: '90' },
     });
     fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
-      target: { value: '4000' },
+      target: { value: '400000' },
     });
 
     const chamar = screen.getByRole('button', { name: /Chamar motoristas/ });
@@ -134,7 +134,7 @@ describe('ChamadaMotoristas', () => {
       target: { value: '90' },
     });
     fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), {
-      target: { value: '4000' },
+      target: { value: '400000' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
     await waitFor(() => expect(screen.getByText(/não é suficiente/)).toBeTruthy());
@@ -433,9 +433,7 @@ describe('ChamadaMotoristas', () => {
     expect((screen.getByLabelText(/Latitude da origem/) as HTMLInputElement).value).toBe('-12.1234');
     expect((screen.getByLabelText(/Longitude da origem/) as HTMLInputElement).value).toBe('-45.1234');
     expect(screen.getByText(/Origem localizada/)).toBeTruthy();
-    const mapa = screen.getByTitle(/Mapa da origem/) as HTMLIFrameElement;
-    expect(mapa.src).toContain('openstreetmap.org/export/embed.html');
-    expect(mapa.src).toContain('marker=-12.1234,-45.1234');
+    expect(document.querySelector('img[src*="tile.openstreetmap.org"]')).toBeTruthy();
     expect(screen.getByText(/OpenStreetMap contributors/)).toBeTruthy();
 
     // Link curto: aviso honesto, coordenadas anteriores preservadas.

@@ -205,7 +205,7 @@ function buildMaintenancePayload(input) {
     status: enumValue(input.status, MAINTENANCE_STATUS, 'status', 'open'),
     work_order: text(input.work_order),
     supplier: text(input.supplier),
-    parts: partsJson(input.parts),
+    parts: (() => { const parts = partsJson(input.parts); const custom = text(input.category_custom); return custom && !parts.some((part) => part?.name === custom) ? [{ name: custom }, ...parts] : parts; })(),
     cost: finiteNumber(input.cost, 'cost'),
     odometer_km: finiteNumber(input.odometer_km, 'odometer_km'),
     scheduled_at: dateText(input.scheduled_at),

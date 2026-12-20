@@ -31,6 +31,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   launch: 'Lançamentos', documents: 'Documentos', drivers: 'Motoristas', fleet: 'Frota',
   'finance.operational': 'Financeiro operacional', 'finance.saas': 'Financeiro SaaS',
   reports: 'Relatórios', governance: 'Governança / Integrações',
+  campaign: 'Campanhas de escoamento', partner_network: 'Rede de parceiros',
+  shipper_portal: 'Portal do Embarcador', conversations: 'Conversas', support: 'Suporte',
 };
 
 // §87 — defesa em profundidade na UI: backend já filtra, mas perfil/chave da
@@ -146,8 +148,10 @@ export function PerfisPermissoes() {
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         Defina o <strong>padrão de permissões por perfil</strong> da sua empresa. Ao cadastrar um usuário,
         ele herda o perfil — sem marcar permissão por permissão. Exceções individuais são feitas como
-        <em> exceção individual</em> na tela do usuário. Os recursos do plano contratado e o escopo de filial continuam valendo
-        acima das permissões.
+        <em> exceção individual</em> na tela do usuário. O padrão de cada profissão é seguro por
+        padrão, mas a sua empresa pode liberar além dele conforme a sua realidade — no perfil ou
+        para um profissional específico — e toda liberação fica registrada em auditoria. Os
+        recursos do plano contratado e o escopo de filial continuam valendo acima das permissões.
       </p>
 
       {matriz && (
@@ -194,7 +198,7 @@ export function PerfisPermissoes() {
               <section key={grupo} className="mt-6">
                 <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500">{grupo}</h2>
                 {grupo === 'Essenciais' && matriz?.conta === 'empresa' && (
-                  <p className="mt-1 text-xs text-gray-500">Administrador e Gestor da Empresa têm hoje o mesmo padrão de permissões.</p>
+                  <p className="mt-1 text-xs text-gray-500">Gestor da Empresa comanda a operação sem administração de usuários/perfis, configurações ou financeiro SaaS por padrão — a empresa pode liberar além do padrão quando precisar, e toda liberação fica registrada em auditoria.</p>
                 )}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {doGrupo.map((t) => (

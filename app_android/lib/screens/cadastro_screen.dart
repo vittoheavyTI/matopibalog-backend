@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../utils/mascaras.dart';
 import 'selecao_plano_screen.dart';
 import 'boas_vindas_screen.dart';
+import 'confirmacao_otp_screen.dart';
 
 /// Tipo de cadastro escolhido na tela anterior (EscolhaCadastroScreen).
 /// Dirige a visibilidade dos campos e as regras de validação/payload.
@@ -229,6 +230,15 @@ class _CadastroScreenState extends State<CadastroScreen> {
         final adminResultado = resultado['administrador'] is Map
             ? Map<String, dynamic>.from(resultado['administrador'] as Map)
             : null;
+        if (!comConvite) {
+          await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ConfirmacaoOtpScreen(email: _emailCtrl.text.trim().toLowerCase()),
+            ),
+          );
+          if (!mounted) return;
+        }
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(

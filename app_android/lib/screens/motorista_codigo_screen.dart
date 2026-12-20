@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import 'confirmacao_otp_screen.dart';
 
 /// Entrada do motorista vinculado pelo código da empresa.
 /// A empresa cadastra o motorista antes e envia o código (MATO-XXXXXX);
@@ -75,6 +76,16 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
     if (!mounted) return;
     setState(() => _carregando = false);
     if (r['_error'] == true) {
+      if (r['code'] == 'email_nao_confirmado') {
+        final ok = await Navigator.push<bool>(context, MaterialPageRoute(
+          builder: (_) => ConfirmacaoOtpScreen(email: _emailCtrl.text.trim().toLowerCase()),
+        ));
+        if (!mounted) return;
+        if (ok == true) {
+          setState(() => _erro = 'E-mail confirmado. Toque em Ativar meu acesso.');
+          return;
+        }
+      }
       setState(() => _erro = r['message']?.toString() ?? 'Não foi possível concluir o vínculo.');
       return;
     }
@@ -100,7 +111,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
             const SizedBox(height: 16),
             Text(
               _etapa == 0
-                  ? 'Digite o código da empresa que você recebeu para ativar seu acesso.'
+                  ? 'Digite o código da empresa que você recebeu por e-mail. Depois confirme seu e-mail com o código de 6 números.'
                   : _etapa == 1
                       ? 'Empresa: $_empresaNome. Informe os dados do cadastro que a empresa fez e defina sua senha.'
                       : 'Vínculo concluído! Seu acesso à empresa $_empresaNome está ativo.',
@@ -170,6 +181,21 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
                   onPressed: _carregando ? null : _concluir,
                   child: Text(_carregando ? 'Concluindo...' : 'Ativar meu acesso'),
                 ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final email = _emailCtrl.text.trim().toLowerCase();
+                  if (!email.contains('@')) {
+                    setState(() => _erro = 'Informe o e-mail cadastrado pela empresa.');
+                    return;
+                  }
+                  await ApiService.enviarCodigoConfirmacao(email);
+                  if (!mounted) return;
+                  await Navigator.push<bool>(context, MaterialPageRoute(
+                    builder: (_) => ConfirmacaoOtpScreen(email: email),
+                  ));
+                },
+                child: const Text('Confirmar e-mail com código de 6 números'),
               ),
               TextButton(
                 onPressed: () => setState(() {

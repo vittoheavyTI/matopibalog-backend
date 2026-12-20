@@ -160,12 +160,15 @@ test('persistência: fallback pré-migration e auditoria antes/depois', async ()
 test('permissões finance.tax.* registradas e concedidas aos perfis certos', () => {
   assert.ok(PERMISSION_KEYS.includes('finance.tax.view'));
   assert.ok(PERMISSION_KEYS.includes('finance.tax.manage'));
-  for (const k of [TEMPLATE_KEYS.ADMINISTRADOR, TEMPLATE_KEYS.GESTOR, TEMPLATE_KEYS.FINANCEIRO]) {
+  for (const k of [TEMPLATE_KEYS.ADMINISTRADOR, TEMPLATE_KEYS.FINANCEIRO]) {
     assert.ok(TEMPLATE_BASELINE_ALLOW[k].includes('finance.tax.view'), k);
     assert.ok(TEMPLATE_BASELINE_ALLOW[k].includes('finance.tax.manage'), k);
   }
-  assert.ok(TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.COMERCIAL].includes('finance.tax.view'));
-  assert.ok(!TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.COMERCIAL].includes('finance.tax.manage'));
+  // Poda 2026-12-20: Gestor/Comercial sem tributação (é do Financeiro/Admin).
+  for (const k of [TEMPLATE_KEYS.GESTOR, TEMPLATE_KEYS.COMERCIAL]) {
+    assert.ok(!TEMPLATE_BASELINE_ALLOW[k].includes('finance.tax.view'), k);
+    assert.ok(!TEMPLATE_BASELINE_ALLOW[k].includes('finance.tax.manage'), k);
+  }
   assert.ok(!TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.MOTORISTA].includes('finance.tax.view'));
 });
 

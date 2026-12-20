@@ -6,7 +6,8 @@ import { empresaMesaExisteNaLista, empresaMesaInicial, persistirEmpresaMesa } fr
 import { ehLinkCurtoMaps, extrairCoordenadas, formatarCoordenadas } from '../utils/localizacaoColada';
 import { MAPA_MESA_PADRAO, normalizarMapaMesa } from '../utils/mapaMesa';
 import type { MapaMesaConfig } from '../utils/mapaMesa';
-import { MapaMesa } from './MapaMesa';
+import { CampoValorReais } from './CampoValorReais';
+import { CampoLocalAutocomplete } from './CampoLocalAutocomplete';
 import { MapaVivoEstradas } from './MapaVivoEstradas';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
@@ -192,6 +193,9 @@ export const ChamadaMotoristas: React.FC = () => {
   const [modalidadeValor, setModalidadeValor] = useState('valor_fixo_caminhao');
   const [escopoMotoristas, setEscopoMotoristas] = useState('frota_propria');
   const [origemLatitude, setOrigemLatitude] = useState('');
+  const [destinoLatitude, setDestinoLatitude] = useState('');
+  const [destinoLongitude, setDestinoLongitude] = useState('');
+  const [localizacaoDestino, setLocalizacaoDestino] = useState('');
   const [origemLongitude, setOrigemLongitude] = useState('');
   const [validadeMinutos, setValidadeMinutos] = useState('30');
   const [incluirEmViagem, setIncluirEmViagem] = useState(false);
@@ -546,22 +550,32 @@ export const ChamadaMotoristas: React.FC = () => {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="chamada-origem" className={labelCls}>Origem da carga</label>
-          <input
-            id="chamada-origem" className={inputCls} value={origem}
-            onChange={(e) => setOrigem(e.target.value)}
-            placeholder="Cidade/fazenda (dispensável com pontos de coleta)" autoComplete="off"
-          />
-        </div>
-        <div>
-          <label htmlFor="chamada-destino" className={labelCls}>Destino da carga</label>
-          <input
-            id="chamada-destino" className={inputCls} value={destino}
-            onChange={(e) => setDestino(e.target.value)}
-            placeholder="Cidade/unidade de descarga" autoComplete="off"
-          />
-        </div>
+        <CampoLocalAutocomplete
+          id="chamada-origem" rotulo="Origem da carga" valor={origem}
+          placeholder="Cidade, povoado, sítio ou fazenda"
+          inputCls={inputCls} labelCls={labelCls}
+          aoDigitar={(texto) => { setOrigem(texto); setOrigemLatitude(''); setOrigemLongitude(''); }}
+          aoEscolher={(local) => {
+            setOrigem(local.rotulo);
+            setOrigemLatitude(String(local.latitude));
+            setOrigemLongitude(String(local.longitude));
+            setAvisoLocalizacao(`Origem localizada: ${local.rotulo}. Confira no mapa abaixo.`);
+            invalidarPreview();
+          }}
+        />
+        <CampoLocalAutocomplete
+          id="chamada-destino" rotulo="Destino da carga" valor={destino}
+          placeholder="Cidade, povoado, unidade ou fazenda"
+          inputCls={inputCls} labelCls={labelCls}
+          aoDigitar={(texto) => { setDestino(texto); setDestinoLatitude(''); setDestinoLongitude(''); }}
+          aoEscolher={(local) => {
+            setDestino(local.rotulo);
+            setDestinoLatitude(String(local.latitude));
+            setDestinoLongitude(String(local.longitude));
+            setAvisoLocalizacao(`Destino localizado: ${local.rotulo}. Confira no mapa abaixo.`);
+            invalidarPreview();
+          }}
+        />
         <div>
           <label htmlFor="chamada-carga" className={labelCls}>Carga (opcional)</label>
           <input
@@ -628,11 +642,7 @@ export const ChamadaMotoristas: React.FC = () => {
         </div>
         <div>
           <label htmlFor="chamada-valor" className={labelCls}>{modalidadeValor === 'valor_por_tonelada' ? 'Valor por tonelada (R$)' : 'Valor por caminhão (R$)'}</label>
-          <input
-            id="chamada-valor" className={inputCls} value={valorPorCaminhao}
-            onChange={(e) => setValorPorCaminhao(e.target.value)}
-            placeholder="Ex.: 4.500,00" inputMode="decimal" autoComplete="off"
-          />
+          <CampoValorReais id="chamada-valor" className={inputCls} valor={valorPorCaminhao} aoMudar={setValorPorCaminhao} placeholder="Ex.: 4.500,00" />
         </div>
         <div>
           <label htmlFor="chamada-validade" className={labelCls}>Validade da chamada (minutos)</label>
@@ -668,6 +678,27 @@ export const ChamadaMotoristas: React.FC = () => {
             <p className="mt-1 text-xs font-medium text-gray-700" role="status">{avisoLocalizacao}</p>
           )}
         </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="chamada-localizacao-destino" className={labelCls}>
+            Colar localização do destino (WhatsApp, Google Maps ou coordenadas)
+          </label>
+          <input
+            id="chamada-localizacao-destino" className={inputCls} value={localizacaoDestino}
+            onChange={(e) => {
+              const texto = e.target.value;
+              setLocalizacaoDestino(texto);
+              const coordenadas = texto.trim() ? extrairCoordenadas(texto) : null;
+              if (coordenadas) {
+                setDestinoLatitude(String(coordenadas.latitude));
+                setDestinoLongitude(String(coordenadas.longitude));
+                setAvisoLocalizacao(`Destino localizado: ${formatarCoordenadas(coordenadas)}. Confira no mapa abaixo.`);
+                invalidarPreview();
+              } else if (texto.trim()) setAvisoLocalizacao(mensagemLocalizacaoInvalida(texto));
+            }}
+            placeholder="Cole aqui a localização compartilhada ou -12,1234, -45,1234"
+            autoComplete="off"
+          />
+        </div>
         <div>
           <label htmlFor="chamada-capacidade-minima" className={labelCls}>Capacidade mínima da carreta (t, opcional)</label>
           <input
@@ -690,31 +721,35 @@ export const ChamadaMotoristas: React.FC = () => {
         </div>
       </div>
 
-      <MapaMesa
-        config={mapaConfig}
-        pontos={[
-          ...(parseNumeroPtBr(origemLatitude) !== null && parseNumeroPtBr(origemLongitude) !== null
-            ? [{
-                rotulo: origem.trim() ? `Origem — ${origem.trim()}` : 'Origem',
-                latitude: parseNumeroPtBr(origemLatitude)!,
-                longitude: parseNumeroPtBr(origemLongitude)!,
-              }]
-            : []),
-          ...pontosColeta
-            .filter((ponto) => ponto.latitude !== null && ponto.longitude !== null)
-            .map((ponto, indice) => ({
-              rotulo: ponto.nome.trim() || `Ponto de coleta ${indice + 1}`,
-              latitude: ponto.latitude!,
-              longitude: ponto.longitude!,
-            })),
-        ]}
-      />
-
       <MapaVivoEstradas
         origem={origem.trim() || pontosColeta[0]?.nome.trim() || ''}
         destino={destino}
         origemLatitude={parseNumeroPtBr(origemLatitude)}
         origemLongitude={parseNumeroPtBr(origemLongitude)}
+        destinoLatitude={parseNumeroPtBr(destinoLatitude)}
+        destinoLongitude={parseNumeroPtBr(destinoLongitude)}
+        pontosExtras={pontosColeta
+          .filter((ponto) => ponto.latitude !== null && ponto.longitude !== null)
+          .map((ponto, indice) => ({
+            rotulo: ponto.nome.trim() || `Ponto de coleta ${indice + 1}`,
+            latitude: ponto.latitude!,
+            longitude: ponto.longitude!,
+          }))}
+        mapaDesligado={mapaConfig.provedor === 'desligado'}
+        aoMarcarOrigem={(ponto) => {
+          setOrigemLatitude(String(ponto.latitude));
+          setOrigemLongitude(String(ponto.longitude));
+          if (!origem.trim()) setOrigem('Origem marcada no mapa');
+          setAvisoLocalizacao(`Origem marcada no mapa: ${formatarCoordenadas(ponto)}.`);
+          invalidarPreview();
+        }}
+        aoMarcarDestino={(ponto) => {
+          setDestinoLatitude(String(ponto.latitude));
+          setDestinoLongitude(String(ponto.longitude));
+          if (!destino.trim()) setDestino('Destino marcado no mapa');
+          setAvisoLocalizacao(`Destino marcado no mapa: ${formatarCoordenadas(ponto)}.`);
+          invalidarPreview();
+        }}
       />
 
       <div className="mt-2 flex flex-wrap gap-x-6">

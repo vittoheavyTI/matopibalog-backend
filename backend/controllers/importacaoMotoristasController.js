@@ -4,6 +4,7 @@ const supabase=require('../config/supabase');
 const planoLimiteService=require('../services/planoLimiteService');
 const notificacaoService=require('../services/notificacaoService');
 const imp=require('../services/importacaoMotoristas');
+const {enviarEmailCadastroMotorista}=require('../services/motoristaCadastroEmailService');
 const DOCS=['cnh','rg_cpf','comprovante_residencia','toxicologico','mopp','rntrc','foto','dados_bancarios'];
 async function existentes(empresaId){
  const [{data:usuarios},{data:mots}]=await Promise.all([
@@ -54,7 +55,7 @@ exports.confirmar=async(req,res)=>{
  const {data:empresa}=await supabase.from('empresas').select('tipo').eq('id',req.empresa_id).single();
  for(let i=0;i<validadas.length;i++){const x=validadas[i];if(!x.valida)continue;const d=x.dados;let uid=null;
   try{
-   const {data:auth,error:authErr}=await supabase.auth.admin.createUser({email:d.email,password:String(opcoes.senha_inicial),email_confirm:true});
+   const {data:auth,error:authErr}=await supabase.auth.admin.createUser({email:d.email,password:String(opcoes.senha_inicial),email_confirm:false});
    if(authErr)throw new Error(authErr.message?.toLowerCase().includes('already')?'E-mail já cadastrado.':'Falha ao criar acesso.');
    uid=auth.user.id;
    const endereco=[d.endereco,d.numero].filter(Boolean).join(', ');
@@ -67,7 +68,8 @@ exports.confirmar=async(req,res)=>{
    const ficha={};for(const k of ['rg','data_nascimento','nome_mae','nome_pai','estado_civil','escolaridade','pis_nit','cnh_numero','cnh_categoria','cnh_validade','cnh_ear','toxicologico_validade','mopp_validade','rntrc','gerenciadora_risco','gerenciadora_validade','vinculo','data_admissao','contato_emergencia_nome','contato_emergencia_telefone','banco','agencia','conta','tipo_conta','chave_pix','observacoes_cadastro'])if(d[k]!==undefined&&d[k]!=='')ficha[k]=d[k];
    const {error:motErr}=await supabase.from('motoristas').insert({id:uid,empresa_id:req.empresa_id,cpf:d.cpf||null,placa_veiculo:d.placa_veiculo||'',percentual_comissao:percentual,paga_comissao:paga,pode_finalizar_viagem:typeof d.pode_finalizar_viagem==='boolean'?d.pode_finalizar_viagem:opcoes.pode_finalizar_viagem===true,status_cadastro:'aprovado',documentos_app:documentosApp,importacao_lote_id:lote.id,dados_importacao:d,...ficha});
    if(motErr)throw motErr;
-   resultados[i]={linha:x.linha,nome:d.nome,status:'criado',uid,erros:[]};
+   const emailCadastro=await enviarEmailCadastroMotorista(supabase,{empresaId:req.empresa_id,nome:d.nome,email:d.email,cpf:d.cpf,placaVeiculo:d.placa_veiculo,telefone:d.telefone,cidade:d.cidade}).catch(()=>({enviado:false,motivo:'erro_envio',confirmacao_enviada:false}));
+   resultados[i]={linha:x.linha,nome:d.nome,status:'criado',uid,erros:[],email_cadastro:emailCadastro};
   }catch(e){resultados[i]={linha:x.linha,nome:d.nome,status:'erro',erros:[e.message||'Falha ao criar motorista.']};
    if(uid){try{await supabase.from('usuarios').delete().eq('id',uid);}catch(_){}try{await supabase.auth.admin.deleteUser(uid);}catch(_){}}}
  }

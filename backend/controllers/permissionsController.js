@@ -18,7 +18,7 @@ const {
 // Chaves da plataforma (fila de suporte): só super-admin concede/edita/atribui.
 const ehSuper = (req) => req.user?.is_super_admin === true;
 const MSG_PLATAFORMA = 'Permissões da fila de suporte são da plataforma: só o super-admin concede.';
-const { loadEffectivePermissions, carregarEntitlements } = require('../services/permissions/permissionResolver');
+const { loadEffectivePermissions, carregarEntitlements, FORA_DO_PADRAO_POR_PERFIL } = require('../services/permissions/permissionResolver');
 const { PERMISSION_BY_KEY, TEMPLATE_KEYS } = require('../services/permissions/permissionRegistry');
 const {
   GRUPO_POR_PERFIL, carregarContextoMatriz, contextoPublico,
@@ -247,11 +247,15 @@ exports.updateTemplate = async (req, res) => {
       const invalidas = Object.keys(permissions).filter((k) => !isValidPermissionKey(k));
       if (invalidas.length) return res.status(400).json({ message: 'Permissões inválidas.', invalidas });
       const allowKeys = Object.entries(permissions).filter(([, v]) => v === true).map(([k]) => k);
+      // Flexibilidade por empresa: liberar além do padrão seguro é decisão
+      // explícita DESTA empresa (ou do super-admin ajudando esta empresa,
+      // sempre escopado por empresa_id). Só chave NOVA vira liberação
+      // registrada; herança antiga ampla não se converte em decisão.
+      const { data: atuais } = await supabase.from('permission_template_permissions')
+        .select('permission_key').eq('template_id', templateId).eq('allowed', true);
+      const jaTem = new Set((atuais || []).map((r) => r.permission_key));
+      const novas = allowKeys.filter((k) => !jaTem.has(k));
       if (!ehSuper(req)) {
-        const { data: atuais } = await supabase.from('permission_template_permissions')
-          .select('permission_key').eq('template_id', templateId).eq('allowed', true);
-        const jaTem = new Set((atuais || []).map((r) => r.permission_key));
-        const novas = allowKeys.filter((k) => !jaTem.has(k));
         const alem = await chavesAlemDoAtor(req, empresaId, novas);
         if (alem.length) return res.status(403).json({ message: MSG_CONTENCAO, permissoes: alem });
       }
@@ -261,6 +265,26 @@ exports.updateTemplate = async (req, res) => {
         p_allow_keys: allowKeys, p_remove_keys: removeKeys, p_actor_user_id: req.user?.uid || null,
       });
       if (rpcErr) return mapGuardError(res, rpcErr);
+      req._permAudit = {
+        stable_key: tpl.stable_key,
+        allow_keys: allowKeys, remove_keys: removeKeys, novas_keys: novas,
+        liberadas_fora_do_padrao: novas.filter(
+          (k) => (FORA_DO_PADRAO_POR_PERFIL[tpl.stable_key] || []).includes(k)),
+        actor_is_super_admin: ehSuper(req),
+      };
+      if (novas.length) {
+        const { error: markErr } = await supabase.from('permission_template_permissions')
+          .update({
+            origem: ehSuper(req) ? 'super_admin' : 'empresa',
+            liberado_por: req.user?.uid || null,
+            liberado_em: new Date().toISOString(),
+          })
+          .eq('template_id', templateId).in('permission_key', novas);
+        // Pré-migration 138 a marca não existe: padrão seguro continua valendo
+        // na leitura (fail-safe) e a auditoria abaixo registra a decisão.
+        if (markErr) console.error('[permissions.updateTemplate] marca de liberação falhou:', markErr.message);
+        req._permAudit.marca_liberacao_ok = !markErr;
+      }
     }
 
     const patch = {};
@@ -279,7 +303,10 @@ exports.updateTemplate = async (req, res) => {
     await supabase.from('permission_change_events').insert({
       empresa_id: empresaId, action: 'template.updated', actor_user_id: req.user?.uid || null,
       target_type: 'template', target_id: templateId,
-      metadata: { permissions_changed: !!permissions, meta_changed: Object.keys(patch).length > 0 },
+      metadata: {
+        permissions_changed: !!permissions, meta_changed: Object.keys(patch).length > 0,
+        ...(req._permAudit || {}),
+      },
     }).then(() => {}, () => {});
 
     res.status(200).json({ ok: true });
@@ -404,6 +431,11 @@ exports.assignTemplate = async (req, res) => {
         return res.status(500).json({ message: 'Não foi possível vincular o escopo. O perfil anterior foi mantido.' });
       }
     }
+    await supabase.from('permission_change_events').insert({
+      empresa_id: empresaId, action: 'user.template_changed',
+      actor_user_id: req.user?.uid || null, target_type: 'user', target_id: usuarioId,
+      metadata: { stable_key: tplAlvo.stable_key, actor_is_super_admin: ehSuper(req) },
+    }).then(() => {}, (e) => console.error('[permissions.assignTemplate] auditoria falhou:', e?.message));
     res.status(200).json({ ok: true, usuario: data, escopo_rotulo: autorizacao.escopo_rotulo || null });
   } catch (err) {
     console.error('[permissions.assignTemplate]', err?.message || err);
@@ -432,6 +464,24 @@ exports.setOverride = async (req, res) => {
       p_usuario_id: usuarioId, p_empresa_id: empresaId, p_permission_key: permission_key, p_effect: effect, p_actor_user_id: req.user?.uid || null,
     });
     if (error) return mapGuardError(res, error);
+    // Exceção individual é a via fina da flexibilidade: libera além do padrão
+    // só para este profissional, nesta empresa, com auditoria.
+    const { data: tplAlvo } = alvo.permission_template_id
+      ? await supabase.from('permission_templates').select('stable_key')
+        .eq('id', alvo.permission_template_id).eq('empresa_id', empresaId).maybeSingle()
+      : { data: null };
+    await supabase.from('permission_change_events').insert({
+      empresa_id: empresaId,
+      action: effect === 'inherit' ? 'user.override_removed' : 'user.override_set',
+      actor_user_id: req.user?.uid || null,
+      target_type: 'user', target_id: usuarioId,
+      permission_key, after_value: effect,
+      metadata: {
+        stable_key: tplAlvo?.stable_key || null,
+        fora_do_padrao: (FORA_DO_PADRAO_POR_PERFIL[tplAlvo?.stable_key] || []).includes(permission_key),
+        actor_is_super_admin: ehSuper(req),
+      },
+    }).then(() => {}, (e) => console.error('[permissions.setOverride] auditoria falhou:', e?.message));
     res.status(200).json({ ok: true });
   } catch (err) {
     console.error('[permissions.setOverride]', err?.message || err);

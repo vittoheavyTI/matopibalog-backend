@@ -50,6 +50,11 @@ const esqueceuSenhaSchema = z.object({
   email: emailNormalizadoSchema,
 });
 
+const confirmarOtpSchema = z.object({
+  email: emailNormalizadoSchema,
+  codigo: z.string().regex(/^\d{6}$/, 'Informe o código de 6 números.'),
+});
+
 const resetSenhaSchema = z.object({
   nova_senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.'),
 });
@@ -80,4 +85,4 @@ const reivindicarMotoristaSchema = z.object({
   senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
 });
 
-module.exports = { loginSchema, registerSchema, esqueceuSenhaSchema, resetSenhaSchema, registerEmpresaSchema, validarCodigoMotoristaSchema, reivindicarMotoristaSchema };
+module.exports = { loginSchema, registerSchema, esqueceuSenhaSchema, confirmarOtpSchema, resetSenhaSchema, registerEmpresaSchema, validarCodigoMotoristaSchema, reivindicarMotoristaSchema };

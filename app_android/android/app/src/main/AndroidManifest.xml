@@ -11,6 +11,7 @@
     <!-- Chamada de frete estilo Uber: acordar a tela e tocar em loop. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"

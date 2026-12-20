@@ -145,7 +145,7 @@ export const Motoristas: React.FC = () => {
     if (erro) { alert(erro); return; }
     try {
       setIsSubmitting(true);
-      await api.post('/admin/motoristas', {
+      const respostaCadastro = await api.post('/admin/motoristas', {
         nome: newMot.nomeCompleto,
         cpf: newMot.cpf,
         email: newMot.email,
@@ -165,7 +165,7 @@ export const Motoristas: React.FC = () => {
       await loadPlanoUso();
       setShowNewModal(false);
       setNewMot({ nomeCompleto: '', cpf: '', email: '', senha: '', placaVeiculo: '', telefone: '', cep: '', endereco: '', bairro: '', cidade: '', fotoUrl: '', pagaComissao: true, percentualComissao: '12', podeFinalizarViagem: false });
-      alert('Motorista cadastrado e já ativo. Ele troca a senha no primeiro acesso.');
+      alert(respostaCadastro.data?.message || 'Motorista cadastrado. Ele valida o e-mail e ativa o acesso pelo código da empresa.');
     } catch (error: any) {
       if (import.meta.env.DEV) console.error('[Motoristas] cadastrar falhou', { status: error?.response?.status });
       // Frente #7: limite de motoristas → modal amigável de upgrade, nunca alert genérico.

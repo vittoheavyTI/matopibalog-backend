@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import axios from 'axios';
 import { maskCEP } from '../utils/masks';
 import { Campo, CLASSE_INPUT, CLASSE_GRADE_2 } from './ModalFormulario';
+import { CampoLocalAutocomplete } from './CampoLocalAutocomplete';
 
 // CampoCepEndereco — CEP + endereço, em UM lugar só.
 //
@@ -136,16 +137,11 @@ export function CampoCepEndereco({
             onChange={(e) => aoAlterar({ bairro: e.target.value })}
           />
         </Campo>
-        <Campo id={`${idPrefixo}-cidade`} rotulo="Cidade / UF">
-          <input
-            id={`${idPrefixo}-cidade`}
-            className={CLASSE_INPUT}
-            placeholder="Cidade - UF"
-            disabled={desabilitado}
-            value={valores.cidade}
-            onChange={(e) => aoAlterar({ cidade: e.target.value })}
-          />
-        </Campo>
+        <CampoLocalAutocomplete
+          id={`${idPrefixo}-cidade`} rotulo="Cidade / UF" valor={valores.cidade}
+          placeholder="Cidade - UF" inputCls={CLASSE_INPUT} labelCls="block text-xs font-bold text-gray-600 uppercase mb-1"
+          ajuda={null} disabled={desabilitado} aoDigitar={(t) => aoAlterar({ cidade: t })}
+        />
       </div>
     </>
   );

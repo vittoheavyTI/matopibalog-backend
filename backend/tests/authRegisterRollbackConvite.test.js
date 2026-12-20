@@ -132,32 +132,12 @@ test('autônomo: sucesso NÃO apaga a empresa', async () => {
   assert.equal(deletouEmpresaNova(chamadas), false);
 });
 
-for (const status of ['suspenso', 'cancelado', 'cancelada', 'expirado', 'bloqueado']) {
-  test(`convite: empresa ${status} bloqueia novo motorista`, async () => {
-    const { res, chamadas } = await registrar(
-      { nome: 'Motorista', email: 'm@example.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '12345678909' },
-      { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status, tipo: 'transportadora' }] },
-    );
-    assert.equal(res.statusCode, 400);
-    assert.match(res.body.message, /plano inativo/);
-    assert.equal(chamadas.inserts.length, 0);
-  });
-}
-
-test('convite: empresa em trial aceita e nunca apaga a empresa existente', async () => {
-  const { res, chamadas } = await registrar(
-    { nome: 'Motorista', email: 'm@example.com', senha: '123456', codigo_convite: 'mato abc123', cpf: '12345678909' },
-    { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status: 'trial', tipo: 'transportadora' }] },
-  );
-  assert.equal(res.statusCode, 201);
-  assert.equal(chamadas.deletes.some((d) => d.tabela === 'empresas'), false);
-});
-
-test('convite: empresa arquivada bloqueia novo motorista', async () => {
+test('convite: código sozinho não cria motorista, mesmo com empresa ativa', async () => {
   const { res, chamadas } = await registrar(
     { nome: 'Motorista', email: 'm@example.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '12345678909' },
-    { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora', arquivada_em: '2026-12-01T00:00:00Z' }] },
+    { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora' }] },
   );
-  assert.equal(res.statusCode, 400);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, 'cadastro_vinculado_somente_empresa');
   assert.equal(chamadas.inserts.length, 0);
 });

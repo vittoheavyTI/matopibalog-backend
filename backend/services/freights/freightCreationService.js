@@ -156,6 +156,7 @@ function buildFreightInsertPayload({
     placa: motorista.placa_veiculo,
     status: body.odometro_obrigatorio === true ? 'pendente' : 'ativo',
   };
+  if (typeof body.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.data)) payload.data = body.data;
   const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
   if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
 

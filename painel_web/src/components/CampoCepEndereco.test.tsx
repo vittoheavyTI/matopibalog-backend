@@ -15,6 +15,7 @@ import { CampoCepEndereco, type EnderecoValores } from './CampoCepEndereco';
 // contra aquela implementação e passa contra esta.
 
 vi.mock('axios');
+vi.mock('../api', () => ({ default: { get: vi.fn().mockResolvedValue({ data: { locais: [] } }) } }));
 const axiosMock = vi.mocked(axios, true);
 
 // Hospedeiro com estado real: é o updater funcional do pai que fecha o bug, então

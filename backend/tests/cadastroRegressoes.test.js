@@ -178,31 +178,30 @@ async function registrarConvite(body, cenario) {
   return { res, inserts };
 }
 
-test('register por convite sem CPF: cadastra com cpf null (não 500)', async () => {
+test('register por convite sem cadastro prévio: bloqueado, não cria', async () => {
   const { res, inserts } = await registrarConvite({
     nome: 'Mot Sem CPF', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123',
   });
-  assert.equal(res.statusCode, 201, JSON.stringify(res.body));
-  const motorista = inserts.find((i) => i.tabela === 'motoristas').payload;
-  assert.equal(motorista.cpf, null);
+  assert.equal(res.statusCode, 403, JSON.stringify(res.body));
+  assert.equal(inserts.length, 0);
 });
 
 test('register por convite com CPF inválido: 400 antes de criar usuário', async () => {
   const { res, inserts } = await registrarConvite({
     nome: 'Mot CPF Curto', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '123',
   });
-  assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /CPF válido/);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, 'cadastro_vinculado_somente_empresa');
   assert.equal(inserts.length, 0);
 });
 
-test('register pré-migration 100: 23502 em motoristas.cpf vira 400 claro, não 500', async () => {
-  const { res } = await registrarConvite(
+test('register por convite: nem erro de banco é alcançado sem cadastro prévio', async () => {
+  const { res, inserts } = await registrarConvite(
     { nome: 'Mot Sem CPF', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123' },
     { motoristaError: { code: '23502', message: 'null value in column "cpf" violates not-null constraint' } },
   );
-  assert.equal(res.statusCode, 400);
-  assert.match(res.body.message, /Informe o CPF do motorista/);
+  assert.equal(res.statusCode, 403);
+  assert.equal(inserts.length, 0);
 });
 
 // ── 3. Comercial atribuível com baseline defasado do Administrador ──────────

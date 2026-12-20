@@ -9,6 +9,7 @@ import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../services/location_tracking_service.dart';
+import '../services/app_lock_service.dart';
 import 'perfil_screen.dart';
 import 'situacao_comercial_screen.dart';
 
@@ -30,6 +31,9 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   bool _testando = false;
   String _localizacao = 'Verificando…';
   bool _bateriaIsenta = true;
+  int _bloqueioMinutos = AppLockService.padraoMinutos;
+  bool _biometriaDisponivel = false;
+  bool _temPin = false;
 
   @override
   void initState() {
@@ -44,6 +48,15 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
     _atualizarLocalizacao();
     FreightCallRing.isIgnoringBatteryOptimizations().then((v) {
       if (mounted) setState(() => _bateriaIsenta = v);
+    });
+    AppLockService.minutos().then((v) {
+      if (mounted) setState(() => _bloqueioMinutos = v);
+    });
+    AppLockService.biometriaDisponivel().then((v) {
+      if (mounted) setState(() => _biometriaDisponivel = v);
+    });
+    AppLockService.temPin().then((v) {
+      if (mounted) setState(() => _temPin = v);
     });
   }
 
@@ -100,6 +113,44 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
           ),
         ),
       );
+    }
+  }
+
+  Future<void> _definirPin() async {
+    final pinCtrl = TextEditingController();
+    final confirmarCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Senha do app'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Senha local de 4 a 6 números para desbloquear sem internet. Não é a senha da conta.'),
+            const SizedBox(height: 12),
+            TextField(controller: pinCtrl, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Nova senha do app', counterText: '')),
+            TextField(controller: confirmarCtrl, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Confirme a senha', counterText: '')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Salvar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (pinCtrl.text != confirmarCtrl.text) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('As senhas não conferem.')));
+      return;
+    }
+    try {
+      await AppLockService.definirPin(pinCtrl.text);
+      if (!mounted) return;
+      setState(() => _temPin = true);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Senha do app salva.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -231,6 +282,48 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
               ),
             ),
           ],
+          const _TituloSecao('Segurança'),
+          const Text(
+            'Bloqueia o app após inatividade. Desbloqueio por biometria '
+            '(digital/facial do aparelho) ou senha do app, inclusive offline. '
+            'Com viagem ativa, o app nunca bloqueia.',
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int>(
+            value: _bloqueioMinutos,
+            decoration: const InputDecoration(
+              labelText: 'Bloquear após inatividade',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final minutos in AppLockService.opcoesMinutos)
+                DropdownMenuItem(
+                  value: minutos,
+                  child: Text(minutos == 0 ? 'Nunca' : '$minutos minutos'),
+                ),
+            ],
+            onChanged: (v) async {
+              if (v == null) return;
+              setState(() => _bloqueioMinutos = v);
+              await AppLockService.definirMinutos(v);
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.fingerprint),
+            title: const Text('Biometria'),
+            subtitle: Text(_biometriaDisponivel
+                ? 'Disponível neste aparelho (digital ou facial).'
+                : 'Não disponível ou não cadastrada neste aparelho.'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.pin_outlined),
+            title: Text(_temPin ? 'Trocar senha do app' : 'Criar senha do app'),
+            subtitle: const Text('4 a 6 números, funciona sem internet.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _definirPin,
+          ),
           const _TituloSecao('Conta'),
           ListTile(
             contentPadding: EdgeInsets.zero,

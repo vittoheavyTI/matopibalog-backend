@@ -12,6 +12,7 @@ const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../se
 const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
+const confirmacaoOtpService = require('../services/confirmacaoOtpService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
@@ -129,16 +130,13 @@ function urlConfirmacao() {
 async function enviarConfirmacaoEmail(email) {
   if (!supabaseAnon || !email) return;
   try {
-    const { error } = await supabaseAnon.auth.resend({
-      type: 'signup',
+    const { error } = await supabaseAnon.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: urlConfirmacao() },
+      options: { shouldCreateUser: false },
     });
-    if (error) {
-      console.error('[auth] Falha ao enviar confirmação de e-mail (não-fatal):', error.message);
-    }
+    if (error) console.error('[auth] Falha ao enviar código de confirmação (não-fatal):', error.message);
   } catch (e) {
-    console.error('[auth] Exceção ao enviar confirmação de e-mail (não-fatal):', e.message || e);
+    console.error('[auth] Exceção ao enviar código de confirmação (não-fatal):', e.message || e);
   }
 }
 
@@ -288,6 +286,16 @@ exports.register = async (req, res) => {
   try {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
+    if (comConvite) {
+      // Segurança (2026-12-20): código da empresa sozinho NÃO cria nem
+      // libera motorista. A empresa precisa cadastrar antes (individual ou
+      // lote); o motorista valida o e-mail e reivindica em
+      // /auth/motorista-codigo com código + e-mail + CPF.
+      return res.status(403).json({
+        code: 'cadastro_vinculado_somente_empresa',
+        message: 'Motorista vinculado não se cadastra só com o código. Peça para a empresa cadastrar você antes; depois valide seu e-mail e use "Tenho código da empresa" no app.',
+      });
+    }
     const cpfMotoristaInformado = apenasDigitos(cpf);
     if (cpfMotoristaInformado && !cpfValido(cpfMotoristaInformado)) {
       return res.status(400).json({ message: 'Informe um CPF válido ou deixe o campo em branco.' });
@@ -541,6 +549,7 @@ exports.register = async (req, res) => {
     if (!comConvite) {
       await enviarConfirmacaoEmail(email);
       resposta.email_confirmacao_pendente = true;
+      resposta.confirmacao_por_codigo = true;
       monitorarAuth({ tipo: 'cadastro_pendente_confirmacao', email, usuarioId: authData.user.id, empresaId: empresa_id, clientType: clientTypeAuth(req), detalhe: 'Cadastro de autônomo aguardando confirmação de e-mail.', req });
 
       // Cadastro self-service nao gera contrato comercial automaticamente;
@@ -1031,8 +1040,23 @@ exports.reenviarConfirmacao = async (req, res) => {
   monitorarAuth({ tipo: 'reenvio_confirmacao', email, clientType: clientTypeAuth(req), detalhe: 'Pediu reenvio do e-mail de confirmação.', req });
   await enviarConfirmacaoEmail(email);
   return res.status(200).json({
-    message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo link de confirmação.',
+    message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo código de confirmação.',
   });
+};
+
+exports.enviarCodigoConfirmacao = async (req, res) => {
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  monitorarAuth({ tipo: 'reenvio_confirmacao', email, clientType: clientTypeAuth(req), detalhe: 'Pediu código OTP de confirmação.', req });
+  await enviarConfirmacaoEmail(email);
+  return res.status(200).json({ message: 'Se houver um cadastro para este e-mail, enviamos um código de 6 números.' });
+};
+
+exports.verificarCodigoConfirmacao = async (req, res) => {
+  const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+  const r = await confirmacaoOtpService.verificarCodigoConfirmacao(email, req.body && req.body.codigo);
+  if (!r.ok) return res.status(r.status || 401).json({ message: r.message, code: 'otp_invalido' });
+  monitorarAuth({ tipo: 'confirmacao_otp_ok', email, clientType: clientTypeAuth(req), detalhe: 'E-mail confirmado por código OTP.', req });
+  return res.status(200).json({ message: 'E-mail confirmado. Agora entre com sua senha.', email_confirmado: true });
 };
 
 exports.registerEmpresa = async (req, res) => {
@@ -1214,7 +1238,7 @@ exports.reivindicarMotorista = async (req, res) => {
     const r = await motoristaCodigoService.reivindicarMotorista(supabase, req.body, notificacaoService);
     if (!r.ok) {
       monitorarAuth({ tipo: 'codigo_empresa_falha', email: req.body && req.body.email, clientType: clientTypeAuth(req), detalhe: 'Vínculo por código da empresa recusado.', req });
-      return res.status(r.status).json({ message: r.message });
+      return res.status(r.status).json({ message: r.message, code: r.codigo || null });
     }
     return res.status(200).json({
       message: 'Vínculo concluído. Faça login com seu e-mail e a senha que você definiu.',
