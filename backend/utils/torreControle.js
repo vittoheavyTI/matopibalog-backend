@@ -24,6 +24,7 @@ const contarPorFrete = (linhas) => {
 };
 
 const numero = (valor) => {
+  if (valor === null || valor === undefined || valor === '' || typeof valor === 'boolean') return null;
   const n = Number(valor);
   return Number.isFinite(n) ? n : null;
 };
@@ -251,6 +252,12 @@ const montarLocalizacao = ({ frete, loc, estado, agora = new Date(Date.now()) })
     confianca,
     relogio_futuro: relogioFuturo,
     idade_min: idadeMin,
+    idade_seg: capturadaEm ? Math.max(0, Math.round((agoraMs - capturadaEm.getTime()) / 1000)) : null,
+    bateria_pct: numero(loc?.bateria_pct),
+    carregando: typeof loc?.carregando === 'boolean' ? loc.carregando : null,
+    velocidade_kmh: numero(loc?.velocidade_kmh),
+    latitude: numero(loc?.latitude),
+    longitude: numero(loc?.longitude),
     ultima_enviada_em: capturedAt,
     recebida_em: receivedAt,
     captured_at: capturedAt,

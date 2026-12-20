@@ -215,3 +215,53 @@ test('registrarEstadoSessao: registra estado operacional sem coordenadas', async
   assert.equal(chamadas.upserts[0].payload.estado, 'gps_desativado');
   assert.equal(chamadas.upserts[0].payload.latitude, undefined);
 });
+
+
+const ULTIMA = {
+  frete_id: 'frete-1', motorista_id: 'mot-1',
+  latitude: -12.1234567, longitude: -45.1234567, accuracy_m: 12,
+  captured_at: '2026-07-31T12:00:00Z', received_at: '2026-07-31T12:00:05Z',
+  source: 'app_foreground_service',
+};
+
+test('registrar: salto de GPS e descartado e mantem a ultima posicao', async () => {
+  const { controller, chamadas } = carregarController({ frete: FRETE_ATIVO, ultima: ULTIMA });
+  const res = resMock();
+  await controller.registrar(req({
+    body: { latitude: -10.0, longitude: -45.1234567, accuracy_m: 8, captured_at: '2026-07-31T12:01:00Z' },
+  }), res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.salto_descartado, true);
+  assert.equal(chamadas.inserts.length, 0);
+  assert.equal(chamadas.upserts.filter((c) => c.tabela === 'frete_ultima_localizacao').length, 0);
+});
+
+test('registrar: ponto offline antigo entra na trilha sem regredir a ultima', async () => {
+  const { controller, chamadas } = carregarController({ frete: FRETE_ATIVO, ultima: ULTIMA });
+  const res = resMock();
+  await controller.registrar(req({
+    body: { latitude: -12.2, longitude: -45.2, accuracy_m: 15, captured_at: '2026-07-31T11:30:00Z' },
+  }), res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.historico, true);
+  assert.equal(chamadas.inserts.filter((c) => c.tabela === 'frete_localizacoes').length, 1);
+  assert.equal(chamadas.upserts.filter((c) => c.tabela === 'frete_ultima_localizacao').length, 0);
+});
+
+test('registrar: bateria e velocidade do aparelho sao gravadas', async () => {
+  const { controller, chamadas } = carregarController({ frete: FRETE_ATIVO, ultima: ULTIMA });
+  const res = resMock();
+  await controller.registrar(req({
+    body: {
+      latitude: -12.124, longitude: -45.124, accuracy_m: 9,
+      captured_at: '2026-07-31T12:02:00Z',
+      bateria_pct: 64, carregando: false, velocidade_kmh: 71.5,
+    },
+  }), res);
+  assert.equal(res.statusCode, 201);
+  const upsert = chamadas.upserts.find((c) => c.tabela === 'frete_ultima_localizacao');
+  assert.equal(upsert.payload.bateria_pct, 64);
+  assert.equal(upsert.payload.carregando, false);
+  assert.equal(upsert.payload.velocidade_kmh, 71.5);
+  assert.equal(res.body.ultima.bateria_pct, 64);
+});
