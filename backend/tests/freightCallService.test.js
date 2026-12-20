@@ -1176,6 +1176,42 @@ test('capacidade e tipo vêm da carreta membro da composição (cavalo+carreta)'
   assert.equal(preview.suficiente, true);
 });
 
+test('capacidade cadastrada no cavalo da composição vale quando a carreta não traz (caso Pedro 50t)', async () => {
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', disponivel: false }]),
+    driver_vehicle_assignments: [{
+      driver_id: 'm1', asset_id: null, composition_id: 'comp-1',
+      empresa_id: EMPRESA, assignment_status: 'active', valid_until: null,
+    }],
+    vehicle_compositions: [{ id: 'comp-1', empresa_id: EMPRESA, status: 'active', metadata: {} }],
+    vehicle_composition_members: [
+      { composition_id: 'comp-1', asset_id: 'cavalo-1', member_role: 'primary_power', valid_until: null, empresa_id: EMPRESA },
+      { composition_id: 'comp-1', asset_id: 'carreta-1', member_role: 'trailer', valid_until: null, empresa_id: EMPRESA },
+    ],
+    fleet_assets: [
+      { id: 'cavalo-1', empresa_id: EMPRESA, status: 'active', plate: 'TST1A11', useful_capacity_kg: 50000, metadata: { tipo_carreta: 'Graneleiro' } },
+      { id: 'carreta-1', empresa_id: EMPRESA, status: 'active', plate: 'BBB2B22', useful_capacity_kg: null, metadata: {} },
+    ],
+  });
+  const r = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 5000 });
+  assert.equal(r.candidatos[0].capacidade_kg, 50000);
+  assert.equal(r.candidatos[0].equipamento, 'Graneleiro');
+  assert.equal(r.caminhoes_necessarios, 1);
+  assert.equal(r.suficiente, true);
+});
+
+test('preview nomeia excluído em viagem em vez de sumir com o candidato', async () => {
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 50000 }]),
+    fretes: [{ id: 'f1', empresa_id: EMPRESA, motorista_id: 'm1', status: 'ativo' }],
+  });
+  const r = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 5000 });
+  assert.equal(r.candidatos.length, 0);
+  assert.equal(r.excluidos_em_viagem.length, 1);
+  assert.equal(r.excluidos_em_viagem[0].motorista_id, 'm1');
+  assert.equal(r.excluidos_em_viagem[0].capacidade_kg, 50000);
+});
+
 test('tipo de carreta só do ativo: declarado não compatibiliza equipamento exigido e o erro orienta o cadastro da carreta', async () => {
   const supabase = makeSupabase(seedMotoristas([
     { id: 'm1', disponivel: true, capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro' },

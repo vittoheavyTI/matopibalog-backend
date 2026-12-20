@@ -76,6 +76,7 @@ type Preview = {
   estimativa_sem_capacidade?: boolean;
   peso_nao_distribuido_kg?: number;
   candidatos: Candidato[];
+  excluidos_em_viagem?: { motorista_id: string; nome: string | null; placa: string | null; capacidade_kg: number | null }[];
   distribuicao_sugerida?: DistribuicaoSugerida[];
 };
 
@@ -935,7 +936,9 @@ export const ChamadaMotoristas: React.FC = () => {
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
               <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>
-                {preview.estimativa_sem_capacidade || preview.caminhoes_necessarios == null
+                {(preview.excluidos_em_viagem?.length ?? 0) > 0 && preview.candidatos.length === 0
+                  ? `Motorista(s) fora do cálculo por estar em viagem: ${preview.excluidos_em_viagem!.map((m) => m.nome || 'Motorista').join(', ')}. Finalize o frete ativo ou aguarde o retorno para chamar.`
+                  : preview.estimativa_sem_capacidade || preview.caminhoes_necessarios == null
                   ? 'Nenhum candidato tem capacidade conhecida no cadastro da carreta, então não foi possível estimar quantos caminhões são necessários. Cadastre as toneladas na carreta/ativo da frota vinculado ao motorista.'
                   : Number(preview.capacidade_disponivel_kg) > 0
                     ? 'A capacidade das carretas cadastradas não é suficiente para todo o peso informado. A chamada pode ser criada, mas nem toda a carga será atendida de imediato.'
