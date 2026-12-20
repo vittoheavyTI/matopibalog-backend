@@ -29,6 +29,7 @@ import { ResumoCard } from '../components/ResumoCard';
 import { EVENTO_NOTIFICACOES_NOVAS } from '../components/NotificacoesDropdown';
 import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 import { FreteLocalizacao } from '../components/FreteLocalizacao';
+import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
 import { ComboboxParametro } from '../components/CardParametros';
 import { CampoBusca } from '../components/CampoBusca';
@@ -2180,6 +2181,9 @@ export const GerenciamentoViagens: React.FC = () => {
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Origem *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.origem} onChange={e => setFormData({...formData, origem: e.target.value})} placeholder="Cidade de origem" /></div>
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Destino *</label><input className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.destino} onChange={e => setFormData({...formData, destino: e.target.value})} placeholder="Cidade de destino" /></div>
               </div>
+              {!editingFrete && (
+                <MapaVivoEstradas origem={formData.origem || ''} destino={formData.destino || ''} />
+              )}
               {!editingFrete && (
                 <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-3">
                   <div>

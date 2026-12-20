@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Route as RouteIcon, Fuel, MapPin, Info, AlertTriangle } from 'lucide-react';
 import api from '../api';
+import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
 
 // Route Intelligence V1 — estimativa read-only. Sempre mostra a FONTE (Manual /
 // Provedor / Indisponível) e nunca apresenta dado desconhecido como zero.
@@ -154,6 +155,7 @@ export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => 
             </div>
           )}
           {est.attribution && <p className="text-[11px] text-gray-400">{est.attribution}</p>}
+          <MapaVivoEstradas origem={est.origin || origin} destino={est.destination || destination} auto />
           {est.warnings && est.warnings.length > 0 && (
             <ul className="space-y-1 text-xs text-amber-700">
               {est.warnings.map((w, i) => <li key={i} className="flex items-start gap-1"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{w}</li>)}

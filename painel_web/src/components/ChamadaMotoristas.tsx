@@ -7,6 +7,7 @@ import { ehLinkCurtoMaps, extrairCoordenadas, formatarCoordenadas } from '../uti
 import { MAPA_MESA_PADRAO, normalizarMapaMesa } from '../utils/mapaMesa';
 import type { MapaMesaConfig } from '../utils/mapaMesa';
 import { MapaMesa } from './MapaMesa';
+import { MapaVivoEstradas } from './MapaVivoEstradas';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
 // o sistema calcula quantos caminhões são necessários a partir da capacidade
@@ -706,6 +707,13 @@ export const ChamadaMotoristas: React.FC = () => {
               longitude: ponto.longitude!,
             })),
         ]}
+      />
+
+      <MapaVivoEstradas
+        origem={origem.trim() || pontosColeta[0]?.nome.trim() || ''}
+        destino={destino}
+        origemLatitude={parseNumeroPtBr(origemLatitude)}
+        origemLongitude={parseNumeroPtBr(origemLongitude)}
       />
 
       <div className="mt-2 flex flex-wrap gap-x-6">
