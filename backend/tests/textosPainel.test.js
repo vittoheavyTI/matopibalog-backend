@@ -73,3 +73,21 @@ test('gerenciamento: localizacao usa estados calculados compartilhados', () => {
   assert.match(localizacao, /Aguardando atualização/);
   assert.match(localizacao, /Localização desatualizada/);
 });
+
+test('gerenciamento de fretes: linha compacta clicavel inteira, acoes isoladas e teclado', () => {
+  const viagens = ler('painel_web/src/pages/GerenciamentoViagens.tsx');
+  const lista = viagens.slice(viagens.indexOf('Gerenciamento de Fretes'), viagens.indexOf('renderLancamentoItem'));
+
+  // Compacta no padrao do sistema (px-3 py-2), sem o p-4 antigo nesta tabela.
+  assert.match(lista, /<th className="px-3 py-2 border-b">Motorista<\/th>/);
+  assert.doesNotMatch(lista, /className="p-4[ "]/);
+  // Linha inteira clicavel/focavel (nao so o nome do motorista).
+  assert.match(lista, /onClick=\{abrirMotorista\}/);
+  assert.match(lista, /tabIndex=\{motoristaId \? 0 : undefined\}/);
+  assert.match(lista, /e\.key === 'Enter' \|\| e\.key === ' '/);
+  assert.match(lista, /aria-label=\{motoristaId \? `Gerenciar fretes de/);
+  // Editar/cancelar nao disparam o clique da linha, nem via teclado nos botoes.
+  assert.match(lista, /e\.stopPropagation\(\); openEditModal\(frete\)/);
+  assert.match(lista, /e\.stopPropagation\(\); setDeleteTarget\(frete\)/);
+  assert.match(lista, /if \(e\.target !== e\.currentTarget\) return;/);
+});
