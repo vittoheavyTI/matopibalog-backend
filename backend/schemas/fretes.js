@@ -65,6 +65,12 @@ const createFreteSchema = z.object({
   motorista_id: z.string().uuid('ID do motorista inválido.').optional(),
   unidade_operacional_id: z.string().uuid('ID da unidade operacional inválido.').optional(),
   odometro_obrigatorio: z.boolean().optional(),
+  // Data do lançamento (Mesa/painel): sem isto o zod descartava e o frete
+  // caía no mês do servidor, sumindo do período de Relatórios.
+  data: vazioComoIndefinido(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').optional()),
+  // Estimativa da Mesa: sanitizada no service; sem declarar aqui, o zod
+  // descartava e a estimativa nunca persistia.
+  rota_estimativa: z.record(z.any()).optional(),
 }).superRefine((data, ctx) => aplicarRegraModalidade(data, ctx, { exigirValorFixo: true }));
 
 // Whitelist da edição: somente campos editáveis pelo painel.

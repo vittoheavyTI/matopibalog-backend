@@ -27,9 +27,9 @@ type Resumo = {
   criticos: number; atencao: number; em_andamento: number;
   ocorrencias_abertas: number; epods_pendentes: number; sem_comprovacao: number;
 };
-type Foco = '' | 'criticos' | 'atencao' | 'ocorrencias' | 'comprovacoes' | 'sem_comprovante';
+type Foco = '' | 'criticos' | 'atencao' | 'andamento' | 'ocorrencias' | 'comprovacoes' | 'sem_comprovante';
 
-export const MesaFreteGerencial: React.FC = () => {
+export const MesaFreteGerencial: React.FC<{ ativa?: boolean }> = ({ ativa = true }) => {
   const { can } = usePermissions();
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [itens, setItens] = useState<Item[]>([]);
@@ -56,20 +56,23 @@ export const MesaFreteGerencial: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => { void carregar(); }, [carregar]);
+  // Painéis ficam montados ocultos: recarregar ao entrar na etapa para a
+  // fila não ficar velha depois de lançar/cancelar em outra etapa.
+  useEffect(() => { if (ativa) void carregar(); }, [carregar, ativa]);
 
   // A fila usa a MESMA base dos cards do resumo: finalizado sem comprovante
   // conta em "Precisam de atenção"/"Sem comprovante" e precisa aparecer aqui
   // para intervenção — excluir finalizado fazia o card dizer 5 e a fila vazia.
-  const fila = itens
+  const filtrados = itens
     .filter((i) => i.status !== 'cancelado')
     .filter((i) => foco === 'criticos' ? i.nivel === 'critico'
       : foco === 'atencao' ? i.nivel === 'atencao'
+      : foco === 'andamento' ? (i.status === 'ativo' || i.status === 'pendente')
       : foco === 'ocorrencias' ? i.ocorrencias.abertas > 0
       : foco === 'comprovacoes' ? i.epod.pendente_real === true
       : foco === 'sem_comprovante' ? i.epod.sem_comprovacao === true
-      : i.nivel === 'critico' || i.nivel === 'atencao')
-    .slice(0, 10);
+      : i.nivel === 'critico' || i.nivel === 'atencao');
+  const fila = filtrados.slice(0, 10);
 
   const cancelar = async (item: Item) => {
     if (!motivoCancelamento.trim()) { setAviso('Informe o motivo do cancelamento.'); return; }
@@ -114,8 +117,8 @@ export const MesaFreteGerencial: React.FC = () => {
             ativo={foco === 'criticos'} onClick={() => setFoco(foco === 'criticos' ? '' : 'criticos')} />
           <ResumoCard label="Precisam de atenção" valor={String(resumo.atencao)} acao="Ver atenção" Icon={ShieldAlert}
             ativo={foco === 'atencao'} onClick={() => setFoco(foco === 'atencao' ? '' : 'atencao')} />
-          <ResumoCard label="Em andamento" valor={String(resumo.em_andamento)} acao="Ver viagens" Icon={Truck}
-            onClick={() => { window.location.href = '/relatorios/viagens'; }} />
+          <ResumoCard label="Em andamento" valor={String(resumo.em_andamento)} acao="Ver em andamento" Icon={Truck}
+            ativo={foco === 'andamento'} onClick={() => setFoco(foco === 'andamento' ? '' : 'andamento')} />
           <ResumoCard label="Ocorrências abertas" valor={String(resumo.ocorrencias_abertas)} acao="Resolver ocorrências"
             ativo={foco === 'ocorrencias'} onClick={() => setFoco(foco === 'ocorrencias' ? '' : 'ocorrencias')} />
           <ResumoCard label="Comprovações pendentes" valor={String(resumo.epods_pendentes)} acao="Analisar comprovantes" Icon={CheckCircle2}
@@ -125,6 +128,12 @@ export const MesaFreteGerencial: React.FC = () => {
         </div>
       )}
 
+      {!carregando && !erro && (
+        <p className="mt-3 flex items-center gap-3 text-xs text-gray-500">
+          Mostrando {fila.length} de {filtrados.length} frete(s) neste filtro.
+          <button type="button" onClick={() => void carregar()} className="font-bold text-green-700 underline">Atualizar</button>
+        </p>
+      )}
       {!carregando && !erro && (
         fila.length === 0 ? (
           <p className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 text-sm text-gray-600">

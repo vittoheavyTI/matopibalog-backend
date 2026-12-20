@@ -31,7 +31,10 @@ export const MesaFrete: React.FC = () => {
   const [estimativa, setEstimativa] = useState<any>(null);
   const [params, setParams] = useSearchParams();
 
-  const podeGestor = can('launch.approve') && !isSuper;
+  // Etapa do gestor exige comandar (launch.approve) E carregar a fila
+  // (reports.operational.view, gate do endpoint) — sem desencontro 403.
+  // Super-admin também vê para ajudar a empresa.
+  const podeGestor = isSuper || (can('launch.approve') && can('reports.operational.view'));
   const podeFinanceiro = canAny(
     'finance.operational.view', 'finance.tax.view', 'reports.financial.view',
   );
@@ -141,7 +144,7 @@ export const MesaFrete: React.FC = () => {
           Etapa do gestor: acompanhar a operação no seu escopo, intervir nos
           fretes que precisam de atenção e cancelar com motivo quando necessário.
         </p>
-        <MesaFreteGerencial />
+        <MesaFreteGerencial ativa={etapa === 'gestor'} />
       </section>
     )}
 
