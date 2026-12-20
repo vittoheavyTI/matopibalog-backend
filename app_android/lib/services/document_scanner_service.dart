@@ -60,6 +60,10 @@ class DocumentScannerService {
     }
 
     try {
+      // ML Kit Document Scanner (grátis, via GMS): detecta o documento,
+      // captura automaticamente ao alinhar, recorta e corrige perspectiva/
+      // realce — não é foto manual. Modo full = captura automática +
+      // edição/recorte. Fallback câmera/galeria/arquivo nas telas.
       final caminhos = await CunningDocumentScanner.getPictures(
         noOfPages: maxPaginas,
         androidScannerMode: AndroidScannerMode.full,
