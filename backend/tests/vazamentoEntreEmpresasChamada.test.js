@@ -142,11 +142,14 @@ test('idempotência é por empresa: mesmo client_request_id em A e B cria chamad
   assert.equal(supabase._db.freight_calls.length, 2);
 });
 
-test('seleção explícita do gestor não amplia o universo: id de outra empresa entra em excluidos', async () => {
+test('seleção manual do gestor é recusada (anti-fraude) e não grava chamada', async () => {
   limparRegistros();
   const supabase = makeSupabase(seedDuasEmpresas());
-  const chamada = await chamadaDaA(supabase, { motoristaIds: ['a1', 'b1', 'ext-1'] });
-  // frota_propria: b1 (outra transportadora) e ext-1 (externo) ficam fora.
-  assert.deepEqual(chamada.ofertas.map((o) => o.motorista_id), ['a1']);
-  assert.deepEqual([...chamada.excluidos].sort(), ['b1', 'ext-1']);
+  // Nem id da própria empresa, nem de outra: a elegibilidade é definida
+  // pelas regras do sistema, sem escolha manual de motorista.
+  await assert.rejects(
+    chamadaDaA(supabase, { motoristaIds: ['a1', 'b1', 'ext-1'] }),
+    (e) => e.status === 422 && e.code === 'selecao_manual_nao_permitida',
+  );
+  assert.equal(supabase._db.freight_calls.length, 0);
 });

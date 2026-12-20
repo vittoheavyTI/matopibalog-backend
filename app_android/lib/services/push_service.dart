@@ -9,6 +9,7 @@ import 'package:freight_call_ring/freight_call_ring.dart';
 import '../screens/chamada_frete_tela_cheia_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import 'api_service.dart';
+import 'disponibilidade_service.dart';
 import 'app_logger.dart';
 
 /// Handler de mensagens recebidas com o app em segundo plano ou terminado.
@@ -22,9 +23,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // em isolate proprio com app minimizado, terminado ou tela bloqueada.
   if (!PushService._ehChamadaFrete(message.data)) return;
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) await Firebase.initializeApp();
   } catch (_) {
-    return; // sem google-services.json: nada a fazer
+    if (Firebase.apps.isEmpty) return;
   }
   await PushService._mostrarChamadaTocando(message.data);
 }
@@ -135,21 +136,28 @@ class PushService {
   /// foreground service, cai no canal com som + FLAG_INSISTENT de antes.
   static Future<void> _mostrarChamadaTocando(
       Map<String, dynamic> dados) async {
+    // Descansando/Férias/fora do horário: não toca, nem com app fechado.
+    if (!await DisponibilidadeService.podeTocarAgora()) return;
     _tocandoDesde ??= DateTime.now();
     final titulo = (dados['titulo'] ?? 'Nova chamada de frete').toString();
     final mensagem =
         (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.')
             .toString();
-    final tocandoNativo = await FreightCallRing.start(
-      titulo: titulo,
-      mensagem: mensagem,
-      ofertaId: (dados['entidade_id'] ??
-              dados['oferta_id'] ??
-              dados['referencia_id'] ??
-              dados['id'])
-          ?.toString(),
-      timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
-    );
+    bool tocandoNativo = false;
+    try {
+      tocandoNativo = await FreightCallRing.start(
+        titulo: titulo,
+        mensagem: mensagem,
+        ofertaId: (dados['entidade_id'] ??
+                dados['oferta_id'] ??
+                dados['referencia_id'] ??
+                dados['id'])
+            ?.toString(),
+        timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
+      ).timeout(const Duration(seconds: 5), onTimeout: () => false);
+    } catch (_) {
+      tocandoNativo = false; // fallback: notificação com som abaixo
+    }
     const initAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _local.initialize(
       const InitializationSettings(android: initAndroid),
@@ -216,16 +224,22 @@ class PushService {
   /// passado ele, para em vez de tocar para sempre.
   static Future<void> retocarChamada(
       {String? ofertaId, Object? expiraEm}) async {
+    if (!await DisponibilidadeService.podeTocarAgora()) { await pararChamada(); return; }
     final agora = DateTime.now();
     _tocandoDesde ??= agora;
     if (agora.difference(_tocandoDesde!) >= const Duration(minutes: 2)) {
       await pararChamada();
       return;
     }
-    final tocandoNativo = await FreightCallRing.start(
-      ofertaId: ofertaId,
-      timeoutSeconds: _segundosAteExpirar(expiraEm),
-    );
+    bool tocandoNativo = false;
+    try {
+      tocandoNativo = await FreightCallRing.start(
+        ofertaId: ofertaId,
+        timeoutSeconds: _segundosAteExpirar(expiraEm),
+      ).timeout(const Duration(seconds: 5), onTimeout: () => false);
+    } catch (_) {
+      tocandoNativo = false;
+    }
     if (!tocandoNativo) {
       await _mostrarChamadaTocando(const {});
     }

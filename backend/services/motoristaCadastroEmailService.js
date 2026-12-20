@@ -15,7 +15,7 @@ function cpfMascarado(cpf) {
   return `***.***.${d.slice(6, 9)}-${d.slice(9)}`;
 }
 
-function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite, cpf, placaVeiculo, telefone, cidade } = {}) {
+function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite, cpf, placaVeiculo, telefone, cidade, codigoValidacao } = {}) {
   const linhas = [
     `Olá, ${nome || 'motorista'}!`,
     '',
@@ -32,7 +32,7 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
     `- Código da empresa: ${codigoConvite || '-'}`,
     '',
     'Para ativar seu acesso:',
-    '1. No aplicativo, digite o código de 6 números enviado em outro e-mail para validar este endereço.',
+    codigoValidacao ? `1. Seu código de validação do e-mail é: ${codigoValidacao}` : '1. No aplicativo, peça o código de validação deste e-mail.',
     '2. Instale e abra o aplicativo Matopiba Log.',
     '3. Toque em "Tenho código da empresa".',
     '4. Informe o código da empresa acima, este e-mail e seu CPF.',
@@ -71,7 +71,13 @@ async function enviarEmailCadastroMotorista(supabase, {
   } catch (_) {
     empresa = null;
   }
+  let codigoValidacao = null;
+  try {
+    const { data, error } = await supabase.auth.admin.generateLink({ type: 'magiclink', email });
+    if (!error) codigoValidacao = data?.properties?.email_otp || null;
+  } catch (_) {}
   const conteudo = montarEmailCadastroMotorista({
+    codigoValidacao,
     nome, email, cpf, placaVeiculo, telefone, cidade,
     empresaNome: empresa?.nome,
     codigoConvite: empresa?.codigo_convite,
@@ -81,7 +87,7 @@ async function enviarEmailCadastroMotorista(supabase, {
     { para: email, assunto: conteudo.assunto, texto: conteudo.texto, html: conteudo.html },
     { supabase, empresaId, usarSmtpSalvo: true, ...(deps.emailDeps || {}) },
   );
-  const confirmacao = await enviarConfirmacaoSupabase(email, deps);
+  const confirmacao = { enviado: Boolean(codigoValidacao && dados.enviado), motivo: codigoValidacao ? null : 'otp_indisponivel' };
   return {
     enviado: dados.enviado === true,
     motivo: dados.motivo || null,

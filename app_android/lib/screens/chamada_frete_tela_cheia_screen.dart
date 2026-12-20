@@ -418,6 +418,7 @@ class _ChamadaFreteTelaCheiaScreenState
                     ),
                   ),
                 ],
+                const SizedBox(height: 28),
                 const Spacer(),
                 Row(
                   children: [
