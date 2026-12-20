@@ -288,6 +288,16 @@ exports.register = async (req, res) => {
   try {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
+    if (comConvite) {
+      // Segurança (2026-12-20): código da empresa sozinho NÃO cria nem
+      // libera motorista. A empresa precisa cadastrar antes (individual ou
+      // lote); o motorista valida o e-mail e reivindica em
+      // /auth/motorista-codigo com código + e-mail + CPF.
+      return res.status(403).json({
+        code: 'cadastro_vinculado_somente_empresa',
+        message: 'Motorista vinculado não se cadastra só com o código. Peça para a empresa cadastrar você antes; depois valide seu e-mail e use "Tenho código da empresa" no app.',
+      });
+    }
     const cpfMotoristaInformado = apenasDigitos(cpf);
     if (cpfMotoristaInformado && !cpfValido(cpfMotoristaInformado)) {
       return res.status(400).json({ message: 'Informe um CPF válido ou deixe o campo em branco.' });

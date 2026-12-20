@@ -16,6 +16,7 @@ import 'services/push_service.dart';
 import 'services/location_tracking_service.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/app_update_gate.dart';
+import 'widgets/app_lock_gate.dart';
 import 'config.dart';
 
 /// Navigator global — permite ao PushService abrir a tela de Notificações ao
@@ -164,7 +165,7 @@ class _SplashScreenState extends State<SplashScreen> {
             // Ordem do gate: senha temporária SEMPRE tem prioridade sobre termos.
             if (auth.senhaTemporaria) return const TrocarSenhaScreen();
             if (auth.termosPendentes) return const TermosPendentesScreen();
-            return const AppShell();
+            return const AppLockGate(child: AppShell());
           case AuthStatus.unauthenticated:
             return const LoginScreen();
           case AuthStatus.loading:

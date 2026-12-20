@@ -18,7 +18,10 @@ function mockSupabase(cenario = {}) {
     : cenario.motorista;
 
   const supabase = {
-    auth: { admin: { async updateUserById(id, patch) { chamadas.authUpdates.push({ id, patch }); return { error: cenario.authError || null }; } } },
+    auth: { admin: {
+      async getUserById() { return { data: { user: { email_confirmed_at: cenario.emailConfirmado === false ? null : '2026-12-20T00:00:00Z' } }, error: null }; },
+      async updateUserById(id, patch) { chamadas.authUpdates.push({ id, patch }); return { error: cenario.authError || null }; },
+    } },
     from(tabela) {
       const chain = {
         _update: null,
@@ -72,7 +75,7 @@ test('reivindicar: cadastro prévio ativa, define senha e limpa temporária', as
   assert.equal(r.empresa_nome, 'Transportes Teste');
   assert.equal(chamadas.authUpdates.length, 1);
   assert.equal(chamadas.authUpdates[0].patch.password, 'senha123');
-  assert.equal(chamadas.authUpdates[0].patch.email_confirm, true);
+  assert.equal(chamadas.authUpdates[0].patch.email_confirm, undefined);
   assert.ok(chamadas.updates.some((u) => u.tabela === 'usuarios' && u.patch.senha_temporaria === false));
 });
 
@@ -109,4 +112,12 @@ test('reivindicar: motorista inativo e empresa arquivada barrados', async () => 
 
   const arquivada = mockSupabase({ empresa: { id: 'emp-1', nome: 'X', codigo_convite: 'MATO-A1B2C3', status: 'ativo', arquivada_em: '2026-12-01' } });
   assert.equal((await reivindicarMotorista(arquivada.supabase, base, notif)).status, 400);
+});
+
+test('reivindicar: e-mail não validado não ativa', async () => {
+  const { supabase, chamadas } = mockSupabase({ emailConfirmado: false });
+  const r = await reivindicarMotorista(supabase, base, notif);
+  assert.equal(r.status, 403);
+  assert.equal(r.codigo, 'email_nao_confirmado');
+  assert.equal(chamadas.authUpdates.length, 0);
 });

@@ -1,5 +1,6 @@
 const { normalizarCodigoConvite } = require('../utils/codigoConvite');
 const { cpfValido } = require('../utils/documento');
+const { enviarConfirmacaoSupabase } = require('./motoristaCadastroEmailService');
 
 // Entrada do motorista vinculado pelo código da empresa.
 //
@@ -111,11 +112,32 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
     return erro(400, 'Os dados não conferem com o cadastro feito pela empresa. Confira e-mail e CPF.');
   }
 
-  // Define a senha do motorista e confirma o e-mail (a empresa é a
-  // autorização do vínculo, como no autocadastro por convite).
+  // Validação de e-mail é obrigatória antes de liberar: cadastro prévio +
+  // código + CPF não bastam se a caixa não foi confirmada pelo link enviado
+  // no cadastro (individual ou lote). Cadastros antigos já confirmados no
+  // Auth seguem passando; sem confirmação, reenvia o link e não ativa.
+  if (typeof supabase.auth?.admin?.getUserById === 'function') {
+    const { data: authUser, error: getError } = await supabase.auth.admin.getUserById(usuario.id);
+    if (getError) {
+      console.error('[motoristaCodigo] Falha ao conferir e-mail:', getError.message);
+      return erro(503, 'Não foi possível conferir a validação do seu e-mail agora. Tente novamente em instantes.');
+    }
+    const confirmadoEm = authUser?.user?.email_confirmed_at || authUser?.user?.confirmed_at;
+    if (!confirmadoEm) {
+      await enviarConfirmacaoSupabase(emailNorm).catch(() => {});
+      return {
+        ok: false,
+        status: 403,
+        codigo: 'email_nao_confirmado',
+        message: 'Valide seu e-mail antes de ativar o acesso. Enviamos um link de confirmação para o e-mail cadastrado; clique nele e tente novamente.',
+      };
+    }
+  }
+
+  // Define a senha do motorista. O e-mail NÃO é auto-confirmado aqui:
+  // ele já foi validado pelo link acima.
   const { error: authError } = await supabase.auth.admin.updateUserById(usuario.id, {
     password: senha,
-    email_confirm: true,
   });
   if (authError) {
     console.error('[motoristaCodigo] Falha ao definir senha:', authError.message);

@@ -6,6 +6,7 @@ const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
 const { validarComissao, colunaComissaoAusente } = require('../utils/comissao');
 const notificacaoService = require('../services/notificacaoService');
+const { enviarEmailCadastroMotorista } = require('../services/motoristaCadastroEmailService');
 const {
   resolverEscopoOperacional, precisaRecorteUnidade, podeAcessarUnidadeNoRecorte,
   usuarioAlcancavelNoRecorte,
@@ -431,7 +432,9 @@ exports.createMotorista = async (req, res) => {
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
       password: senha,
-      email_confirm: true
+      // Validação obrigatória: nasce NÃO confirmado; o link vai no e-mail
+      // de cadastro e a reivindicação pelo código só ativa após validar.
+      email_confirm: false
     });
 
     if (authError) {
@@ -531,8 +534,18 @@ exports.createMotorista = async (req, res) => {
       return res.status(500).json({ message: `Erro ao salvar dados do motorista: ${motError.message}` });
     }
 
+    const emailCadastro = await enviarEmailCadastroMotorista(supabase, {
+      empresaId: req.empresa_id, nome, email, cpf: cpfDigitos,
+      placaVeiculo: placa_veiculo, telefone, cidade,
+    }).catch((e) => ({ enviado: false, motivo: 'erro_envio', confirmacao_enviada: false, confirmacao_motivo: e?.code || null }));
     console.log(`[adminController:createMotorista] Motorista criado com sucesso (uid ${uid}).`);
-    res.status(201).json({ message: 'Motorista cadastrado com sucesso.', uid });
+    res.status(201).json({
+      message: emailCadastro.enviado && emailCadastro.confirmacao_enviada
+        ? 'Motorista cadastrado. Enviamos os dados, o código da empresa e o link de validação para o e-mail dele.'
+        : 'Motorista cadastrado, mas o e-mail de cadastro/validação não foi enviado. Confira a configuração de e-mail e reenvie as instruções ao motorista.',
+      uid,
+      email_cadastro: emailCadastro,
+    });
   } catch (error) {
     console.error('[adminController:createMotorista] Erro geral:', error);
     if (uid) {

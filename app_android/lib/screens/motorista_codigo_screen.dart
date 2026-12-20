@@ -100,7 +100,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
             const SizedBox(height: 16),
             Text(
               _etapa == 0
-                  ? 'Digite o código da empresa que você recebeu para ativar seu acesso.'
+                  ? 'Antes de ativar, clique no link de validação enviado para seu e-mail. Depois digite o código da empresa que você recebeu.'
                   : _etapa == 1
                       ? 'Empresa: $_empresaNome. Informe os dados do cadastro que a empresa fez e defina sua senha.'
                       : 'Vínculo concluído! Seu acesso à empresa $_empresaNome está ativo.',

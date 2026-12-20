@@ -164,22 +164,21 @@ test('createMotorista: trigger legado no insert → 409, nunca 500', async () =>
 // ── B) register ───────────────────────────────────────────────────────────────
 const EMPRESA_CONVITE = [{ id: 'emp1', nome: 'Transp', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora', plano_id: 'pl', trial_ends_at: null }];
 
-test('register convite: abaixo do limite → 201 e cria no Auth', async () => {
+test('register convite: código sozinho bloqueado antes de limite/Auth', async () => {
   const { controller, chamadas } = carregarAuth({ empresas: EMPRESA_CONVITE, avaliacao: { ok: true, limite: 5, totalAtual: 1, planoAtual: 'Pro' } });
   const res = resMock();
   await controller.register({ body: { nome: 'Mot', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123' } }, res);
-  assert.equal(res.statusCode, 201);
-  assert.equal(chamadas.createUser, 1);
-  assert.equal(chamadas.avaliar, 1); // trava avaliada no ramo convite
+  assert.equal(res.statusCode, 403);
+  assert.equal(chamadas.createUser, 0);
+  assert.equal(chamadas.avaliar, 0);
 });
 
-test('register convite: no limite → 409 e NÃO cria no Auth', async () => {
+test('register convite: bloqueado também no limite, sem criar no Auth', async () => {
   const { controller, chamadas } = carregarAuth({ empresas: EMPRESA_CONVITE, avaliacao: { ok: false, limite: 1, totalAtual: 1, planoAtual: 'Autônomo' } });
   const res = resMock();
   await controller.register({ body: { nome: 'Mot', email: 'mot@x.com', senha: '123456', codigo_convite: 'MATO-ABC123' } }, res);
-  assert.equal(res.statusCode, 409);
-  assert.equal(res.body.limiteMotoristasAtingido, true);
-  assert.equal(chamadas.createUser, 0); // sem órfão
+  assert.equal(res.statusCode, 403);
+  assert.equal(chamadas.createUser, 0);
 });
 
 test('register sem convite (autônomo): NÃO passa pela trava (serviço não é chamado)', async () => {

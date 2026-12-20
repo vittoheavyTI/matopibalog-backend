@@ -143,7 +143,7 @@ test('register autônomo: createUser email_confirm=false e envia confirmação',
   assert.equal(chamadas.resends[0].email, 'dono@example.com');
 });
 
-test('register com convite: createUser email_confirm=true e NÃO envia confirmação', async () => {
+test('register com convite: código sozinho não cria motorista (403)', async () => {
   const empresa = {
     id: 'emp-1', nome: 'Alfa', codigo_convite: 'MATO-ABC123',
     status: 'ativo', tipo: 'transportadora', plano_id: null, trial_ends_at: null,
@@ -155,9 +155,9 @@ test('register com convite: createUser email_confirm=true e NÃO envia confirma�
     codigo_convite: 'MATOABC123', placa_veiculo: 'ABC1D23',
   } }, res);
 
-  assert.equal(res.statusCode, 201);
-  assert.equal(res.body.email_confirmacao_pendente, undefined);
-  assert.equal(chamadas.createUsers[0].email_confirm, true);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.code, 'cadastro_vinculado_somente_empresa');
+  assert.equal(chamadas.createUsers.length, 0);
   assert.equal(chamadas.resends.length, 0);
 });
 
