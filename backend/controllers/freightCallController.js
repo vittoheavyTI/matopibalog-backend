@@ -50,6 +50,12 @@ const preview = async (req, res) => {
       valorUnitario: req.body.valor_unitario ?? req.body.valor_por_caminhao ?? null,
       origemLatitude: req.body.origem_latitude ?? null,
       origemLongitude: req.body.origem_longitude ?? null,
+      capacidadeMinimaKg: req.body.capacidade_minima_kg ?? null,
+      distanciaMaximaKm: req.body.distancia_maxima_km ?? null,
+      motoristasExcluidosIds: req.body.motoristas_excluidos_ids || null,
+      capacidadeMinimaKg: req.body.capacidade_minima_kg ?? null,
+      distanciaMaximaKm: req.body.distancia_maxima_km ?? null,
+      motoristasExcluidosIds: req.body.motoristas_excluidos_ids || null,
     });
     return res.json(resultado);
   } catch (error) {

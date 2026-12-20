@@ -18,6 +18,10 @@ const pesoTotalSchema = vazioComoIndefinido(
 const pontoColetaSchema = z.object({
   nome: z.string().trim().min(2, 'Nome do ponto de coleta é obrigatório.').max(300),
   endereco: vazioComoIndefinido(z.string().trim().max(300).optional()),
+  // Localização colada na Mesa (WhatsApp/Google Maps/coordenadas) já
+  // extraída no painel; o service valida o par e a faixa.
+  latitude: vazioComoIndefinido(z.coerce.number().min(-90).max(90).optional()),
+  longitude: vazioComoIndefinido(z.coerce.number().min(-180).max(180).optional()),
   peso_kg: vazioComoIndefinido(
     z.coerce.number({ error: 'Peso do ponto de coleta deve ser um número.' })
       .positive('Peso do ponto de coleta deve ser maior que zero.')
@@ -53,7 +57,47 @@ const exigirPesoOuPontos = (dados, ctx) => {
   }
 };
 
+// Campos da Mesa que o controller/service já consumiam mas o schema NÃO
+// declarava: como validate() substitui req.body pelo resultado do Zod, eles
+// eram descartados em silêncio (valor por tonelada virava fixo, escopo e
+// coordenadas da origem nunca chegavam). Declarados aqui = contrato real.
+const camposMesaSchema = {
+  modalidade_valor: vazioComoIndefinido(
+    z.enum(['valor_fixo_caminhao', 'valor_por_tonelada'], {
+      error: 'Modalidade de valor inválida.',
+    }).optional()
+  ),
+  valor_unitario: vazioComoIndefinido(
+    z.coerce.number({ invalid_type_error: 'Valor unitário deve ser um número.' })
+      .nonnegative('Valor unitário não pode ser negativo.')
+      .optional()
+  ),
+  escopo_motoristas: vazioComoIndefinido(
+    z.enum(['frota_propria', 'externo_autonomo', 'frota_e_externo'], {
+      error: 'Escopo de motoristas inválido.',
+    }).optional()
+  ),
+  origem_latitude: vazioComoIndefinido(z.coerce.number().min(-90).max(90).optional()),
+  origem_longitude: vazioComoIndefinido(z.coerce.number().min(-180).max(180).optional()),
+  // Filtros de escolha dos caminhões (Mesa): capacidade mínima da carreta,
+  // distância máxima até a origem e motoristas desmarcados pelo operador.
+  capacidade_minima_kg: vazioComoIndefinido(
+    z.coerce.number().positive('Capacidade mínima deve ser maior que zero.')
+      .max(200000, 'Capacidade mínima acima do limite operacional.').optional()
+  ),
+  distancia_maxima_km: vazioComoIndefinido(
+    z.coerce.number().positive('Distância máxima deve ser maior que zero.')
+      .max(5000, 'Distância máxima acima do limite operacional.').optional()
+  ),
+  motoristas_excluidos_ids: vazioComoIndefinido(
+    z.array(z.string().uuid('Motorista inválido na exclusão.'))
+      .max(200, 'Exclusão de motoristas acima do limite.')
+      .optional()
+  ),
+};
+
 const previewFreightCallSchema = z.object({
+  ...camposMesaSchema,
   peso_total_kg: pesoTotalSchema.optional(),
   pontos_coleta: pontosColetaSchema,
   equipamento: equipamentoSchema,
@@ -65,6 +109,7 @@ const previewFreightCallSchema = z.object({
 }).superRefine(exigirPesoOuPontos);
 
 const createFreightCallSchema = z.object({
+  ...camposMesaSchema,
   origem: z.string().min(2, 'Origem é obrigatória.').max(300),
   destino: z.string().min(2, 'Destino é obrigatório.').max(300),
   carga_descricao: vazioComoIndefinido(z.string().max(500).optional()),
