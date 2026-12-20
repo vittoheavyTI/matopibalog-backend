@@ -43,14 +43,23 @@ const APPEARANCE_KEYS = [
   'cardOffsetX', 'cardOffsetY',
   // Diferenças por aparelho (tablet/celular) sobre a base do Computador.
   // Vive no mesmo blob JSON de aparência — sem migration.
-  'loginDispositivos'
+  'loginDispositivos',
+  // Mapa embutido da Mesa de Frete: escolha do super-admin replicada a
+  // todos os clientes (só o provedor, sem chave/segredo). Padrão OSM.
+  'mapa_mesa'
 ];
+
+// Mapa da Mesa: whitelist fechada. Google exigiria chave/faturamento
+// (gate do dono) e NÃO é aceito aqui — valor fora da lista vira OSM.
+function sanitizarMapaMesa(valor) {
+  return { provedor: valor?.provedor === 'desligado' ? 'desligado' : 'osm' };
+}
 
 // Campos extras que o admin logado usa (preview + empresa + impressoras + sidebar)
 const ADMIN_EXTRA_KEYS = ['cardOffsetX', 'cardOffsetY', 'printers', 'sidebarLogo', 'sidebarLogoScale', 'sidebarLogoY'];
 
 // Config de SISTEMA — só super-admin (PainelConfigSistema)
-const SYSTEM_KEYS = ['nome_sistema', 'email_suporte', 'whatsapp_suporte', 'telefone_suporte', 'trial_dias', 'manutencao', 'registros_abertos'];
+const SYSTEM_KEYS = ['nome_sistema', 'email_suporte', 'whatsapp_suporte', 'telefone_suporte', 'trial_dias', 'manutencao', 'registros_abertos', 'mapa_mesa'];
 
 // Cache em memória da config pública do login (aparência, sem segredo):
 // medido em produção ~1,1–1,4s e ~100KB por montagem da tela de login.
@@ -151,6 +160,9 @@ exports.get = async (req, res) => {
     if (resposta.loginDispositivos !== undefined) {
       resposta.loginDispositivos = sanitizarLoginDispositivos(resposta.loginDispositivos);
     }
+    if (resposta.mapa_mesa !== undefined) {
+      resposta.mapa_mesa = sanitizarMapaMesa(resposta.mapa_mesa);
+    }
 
     // Config de sistema SÓ para super-admin.
     // Não expor integracao_*/segredos aqui; Integrações terá endpoint mascarado próprio.
@@ -183,6 +195,9 @@ exports.getPublic = async (req, res) => {
     const publico = pick(data?.dados || {}, APPEARANCE_KEYS);
     if (publico.loginDispositivos !== undefined) {
       publico.loginDispositivos = sanitizarLoginDispositivos(publico.loginDispositivos);
+    }
+    if (publico.mapa_mesa !== undefined) {
+      publico.mapa_mesa = sanitizarMapaMesa(publico.mapa_mesa);
     }
     cachePublico = { expira: Date.now() + 60_000, dados: publico };
     res.set('Cache-Control', 'public, max-age=60');
@@ -231,6 +246,9 @@ exports.update = async (req, res) => {
     // restaurar todos os aparelhos menores para herdar do Computador).
     if (req.body && req.body.loginDispositivos !== undefined && req.body.loginDispositivos !== null) {
       dadosMesclados.loginDispositivos = sanitizarLoginDispositivos(req.body.loginDispositivos);
+    }
+    if (req.body && req.body.mapa_mesa !== undefined && req.body.mapa_mesa !== null) {
+      dadosMesclados.mapa_mesa = sanitizarMapaMesa(req.body.mapa_mesa);
     }
 
     const { error } = await supabase
