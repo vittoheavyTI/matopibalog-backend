@@ -18,5 +18,7 @@ const mapaVivoController = require('../controllers/mapaVivoController');
 router.use(verifyToken, verificarEmpresa);
 
 router.get('/rotas', mapaVivoController.consultarEstradasRotas);
+router.get('/locais', mapaVivoController.buscarLocais);
+router.get('/trecho', mapaVivoController.buscarTrecho);
 
 module.exports = router;

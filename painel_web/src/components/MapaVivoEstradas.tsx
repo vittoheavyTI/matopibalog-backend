@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Gauge, Info, MapPin, RefreshCw } from 'lucide-react';
 import api from '../api';
+import { MapaClicavel, type PontoMapaClicavel } from './MapaClicavel';
+import type { Coordenadas } from '../utils/localizacaoColada';
 import {
   ehAusenciaMapaVivo,
   formatarDistanciaEstrada,
@@ -51,18 +53,28 @@ export const MapaVivoEstradas: React.FC<{
   destino: string;
   origemLatitude?: number | null;
   origemLongitude?: number | null;
+  destinoLatitude?: number | null;
+  destinoLongitude?: number | null;
+  pontosExtras?: PontoMapaClicavel[];
+  aoMarcarOrigem?: (ponto: Coordenadas) => void;
+  aoMarcarDestino?: (ponto: Coordenadas) => void;
+  mapaDesligado?: boolean;
   /** Consulta sozinho quando origem/destino mudam (ex.: após estimar a rota). */
   auto?: boolean;
-}> = ({ origem, destino, origemLatitude, origemLongitude, auto = false }) => {
+}> = ({
+  origem, destino, origemLatitude, origemLongitude, destinoLatitude, destinoLongitude,
+  pontosExtras = [], aoMarcarOrigem, aoMarcarDestino, mapaDesligado = false, auto = false,
+}) => {
   const [estado, setEstado] = useState<Estado>('ocioso');
   const [mapa, setMapa] = useState<MapaVivo | null>(null);
   const [rotaSelecionada, setRotaSelecionada] = useState<string | null>(null);
   const [consultadoPara, setConsultadoPara] = useState('');
+  const [marcando, setMarcando] = useState<'origem' | 'destino'>('origem');
   const requisicaoRef = useRef(0);
 
   const origemLimpa = origem.trim();
   const destinoLimpo = destino.trim();
-  const parAtual = `${origemLimpa}→${destinoLimpo}`;
+  const parAtual = `${origemLimpa}→${destinoLimpo}|${origemLatitude},${origemLongitude}→${destinoLatitude},${destinoLongitude}`;
   const podeConsultar = Boolean(origemLimpa && destinoLimpo);
   const desatualizado = estado !== 'ocioso' && consultadoPara !== '' && consultadoPara !== parAtual;
 
@@ -78,9 +90,42 @@ export const MapaVivoEstradas: React.FC<{
       if (typeof origemLongitude === 'number' && Number.isFinite(origemLongitude)) {
         params.origem_longitude = origemLongitude;
       }
-      const resposta = await api.get('/estradas/rotas', { params });
+      if (typeof destinoLatitude === 'number' && Number.isFinite(destinoLatitude)) {
+        params.destino_latitude = destinoLatitude;
+      }
+      if (typeof destinoLongitude === 'number' && Number.isFinite(destinoLongitude)) {
+        params.destino_longitude = destinoLongitude;
+      }
+      const temCoordenadas = [origemLatitude, origemLongitude, destinoLatitude, destinoLongitude]
+        .every((n) => typeof n === 'number' && Number.isFinite(n));
+      const [resposta, trecho] = await Promise.all([
+        api.get('/estradas/rotas', { params }).catch((erro) => ({ data: null, erro })),
+        temCoordenadas
+          ? api.get('/estradas/trecho', {
+            params: {
+              origem_latitude: origemLatitude, origem_longitude: origemLongitude,
+              destino_latitude: destinoLatitude, destino_longitude: destinoLongitude,
+            },
+          }).catch(() => ({ data: null }))
+          : Promise.resolve({ data: null }),
+      ]);
       if (requisicao !== requisicaoRef.current) return;
-      const normalizado = normalizarMapaVivoEstradas(resposta?.data);
+      const aprendido = normalizarMapaVivoEstradas((resposta as any)?.data);
+      const base = normalizarMapaVivoEstradas((trecho as any)?.data);
+      // Trecho base do mapa sempre aparece; condições aprendidas entram
+      // na primeira rota quando existirem.
+      const normalizado = base
+        ? {
+          ...base,
+          rotas: base.rotas.map((rota, i) => (i === 0 && aprendido?.rotas[0]
+            ? { ...rota, condicoes: aprendido.rotas[0].condicoes, alertas: aprendido.rotas[0].alertas }
+            : rota)),
+          alertasGerais: aprendido?.alertasGerais ?? [],
+          fonte: [base.fonte, aprendido?.fonte].filter(Boolean).join(' · ') || null,
+          atualizadoEm: aprendido?.atualizadoEm ?? null,
+        }
+        : aprendido;
+      if (!normalizado && (resposta as any)?.erro) throw (resposta as any).erro;
       setConsultadoPara(parAtual);
       setMapa(normalizado);
       setRotaSelecionada(normalizado?.rotas[0]?.id ?? null);
@@ -92,11 +137,23 @@ export const MapaVivoEstradas: React.FC<{
       setRotaSelecionada(null);
       setEstado(ehAusenciaMapaVivo(erro) ? 'ausente' : 'erro');
     }
-  }, [origemLimpa, destinoLimpo, origemLatitude, origemLongitude, parAtual]);
+  }, [origemLimpa, destinoLimpo, origemLatitude, origemLongitude, destinoLatitude, destinoLongitude, parAtual]);
 
+  const temCoordenadas = [origemLatitude, origemLongitude, destinoLatitude, destinoLongitude]
+    .every((n) => typeof n === 'number' && Number.isFinite(n));
   useEffect(() => {
-    if (auto && podeConsultar && consultadoPara !== parAtual) void consultar();
-  }, [auto, podeConsultar, consultadoPara, parAtual, consultar]);
+    if ((auto || temCoordenadas) && podeConsultar && consultadoPara !== parAtual) void consultar();
+  }, [auto, temCoordenadas, podeConsultar, consultadoPara, parAtual, consultar]);
+
+  const pontosMapa: PontoMapaClicavel[] = [
+    ...(typeof origemLatitude === 'number' && typeof origemLongitude === 'number'
+      ? [{ rotulo: origemLimpa || 'Origem', latitude: origemLatitude, longitude: origemLongitude, cor: '#175c3a' }] : []),
+    ...(typeof destinoLatitude === 'number' && typeof destinoLongitude === 'number'
+      ? [{ rotulo: destinoLimpo || 'Destino', latitude: destinoLatitude, longitude: destinoLongitude, cor: '#9a6206' }] : []),
+    ...pontosExtras,
+  ];
+  const geometriaSelecionada = mapa?.rotas.find((r) => r.id === rotaSelecionada)?.geometria
+    ?? mapa?.rotas[0]?.geometria ?? [];
 
   return (
     <section
@@ -125,6 +182,34 @@ export const MapaVivoEstradas: React.FC<{
           {estado === 'carregando' ? 'Consultando…' : 'Consultar condições das estradas'}
         </button>
       </div>
+
+      {(aoMarcarOrigem || aoMarcarDestino) && (
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Marcar ponto no mapa">
+          {aoMarcarOrigem && (
+            <button type="button" onClick={() => setMarcando('origem')} aria-pressed={marcando === 'origem'}
+              className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold ${marcando === 'origem' ? 'border-green-700 bg-green-700 text-white' : 'border-green-700 bg-white text-green-800'}`}>
+              Marcar origem no mapa
+            </button>
+          )}
+          {aoMarcarDestino && (
+            <button type="button" onClick={() => setMarcando('destino')} aria-pressed={marcando === 'destino'}
+              className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold ${marcando === 'destino' ? 'border-green-700 bg-green-700 text-white' : 'border-green-700 bg-white text-green-800'}`}>
+              Marcar destino no mapa
+            </button>
+          )}
+        </div>
+      )}
+      {!mapaDesligado && <MapaClicavel
+        pontos={pontosMapa}
+        geometria={geometriaSelecionada}
+        aoClicar={(aoMarcarOrigem || aoMarcarDestino)
+          ? (ponto) => { if (marcando === 'destino' && aoMarcarDestino) aoMarcarDestino(ponto); else aoMarcarOrigem?.(ponto); }
+          : undefined}
+        instrucaoClique={(aoMarcarOrigem || aoMarcarDestino)
+          ? `Clique no mapa para marcar ${marcando === 'destino' ? 'o destino' : 'a origem'}; arraste para mover e use +/− para zoom.`
+          : undefined}
+      />}
+      {mapaDesligado && <p className="mt-3 text-sm text-gray-500">Mapa desligado pelo administrador da plataforma; busca por nome e localização colada continuam valendo.</p>}
 
       <div aria-live="polite">
         {!podeConsultar && (
@@ -158,7 +243,7 @@ export const MapaVivoEstradas: React.FC<{
 
         {estado === 'vazio' && !desatualizado && (
           <p className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">
-            Nenhuma rota ou condição foi retornada para {origemLimpa} → {destinoLimpo}.
+            Ainda não há condições aprendidas para {origemLimpa} → {destinoLimpo}. Escolha origem e destino pelo nome, localização colada ou mapa para ver o trecho.
             Sem dado não é estrada livre: confira o trajeto por fora antes de fechar.
           </p>
         )}

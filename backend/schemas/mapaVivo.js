@@ -44,6 +44,18 @@ const estradasRotasSchema = z.object({
   destino_longitude: longitude.optional(),
 });
 
+const buscaLocaisSchema = z.object({
+  q: z.string().trim().min(3, 'Digite pelo menos 3 letras.').max(120),
+});
+
+const trechoSchema = z.object({
+  origem_latitude: latitude,
+  origem_longitude: longitude,
+  destino_latitude: latitude,
+  destino_longitude: longitude,
+});
+
 module.exports = {
   registrarRelatoSchema, consultaRaioSchema, consultaRotaSchema, estradasRotasSchema,
+  buscaLocaisSchema, trechoSchema,
 };

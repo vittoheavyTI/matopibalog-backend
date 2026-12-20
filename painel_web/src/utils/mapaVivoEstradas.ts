@@ -37,6 +37,7 @@ export type RotaAlternativaEstrada = {
   velocidadeCalculada: boolean;
   condicoes: CondicaoEstrada[];
   alertas: CondicaoEstrada[];
+  geometria: { latitude: number; longitude: number }[];
 };
 
 export type MapaVivoEstradas = {
@@ -153,7 +154,10 @@ function normalizarRota(raw: unknown, indice: number): RotaAlternativaEstrada | 
   const alertas = normalizarLista(r.alertas ?? r.alerts ?? r.avisos ?? r.warnings);
   const nome = textoOuNull(r.nome ?? r.name ?? r.resumo ?? r.summary ?? r.descricao ?? r.description)
     ?? `Rota ${indice + 1}`;
-  if (distanciaKm === null && tempoMin === null && !condicoes.length && !alertas.length) return null;
+  const geometria = (Array.isArray(r.geometria) ? r.geometria : [])
+    .map((p: any) => ({ latitude: Number(p?.latitude), longitude: Number(p?.longitude) }))
+    .filter((p: any) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude));
+  if (distanciaKm === null && tempoMin === null && !condicoes.length && !alertas.length && geometria.length < 2) return null;
   return {
     id: String(r.id ?? r.rota_id ?? `rota-${indice + 1}`),
     nome,
@@ -163,6 +167,7 @@ function normalizarRota(raw: unknown, indice: number): RotaAlternativaEstrada | 
     velocidadeCalculada,
     condicoes,
     alertas,
+    geometria,
   };
 }
 
@@ -185,7 +190,7 @@ export function normalizarMapaVivoEstradas(payload: unknown): MapaVivoEstradas |
   if (!rotas.length && condicoesRaiz.length) {
     rotas.push({
       id: 'rota-unica', nome: 'Trajeto informado', distanciaKm: null, tempoMin: null,
-      velocidadeMediaKmh: null, velocidadeCalculada: false, condicoes: condicoesRaiz, alertas: [],
+      velocidadeMediaKmh: null, velocidadeCalculada: false, condicoes: condicoesRaiz, alertas: [], geometria: [],
     });
   }
   if (!rotas.length && !alertasGerais.length) return null;

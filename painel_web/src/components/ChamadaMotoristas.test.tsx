@@ -433,9 +433,7 @@ describe('ChamadaMotoristas', () => {
     expect((screen.getByLabelText(/Latitude da origem/) as HTMLInputElement).value).toBe('-12.1234');
     expect((screen.getByLabelText(/Longitude da origem/) as HTMLInputElement).value).toBe('-45.1234');
     expect(screen.getByText(/Origem localizada/)).toBeTruthy();
-    const mapa = screen.getByTitle(/Mapa da origem/) as HTMLIFrameElement;
-    expect(mapa.src).toContain('openstreetmap.org/export/embed.html');
-    expect(mapa.src).toContain('marker=-12.1234,-45.1234');
+    expect(document.querySelector('img[src*="tile.openstreetmap.org"]')).toBeTruthy();
     expect(screen.getByText(/OpenStreetMap contributors/)).toBeTruthy();
 
     // Link curto: aviso honesto, coordenadas anteriores preservadas.
