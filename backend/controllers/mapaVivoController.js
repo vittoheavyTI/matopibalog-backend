@@ -13,8 +13,9 @@
 const supabase = require('../config/supabase');
 const { criarMapaVivoService, MapaVivoError } = require('../services/mapaVivo/mapaVivoService');
 const {
-  consultaRaioSchema, consultaRotaSchema, estradasRotasSchema,
+  consultaRaioSchema, consultaRotaSchema, estradasRotasSchema, buscaLocaisSchema, trechoSchema,
 } = require('../schemas/mapaVivo');
+const { buscaLocais } = require('../services/mapaVivo/buscaLocais');
 
 const service = criarMapaVivoService(supabase);
 const STATUS_VIAGEM_ATIVA = ['ativo', 'em_viagem', 'em_andamento'];
@@ -150,6 +151,37 @@ const consultarEstradasRotas = async (req, res) => {
   }
 };
 
+// GET /estradas/locais?q= — autocomplete por nome (Photon/OSM, cache).
+const buscarLocais = async (req, res) => {
+  const parsed = buscaLocaisSchema.safeParse(req.query);
+  if (!parsed.success) return res.json({ locais: [], fonte: null });
+  try {
+    return res.json(await buscaLocais.buscarLocais(parsed.data.q));
+  } catch (err) {
+    console.error('[mapa-vivo] busca de locais falhou', { correlation_id: req.correlation?.correlation_id });
+    return res.json({ locais: [], fonte: null, indisponivel: true });
+  }
+};
+
+// GET /estradas/trecho — geometria base OSRM mesmo sem viagem aprendida.
+const buscarTrecho = async (req, res) => {
+  const parsed = trechoSchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Informe coordenadas válidas de origem e destino.' });
+  }
+  const q = parsed.data;
+  try {
+    return res.json(await buscaLocais.buscarTrecho({
+      origem: { latitude: q.origem_latitude, longitude: q.origem_longitude },
+      destino: { latitude: q.destino_latitude, longitude: q.destino_longitude },
+    }));
+  } catch (err) {
+    console.error('[mapa-vivo] trecho falhou', { correlation_id: req.correlation?.correlation_id });
+    return res.json({ rotas: [], fonte: null, indisponivel: true });
+  }
+};
+
 module.exports = {
   registrarRelato, consultarCondicoes, consultarAlertas, consultarRota, consultarEstradasRotas,
+  buscarLocais, buscarTrecho,
 };

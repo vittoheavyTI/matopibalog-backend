@@ -69,7 +69,7 @@ describe('MapaVivoEstradas', () => {
     mockApi.get.mockResolvedValueOnce({ data: { rotas: [] } });
     const { rerender } = render(<MapaVivoEstradas origem="A" destino="B" />);
     fireEvent.click(screen.getByRole('button', { name: /Consultar condições/ }));
-    await waitFor(() => expect(screen.getByText(/Nenhuma rota ou condição/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Ainda não há condições aprendidas/)).toBeInTheDocument());
 
     mockApi.get.mockRejectedValueOnce(new Error('rede'));
     rerender(<MapaVivoEstradas origem="A" destino="C" />);
@@ -83,5 +83,23 @@ describe('MapaVivoEstradas', () => {
     render(<MapaVivoEstradas origem="A" destino="B" auto />);
     await waitFor(() => expect(screen.getByText('Única')).toBeInTheDocument());
     expect(mockApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  test('com coordenadas mostra trecho base e mapa clicável mesmo sem relatos', async () => {
+    mockApi.get.mockImplementation((url: string) => Promise.resolve(url === '/estradas/trecho'
+      ? { data: { fonte: 'OSM/OSRM', rotas: [{ id: 'osrm-1', nome: 'Trecho pelo mapa (OSRM)', distancia_km: 90, tempo_min: 90, geometria: [{ latitude: -12.15, longitude: -45.8 }, { latitude: -12.14, longitude: -44.99 }] }] } }
+      : { data: { rotas: [], alertas: [] } }));
+    const aoMarcarDestino = vi.fn();
+    render(<MapaVivoEstradas origem="Luís Eduardo Magalhães" destino="Barreiras"
+      origemLatitude={-12.15} origemLongitude={-45.8} destinoLatitude={-12.14} destinoLongitude={-44.99}
+      aoMarcarOrigem={() => {}} aoMarcarDestino={aoMarcarDestino} />);
+    await waitFor(() => expect(screen.getByText('Trecho pelo mapa (OSRM)')).toBeInTheDocument());
+    expect(screen.getByText('90 km')).toBeInTheDocument();
+    expect(document.querySelector('img[src*="tile.openstreetmap.org"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar destino no mapa' }));
+    const mapa = screen.getByRole('button', { name: /Clique no mapa para marcar o destino/ });
+    fireEvent.pointerDown(mapa, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(mapa, { clientX: 100, clientY: 100 });
+    expect(aoMarcarDestino).toHaveBeenCalledWith(expect.objectContaining({ latitude: expect.any(Number), longitude: expect.any(Number) }));
   });
 });
