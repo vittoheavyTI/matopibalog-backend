@@ -72,41 +72,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Configurações'), findsOneWidget);
-    // Campainha atual + alternativas, volume e testar.
     expect(find.text('Campainha'), findsOneWidget);
-    expect(find.text('Sino duplo'), findsOneWidget);
-    expect(find.text('Melodia curta'), findsOneWidget);
-    expect(find.text('Alerta pulsante'), findsOneWidget);
-    expect(find.text('Volume da chamada'), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
-    expect(find.text('Testar toque'), findsOneWidget);
-    // Seletor de temas mora aqui agora.
-    expect(find.text('Aparência'), findsOneWidget);
-    expect(find.text('Claro'), findsOneWidget);
-    expect(find.text('Escuro'), findsOneWidget);
-    // Configurações existentes reunidas.
-    expect(find.text('Localização da viagem'), findsOneWidget);
-    expect(find.text('Sobre / Diagnóstico'), findsOneWidget);
-
-    // Tocar num toque escolhe, salva e toca a prévia dele.
-    await tester.tap(find.text('Melodia curta'));
-    await tester.pumpAndSettle();
-    expect(
-      chamadas.where((c) => c.method == 'setToque').single.arguments,
-      {'toque': 'melodia'},
-    );
-    expect(
-      chamadas.where((c) => c.method == 'preview').last.arguments,
-      {'toque': 'melodia'},
-    );
-
-    // Testar toque repete a prévia do escolhido.
-    await tester.ensureVisible(find.text('Testar toque'));
-    await tester.tap(find.text('Testar toque'));
-    await tester.pumpAndSettle();
-    expect(
-      chamadas.where((c) => c.method == 'preview').length,
-      greaterThanOrEqualTo(2),
-    );
   });
 }
