@@ -29,6 +29,7 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   String _toque = FreightCallRing.toqueCampainha;
   bool _testando = false;
   String _localizacao = 'Verificando…';
+  bool _bateriaIsenta = true;
 
   @override
   void initState() {
@@ -41,6 +42,9 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
       if (mounted) setState(() => _toque = t);
     });
     _atualizarLocalizacao();
+    FreightCallRing.isIgnoringBatteryOptimizations().then((v) {
+      if (mounted) setState(() => _bateriaIsenta = v);
+    });
   }
 
   Future<void> _atualizarLocalizacao() async {
@@ -195,6 +199,38 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
               child: const Text('Permitir'),
             ),
           ),
+          const _TituloSecao('Chamada com o app fechado'),
+          if (_bateriaIsenta)
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.battery_saver_outlined),
+              title: Text('Bateria liberada para chamadas'),
+              subtitle: Text(
+                'O aparelho não bloqueia a chamada com o app fechado.',
+              ),
+            )
+          else ...[
+            const Text(
+              'Para a chamada tocar com o aplicativo fechado e após '
+              'ligar o aparelho, permita que o Matopiba Log fique fora '
+              'da otimização de bateria. Sem isso, o aparelho pode '
+              'atrasar ou bloquear a chamada.',
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await FreightCallRing.requestIgnoreBatteryOptimizations();
+                final isenta =
+                    await FreightCallRing.isIgnoringBatteryOptimizations();
+                if (mounted) setState(() => _bateriaIsenta = isenta);
+              },
+              icon: const Icon(Icons.battery_saver_outlined, size: 18),
+              label: const Text('Permitir chamadas com app fechado'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 44),
+              ),
+            ),
+          ],
           const _TituloSecao('Conta'),
           ListTile(
             contentPadding: EdgeInsets.zero,

@@ -26,8 +26,6 @@ class ToqueChamada {
 /// no-op. Retornam false fora do Android ou se o sistema recusar o
 /// foreground service (ex.: restrição de início em background), para o
 /// chamador cair no comportamento anterior (notificação com som).
-///
-
 class FreightCallRing {
   FreightCallRing._();
 
@@ -141,6 +139,32 @@ class FreightCallRing {
             'preview', {'toque': toque == null ? null : toqueValido(toque)}) ??
           false;
     } catch (_) { return false; }
+  }
+
+  /// O app está isento da otimização de bateria? Sem isenção, vários
+  /// aparelhos atrasam/matem o push com o app fechado e a chamada não
+  /// toca. Fora do Android conta como isento.
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!_android) return true;
+    try {
+      return await _channel
+              .invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Abre a tela do sistema para conceder a isenção de bateria.
+  static Future<bool> requestIgnoreBatteryOptimizations() async {
+    if (!_android) return true;
+    try {
+      return await _channel
+              .invokeMethod<bool>('requestIgnoreBatteryOptimizations') ??
+          false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Para o toque e encerra o serviço. Idempotente.
