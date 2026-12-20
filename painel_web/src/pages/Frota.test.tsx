@@ -154,7 +154,7 @@ describe('Frota operacional', () => {
     render(<Frota />);
     const detalhar = await screen.findAllByRole('button', { name: /Detalhar/ });
     fireEvent.click(detalhar[0]);
-    expect(await screen.findByLabelText('Ativo para adicionar à composição')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Buscar ativo para adicionar à composição')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Remover membro/ })).toBeInTheDocument();
   });
 
@@ -200,4 +200,16 @@ describe('Frota operacional', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Atribuir motorista' })[0]);
     await waitFor(() => expect((screen.getByRole('option', { name: 'Ativo isolado' }) as HTMLOptionElement).selected).toBe(true));
   });
+  test('documento fica dentro de cadastrar ativo, outro e digitavel e motorista tem busca', async () => {
+    render(<Frota />);
+    expect(await screen.findByText('Documentos do ativo (opcional)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Adicionar documento' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Atribuir motorista/ }));
+    const busca = await screen.findByLabelText('Buscar motorista');
+    fireEvent.focus(busca); fireEvent.change(busca, { target: { value: 'Ana' } });
+    expect(await screen.findByRole('button', { name: 'Ana Motorista' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Registrar manutenção/ }));
+    expect(await screen.findByLabelText('Parte ou peça da manutenção')).toBeInTheDocument();
+  });
+
 });
