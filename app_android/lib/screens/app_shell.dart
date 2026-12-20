@@ -25,6 +25,7 @@ import 'perfil_screen.dart';
 import 'situacao_comercial_screen.dart';
 import 'notificacoes_screen.dart';
 import 'minhas_faturas_screen.dart';
+import 'chamada_frete_tela_cheia_screen.dart';
 import 'dispatch_ofertas_screen.dart';
 import 'minha_viagem_screen.dart';
 import 'suporte_screen.dart';
@@ -93,8 +94,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _verificarChamadaPendente();
   }
 
-  /// Sincroniza o toque com a pendência real e abre as ofertas uma vez por
-  /// oferta nova. Throttle curto para troca de aba não virar polling.
+  /// Sincroniza o toque com a pendência real e apresenta a chamada em tela
+  /// cheia sobreposta uma vez por oferta nova, sem abrir Ofertas antes da
+  /// decisão. Throttle curto para troca de aba não virar polling.
   Future<void> _verificarChamadaPendente() async {
     if (_verificandoChamada) return;
     final agora = DateTime.now();
@@ -112,7 +114,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final id = pendente['id']?.toString();
       if (id != null && id != _ofertaChamadaApresentadaId) {
         _ofertaChamadaApresentadaId = id;
-        await _navegarPara(const DispatchOfertasScreen());
+        await ChamadaFreteTelaCheiaScreen.mostrar(
+          Navigator.of(context),
+          oferta: pendente,
+        );
       }
     } finally {
       _verificandoChamada = false;

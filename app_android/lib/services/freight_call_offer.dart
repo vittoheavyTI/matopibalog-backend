@@ -149,6 +149,14 @@ Map<String, dynamic> normalizarOfertaChamadaFrete(Map<dynamic, dynamic> oferta) 
     'carga_descricao': _texto(campo('carga_descricao', ['carga', 'descricao_carga'])),
     'peso_total_kg': _numero(campo('peso_total_kg')),
     'valor_por_caminhao': _numero(campo('valor_por_caminhao', ['valor'])),
+    // Valor permitido para ESTE motorista (regra do backend): vinculado sem
+    // comissão não recebe mostrar_valor; a tela cheia só exibe se true.
+    'mostrar_valor': _booleano(campo('mostrar_valor')),
+    'valor_motorista_estimado': _numero(campo('valor_motorista_estimado')),
+    'comissao_percentual': _numero(campo('comissao_percentual')),
+    'vinculo_tipo': _texto(campo('vinculo_tipo')),
+    'modalidade_valor': _texto(campo('modalidade_valor')),
+    'valor_unitario': _numero(campo('valor_unitario')),
     'caminhoes_necessarios': _inteiro(campo('caminhoes_necessarios')),
     'confirmados': _inteiro(campo('confirmados')),
     'expires_at': _texto(campo('expires_at', ['expira_em', 'validade_ate'])),

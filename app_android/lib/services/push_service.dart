@@ -6,7 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:freight_call_ring/freight_call_ring.dart';
-import '../screens/dispatch_ofertas_screen.dart';
+import '../screens/chamada_frete_tela_cheia_screen.dart';
 import '../screens/notificacoes_screen.dart';
 import 'api_service.dart';
 import 'app_logger.dart';
@@ -446,7 +446,7 @@ class PushService {
   }
 
   static void _onForegroundMessage(RemoteMessage message) {
-    // App aberto: chamada de frete toca igual Uber e abre as ofertas.
+    // App aberto: chamada de frete toca igual Uber e sobrepõe a tela atual.
     if (_ehChamadaFrete(message.data)) {
       _mostrarChamadaTocando(message.data);
       _abrirDestino(message.data);
@@ -488,21 +488,23 @@ class PushService {
     return const {};
   }
 
-  /// Deep-link mínimo pelo tipo do push: chamada de frete abre direto a tela
-  /// de ofertas (vaga disputada, validade curta); o resto segue para as
-  /// notificações, como antes.
+  /// Deep-link mínimo pelo tipo do push: chamada de frete abre a tela cheia
+  /// sobreposta de aceitar/recusar, sem entrar em Ofertas; o resto segue
+  /// para as notificações, como antes.
   static void _abrirDestino(Map<String, dynamic> dados) {
-    // NÃO parar o toque aqui: abrir as ofertas (inclusive pelo
+    // NÃO parar o toque aqui: apresentar a chamada (inclusive pelo
     // fullScreenIntent com a tela bloqueada) é justamente quando o
-    // motorista precisa continuar ouvindo a chamada até aceitar/recusar.
-    // Quem para é a tela de ofertas ao ver que não há mais pendência,
-    // ou o timeout de segurança da própria notificação.
+    // motorista precisa continuar ouvindo até aceitar/recusar/expirar.
     final nav = _navigatorKey?.currentState;
     if (nav == null) return;
     final tipo = (dados['type'] ?? dados['tipo'] ?? '').toString();
     if (tipo == 'freight_call_offer') {
-      nav.push(
-        MaterialPageRoute(builder: (_) => const DispatchOfertasScreen()),
+      ChamadaFreteTelaCheiaScreen.mostrar(
+        nav,
+        ofertaId: (dados['oferta_id'] ??
+                dados['entidade_id'] ??
+                dados['offer_id'])
+            ?.toString(),
       );
       return;
     }
