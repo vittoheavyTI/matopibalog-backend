@@ -1,6 +1,8 @@
 const test=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');
-const svc=require('../services/freightCalls/freightCallService');
+// Via harness fake: require direto do service puxa notificacaoService ->
+// config/supabase, que encerra o processo sem SUPABASE_URL no CI.
+const {service:svc}=require('./freightCallFakeSupabase');
 test('anti-fraude: exclusão manual de motorista é recusada',()=>{
  assert.throws(()=>svc.aplicarFiltrosEscolha([{motorista_id:'m1',capacidade_kg:50000}],{motoristasExcluidosIds:['m1']}),/Exclusão manual/);
 });
