@@ -1477,13 +1477,13 @@ export const GerenciamentoViagens: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-gray-50 text-gray-600 text-xs font-bold uppercase tracking-wider">
-                  <th className="p-4 border-b">Data</th>
-                  <th className="p-4 border-b">Motorista</th>
-                  <th className="p-4 border-b">Rota</th>
-                  <th className="p-4 border-b">Valor</th>
-                  <th className="p-4 border-b">KM</th>
-                  <th className="p-4 border-b">Status</th>
-                  <th className="p-4 border-b text-center">Ações</th>
+                  <th className="px-3 py-2 border-b">Data</th>
+                  <th className="px-3 py-2 border-b">Motorista</th>
+                  <th className="px-3 py-2 border-b">Rota</th>
+                  <th className="px-3 py-2 border-b">Valor</th>
+                  <th className="px-3 py-2 border-b">KM</th>
+                  <th className="px-3 py-2 border-b">Status</th>
+                  <th className="px-3 py-2 border-b text-center">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -1494,25 +1494,34 @@ export const GerenciamentoViagens: React.FC = () => {
                   const tsA = new Date(a.data || a.criadoEm).getTime();
                   const tsB = new Date(b.data || b.criadoEm).getTime();
                   return tsB - tsA;
-                }).map(frete => (
-                  <tr key={frete.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="p-4">
+                }).map(frete => {
+                  const motoristaId = frete.motorista_id || frete.motoristaUid;
+                  const nomeMotorista = frete.motoristas?.usuarios?.nome || frete.motoristaNome || 'N/A';
+                  const abrirMotorista = () => { if (motoristaId) selecionarMotorista(motoristaId); };
+                  return (
+                  <tr
+                    key={frete.id}
+                    onClick={abrirMotorista}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirMotorista(); }
+                    }}
+                    tabIndex={motoristaId ? 0 : undefined}
+                    aria-label={motoristaId ? `Gerenciar fretes de ${nomeMotorista}` : undefined}
+                    title={motoristaId ? 'Gerenciar fretes deste motorista' : undefined}
+                    className={`hover:bg-gray-50/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${motoristaId ? 'cursor-pointer' : ''}`}
+                  >
+                    <td className="px-3 py-2">
                       <span className="text-sm text-gray-700 flex items-center">
                         <Calendar size={14} className="mr-1.5 text-gray-400" />
                         {gvFmt(frete.data || frete.criadoEm, 'dd/MM/yyyy')}
                       </span>
                     </td>
-                    <td className="p-4">
-                      <button
-                        onClick={() => selecionarMotorista(frete.motorista_id || frete.motoristaUid)}
-                        className="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-gray-800 hover:bg-blue-50 hover:text-blue-700 transition-colors"
-                        title="Gerenciar fretes deste motorista"
-                      >
-                        {frete.motoristas?.usuarios?.nome || frete.motoristaNome || 'N/A'}
-                      </button>
-                      <span className="text-xs text-gray-400 block px-3">{frete.placa}</span>
+                    <td className="px-3 py-2">
+                      <span className="text-sm font-medium text-gray-800">{nomeMotorista}</span>
+                      <span className="text-xs text-gray-400 block">{frete.placa}</span>
                     </td>
-                    <td className="p-4">
+                    <td className="px-3 py-2">
                       <div className="flex items-center text-sm text-gray-700">
                         <MapPin size={14} className="mr-1 text-green-500 flex-shrink-0" />
                         <span className="truncate max-w-[150px]">{frete.origem}</span>
@@ -1521,7 +1530,7 @@ export const GerenciamentoViagens: React.FC = () => {
                         <span className="truncate max-w-[150px]">{frete.destino}</span>
                       </div>
                     </td>
-                    <td className="p-4">
+                    <td className="px-3 py-2">
                       <span className="text-sm font-bold text-gray-800 flex items-center">
                         <DollarSign size={14} className="mr-0.5 text-green-600" />
                         {/* Tonelada/km sem KM final guarda 0 provisório no banco (coluna NOT NULL):
@@ -1543,7 +1552,7 @@ export const GerenciamentoViagens: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className="p-4">
+                    <td className="px-3 py-2">
                       {exibicaoKmFrete(frete).tipo !== 'nenhum' ? (
                         <span className="text-sm text-gray-600 flex items-center">
                           <Gauge size={14} className="mr-1 text-blue-500" />
@@ -1551,17 +1560,18 @@ export const GerenciamentoViagens: React.FC = () => {
                         </span>
                       ) : (<span className="text-sm text-gray-400">—</span>)}
                     </td>
-                    <td className="p-4">
-                      <span className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest ${getStatusBadge(frete.status)}`}>{frete.status}</span>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-widest ${getStatusBadge(frete.status)}`}>{frete.status}</span>
                     </td>
-                    <td className="p-4 text-center">
+                    <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-center space-x-1">
-                        <button onClick={() => openEditModal(frete)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Editar"><Edit size={16} /></button>
-                        <button onClick={() => setDeleteTarget(frete)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Cancelar frete"><Trash2 size={16} /></button>
+                        <button type="button" aria-label="Editar frete" onClick={(e) => { e.stopPropagation(); openEditModal(frete); }} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Editar"><Edit size={16} /></button>
+                        <button type="button" aria-label="Cancelar frete" onClick={(e) => { e.stopPropagation(); setDeleteTarget(frete); }} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Cancelar frete"><Trash2 size={16} /></button>
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {filtered.length === 0 && (
                   <tr><td colSpan={7} className="p-8 text-center text-gray-400"><Truck size={40} className="mx-auto mb-2 text-gray-300" />Nenhum frete encontrado.</td></tr>
                 )}
