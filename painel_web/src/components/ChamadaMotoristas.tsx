@@ -3,6 +3,10 @@ import { AlertTriangle, CheckCircle2, MapPin, Megaphone, Plus, RefreshCw, Trash2
 import api, { newClientRequestId } from '../api';
 import { usePermissions } from '../hooks/usePermissions';
 import { empresaMesaExisteNaLista, empresaMesaInicial, persistirEmpresaMesa } from '../utils/empresaDeepLink';
+import { ehLinkCurtoMaps, extrairCoordenadas, formatarCoordenadas } from '../utils/localizacaoColada';
+import { MAPA_MESA_PADRAO, normalizarMapaMesa } from '../utils/mapaMesa';
+import type { MapaMesaConfig } from '../utils/mapaMesa';
+import { MapaMesa } from './MapaMesa';
 
 // Chamada de frete estilo Uber na Mesa de Frete: o operador informa a carga,
 // o sistema calcula quantos caminhões são necessários a partir da capacidade
@@ -50,9 +54,15 @@ type PontoColetaForm = {
   nome: string;
   endereco: string;
   pesoToneladas: string;
+  localizacaoColada: string;
+  latitude: number | null;
+  longitude: number | null;
 };
 
-type PontoColetaPayload = { nome: string; endereco?: string; peso_kg: number };
+type PontoColetaPayload = {
+  nome: string; endereco?: string; peso_kg: number;
+  latitude?: number; longitude?: number;
+};
 
 type Preview = {
   peso_total_kg: number;
@@ -63,6 +73,7 @@ type Preview = {
   capacidade_selecionada_kg: number;
   suficiente: boolean;
   estimativa_sem_capacidade?: boolean;
+  peso_nao_distribuido_kg?: number;
   candidatos: Candidato[];
   distribuicao_sugerida?: DistribuicaoSugerida[];
 };
@@ -187,6 +198,17 @@ export const ChamadaMotoristas: React.FC = () => {
   const [pontosColeta, setPontosColeta] = useState<PontoColetaForm[]>([]);
   const [equipamento, setEquipamento] = useState('');
   const [exigirEquipamento, setExigirEquipamento] = useState(false);
+  // Localização colada (WhatsApp/Google Maps/coordenadas) da origem e
+  // filtros de escolha dos caminhões.
+  const [localizacaoOrigem, setLocalizacaoOrigem] = useState('');
+  const [avisoLocalizacao, setAvisoLocalizacao] = useState('');
+  const [capacidadeMinimaT, setCapacidadeMinimaT] = useState('');
+  const [distanciaMaximaKm, setDistanciaMaximaKm] = useState('');
+  const [excluidosManual, setExcluidosManual] = useState<string[]>([]);
+  const [recalculoPendente, setRecalculoPendente] = useState(false);
+  // Mapa embutido: provedor definido pelo super-admin na config da
+  // plataforma e replicado a todos os clientes (padrão OSM sem chave).
+  const [mapaConfig, setMapaConfig] = useState<MapaMesaConfig>(MAPA_MESA_PADRAO);
   const proximaChavePontoRef = useRef(1);
 
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -237,6 +259,12 @@ export const ChamadaMotoristas: React.FC = () => {
 
   useEffect(() => { void carregarChamadas(); }, [carregarChamadas]);
 
+  useEffect(() => {
+    api.get('/configuracoes/public')
+      .then(({ data }) => setMapaConfig(normalizarMapaMesa(data?.mapa_mesa)))
+      .catch(() => { /* sem config: padrão OSM */ });
+  }, []);
+
   // A resposta do motorista (aceite/recusa) precisa refletir na Mesa sem
   // reload manual: polling curto enquanto a página está visível + refresh
   // ao voltar o foco/visibilidade para a aba.
@@ -279,6 +307,9 @@ export const ChamadaMotoristas: React.FC = () => {
         nome: ponto.nome.trim(),
         ...(ponto.endereco.trim() ? { endereco: ponto.endereco.trim() } : {}),
         peso_kg: Math.round(toneladas * 1000),
+        ...(ponto.latitude !== null && ponto.longitude !== null
+          ? { latitude: ponto.latitude, longitude: ponto.longitude }
+          : {}),
       });
     }
     return pontos;
@@ -307,12 +338,54 @@ export const ChamadaMotoristas: React.FC = () => {
     ...(origemLongitude.trim() ? { origem_longitude: parseNumeroPtBr(origemLongitude) } : {}),
     ...(pontosColeta.length > 0 ? { pontos_coleta: pontosPayload() ?? [] } : {}),
     ...(equipamento ? { equipamento, exigir_equipamento: exigirEquipamento } : {}),
+    ...(parseNumeroPtBr(capacidadeMinimaT)
+      ? { capacidade_minima_kg: Math.round(parseNumeroPtBr(capacidadeMinimaT)! * 1000) }
+      : {}),
+    ...(parseNumeroPtBr(distanciaMaximaKm)
+      ? { distancia_maxima_km: parseNumeroPtBr(distanciaMaximaKm) }
+      : {}),
+    ...(excluidosManual.length > 0 ? { motoristas_excluidos_ids: excluidosManual } : {}),
   });
+
+  const mensagemLocalizacaoInvalida = (texto: string) => (ehLinkCurtoMaps(texto)
+    ? 'Esse é um link curto do Google Maps e não traz as coordenadas. Abra o link, copie o endereço completo da barra ou as coordenadas e cole de novo.'
+    : 'Não encontrei coordenadas nesse texto. Cole a localização do WhatsApp, o link completo do Google Maps ou as coordenadas (ex.: -12,1234, -45,1234).');
+
+  const aplicarLocalizacaoOrigem = (texto: string) => {
+    setLocalizacaoOrigem(texto);
+    if (!texto.trim()) { setAvisoLocalizacao(''); return; }
+    const coordenadas = extrairCoordenadas(texto);
+    if (!coordenadas) { setAvisoLocalizacao(mensagemLocalizacaoInvalida(texto)); return; }
+    setOrigemLatitude(String(coordenadas.latitude));
+    setOrigemLongitude(String(coordenadas.longitude));
+    setAvisoLocalizacao(`Origem localizada: ${formatarCoordenadas(coordenadas)}. Confira no mapa abaixo.`);
+    invalidarPreview();
+  };
+
+  const aplicarLocalizacaoPonto = (chave: number, texto: string) => {
+    const coordenadas = texto.trim() ? extrairCoordenadas(texto) : null;
+    setPontosColeta((atuais) => atuais.map((ponto) => (ponto.chave === chave
+      ? {
+          ...ponto,
+          localizacaoColada: texto,
+          latitude: coordenadas?.latitude ?? ponto.latitude,
+          longitude: coordenadas?.longitude ?? ponto.longitude,
+        }
+      : ponto)));
+    if (texto.trim() && !coordenadas) setAvisoLocalizacao(mensagemLocalizacaoInvalida(texto));
+    else if (coordenadas) {
+      setAvisoLocalizacao(`Ponto localizado: ${formatarCoordenadas(coordenadas)}. Confira no mapa abaixo.`);
+      invalidarPreview();
+    }
+  };
 
   const adicionarPonto = () => {
     setPontosColeta((atuais) => [
       ...atuais,
-      { chave: proximaChavePontoRef.current++, nome: '', endereco: '', pesoToneladas: '' },
+      {
+        chave: proximaChavePontoRef.current++, nome: '', endereco: '', pesoToneladas: '',
+        localizacaoColada: '', latitude: null, longitude: null,
+      },
     ]);
     invalidarPreview();
   };
@@ -322,7 +395,11 @@ export const ChamadaMotoristas: React.FC = () => {
     invalidarPreview();
   };
 
-  const atualizarPonto = (chave: number, campo: keyof Omit<PontoColetaForm, 'chave'>, valor: string) => {
+  const atualizarPonto = (
+    chave: number,
+    campo: keyof Omit<PontoColetaForm, 'chave' | 'latitude' | 'longitude' | 'localizacaoColada'>,
+    valor: string,
+  ) => {
     setPontosColeta((atuais) =>
       atuais.map((ponto) => (ponto.chave === chave ? { ...ponto, [campo]: valor } : ponto)));
     invalidarPreview();
@@ -347,6 +424,7 @@ export const ChamadaMotoristas: React.FC = () => {
         incluir_em_viagem: incluirEmViagem,
         ...extrasContrato(),
       }, { params: empresaParams });
+      setRecalculoPendente(false);
       setPreview({
         ...data,
         candidatos: Array.isArray(data?.candidatos) ? data.candidatos : [],
@@ -570,7 +648,65 @@ export const ChamadaMotoristas: React.FC = () => {
           <label htmlFor="chamada-origem-lng" className={labelCls}>Longitude da origem (proximidade, opcional)</label>
           <input id="chamada-origem-lng" className={inputCls} value={origemLongitude} onChange={(e)=>{setOrigemLongitude(e.target.value);invalidarPreview();}} placeholder="Ex.: -45,1234" inputMode="decimal" />
         </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="chamada-localizacao-colada" className={labelCls}>
+            Colar localização da origem (WhatsApp, Google Maps ou coordenadas)
+          </label>
+          <input
+            id="chamada-localizacao-colada" className={inputCls} value={localizacaoOrigem}
+            onChange={(e) => aplicarLocalizacaoOrigem(e.target.value)}
+            placeholder="Cole aqui a localização compartilhada ou -12,1234, -45,1234"
+            autoComplete="off"
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Preenche latitude/longitude sozinho e mostra o mapa para conferir.
+            Link curto (maps.app.goo.gl) não traz coordenadas: abra e cole o link completo.
+          </p>
+          {avisoLocalizacao && (
+            <p className="mt-1 text-xs font-medium text-gray-700" role="status">{avisoLocalizacao}</p>
+          )}
+        </div>
+        <div>
+          <label htmlFor="chamada-capacidade-minima" className={labelCls}>Capacidade mínima da carreta (t, opcional)</label>
+          <input
+            id="chamada-capacidade-minima" className={inputCls} value={capacidadeMinimaT}
+            onChange={(e) => { setCapacidadeMinimaT(e.target.value); invalidarPreview(); }}
+            placeholder="Ex.: 25" inputMode="decimal" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-distancia-maxima" className={labelCls}>Distância máxima até a origem (km, opcional)</label>
+          <input
+            id="chamada-distancia-maxima" className={inputCls} value={distanciaMaximaKm}
+            onChange={(e) => { setDistanciaMaximaKm(e.target.value); invalidarPreview(); }}
+            placeholder="Ex.: 120" inputMode="decimal" autoComplete="off"
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Só entra quem tem localização conhecida dentro do raio. Na prévia você
+            também pode desmarcar caminhões específicos.
+          </p>
+        </div>
       </div>
+
+      <MapaMesa
+        config={mapaConfig}
+        pontos={[
+          ...(parseNumeroPtBr(origemLatitude) !== null && parseNumeroPtBr(origemLongitude) !== null
+            ? [{
+                rotulo: origem.trim() ? `Origem — ${origem.trim()}` : 'Origem',
+                latitude: parseNumeroPtBr(origemLatitude)!,
+                longitude: parseNumeroPtBr(origemLongitude)!,
+              }]
+            : []),
+          ...pontosColeta
+            .filter((ponto) => ponto.latitude !== null && ponto.longitude !== null)
+            .map((ponto, indice) => ({
+              rotulo: ponto.nome.trim() || `Ponto de coleta ${indice + 1}`,
+              latitude: ponto.latitude!,
+              longitude: ponto.longitude!,
+            })),
+        ]}
+      />
 
       <div className="mt-2 flex flex-wrap gap-x-6">
         <span className="flex min-h-11 items-center text-sm text-gray-700">
@@ -662,6 +798,23 @@ export const ChamadaMotoristas: React.FC = () => {
                         placeholder="Ex.: 45" inputMode="decimal" autoComplete="off"
                       />
                     </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`chamada-ponto-${ponto.chave}-localizacao`} className={labelCls}>
+                        Ponto {indice + 1} — colar localização (WhatsApp/Google Maps/coordenadas)
+                      </label>
+                      <input
+                        id={`chamada-ponto-${ponto.chave}-localizacao`} className={inputCls}
+                        value={ponto.localizacaoColada}
+                        onChange={(e) => aplicarLocalizacaoPonto(ponto.chave, e.target.value)}
+                        placeholder="Cole a localização compartilhada desta fazenda"
+                        autoComplete="off"
+                      />
+                      {ponto.latitude !== null && ponto.longitude !== null && (
+                        <p className="mt-1 text-xs font-medium text-gray-700">
+                          Localizado: {formatarCoordenadas({ latitude: ponto.latitude, longitude: ponto.longitude })}
+                        </p>
+                      )}
+                    </div>
                     <button
                       type="button" onClick={() => removerPonto(ponto.chave)}
                       aria-label={`Remover ponto ${indice + 1}`}
@@ -699,7 +852,7 @@ export const ChamadaMotoristas: React.FC = () => {
           {calculando ? 'Calculando…' : 'Calcular caminhões'}
         </button>
         <button
-          type="button" onClick={() => void chamar()} disabled={!preview || criando || calculando}
+          type="button" onClick={() => void chamar()} disabled={!preview || criando || calculando || recalculoPendente}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Megaphone size={16} aria-hidden="true" />
@@ -709,6 +862,12 @@ export const ChamadaMotoristas: React.FC = () => {
       {!preview && (
         <p className="mt-2 text-xs text-gray-500">
           Calcule os caminhões necessários para liberar a chamada aos motoristas.
+        </p>
+      )}
+      {preview && recalculoPendente && (
+        <p className="mt-2 text-xs font-medium text-amber-800" role="status">
+          Você desmarcou caminhões: clique em Calcular caminhões para atualizar a
+          divisão antes de chamar.
         </p>
       )}
 
@@ -733,6 +892,37 @@ export const ChamadaMotoristas: React.FC = () => {
             </div>
           </div>
 
+          {(() => {
+            const unitario = parseNumeroPtBr(valorPorCaminhao);
+            if (!unitario || unitario <= 0) return null;
+            const total = modalidadeValor === 'valor_por_tonelada'
+              ? unitario * (preview.peso_total_kg / 1000)
+              : (preview.caminhoes_necessarios != null ? unitario * preview.caminhoes_necessarios : null);
+            if (total === null) return null;
+            return (
+              <p className="mt-3 text-sm text-gray-700">
+                <span className="font-semibold">Valor total estimado: </span>
+                {total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                <span className="text-gray-500">
+                  {modalidadeValor === 'valor_por_tonelada'
+                    ? ` (${fmtToneladas(preview.peso_total_kg)} × ${unitario.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}/t)`
+                    : ` (${preview.caminhoes_necessarios} caminhões × ${unitario.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})`}
+                </span>
+              </p>
+            );
+          })()}
+
+          {(preview.peso_nao_distribuido_kg ?? 0) > 0 && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                Restam {fmtToneladas(preview.peso_nao_distribuido_kg)} sem caminhão nesta
+                prévia: a capacidade selecionada não cobre todo o peso. Ajuste os
+                filtros ou faça uma nova chamada para o restante.
+              </span>
+            </div>
+          )}
+
           {!preview.suficiente && (
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
               <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -750,8 +940,9 @@ export const ChamadaMotoristas: React.FC = () => {
             <div className="mt-4">
               <h3 className="text-base font-bold text-gray-800">Distribuição sugerida por caminhão</h3>
               <p className="mt-1 text-sm text-gray-500">
-                Fracionamento sugerido: quanto cada caminhão carrega em cada fazenda,
-                na sequência da rota.
+                {pontosColeta.length > 0
+                  ? 'Fracionamento sugerido: quanto cada caminhão carrega em cada fazenda, na sequência da rota.'
+                  : `Divisão dos ${fmtToneladas(preview.peso_total_kg)} entre os caminhões selecionados, cada um até a própria capacidade.`}
               </p>
               <ul className="mt-3 grid gap-3 md:grid-cols-2">
                 {preview.distribuicao_sugerida!.map((item) => (
@@ -775,7 +966,7 @@ export const ChamadaMotoristas: React.FC = () => {
                           ))}
                       </ul>
                     ) : (
-                      <p className="mt-2 text-sm text-gray-500">Sem frações detalhadas.</p>
+                      <p className="mt-2 text-sm text-gray-500">Coleta única na origem.</p>
                     )}
                   </li>
                 ))}
@@ -792,8 +983,21 @@ export const ChamadaMotoristas: React.FC = () => {
                     c.selecionado_no_calculo ? 'bg-[#eef3ec] font-semibold text-gray-800' : 'text-gray-600'
                   }`}
                 >
-                  <Truck size={16} className={c.selecionado_no_calculo ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
-                  <span>{c.nome || 'Motorista'}</span>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox" className="h-5 w-5 accent-green-700"
+                      aria-label={`Usar ${c.nome || 'motorista'} nesta chamada`}
+                      checked={!excluidosManual.includes(c.motorista_id)}
+                      onChange={(e) => {
+                        setExcluidosManual((atuais) => (e.target.checked
+                          ? atuais.filter((id) => id !== c.motorista_id)
+                          : [...atuais, c.motorista_id]));
+                        setRecalculoPendente(true);
+                      }}
+                    />
+                    <Truck size={16} className={c.selecionado_no_calculo ? 'text-green-700' : 'text-gray-400'} aria-hidden="true" />
+                    <span>{c.nome || 'Motorista'}</span>
+                  </label>
                   {c.placa && <span className="text-gray-500">{c.placa}</span>}
                   <span className="text-gray-500">
                     {c.capacidade_kg != null
