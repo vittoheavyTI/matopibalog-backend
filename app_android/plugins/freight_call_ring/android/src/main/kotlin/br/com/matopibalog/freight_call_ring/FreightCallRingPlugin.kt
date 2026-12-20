@@ -60,7 +60,14 @@ class FreightCallRingPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 FreightCallRingService.definirVolume(ctx, (call.argument<Double>("volume") ?: 0.8).toFloat())
                 result.success(true)
             }
-            "preview" -> result.success(FreightCallRingService.preview(ctx))
+            "getToque" -> result.success(FreightCallRingService.toque(ctx))
+            "setToque" -> {
+                FreightCallRingService.definirToque(ctx, call.argument<String>("toque"))
+                result.success(true)
+            }
+            "preview" -> result.success(
+                FreightCallRingService.preview(ctx, call.argument<String>("toque"))
+            )
             "stop" -> {
                 FreightCallRingService.stop(ctx)
                 result.success(true)

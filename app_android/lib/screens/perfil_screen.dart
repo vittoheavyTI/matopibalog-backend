@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:freight_call_ring/freight_call_ring.dart';
 import 'package:provider/provider.dart';
-import '../config/build_info.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
@@ -24,8 +22,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
   bool _editando = false;
   bool _salvando = false;
   String _error = '';
-  double _volumeToque = 0.8;
-  bool _bateriaIsenta = true;
 
   final _telefoneCtrl = TextEditingController();
   final _cepCtrl = TextEditingController();
@@ -38,12 +34,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'perfil'});
     _fetchPerfil();
-    FreightCallRing.getVolume().then((v) {
-      if (mounted) setState(() => _volumeToque = v);
-    });
-    FreightCallRing.isIgnoringBatteryOptimizations().then((v) {
-      if (mounted) setState(() => _bateriaIsenta = v);
-    });
   }
 
   @override
@@ -377,114 +367,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
               _linha('Nome', empresa['nome'] ?? '--'),
               _linha('Tipo', empresa['tipo'] ?? '--'),
             ],
-
-            // SEC-1 hardening: identidade do build VISÍVEL na tela. Prova qual APK
-            // está rodando (elimina a dúvida "qual binário está no device?").
-            const SizedBox(height: 16),
-            _secao('Toque da chamada de frete'),
-            const Text(
-              'Campainha que toca sem parar até aceitar ou recusar. '
-              'No silencioso/vibrar, só vibra.',
-              style: TextStyle(fontSize: 13),
-            ),
-            Row(
-              children: [
-                const Icon(Icons.volume_down_outlined),
-                Expanded(
-                  child: Slider(
-                    value: _volumeToque,
-                    min: 0,
-                    max: 1,
-                    divisions: 10,
-                    label: '${(_volumeToque * 100).round()}%',
-                    onChanged: (v) => setState(() => _volumeToque = v),
-                    onChangeEnd: (v) => FreightCallRing.setVolume(v),
-                  ),
-                ),
-                const Icon(Icons.volume_up_outlined),
-                SizedBox(
-                  width: 48,
-                  child: Text('${(_volumeToque * 100).round()}%',
-                      textAlign: TextAlign.end),
-                ),
-              ],
-            ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                await FreightCallRing.setVolume(_volumeToque);
-                final ok = await FreightCallRing.preview();
-                if (!mounted) return;
-                if (!ok) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text(
-                        'Não foi possível tocar a prévia. Verifique o silencioso.')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.notifications_active_outlined, size: 18),
-              label: const Text('Testar toque'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 44),
-              ),
-            ),
-            if (!_bateriaIsenta) ...[
-              const SizedBox(height: 8),
-              const Text(
-                'Para a chamada tocar com o aplicativo fechado e após '
-                'ligar o aparelho, permita que o Matopiba Log fique fora '
-                'da otimização de bateria. Sem isso, o aparelho pode '
-                'atrasar ou bloquear a chamada.',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await FreightCallRing.requestIgnoreBatteryOptimizations();
-                  final isenta =
-                      await FreightCallRing.isIgnoringBatteryOptimizations();
-                  if (mounted) setState(() => _bateriaIsenta = isenta);
-                },
-                icon: const Icon(Icons.battery_saver_outlined, size: 18),
-                label: const Text('Permitir chamadas com app fechado'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 44),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 16),
-            _secao('Sobre / Diagnóstico'),
-            _linha('Versão', '${BuildInfo.appVersion}+${BuildInfo.appBuildNumber}'),
-            _linha('Build (SHA)', BuildInfo.gitShaShort),
-            FutureBuilder<String>(
-              future: ApiService.currentDeviceId(),
-              builder: (context, snap) {
-                final id = snap.data ?? '';
-                final curto = id.isEmpty
-                    ? '--'
-                    : id.substring(0, id.length >= 12 ? 12 : id.length);
-                return _linha('Device ID', curto);
-              },
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final deviceId = await ApiService.currentDeviceId();
-                await Clipboard.setData(ClipboardData(
-                  text:
-                      'build=${BuildInfo.gitSha} versao=${BuildInfo.appVersion}+${BuildInfo.appBuildNumber} device=$deviceId',
-                ));
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Diagnóstico copiado.')),
-                );
-              },
-              icon: const Icon(Icons.copy_all_outlined, size: 18),
-              label: const Text('Copiar diagnóstico'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 44),
-              ),
-            ),
 
             const SizedBox(height: 24),
           ],
