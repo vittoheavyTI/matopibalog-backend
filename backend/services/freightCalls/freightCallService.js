@@ -708,10 +708,15 @@ async function listarCandidatos(supabase, {
     // Carretas da composição somam (bitrem = 2 carretas); sem papel trailer,
     // vale qualquer membro com capacidade cadastrada.
     const carretas = membros.filter((m) => m.member_role === 'trailer');
-    const membrosCapacidade = carretas.length ? carretas : membros;
-    const capacidadeMembros = membrosCapacidade.reduce(
+    const somaCapacidade = (lista) => lista.reduce(
       (soma, m) => soma + (capacidadeDoRecurso(m.ativo, 'asset') || 0), 0,
-    ) || null;
+    );
+    // Capacidade cadastrada no cavalo (operador edita o ativo cavalo na
+    // Frota, caso Pedro/TST1A11 50t) vale quando a carreta membro não traz
+    // capacidade: sem isso o candidato entrava como capacidade desconhecida
+    // mesmo com 50t visíveis na tela da Frota.
+    const membrosCapacidade = somaCapacidade(carretas) > 0 ? carretas : membros;
+    const capacidadeMembros = somaCapacidade(membrosCapacidade) || null;
     const capacidadeKg = (asset && asset.status === 'active'
       ? capacidadeDoRecurso(asset, 'asset')
       : null)
@@ -852,7 +857,14 @@ async function preview(supabase, {
   // Exigir sem informar o equipamento não filtra nada (nada a exigir).
   const exigir = exigirEquipamento === true && !!equipamentoPedido;
 
-  let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude, origemLongitude });
+  let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem: true, escopoMotoristas: escopo, origemLatitude, origemLongitude });
+  // Quem está em viagem sai do cálculo, mas a prévia nomeia o excluído:
+  // sem isso a Mesa dizia "nenhum candidato tem capacidade" para motorista
+  // com capacidade cadastrada que só estava em frete ativo (caso Pedro).
+  const excluidosEmViagem = incluirEmViagem ? [] : candidatos
+    .filter((c) => c.em_viagem)
+    .map((c) => ({ motorista_id: c.motorista_id, nome: c.nome, placa: c.placa, capacidade_kg: c.capacidade_kg }));
+  if (!incluirEmViagem) candidatos = candidatos.filter((c) => !c.em_viagem);
   let excluidosEquipamento = [];
   if (exigir) {
     const filtro = filtrarEquipamentoExigido(candidatos, equipamentoPedido);
@@ -885,6 +897,7 @@ async function preview(supabase, {
     distribuicao_sugerida: distribuicaoSugerida,
     peso_nao_distribuido_kg: pesoNaoDistribuidoKg,
     excluidos_equipamento: excluidosEquipamento,
+    excluidos_em_viagem: excluidosEmViagem,
     candidatos: calculo.candidatos.map((c) => ({
       motorista_id: c.motorista_id,
       nome: c.nome,
