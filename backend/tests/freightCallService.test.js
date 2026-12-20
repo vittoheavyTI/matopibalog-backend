@@ -739,7 +739,7 @@ test('disponibilidade (compatibilidade): aprovado já nasce ativado; PUT do app 
   // GET devolve o estado real: ativado sem toggle, toneladas/tipo do
   // cadastro da carreta vinculada (não os declarados no app).
   assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
-    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
 
   // PUT do app antigo tentando desligar e declarar capacidade/tipo: aceito
   // sem erro, nada é gravado e a resposta continua mostrando o estado real.
@@ -748,7 +748,7 @@ test('disponibilidade (compatibilidade): aprovado já nasce ativado; PUT do app 
     capacidadeCargaKg: 99999, tipoCarreta: 'Tanque',
   });
   assert.deepEqual(putAntigo,
-    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
   const linha = supabase._db.motoristas.find((m) => m.id === 'm1');
   assert.equal(linha.disponivel_para_fretes, false); // intacto: ninguém depende dele
   assert.equal(linha.capacidade_carga_kg, 5000);
@@ -1035,7 +1035,7 @@ test('disponibilidade (compatibilidade): sem cadastro na carreta, capacidade/tip
     capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro',
   }]));
   assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
-    { disponivel: true, ativado: true, capacidade_carga_kg: null, tipo_carreta: null, desde: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: null, tipo_carreta: null, desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
 
   // Declarar pelo app antigo não cria capacidade/tipo para a chamada.
   const put = await service.atualizarDisponibilidade(supabase, {

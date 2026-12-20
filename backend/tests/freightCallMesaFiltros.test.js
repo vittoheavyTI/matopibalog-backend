@@ -92,7 +92,7 @@ test('prévia de divisão de 800 t: cada caminhão até a própria capacidade, r
   assert.equal(pouco.peso_nao_distribuido_kg, 770000);
 });
 
-test('filtros de escolha: capacidade mínima, distância máxima e desmarcado manual', async () => {
+test('filtros de escolha: capacidade mínima, distância máxima e desmarcado manual recusado (anti-fraude)', async () => {
   limparRegistros();
   const supabase = makeSupabase(seedMotoristas([
     { id: 'grande-perto', capacidade: 40000, localizacao: { lat: -12.01, lng: -45.01 } },
@@ -117,13 +117,16 @@ test('filtros de escolha: capacidade mínima, distância máxima e desmarcado ma
   assert.equal(filtrado.filtros_escolha.capacidade_minima_kg, 25000);
   assert.equal(filtrado.filtros_escolha.distancia_maxima_km, 50);
 
-  // Desmarcado pelo operador sai do cálculo e da chamada criada.
-  const chamada = await service.criarChamada(supabase, {
-    ...base, user: GESTOR, origem: 'Fazenda A', destino: 'Armazém B',
-    valorPorCaminhao: 4000, motoristasExcluidosIds: ['grande-perto', 'grande-longe'],
-  });
-  assert.deepEqual(chamada.excluidos_filtros.manual.sort(), ['grande-longe', 'grande-perto']);
-  assert.ok(!chamada.ofertas.some((o) => o.motorista_id === 'grande-perto'));
+  // Anti-fraude: desmarcar motorista manualmente é recusado (422 tipado),
+  // sem gravar chamada — a elegibilidade é só pelas regras do sistema.
+  await assert.rejects(
+    service.criarChamada(supabase, {
+      ...base, user: GESTOR, origem: 'Fazenda A', destino: 'Armazém B',
+      valorPorCaminhao: 4000, motoristasExcluidosIds: ['grande-perto', 'grande-longe'],
+    }),
+    (e) => e.status === 422 && e.code === 'exclusao_manual_nao_permitida',
+  );
+  assert.equal(supabase._db.freight_calls.length, 0);
 
   // Filtro inválido é 422 tipado, sem gravar chamada.
   await assert.rejects(

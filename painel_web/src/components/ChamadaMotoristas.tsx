@@ -711,8 +711,8 @@ export const ChamadaMotoristas: React.FC = () => {
             placeholder="Ex.: 120" inputMode="decimal" autoComplete="off"
           />
           <p className="mt-1 text-xs text-gray-500">
-            Só entra quem tem localização conhecida dentro do raio. Na prévia você
-            a elegibilidade é definida pelas regras do sistema, sem escolha manual de motorista.
+            Só entra quem tem localização conhecida dentro do raio. A
+            elegibilidade é definida pelas regras do sistema, sem escolha manual de motorista.
           </p>
         </div>
       </div>
@@ -1040,7 +1040,6 @@ export const ChamadaMotoristas: React.FC = () => {
                   <span className={c.em_viagem ? 'text-amber-700' : 'text-green-700'}>
                     {c.em_viagem ? 'Em viagem' : 'Ativado'}
                   </span>
-                  {c.capacidade_kg == null && (<span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Não elegível: sem ativo/capacidade cadastrada</span>)}
                   {c.selecionado_no_calculo && (
                     <span className="rounded-full bg-green-700 px-2 py-0.5 text-xs font-semibold text-white">
                       Selecionado no cálculo

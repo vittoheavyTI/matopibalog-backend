@@ -7,7 +7,9 @@ test('anti-fraude: exclusão manual de motorista é recusada',()=>{
 test('regressões do relato não voltam no código',()=>{
  const raiz=path.join(__dirname,'..','..');
  const ler=(p)=>fs.readFileSync(path.join(raiz,p),'utf8');
- assert.doesNotMatch(ler('painel_web/src/components/ChamadaMotoristas.tsx'),/motoristas_excluidos_ids|Usar .* nesta chamada/);
+ assert.doesNotMatch(ler('painel_web/src/components/ChamadaMotoristas.tsx'),/motoristas_excluidos_ids|Usar .* nesta chamada|Não elegível/);
+ assert.match(ler('painel_web/src/pages/GerenciamentoViagens.tsx'),/NovoFretePassos/);
+ assert.match(ler('painel_web/src/components/CampoLocalAutocomplete.tsx'),/digitadoRef/);
  assert.doesNotMatch(ler('backend/services/motoristaCadastroEmailService.js'),/enviado em outro e-mail/);
  assert.match(ler('app_android/lib/screens/motorista_codigo_screen.dart'),/TextCapitalization\.none/);
  assert.match(ler('app_android/lib/screens/motorista_codigo_screen.dart'),/Icons\.visibility/);

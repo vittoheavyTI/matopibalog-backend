@@ -160,7 +160,6 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
                 textCapitalization: TextCapitalization.none,
                 autocorrect: false,
                 enableSuggestions: false,
-                autocorrect: false,
                 decoration: _decoracao('E-mail cadastrado pela empresa', 'seu@email.com'),
               ),
               const SizedBox(height: 12),

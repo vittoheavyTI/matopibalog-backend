@@ -940,8 +940,6 @@ async function preview(supabase, {
       ativado: c.ativado === true,
       em_viagem: c.em_viagem,
       selecionado_no_calculo: c.selecionado_no_calculo === true,
-      elegivel: c.capacidade_kg != null,
-      motivo_inelegibilidade: c.capacidade_kg == null ? 'sem_capacidade_cadastrada' : null,
       empresa_id: c.empresa_id,
       vinculo_tipo: c.empresa_id !== empresaId || c.empresa_tipo === 'autonomo' ? 'externo_autonomo' : 'vinculado',
       distancia_origem_km: c.distancia_origem_km ?? null,
@@ -1301,37 +1299,20 @@ async function criarChamada(supabase, {
     }
   }
 
-  // Destinatários: seleção explícita do gestor (intersectada com motoristas
-  // aprovados/ativos da empresa — nunca amplia silenciosamente) ou todos os
-  // elegíveis agora (aprovados e ativos, fora de viagem salvo incluirEmViagem).
-  let destinatarios;
+  // Destinatários: todos os elegíveis agora pelas regras do sistema
+  // (aprovados e ativos, fora de viagem salvo incluirEmViagem, respeitando
+  // disponibilidade). Seleção manual do gestor é recusada (anti-fraude).
   let excluidos = [];
   if (Array.isArray(motoristaIds) && motoristaIds.length) {
     throw new FreightCallError('Seleção manual de motoristas não é permitida: a elegibilidade é definida pelas regras do sistema.', { status: 422, code: 'selecao_manual_nao_permitida' });
   }
-  if (false) {
-    const todos = await listarCandidatos(supabase, {
-      empresaId, somenteDisponiveis: false, incluirEmViagem: true, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
-    });
-    const porId = new Map(todos.map((c) => [c.motorista_id, c]));
-    const vistos = new Set();
-    destinatarios = [];
-    for (const id of motoristaIds) {
-      if (vistos.has(id)) continue;
-      vistos.add(id);
-      const candidato = porId.get(id);
-      if (candidato) destinatarios.push(candidato);
-      else excluidos.push(id);
-    }
-  } else {
-    destinatarios = await listarCandidatos(supabase, {
-      empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
-    });
-  }
-  // Equipamento exigido filtra também a seleção explícita do gestor (nunca
-  // chama carreta incompatível em silêncio); os incompatíveis entram em
-  // excluidos para o gestor ver quem ficou fora. Preferencial não filtra:
-  // só ordena compatíveis primeiro no cálculo.
+  let destinatarios = await listarCandidatos(supabase, {
+    empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
+  });
+  // Equipamento exigido filtra os destinatários (nunca chama carreta
+  // incompatível em silêncio); os incompatíveis entram em excluidos para o
+  // gestor ver quem ficou fora. Preferencial não filtra: só ordena
+  // compatíveis primeiro no cálculo.
   if (exigir) {
     const filtro = filtrarEquipamentoExigido(destinatarios, equipamentoPedido);
     destinatarios = filtro.compativeis;
@@ -1340,7 +1321,9 @@ async function criarChamada(supabase, {
   const escolha = aplicarFiltrosEscolha(destinatarios, {
     capacidadeMinimaKg, distanciaMaximaKm, motoristasExcluidosIds,
   });
-  destinatarios = escolha.filtrados.filter((c) => capacidadeConhecida(c) !== null);
+  // Capacidade desconhecida NÃO inelegibiliza: abre com estimativa
+  // (estimativa_sem_capacidade) e o aceite materializa pelo peso total.
+  destinatarios = escolha.filtrados;
   excluidos = [
     ...excluidos,
     ...escolha.excluidos.manual,
@@ -2058,8 +2041,11 @@ async function atualizarDisponibilidade(supabase, {
   void tipoCarreta;
   let motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
   const patch = {};
+  // Só o status explícito do app novo muda a disponibilidade. O campo
+  // legado `disponivel` do app antigo segue aceito e IGNORADO (contrato de
+  // compatibilidade: PUT antigo não desliga ninguém em silêncio).
+  void disponivel;
   if (status !== undefined) patch.disponibilidade_status = status;
-  else if (disponivel !== undefined) patch.disponibilidade_status = disponivel ? 'disponivel' : 'descansando';
   if (ate !== undefined) patch.disponibilidade_ate = ate;
   if (horarioInicioMin !== undefined) patch.horario_chamada_inicio_min = horarioInicioMin;
   if (horarioFimMin !== undefined) patch.horario_chamada_fim_min = horarioFimMin;

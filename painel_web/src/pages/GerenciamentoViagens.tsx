@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Plus, X, Filter, Truck, MapPin, Calendar, DollarSign, Gauge, Trash2, Edit, Check, AlertTriangle, ChevronLeft, ChevronDown, ChevronRight, Fuel, FileText, TrendingUp, Save, Unlock, Lock, Camera, Upload, RefreshCw, Ban, Download, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Plus, X, Truck, MapPin, Calendar, DollarSign, Gauge, Trash2, Edit, Check, AlertTriangle, ChevronLeft, ChevronDown, ChevronRight, Fuel, FileText, TrendingUp, Save, Unlock, Lock, Camera, Upload, RefreshCw, Ban, Download, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { useLancamentosRealtime } from '../hooks/useLancamentosRealtime';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
@@ -31,10 +31,10 @@ import { FreteEpodOcorrencias } from '../components/FreteEpodOcorrencias';
 import { FreteLocalizacao } from '../components/FreteLocalizacao';
 import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
-import { ComboboxParametro } from '../components/CardParametros';
 import { CampoBusca } from '../components/CampoBusca';
 import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
 import { CampoValorReais } from '../components/CampoValorReais';
+import { NovoFretePassos, type PassoNovoFrete } from '../components/NovoFretePassos';
 import { correspondeBusca } from '../utils/busca';
 import { exibicaoKmFrete, seloPesoFrete } from '../utils/freteKmPeso';
 
@@ -77,7 +77,9 @@ const numeroIgual = (a: unknown, b: unknown): boolean => {
 };
 
 export const GerenciamentoViagens: React.FC = () => {
-  const { can } = usePermissions();
+  const { can, canAny } = usePermissions();
+  const podeFiscalNovoFrete = canAny('finance.tax.view', 'finance.operational.view');
+  const [passoNovoFrete, setPassoNovoFrete] = useState<PassoNovoFrete | null>(null);
   const { user } = useAuth();
   const canCreateFreight = can('freight.create');
   const [fretes, setFretes] = useState<any[]>([]);
@@ -928,7 +930,14 @@ export const GerenciamentoViagens: React.FC = () => {
           currentCreationIntent,
         );
       }
-      setShowModal(false);
+      if (!editingFrete && podeFiscalNovoFrete) {
+        // Fluxo completo numa janela só: frete criado -> passo Fiscal dele,
+        // documentos salvos no frete e pacote ao motorista, sem trocar de página.
+        setEditingFrete({ ...(freteResultante || {}), id: freteId });
+        setPassoNovoFrete('fiscal');
+      } else {
+        setShowModal(false);
+      }
       selecionarFotoInicial(null);
       setDocumentosNovoFrete([]);
       setTipoDocumentoNovoFrete('cte');
@@ -1420,7 +1429,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   const filtered = fretes.filter(f => {
     if (filterMot !== 'todos') return f.motoristaUid === filterMot || f.motorista_id === filterMot;
-    const matchSearch = correspondeBusca(searchTerm, [f.origem, f.destino, f.motoristas?.usuarios?.nome]);
+    const matchSearch = correspondeBusca(searchTerm, [f.origem, f.destino, f.motoristas?.usuarios?.nome, f.motoristaNome, f.placa]);
     if (filterStatus === 'todos') {
       return matchSearch && (isFreteDoMesAtual(f) || isFreteAtivoOuPendente(f));
     }
@@ -1459,33 +1468,22 @@ export const GerenciamentoViagens: React.FC = () => {
           onClick={() => setFilterStatus(filterStatus === 'cancelado' ? 'todos' : 'cancelado')} />
       </div>
 
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-4">
-        <CampoBusca
-          id="busca-fretes"
-          valor={searchTerm}
-          aoMudar={setSearchTerm}
-          rotulo="Pesquisar frete"
-          placeholder="Buscar por origem, destino ou motorista..."
-          contagem={filterMot === 'todos' ? filtered.length : undefined}
-          rotuloContagem="frete(s)"
-        />
-        <div className="flex flex-wrap gap-3">
-          <div className="flex items-center space-x-2 text-xs">
-            <Filter size={14} className="text-gray-400" />
-            <div className="w-64 max-w-full">
-              <ComboboxParametro
-                valor={filterMot}
-                valorTodos="todos"
-                opcoes={motoristas.map(m => ({ valor: m.uid, label: m.nome || 'Motorista' }))}
-                chaveRecentes="matopibalog_relatorios_recent_mot"
-                onChange={selecionarMotorista}
-                rotuloTodos="Todos os Motoristas"
-                placeholder="Buscar motorista..."
-                ariaLabel="Motorista"
-              />
-            </div>
-          </div>
-          <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="border rounded-lg p-2 outline-none bg-white text-gray-600 text-xs">
+      {/* Busca única (origem/destino/motorista/placa) + status numa linha só.
+          O antigo seletor "Todos os Motoristas" duplicava a busca por nome;
+          abrir o detalhe do motorista continua clicando na linha do frete. */}
+      <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+          <CampoBusca
+            id="busca-fretes"
+            valor={searchTerm}
+            aoMudar={setSearchTerm}
+            rotulo="Pesquisar frete"
+            placeholder="Buscar por origem, destino, motorista ou placa..."
+            contagem={filterMot === 'todos' ? filtered.length : undefined}
+            rotuloContagem="frete(s)"
+            className="flex-1 min-w-0"
+          />
+          <select aria-label="Status" value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="min-h-[44px] shrink-0 border rounded-xl px-3 outline-none bg-white text-gray-600 text-sm">
             <option value="todos">Todos Status</option>
             <option value="ativo">Ativo</option>
             <option value="pendente">Pendente</option>
@@ -2125,12 +2123,29 @@ export const GerenciamentoViagens: React.FC = () => {
 
       {showModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
               <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
+              <NovoFretePassos
+                passo={passoNovoFrete}
+                setPasso={setPassoNovoFrete}
+                podeChamar={canCreateFreight}
+                podeFiscal={podeFiscalNovoFrete}
+                freteId={editingFrete?.id}
+                onEstimativa={(e: any) => {
+                  setRotaEstimativa(e);
+                  if (e?.origin || e?.destination) {
+                    setFormData((prev: any) => ({
+                      ...prev,
+                      origem: e.origin || prev.origem,
+                      destino: e.destination || prev.destino,
+                    }));
+                  }
+                }}
+              />
               {!editingFrete && (
                 <div className="relative">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motorista *</label>
