@@ -88,6 +88,7 @@ export const GerenciamentoViagens: React.FC = () => {
   // aceita); o frete canônico nasce no aceite, sem duplicar registro aguardando.
   const [chamadaSemMotorista, setChamadaSemMotorista] = useState(false);
   const [erroNovoFrete, setErroNovoFrete] = useState('');
+  const [chamadaFinalFeita, setChamadaFinalFeita] = useState(false);
   const { user } = useAuth();
   const canCreateFreight = can('freight.create');
   const [fretes, setFretes] = useState<any[]>([]);
@@ -629,6 +630,7 @@ export const GerenciamentoViagens: React.FC = () => {
     setEtapaNovoFrete(0);
     setFreteCriadoId(null);
     setChamadaSemMotorista(false);
+    setChamadaFinalFeita(false);
     setErroNovoFrete('');
     setCorrecaoFinanceiraReason('');
     limparRequestIdFreteFinancialCorrection(correcaoFinanceiraRequestRef);
@@ -671,6 +673,7 @@ export const GerenciamentoViagens: React.FC = () => {
   const openEditModal = (frete: any) => {
     setFreteCriadoId(null);
     setChamadaSemMotorista(false);
+    setChamadaFinalFeita(false);
     setErroNovoFrete('');
     setEtapaNovoFrete(0);
     setEditingFrete(frete);
@@ -2217,6 +2220,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   freteId={freteCriadoId || undefined}
                   podeChamar={canCreateFreight}
                   podeFiscal={podeFiscalNovoFrete && !!freteCriadoId}
+                  onChamadaCriada={() => { setChamadaFinalFeita(true); setErroNovoFrete(''); }}
                   iniciaisChamada={{
                     origem: formData.origem || '',
                     destino: formData.destino || '',
@@ -2562,8 +2566,18 @@ export const GerenciamentoViagens: React.FC = () => {
               {(freteCriadoId || chamadaSemMotorista) && etapaAtualId === 'pos' ? (
                 <>
                   <button onClick={() => setEtapaNovoFrete(Math.max(0, etapaNovoFrete - 1))} className="px-4 py-2 text-sm font-bold text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">Voltar e revisar</button>
-                  <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">
-                    <Check size={18} className="mr-2" />Concluir
+                  <button
+                    onClick={() => {
+                      if (chamadaSemMotorista && !freteCriadoId && !chamadaFinalFeita) {
+                        setErroNovoFrete('Sem motorista definido, a chamada final é obrigatória: chame os motoristas (um no simples, vários no lote) ou volte e escolha um motorista.');
+                        return;
+                      }
+                      setShowModal(false);
+                    }}
+                    disabled={chamadaSemMotorista && !freteCriadoId && !chamadaFinalFeita}
+                    title={chamadaSemMotorista && !freteCriadoId && !chamadaFinalFeita ? 'Chame os motoristas para concluir' : undefined}
+                    className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center disabled:opacity-50 disabled:cursor-not-allowed">
+                    <Check size={18} className="mr-2" />{chamadaSemMotorista && !freteCriadoId && !chamadaFinalFeita ? 'Chame para concluir' : 'Concluir'}
                   </button>
                 </>
               ) : ehNovoFrete ? (

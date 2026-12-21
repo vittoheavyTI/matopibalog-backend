@@ -25,7 +25,8 @@ describe('IndicadorEtapasNovoFrete', () => {
 describe('PosCriacaoFrete', () => {
   it('chamada só após criado, pré-preenchida, e fiscal em aba', () => {
     render(<PosCriacaoFrete freteId="f1" podeChamar podeFiscal iniciaisChamada={iniciais} />);
-    expect(screen.getByText(/Frete criado/)).toBeTruthy();
+    expect(screen.getByText(/motorista escolhido já foi notificado/)).toBeTruthy();
+    expect(screen.getByText(/Chamar outros motoristas é opcional/)).toBeTruthy();
     expect(screen.getByText('Chamada Fazenda A→Cidade B')).toBeTruthy();
     fireEvent.click(screen.getByText(/Fiscal operacional/));
     expect(screen.getByText('Fiscal f1')).toBeTruthy();
@@ -38,6 +39,7 @@ describe('PosCriacaoFrete', () => {
   it('sem motorista/frete prévio, chama um ou lote e fiscal só após aceite', () => {
     render(<PosCriacaoFrete podeChamar podeFiscal={false} iniciaisChamada={iniciais} />);
     expect(screen.getByText(/Quem estiver disponível aceita/)).toBeTruthy();
+    expect(screen.getByText(/chamada é obrigatória para concluir/)).toBeTruthy();
     expect(screen.getByText('Chamada Fazenda A→Cidade B')).toBeTruthy();
     expect(screen.queryByText(/Fiscal operacional/)).toBeNull();
   });

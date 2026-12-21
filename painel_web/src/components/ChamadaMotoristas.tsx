@@ -174,7 +174,8 @@ export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
   iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string };
-}> = ({ iniciais }) => {
+  onChamadaCriada?: () => void;
+}> = ({ iniciais, onChamadaCriada }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
   // pode assumir outra empresa (?empresa= do modo trabalho ou seletor) —
   // sem propagar ?empresa_id=, o backend calculava os motoristas da empresa
@@ -490,6 +491,7 @@ export const ChamadaMotoristas: React.FC<{
         + `Ofertas enviadas aos motoristas — ${confirmados} de ${necessarios} caminhões confirmados.`,
       );
       setPreview(null);
+      onChamadaCriada?.();
       await carregarChamadas();
     } catch (e: any) {
       setErro(mensagemErro(e, 'Não foi possível criar a chamada de motoristas.'));
