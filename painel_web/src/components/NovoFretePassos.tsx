@@ -53,7 +53,8 @@ export const PosCriacaoFrete: React.FC<{
   podeChamar: boolean;
   podeFiscal: boolean;
   iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string; modalidadeValor?: string };
-}> = ({ freteId, podeChamar, podeFiscal, iniciaisChamada }) => {
+  onChamadaCriada?: () => void;
+}> = ({ freteId, podeChamar, podeFiscal, iniciaisChamada, onChamadaCriada }) => {
   const [aba, setAba] = useState<'chamar' | 'fiscal'>(podeChamar ? 'chamar' : 'fiscal');
   return (
     <div className="space-y-4">
@@ -62,9 +63,9 @@ export const PosCriacaoFrete: React.FC<{
         <p>
           {freteId ? <><b>Frete criado.</b>{' '}
           {podeChamar || podeFiscal
-            ? 'Agora, se quiser, chame os motoristas e/ou gere os documentos fiscais deste frete, sem sair daqui.'
+            ? 'O motorista escolhido já foi notificado. Chamar outros motoristas é opcional — você pode concluir agora ou gerar os documentos fiscais.'
             : 'Ele já aparece no Gerenciamento de Fretes.'}</>
-          : <><b>Chame os motoristas.</b>{' '}Quem estiver disponível aceita: um no frete simples ou vários no lote. O frete nasce no aceite de cada motorista.</>}
+          : <><b>Chame os motoristas.</b>{' '}Quem estiver disponível aceita: um no frete simples ou vários no lote. O frete nasce no aceite de cada motorista. A chamada é obrigatória para concluir.</>}
         </p>
       </div>
       {(podeChamar || podeFiscal) && (
@@ -85,8 +86,8 @@ export const PosCriacaoFrete: React.FC<{
           </div>
           {aba === 'chamar' && podeChamar && (
             <>
-              <p className="text-sm text-gray-500">Frete simples ou multi-coleta: os dados já vieram do frete criado; calcule pela capacidade e chame.</p>
-              <ChamadaMotoristas iniciais={iniciaisChamada} />
+              <p className="text-sm text-gray-500">{freteId ? 'Opcional: só chame se precisar de mais motoristas além do escolhido.' : 'Calcule pela capacidade e chame: um aceita no simples, vários aceitam no lote.'}</p>
+              <ChamadaMotoristas iniciais={iniciaisChamada} onChamadaCriada={onChamadaCriada} />
             </>
           )}
           {aba === 'fiscal' && podeFiscal && freteId && <FiscalOperacional freteIdInicial={freteId} />}
