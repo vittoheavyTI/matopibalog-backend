@@ -826,6 +826,7 @@ export const GerenciamentoViagens: React.FC = () => {
         }
 
         const payloadOperacional: any = {};
+        if ((formData.motorista_id || '') !== (editingFrete.motorista_id || '')) payloadOperacional.motorista_id = formData.motorista_id;
         if ((formData.origem || '') !== (editingFrete.origem || '')) payloadOperacional.origem = payload.origem;
         if ((formData.destino || '') !== (editingFrete.destino || '')) payloadOperacional.destino = payload.destino;
         if ((payload.quem_recebeu || '') !== (editingFrete.quem_recebeu || '')) payloadOperacional.quem_recebeu = payload.quem_recebeu;
@@ -915,7 +916,7 @@ export const GerenciamentoViagens: React.FC = () => {
         }
       }
       let documentosComFalha = 0;
-      if (!editingFrete && documentosNovoFrete.length > 0) {
+      if ((!editingFrete || freteCriadoId) && documentosNovoFrete.length > 0) {
         for (const doc of documentosNovoFrete) {
           try {
             await enviarDocumentoFrete(freteId, doc);
@@ -929,7 +930,7 @@ export const GerenciamentoViagens: React.FC = () => {
       } else {
         await loadData();
       }
-      if (!editingFrete && documentosNovoFrete.length > documentosComFalha) {
+      if ((!editingFrete || freteCriadoId) && documentosNovoFrete.length > documentosComFalha) {
         await carregarDocumentosFrete(freteId);
       }
       if (!editingFrete && currentCreationIntent) {
@@ -941,8 +942,15 @@ export const GerenciamentoViagens: React.FC = () => {
       if (!editingFrete && (canCreateFreight || podeFiscalNovoFrete)) {
         // Frete criado -> tela final do assistente: chamar motoristas e/ou
         // Fiscal operacional deste frete, sem trocar de página. A chamada só
-        // existe depois da criação (nunca antes de salvar).
+        // existe depois da criação (nunca antes de salvar). Snapshot editável
+        // permite voltar pelas etapas clicáveis, revisar/editar e salvar de
+        // novo sem criar outro frete.
         setFreteCriadoId(freteId);
+        setEditingFrete({ id: freteId, motorista_id: formData.motorista_id, origem: formData.origem, destino: formData.destino, modalidade_calculo: formData.modalidade_calculo, valor_frete: formData.valor_frete, toneladas: formData.toneladas, valor_tonelada: formData.valor_tonelada, valor_tonelada_km: formData.valor_tonelada_km, km_inicial: formData.km_inicial, km_final: formData.km_final, quem_recebeu: formData.quem_recebeu, status: 'ativo', data: formData.data });
+        setEtapaNovoFrete(podeFiscalNovoFrete ? 4 : 3);
+      } else if (editingFrete && freteCriadoId) {
+        setEditingFrete({ ...editingFrete, motorista_id: formData.motorista_id, origem: formData.origem, destino: formData.destino, modalidade_calculo: formData.modalidade_calculo, valor_frete: formData.valor_frete, toneladas: formData.toneladas, valor_tonelada: formData.valor_tonelada, valor_tonelada_km: formData.valor_tonelada_km, km_inicial: formData.km_inicial, km_final: formData.km_final, quem_recebeu: formData.quem_recebeu, data: formData.data });
+        setEtapaNovoFrete(podeFiscalNovoFrete ? 4 : 3);
       } else {
         setShowModal(false);
       }
@@ -1376,6 +1384,12 @@ export const GerenciamentoViagens: React.FC = () => {
   const motoristaSelecionadoModal = motoristas.find(m => m.uid === formData.motorista_id);
   const motoristaSelecionadoLabel = motoristaSelecionadoModal ? `${motoristaSelecionadoModal.nome} - ${motoristaSelecionadoModal.placa}` : '';
   const buscaMotNorm = buscaMotorista.trim().toLowerCase();
+  const motoristasEmViagem = new Set(fretes.filter((f: any) => f.status === 'ativo').map((f: any) => f.motorista_id || f.motoristaUid));
+  const disponibilidadeMotorista = (m: any) => motoristasEmViagem.has(m.uid)
+    ? { rotulo: 'Em viagem', cls: 'bg-amber-100 text-amber-800' }
+    : ['aprovado', 'ativo'].includes(String(m.status || '').toLowerCase()) || !m.status
+      ? { rotulo: 'Disponível para atender', cls: 'bg-green-100 text-green-800' }
+      : { rotulo: `Indisponível (${m.status})`, cls: 'bg-red-100 text-red-800' };
   const listaMotoristasModal = buscaMotNorm
     ? motoristas.filter(m => (m.nome || '').toLowerCase().includes(buscaMotNorm))
     : motoristas;
@@ -2122,7 +2136,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   // Assistente do Novo Frete (só na criação; edição mantém formulário único).
   // Etapa sem permissão nem entra na lista (documentos/fiscal).
-  const ehNovoFrete = !editingFrete;
+  const ehNovoFrete = !editingFrete || !!freteCriadoId;
   const etapasNovoFrete = [
     { id: 'rota', rotulo: 'Motorista e rota' },
     { id: 'valores', rotulo: 'Valores e detalhes' },
@@ -2130,7 +2144,7 @@ export const GerenciamentoViagens: React.FC = () => {
     { id: 'revisao', rotulo: 'Revisão' },
     ...(freteCriadoId ? [{ id: 'pos', rotulo: 'Chamar e fiscal' }] : []),
   ];
-  const etapaAtualId = freteCriadoId ? 'pos' : etapasNovoFrete[Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)]?.id;
+  const etapaAtualId = etapasNovoFrete[Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)]?.id;
   const mostrarEtapa = (id: string) => !ehNovoFrete || etapaAtualId === id;
   const validarEtapaNovoFrete = (): boolean => {
     if (etapaAtualId === 'rota') {
@@ -2165,18 +2179,18 @@ export const GerenciamentoViagens: React.FC = () => {
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className={`bg-white rounded-2xl shadow-xl w-full ${freteCriadoId ? 'max-w-5xl' : 'max-w-2xl'} overflow-hidden max-h-[90vh] flex flex-col`}>
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{freteCriadoId ? 'Frete criado' : editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
+              <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{freteCriadoId && etapaAtualId === 'pos' ? 'Frete criado' : freteCriadoId ? 'Revisar frete criado' : editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
               {ehNovoFrete && (
                 <IndicadorEtapasNovoFrete
                   etapas={etapasNovoFrete}
-                  etapaAtual={freteCriadoId ? etapasNovoFrete.length - 1 : Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)}
-                  onIrEtapa={freteCriadoId ? undefined : setEtapaNovoFrete}
+                  etapaAtual={Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)}
+                  onIrEtapa={setEtapaNovoFrete}
                 />
               )}
-              {freteCriadoId && (
+              {freteCriadoId && etapaAtualId === 'pos' && (
                 <PosCriacaoFrete
                   freteId={freteCriadoId}
                   podeChamar={canCreateFreight}
@@ -2185,12 +2199,13 @@ export const GerenciamentoViagens: React.FC = () => {
                     origem: formData.origem || '',
                     destino: formData.destino || '',
                     pesoToneladas: formData.toneladas || '',
-                    valorPorCaminhao: formData.modalidade_calculo === 'valor_fixo' ? String(formData.valor_frete || '') : '',
+                    valorPorCaminhao: formData.modalidade_calculo === 'por_tonelada' ? String(formData.valor_tonelada || '') : formData.modalidade_calculo === 'valor_fixo' ? String(formData.valor_frete || '') : '',
+                    modalidadeValor: formData.modalidade_calculo === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
                   }}
                 />
               )}
-              {mostrarEtapa('rota') && !freteCriadoId && (<>
-              {!editingFrete && (
+              {mostrarEtapa('rota') && (<>
+              {ehNovoFrete && (
                 <div className="relative">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motorista *</label>
                   <input
@@ -2213,11 +2228,19 @@ export const GerenciamentoViagens: React.FC = () => {
                             onMouseDown={() => { setFormData(prev => ({ ...prev, motorista_id: m.uid })); setMotoristaAberto(false); setBuscaMotorista(''); }}
                             className="px-3 py-2 text-sm hover:bg-blue-50 cursor-pointer"
                           >
-                            {m.nome} - {m.placa}
+                            {m.nome} - {m.placa}{' '}
+                            <span className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${disponibilidadeMotorista(m).cls}`}>{disponibilidadeMotorista(m).rotulo}</span>
                           </li>
                         ))
                       )}
                     </ul>
+                  )}
+                  {formData.motorista_id && motoristaSelecionadoModal && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${disponibilidadeMotorista(motoristaSelecionadoModal).cls}`}>{disponibilidadeMotorista(motoristaSelecionadoModal).rotulo}</span>
+                      <button type="button" onClick={() => { setFormData(prev => ({ ...prev, motorista_id: '' })); setBuscaMotorista(''); }} className="font-bold text-red-700 hover:underline">Retirar motorista</button>
+                      <span className="text-xs text-gray-500">Para incluir outro, digite e selecione acima.</span>
+                    </div>
                   )}
                 </div>
               )}
@@ -2261,7 +2284,7 @@ export const GerenciamentoViagens: React.FC = () => {
                 </details>
               )}
               </>)}
-              {mostrarEtapa('documentos') && !freteCriadoId && podeFiscalNovoFrete && !editingFrete && (
+              {mostrarEtapa('documentos') && podeFiscalNovoFrete && ehNovoFrete && (
                 <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-3">
                   <div>
                     <label className="text-xs font-bold text-gray-700 uppercase flex items-center">
@@ -2323,7 +2346,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   <p className="text-[11px] text-gray-500">PDF, XML, JPG, PNG ou WebP, até 15 MB por arquivo.</p>
                 </div>
               )}
-              {mostrarEtapa('valores') && !freteCriadoId && (<>
+              {mostrarEtapa('valores') && (<>
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Modalidade de Cálculo</label>
                   <select disabled={financeiroReadOnly} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.modalidade_calculo} onChange={e => setFormData({...formData, modalidade_calculo: e.target.value})}>
@@ -2471,7 +2494,7 @@ export const GerenciamentoViagens: React.FC = () => {
                 )}
               </div>
               </>)}
-              {ehNovoFrete && etapaAtualId === 'revisao' && !freteCriadoId && (
+              {ehNovoFrete && etapaAtualId === 'revisao' && (
                 <div className="space-y-3">
                   <p className="text-sm text-gray-600">Confira tudo antes de salvar. Ao salvar, o frete é criado e só então você pode chamar os motoristas{podeFiscalNovoFrete ? ' e gerar os documentos fiscais' : ''}.</p>
                   {[
@@ -2511,10 +2534,13 @@ export const GerenciamentoViagens: React.FC = () => {
               )}
             </div>
             <div className="p-5 pt-0 flex justify-end gap-3">
-              {freteCriadoId ? (
-                <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">
-                  <Check size={18} className="mr-2" />Concluir
-                </button>
+              {freteCriadoId && etapaAtualId === 'pos' ? (
+                <>
+                  <button onClick={() => setEtapaNovoFrete(Math.max(0, etapaNovoFrete - 1))} className="px-4 py-2 text-sm font-bold text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">Voltar e revisar</button>
+                  <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">
+                    <Check size={18} className="mr-2" />Concluir
+                  </button>
+                </>
               ) : ehNovoFrete ? (
                 <>
                   <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancelar</button>
@@ -2523,7 +2549,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   )}
                   {etapaAtualId === 'revisao' ? (
                     <button onClick={handleSave} disabled={salvarDesabilitado} title={sanidadeFreteErro || undefined} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
-                      <Check size={18} className="mr-2" />{isSubmitting ? 'Salvando...' : 'Salvar e criar frete'}
+                      <Check size={18} className="mr-2" />{isSubmitting ? 'Salvando...' : freteCriadoId ? 'Salvar alterações e voltar a chamar' : 'Salvar e criar frete'}
                     </button>
                   ) : (
                     <button onClick={avancarEtapaNovoFrete} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">

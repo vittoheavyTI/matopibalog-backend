@@ -23,7 +23,7 @@ export const IndicadorEtapasNovoFrete: React.FC<{
         <li key={etapa.id} className="flex items-center gap-1.5">
           <button
             type="button"
-            disabled={!feita || !onIrEtapa}
+            disabled={!onIrEtapa}
             onClick={() => onIrEtapa?.(i)}
             aria-current={atual ? 'step' : undefined}
             className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
@@ -31,7 +31,7 @@ export const IndicadorEtapasNovoFrete: React.FC<{
                 ? 'bg-green-700 text-white'
                 : feita
                   ? 'bg-green-100 text-green-900 hover:bg-green-200'
-                  : 'bg-gray-100 text-gray-500'
+                  : 'bg-gray-100 text-gray-600 hover:bg-green-100 hover:text-green-900'
             } disabled:cursor-default`}
           >
             <span aria-hidden="true">{feita ? '✓' : i + 1}</span>
@@ -52,7 +52,7 @@ export const PosCriacaoFrete: React.FC<{
   freteId: string;
   podeChamar: boolean;
   podeFiscal: boolean;
-  iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string };
+  iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string; modalidadeValor?: string };
 }> = ({ freteId, podeChamar, podeFiscal, iniciaisChamada }) => {
   const [aba, setAba] = useState<'chamar' | 'fiscal'>(podeChamar ? 'chamar' : 'fiscal');
   return (
