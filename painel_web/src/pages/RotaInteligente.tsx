@@ -41,9 +41,9 @@ const parseNum = (v: string) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => void }> = ({ onEstimate }) => {
-  const [origin, setOrigin] = useState('');
-  const [destination, setDestination] = useState('');
+export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => void; origemInicial?: string; destinoInicial?: string }> = ({ onEstimate, origemInicial, destinoInicial }) => {
+  const [origin, setOrigin] = useState(origemInicial || '');
+  const [destination, setDestination] = useState(destinoInicial || '');
   const [manualDistance, setManualDistance] = useState('');
   const [manualTolls, setManualTolls] = useState('');
   const [consumo, setConsumo] = useState('');

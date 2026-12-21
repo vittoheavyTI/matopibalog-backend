@@ -34,7 +34,8 @@ import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoP
 import { CampoBusca } from '../components/CampoBusca';
 import { CampoLocalAutocomplete } from '../components/CampoLocalAutocomplete';
 import { CampoValorReais } from '../components/CampoValorReais';
-import { NovoFretePassos, type PassoNovoFrete } from '../components/NovoFretePassos';
+import { IndicadorEtapasNovoFrete, PosCriacaoFrete } from '../components/NovoFretePassos';
+import { RotaInteligente } from './RotaInteligente';
 import { correspondeBusca } from '../utils/busca';
 import { exibicaoKmFrete, seloPesoFrete } from '../utils/freteKmPeso';
 
@@ -79,7 +80,10 @@ const numeroIgual = (a: unknown, b: unknown): boolean => {
 export const GerenciamentoViagens: React.FC = () => {
   const { can, canAny } = usePermissions();
   const podeFiscalNovoFrete = canAny('finance.tax.view', 'finance.operational.view');
-  const [passoNovoFrete, setPassoNovoFrete] = useState<PassoNovoFrete | null>(null);
+  // Novo Frete em telas de passos: etapa atual do assistente e id do frete já
+  // criado (tela final de chamar/fiscal). Edição segue em formulário único.
+  const [etapaNovoFrete, setEtapaNovoFrete] = useState(0);
+  const [freteCriadoId, setFreteCriadoId] = useState<string | null>(null);
   const { user } = useAuth();
   const canCreateFreight = can('freight.create');
   const [fretes, setFretes] = useState<any[]>([]);
@@ -618,6 +622,8 @@ export const GerenciamentoViagens: React.FC = () => {
   const openNewModal = (motId?: string) => {
     if (!canCreateFreight) return;
     setEditingFrete(null);
+    setEtapaNovoFrete(0);
+    setFreteCriadoId(null);
     setCorrecaoFinanceiraReason('');
     limparRequestIdFreteFinancialCorrection(correcaoFinanceiraRequestRef);
     selecionarFotoInicial(null);
@@ -657,6 +663,8 @@ export const GerenciamentoViagens: React.FC = () => {
   }, [novoFreteQuery, canCreateFreight]);
 
   const openEditModal = (frete: any) => {
+    setFreteCriadoId(null);
+    setEtapaNovoFrete(0);
     setEditingFrete(frete);
     setCorrecaoFinanceiraReason('');
     limparRequestIdFreteFinancialCorrection(correcaoFinanceiraRequestRef);
@@ -930,11 +938,11 @@ export const GerenciamentoViagens: React.FC = () => {
           currentCreationIntent,
         );
       }
-      if (!editingFrete && podeFiscalNovoFrete) {
-        // Fluxo completo numa janela só: frete criado -> passo Fiscal dele,
-        // documentos salvos no frete e pacote ao motorista, sem trocar de página.
-        setEditingFrete({ ...(freteResultante || {}), id: freteId });
-        setPassoNovoFrete('fiscal');
+      if (!editingFrete && (canCreateFreight || podeFiscalNovoFrete)) {
+        // Frete criado -> tela final do assistente: chamar motoristas e/ou
+        // Fiscal operacional deste frete, sem trocar de página. A chamada só
+        // existe depois da criação (nunca antes de salvar).
+        setFreteCriadoId(freteId);
       } else {
         setShowModal(false);
       }
@@ -2112,6 +2120,38 @@ export const GerenciamentoViagens: React.FC = () => {
       ? 'Corrigir dados financeiros'
       : 'Salvar';
 
+  // Assistente do Novo Frete (só na criação; edição mantém formulário único).
+  // Etapa sem permissão nem entra na lista (documentos/fiscal).
+  const ehNovoFrete = !editingFrete;
+  const etapasNovoFrete = [
+    { id: 'rota', rotulo: 'Motorista e rota' },
+    { id: 'valores', rotulo: 'Valores e detalhes' },
+    ...(podeFiscalNovoFrete ? [{ id: 'documentos', rotulo: 'Documentos fiscais' }] : []),
+    { id: 'revisao', rotulo: 'Revisão' },
+    ...(freteCriadoId ? [{ id: 'pos', rotulo: 'Chamar e fiscal' }] : []),
+  ];
+  const etapaAtualId = freteCriadoId ? 'pos' : etapasNovoFrete[Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)]?.id;
+  const mostrarEtapa = (id: string) => !ehNovoFrete || etapaAtualId === id;
+  const validarEtapaNovoFrete = (): boolean => {
+    if (etapaAtualId === 'rota') {
+      if (!formData.motorista_id) { alert('Selecione um motorista.'); return false; }
+      if (!formData.origem?.trim()) { alert('Informe a origem.'); return false; }
+      if (!formData.destino?.trim()) { alert('Informe o destino.'); return false; }
+    }
+    if (etapaAtualId === 'valores') {
+      if (formData.modalidade_calculo === 'por_tonelada') {
+        if (!(parseFloat(formData.toneladas) > 0)) { alert('Informe as toneladas (maior que zero).'); return false; }
+        if (!(parseFloat(formData.valor_tonelada) > 0)) { alert('Informe o valor por tonelada (maior que zero).'); return false; }
+      } else if (formData.modalidade_calculo === 'tonelada_km') {
+        if (!(parseFloat(formData.toneladas) > 0)) { alert('Informe as toneladas (maior que zero).'); return false; }
+        if (!(parseFloat(formData.valor_tonelada_km) > 0)) { alert('Informe o valor por tonelada/km (maior que zero).'); return false; }
+      } else if (!(parseFloat(formData.valor_frete) > 0)) { alert('Informe um valor de frete válido.'); return false; }
+      if (sanidadeFreteErro) { alert(sanidadeFreteErro); return false; }
+    }
+    return true;
+  };
+  const avancarEtapaNovoFrete = () => { if (validarEtapaNovoFrete()) setEtapaNovoFrete((e) => e + 1); };
+
   return (
 
     <div className="space-y-3 pb-20 px-6">
@@ -2123,29 +2163,33 @@ export const GerenciamentoViagens: React.FC = () => {
 
       {showModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
+          <div className={`bg-white rounded-2xl shadow-xl w-full ${freteCriadoId ? 'max-w-5xl' : 'max-w-2xl'} overflow-hidden max-h-[90vh] flex flex-col`}>
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
-              <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
+              <h3 className="text-lg font-bold text-gray-800"><Truck size={20} className="inline mr-2 text-blue-600" />{freteCriadoId ? 'Frete criado' : editingFrete ? 'Editar Frete' : 'Novo Frete'}</h3>
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
-              <NovoFretePassos
-                passo={passoNovoFrete}
-                setPasso={setPassoNovoFrete}
-                podeChamar={canCreateFreight}
-                podeFiscal={podeFiscalNovoFrete}
-                freteId={editingFrete?.id}
-                onEstimativa={(e: any) => {
-                  setRotaEstimativa(e);
-                  if (e?.origin || e?.destination) {
-                    setFormData((prev: any) => ({
-                      ...prev,
-                      origem: e.origin || prev.origem,
-                      destino: e.destination || prev.destino,
-                    }));
-                  }
-                }}
-              />
+              {ehNovoFrete && (
+                <IndicadorEtapasNovoFrete
+                  etapas={etapasNovoFrete}
+                  etapaAtual={freteCriadoId ? etapasNovoFrete.length - 1 : Math.min(etapaNovoFrete, etapasNovoFrete.length - 1)}
+                  onIrEtapa={freteCriadoId ? undefined : setEtapaNovoFrete}
+                />
+              )}
+              {freteCriadoId && (
+                <PosCriacaoFrete
+                  freteId={freteCriadoId}
+                  podeChamar={canCreateFreight}
+                  podeFiscal={podeFiscalNovoFrete}
+                  iniciaisChamada={{
+                    origem: formData.origem || '',
+                    destino: formData.destino || '',
+                    pesoToneladas: formData.toneladas || '',
+                    valorPorCaminhao: formData.modalidade_calculo === 'valor_fixo' ? String(formData.valor_frete || '') : '',
+                  }}
+                />
+              )}
+              {mostrarEtapa('rota') && !freteCriadoId && (<>
               {!editingFrete && (
                 <div className="relative">
                   <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Motorista *</label>
@@ -2202,6 +2246,22 @@ export const GerenciamentoViagens: React.FC = () => {
                 <MapaVivoEstradas origem={formData.origem || ''} destino={formData.destino || ''} />
               )}
               {!editingFrete && (
+                <details className="rounded-xl border border-green-200 bg-green-50/50 p-3">
+                  <summary className="cursor-pointer text-sm font-bold text-green-900">Estimar rota (opcional)</summary>
+                  <RotaInteligente
+                    origemInicial={formData.origem || ''}
+                    destinoInicial={formData.destino || ''}
+                    onEstimate={(e: any) => {
+                      setRotaEstimativa(e);
+                      if (e?.origin || e?.destination) {
+                        setFormData((prev: any) => ({ ...prev, origem: e.origin || prev.origem, destino: e.destination || prev.destino }));
+                      }
+                    }}
+                  />
+                </details>
+              )}
+              </>)}
+              {mostrarEtapa('documentos') && !freteCriadoId && podeFiscalNovoFrete && !editingFrete && (
                 <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-3">
                   <div>
                     <label className="text-xs font-bold text-gray-700 uppercase flex items-center">
@@ -2263,6 +2323,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   <p className="text-[11px] text-gray-500">PDF, XML, JPG, PNG ou WebP, até 15 MB por arquivo.</p>
                 </div>
               )}
+              {mostrarEtapa('valores') && !freteCriadoId && (<>
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Modalidade de Cálculo</label>
                   <select disabled={financeiroReadOnly} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed" value={formData.modalidade_calculo} onChange={e => setFormData({...formData, modalidade_calculo: e.target.value})}>
@@ -2409,12 +2470,75 @@ export const GerenciamentoViagens: React.FC = () => {
                   </div>
                 )}
               </div>
+              </>)}
+              {ehNovoFrete && etapaAtualId === 'revisao' && !freteCriadoId && (
+                <div className="space-y-3">
+                  <p className="text-sm text-gray-600">Confira tudo antes de salvar. Ao salvar, o frete é criado e só então você pode chamar os motoristas{podeFiscalNovoFrete ? ' e gerar os documentos fiscais' : ''}.</p>
+                  {[
+                    { etapa: 0, titulo: 'Motorista e rota', linhas: [
+                      ['Motorista', motoristaSelecionadoLabel || '—'],
+                      ['Origem', formData.origem || '—'],
+                      ['Destino', formData.destino || '—'],
+                      ...(rotaEstimativa ? [['Estimativa', `${rotaEstimativa.distance_km ?? '—'} km${rotaEstimativa.cost?.estimated_route_cost != null ? ` · ${Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : ''}`]] : []),
+                    ] },
+                    { etapa: 1, titulo: 'Valores e detalhes', linhas: [
+                      ['Modalidade', formData.modalidade_calculo === 'por_tonelada' ? 'Valor por tonelada' : formData.modalidade_calculo === 'tonelada_km' ? 'Tonelada / km' : 'Valor fixo'],
+                      ...(formData.modalidade_calculo === 'valor_fixo'
+                        ? [['Valor do frete', formatCurrency(Number(formData.valor_frete) || 0)]]
+                        : [['Toneladas', `${formData.toneladas || '—'} t`], [formData.modalidade_calculo === 'por_tonelada' ? 'Valor por tonelada' : 'Valor por tonelada/km', formatCurrency(Number(formData.modalidade_calculo === 'por_tonelada' ? formData.valor_tonelada : formData.valor_tonelada_km) || 0)]]),
+                      ['Data', formData.data || '—'],
+                      ['KM inicial', formData.km_inicial || '—'],
+                      ['Quem recebe', isAutonomoNoModal || formData.quem_recebeu === 'motorista' ? 'Motorista' : 'Proprietário'],
+                      ['Foto do odômetro', fotoInicial ? fotoInicial.name : 'Não anexada'],
+                    ] },
+                    ...(podeFiscalNovoFrete ? [{ etapa: 2, titulo: 'Documentos fiscais', linhas: [
+                      ['Documentos anexados', documentosNovoFrete.length ? documentosNovoFrete.map((d) => `${rotuloTipoDoc(d.tipo)}: ${d.file.name}`).join('; ') : 'Nenhum (pode gerar depois de salvar)'],
+                    ] }] : []),
+                  ].map((bloco) => (
+                    <div key={bloco.titulo} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-gray-800">{bloco.titulo}</h4>
+                        <button type="button" onClick={() => setEtapaNovoFrete(bloco.etapa)} className="text-xs font-bold text-green-700 hover:underline">Editar</button>
+                      </div>
+                      <dl className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+                        {bloco.linhas.map(([rotulo, valor]) => (
+                          <div key={rotulo} className="flex gap-2"><dt className="font-semibold text-gray-500">{rotulo}:</dt><dd className="text-gray-800">{valor}</dd></div>
+                        ))}
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="p-5 pt-0 flex justify-end gap-3">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancelar</button>
-              <button onClick={handleSave} disabled={salvarDesabilitado} title={sanidadeFreteErro || (motivoCorrecaoInvalido ? 'Informe o motivo da correção financeira.' : undefined)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
-                <Check size={18} className="mr-2" />{textoBotaoSalvar}
-              </button>
+              {freteCriadoId ? (
+                <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">
+                  <Check size={18} className="mr-2" />Concluir
+                </button>
+              ) : ehNovoFrete ? (
+                <>
+                  <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancelar</button>
+                  {etapaNovoFrete > 0 && (
+                    <button onClick={() => setEtapaNovoFrete((e) => Math.max(0, e - 1))} className="px-4 py-2 text-sm font-bold text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors">Voltar</button>
+                  )}
+                  {etapaAtualId === 'revisao' ? (
+                    <button onClick={handleSave} disabled={salvarDesabilitado} title={sanidadeFreteErro || undefined} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
+                      <Check size={18} className="mr-2" />{isSubmitting ? 'Salvando...' : 'Salvar e criar frete'}
+                    </button>
+                  ) : (
+                    <button onClick={avancarEtapaNovoFrete} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors flex items-center">
+                      Continuar<ChevronRight size={18} className="ml-1" />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancelar</button>
+                  <button onClick={handleSave} disabled={salvarDesabilitado} title={sanidadeFreteErro || (motivoCorrecaoInvalido ? 'Informe o motivo da correção financeira.' : undefined)} className="px-4 py-2 text-sm font-bold bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center">
+                    <Check size={18} className="mr-2" />{textoBotaoSalvar}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -1,69 +1,96 @@
-import React from 'react';
-import { FileText, Route as RouteIcon, Truck, X } from 'lucide-react';
-import { RotaInteligente } from '../pages/RotaInteligente';
+import React, { useState } from 'react';
+import { CheckCircle2, FileText, Truck } from 'lucide-react';
 import { FiscalOperacional } from '../pages/FiscalOperacional';
 import { ChamadaMotoristas } from './ChamadaMotoristas';
 
-export type PassoNovoFrete = 'estimar' | 'chamar' | 'fiscal';
+// Novo Frete em telas de passos (pedido do Jordão, 2026-12-21): uma tela por
+// vez — preencher, avançar, revisar tudo numa tela só e salvar. A chamada aos
+// motoristas e o Fiscal operacional só existem DEPOIS que o frete foi criado,
+// na tela final do mesmo fluxo. Passo/aba sem permissão nem aparece
+// (permissões por empresa/profissional; super-admin vê todos para ajudar).
+export type EtapaNovoFrete = { id: string; rotulo: string };
 
-// Novo Frete completo sem sair do formulário: cada ferramenta da Mesa/Fiscal
-// abre sobreposta; ao voltar, os dados já digitados continuam no formulário.
-// Passo sem permissão nem aparece (permissões por empresa/profissional);
-// super-admin vê todos para ajudar a empresa (usePermissions já libera).
-export const NovoFretePassos: React.FC<{
-  passo: PassoNovoFrete | null;
-  setPasso: (p: PassoNovoFrete | null) => void;
+export const IndicadorEtapasNovoFrete: React.FC<{
+  etapas: EtapaNovoFrete[];
+  etapaAtual: number;
+  onIrEtapa?: (indice: number) => void;
+}> = ({ etapas, etapaAtual, onIrEtapa }) => (
+  <ol aria-label="Etapas do Novo Frete" className="flex flex-wrap items-center gap-1.5">
+    {etapas.map((etapa, i) => {
+      const atual = i === etapaAtual;
+      const feita = i < etapaAtual;
+      return (
+        <li key={etapa.id} className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!feita || !onIrEtapa}
+            onClick={() => onIrEtapa?.(i)}
+            aria-current={atual ? 'step' : undefined}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
+              atual
+                ? 'bg-green-700 text-white'
+                : feita
+                  ? 'bg-green-100 text-green-900 hover:bg-green-200'
+                  : 'bg-gray-100 text-gray-500'
+            } disabled:cursor-default`}
+          >
+            <span aria-hidden="true">{feita ? '✓' : i + 1}</span>
+            {etapa.rotulo}
+          </button>
+          {i < etapas.length - 1 && <span aria-hidden="true" className="text-gray-300">›</span>}
+        </li>
+      );
+    })}
+  </ol>
+);
+
+// Tela final, já com o frete criado: chamar motoristas (simples/multi-coleta,
+// pré-preenchido com os dados do frete) e Fiscal operacional daquele frete
+// (documentos salvos nele + envio do pacote ao motorista). Cada aba só aparece
+// com a permissão correspondente.
+export const PosCriacaoFrete: React.FC<{
+  freteId: string;
   podeChamar: boolean;
   podeFiscal: boolean;
-  freteId?: string;
-  onEstimativa: (e: any) => void;
-}> = ({ passo, setPasso, podeChamar, podeFiscal, freteId, onEstimativa }) => {
-  const passos = [
-    { id: 'estimar' as const, rotulo: '1 · Estimar rota', icon: RouteIcon, visivel: true },
-    { id: 'chamar' as const, rotulo: '2 · Chamar motoristas', icon: Truck, visivel: podeChamar },
-    { id: 'fiscal' as const, rotulo: '3 · Fiscal operacional', icon: FileText, visivel: podeFiscal },
-  ].filter((p) => p.visivel);
-  const atual = passos.find((p) => p.id === passo);
+  iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string };
+}> = ({ freteId, podeChamar, podeFiscal, iniciaisChamada }) => {
+  const [aba, setAba] = useState<'chamar' | 'fiscal'>(podeChamar ? 'chamar' : 'fiscal');
   return (
-    <>
-      <nav aria-label="Passos do Novo Frete" className="flex flex-wrap gap-2">
-        {passos.map(({ id, rotulo, icon: Icon }) => (
-          <button key={id} type="button" onClick={() => setPasso(id)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm font-semibold text-green-900 hover:bg-green-100">
-            <Icon size={16} aria-hidden="true" />{rotulo}
-          </button>
-        ))}
-      </nav>
-      {atual && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-3" role="dialog" aria-modal="true" aria-label={atual.rotulo}>
-          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-gray-100 p-4">
-              <h3 className="font-bold text-gray-800">{atual.rotulo}</h3>
-              <button type="button" onClick={() => setPasso(null)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2 text-sm font-semibold text-white">
-                <X size={16} aria-hidden="true" /> Voltar ao Novo Frete
+    <div className="space-y-4">
+      <div className="flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+        <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-green-700" aria-hidden="true" />
+        <p>
+          <b>Frete criado.</b>{' '}
+          {podeChamar || podeFiscal
+            ? 'Agora, se quiser, chame os motoristas e/ou gere os documentos fiscais deste frete, sem sair daqui.'
+            : 'Ele já aparece no Gerenciamento de Fretes.'}
+        </p>
+      </div>
+      {(podeChamar || podeFiscal) && (
+        <>
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Após criar o frete">
+            {podeChamar && (
+              <button type="button" role="tab" aria-selected={aba === 'chamar'} onClick={() => setAba('chamar')}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${aba === 'chamar' ? 'bg-green-700 text-white' : 'border border-green-200 bg-green-50 text-green-900 hover:bg-green-100'}`}>
+                <Truck size={16} aria-hidden="true" /> Chamar motoristas
               </button>
-            </div>
-            <div className="overflow-y-auto">
-              {passo === 'estimar' && <RotaInteligente onEstimate={(e: any) => { onEstimativa(e); }} />}
-              {passo === 'chamar' && podeChamar && (
-                <>
-                  <p className="px-4 pt-4 text-sm text-gray-500">Frete simples ou multi-coleta: calcule pela capacidade e chame os motoristas sem sair daqui.</p>
-                  <ChamadaMotoristas />
-                </>
-              )}
-              {passo === 'fiscal' && podeFiscal && (
-                freteId
-                  ? <FiscalOperacional freteIdInicial={freteId} />
-                  : <div className="p-5 text-sm text-gray-600">
-                      <p className="font-semibold text-gray-800">Salve o frete primeiro.</p>
-                      <p className="mt-1">Ao salvar, este passo abre direto nos documentos deste frete: dados fiscais salvos nele, criação dos documentos e envio do pacote ao motorista de uma vez. Documentos anexados no formulário também ficam salvos no frete.</p>
-                    </div>
-              )}
-            </div>
+            )}
+            {podeFiscal && (
+              <button type="button" role="tab" aria-selected={aba === 'fiscal'} onClick={() => setAba('fiscal')}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${aba === 'fiscal' ? 'bg-green-700 text-white' : 'border border-green-200 bg-green-50 text-green-900 hover:bg-green-100'}`}>
+                <FileText size={16} aria-hidden="true" /> Fiscal operacional
+              </button>
+            )}
           </div>
-        </div>
+          {aba === 'chamar' && podeChamar && (
+            <>
+              <p className="text-sm text-gray-500">Frete simples ou multi-coleta: os dados já vieram do frete criado; calcule pela capacidade e chame.</p>
+              <ChamadaMotoristas iniciais={iniciaisChamada} />
+            </>
+          )}
+          {aba === 'fiscal' && podeFiscal && <FiscalOperacional freteIdInicial={freteId} />}
+        </>
       )}
-    </>
+    </div>
   );
 };

@@ -170,7 +170,11 @@ const inputCls =
   'min-h-11 w-full rounded-xl border border-[#ddd6c6] bg-white px-3 py-2.5 text-sm text-gray-800 outline-none focus:border-green-700 focus:ring-2 focus:ring-green-700/20';
 const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 
-export const ChamadaMotoristas: React.FC = () => {
+export const ChamadaMotoristas: React.FC<{
+  // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
+  // criado). Sem ele, comportamento idêntico ao da Mesa.
+  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string };
+}> = ({ iniciais }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
   // pode assumir outra empresa (?empresa= do modo trabalho ou seletor) —
   // sem propagar ?empresa_id=, o backend calculava os motoristas da empresa
@@ -185,11 +189,11 @@ export const ChamadaMotoristas: React.FC = () => {
     () => empresaMesaInicial(window.location.search, isSuper),
   );
   const empresaParams = isSuper && empresaId ? { empresa_id: empresaId } : undefined;
-  const [origem, setOrigem] = useState('');
-  const [destino, setDestino] = useState('');
+  const [origem, setOrigem] = useState(iniciais?.origem || '');
+  const [destino, setDestino] = useState(iniciais?.destino || '');
   const [carga, setCarga] = useState('');
-  const [pesoToneladas, setPesoToneladas] = useState('');
-  const [valorPorCaminhao, setValorPorCaminhao] = useState('');
+  const [pesoToneladas, setPesoToneladas] = useState(iniciais?.pesoToneladas || '');
+  const [valorPorCaminhao, setValorPorCaminhao] = useState(iniciais?.valorPorCaminhao || '');
   const [modalidadeValor, setModalidadeValor] = useState('valor_fixo_caminhao');
   const [escopoMotoristas, setEscopoMotoristas] = useState('frota_propria');
   const [origemLatitude, setOrigemLatitude] = useState('');
