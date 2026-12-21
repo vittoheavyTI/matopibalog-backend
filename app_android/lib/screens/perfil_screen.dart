@@ -288,7 +288,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
                       onTap: _trocarFoto,
                       child: Container(
                         padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: Theme.of(context).colorScheme.primary,
                           shape: BoxShape.circle,
                         ),
