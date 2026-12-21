@@ -27,9 +27,9 @@ exports.listarPendentes = async (req, res) => {
     const empresaId = req.empresa_id;
     const [fretesRes, chamadasRes] = await Promise.all([
       supabase.from('fretes')
-        .select('id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, created_at, motoristas(usuarios(nome))')
+        .select('id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(usuarios(nome))')
         .eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
-        .order('created_at', { ascending: false }).limit(100),
+        .order('criado_em', { ascending: false }).limit(100),
       supabase.from('freight_calls')
         .select('id, empresa_id, origem, destino, carga_descricao, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, created_at')
         .eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
@@ -43,7 +43,7 @@ exports.listarPendentes = async (req, res) => {
         valor_frete: f.valor_frete, modalidade_calculo: f.modalidade_calculo,
         toneladas: f.toneladas, data: f.data,
         motorista_nome: f.motoristas?.usuarios?.nome || null,
-        solicitada_por: f.aprovacao_solicitada_por, created_at: f.created_at,
+        solicitada_por: f.aprovacao_solicitada_por, created_at: f.criado_em,
       })),
       ...(chamadasRes.data || []).map((c) => ({
         tipo: 'chamada', id: c.id, origem: c.origem, destino: c.destino,

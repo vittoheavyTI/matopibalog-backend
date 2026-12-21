@@ -23,7 +23,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS fretes_aprovacao_aguardando_idx
-  ON public.fretes (empresa_id, created_at DESC)
+  ON public.fretes (empresa_id, criado_em DESC)
   WHERE aprovacao_status = 'aguardando';
 
 ALTER TABLE public.freight_calls
