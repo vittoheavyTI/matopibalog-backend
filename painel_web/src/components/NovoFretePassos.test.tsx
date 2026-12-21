@@ -35,6 +35,12 @@ describe('PosCriacaoFrete', () => {
     expect(screen.queryByText(/Chamar motoristas/)).toBeNull();
     expect(screen.queryByText(/Fiscal operacional/)).toBeNull();
   });
+  it('sem motorista/frete prévio, chama um ou lote e fiscal só após aceite', () => {
+    render(<PosCriacaoFrete podeChamar podeFiscal={false} iniciaisChamada={iniciais} />);
+    expect(screen.getByText(/Quem estiver disponível aceita/)).toBeTruthy();
+    expect(screen.getByText('Chamada Fazenda A→Cidade B')).toBeTruthy();
+    expect(screen.queryByText(/Fiscal operacional/)).toBeNull();
+  });
   it('sem permissão de chamar, abre direto no fiscal', () => {
     render(<PosCriacaoFrete freteId="f2" podeChamar={false} podeFiscal iniciaisChamada={iniciais} />);
     expect(screen.getByText('Fiscal f2')).toBeTruthy();

@@ -49,7 +49,7 @@ export const IndicadorEtapasNovoFrete: React.FC<{
 // (documentos salvos nele + envio do pacote ao motorista). Cada aba só aparece
 // com a permissão correspondente.
 export const PosCriacaoFrete: React.FC<{
-  freteId: string;
+  freteId?: string;
   podeChamar: boolean;
   podeFiscal: boolean;
   iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string; modalidadeValor?: string };
@@ -60,10 +60,11 @@ export const PosCriacaoFrete: React.FC<{
       <div className="flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">
         <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-green-700" aria-hidden="true" />
         <p>
-          <b>Frete criado.</b>{' '}
+          {freteId ? <><b>Frete criado.</b>{' '}
           {podeChamar || podeFiscal
             ? 'Agora, se quiser, chame os motoristas e/ou gere os documentos fiscais deste frete, sem sair daqui.'
-            : 'Ele já aparece no Gerenciamento de Fretes.'}
+            : 'Ele já aparece no Gerenciamento de Fretes.'}</>
+          : <><b>Chame os motoristas.</b>{' '}Quem estiver disponível aceita: um no frete simples ou vários no lote. O frete nasce no aceite de cada motorista.</>}
         </p>
       </div>
       {(podeChamar || podeFiscal) && (
@@ -88,7 +89,7 @@ export const PosCriacaoFrete: React.FC<{
               <ChamadaMotoristas iniciais={iniciaisChamada} />
             </>
           )}
-          {aba === 'fiscal' && podeFiscal && <FiscalOperacional freteIdInicial={freteId} />}
+          {aba === 'fiscal' && podeFiscal && freteId && <FiscalOperacional freteIdInicial={freteId} />}
         </>
       )}
     </div>
