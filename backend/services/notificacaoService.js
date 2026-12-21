@@ -27,6 +27,8 @@ const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   inadimplencia: 'finance.saas.view',
   estrutura_operacional: 'estrutura_operacional.gerenciar',
   torre_alerta: 'reports.operational.view',
+  frete_aguardando_aprovacao: 'launch.approve',
+  frete_aprovacao_decidida: 'freight.view',
 });
 
 function permissaoDoEvento(tipo, permissaoExplicita) {
@@ -346,6 +348,53 @@ async function notificarLancamentoResolvido(lancamento, tipo, aprovado) {
   });
 }
 
+
+// Aprovação do gestor (configurável por empresa): lançamento aguardando avisa
+// só quem pode aprovar (launch.approve), menos quem lançou. Motorista NÃO é
+// avisado nesta etapa — só depois da aprovação.
+async function notificarAprovacaoSolicitada({ empresa_id, origem, destino, entidade_tipo, entidade_id, actorId = null, unidade_operacional_id = null }) {
+  return criarParaEmpresa(empresa_id, {
+    tipo: 'frete_aguardando_aprovacao',
+    titulo: 'Frete aguardando aprovação',
+    mensagem: `Frete de ${origem} para ${destino} aguardando aprovação do gestor.`,
+    entidade_id,
+    entidade_tipo,
+    dedupe_key: `frete_aguardando_aprovacao:${entidade_tipo}:${entidade_id}`,
+    metadata: { link: '/mesa-frete?etapa=gestor' },
+  }, { permissao: 'launch.approve', excluir_usuario_id: actorId, unidade_operacional_id });
+}
+
+// Decisão do gestor: avisa quem lançou (nominal) e os demais aprovadores,
+// menos quem decidiu. Recusa carrega o motivo.
+async function notificarAprovacaoDecidida({ empresa_id, origem, destino, entidade_tipo, entidade_id, solicitanteId = null, aprovado, motivo = null, actorId = null, unidade_operacional_id = null }) {
+  const acao = aprovado ? 'aprovado' : 'recusado';
+  const mensagem = aprovado
+    ? `Frete de ${origem} para ${destino} aprovado pelo gestor.`
+    : `Frete de ${origem} para ${destino} recusado pelo gestor.${motivo ? ` Motivo: ${motivo}` : ''}`;
+  const tarefas = [criarParaEmpresa(empresa_id, {
+    tipo: 'frete_aprovacao_decidida',
+    titulo: `Frete ${acao} pelo gestor`,
+    mensagem,
+    entidade_id,
+    entidade_tipo,
+    dedupe_key: `frete_aprovacao_decidida:${entidade_tipo}:${entidade_id}`,
+    metadata: { link: '/mesa-frete?etapa=gestor' },
+  }, { permissao: 'launch.approve', excluir_usuario_id: actorId, unidade_operacional_id })];
+  if (solicitanteId && solicitanteId !== actorId) {
+    tarefas.push(criarParaUsuario(solicitanteId, {
+      empresa_id,
+      tipo: 'frete_aprovacao_decidida',
+      titulo: `Seu frete foi ${acao}`,
+      mensagem,
+      entidade_id,
+      entidade_tipo,
+      dedupe_key: `frete_aprovacao_decidida_solicitante:${entidade_tipo}:${entidade_id}`,
+      metadata: { link: '/mesa-frete' },
+    }));
+  }
+  return Promise.all(tarefas);
+}
+
 // ── ePOD (comprovação de entrega) ──────────────────────────────────────────
 // Motorista envia uma evidência → avisa os admins da empresa (menos quem agiu).
 async function notificarEpodEvidenciaEnviada(frete, evidenciaId, { actorId = null } = {}) {
@@ -469,6 +518,8 @@ module.exports = {
   notificarLancamentoCriado,
   notificarLancamentoParaMotorista,
   notificarLancamentoResolvido,
+  notificarAprovacaoSolicitada,
+  notificarAprovacaoDecidida,
   notificarEpodEvidenciaEnviada,
   notificarEpodEvidenciaAprovada,
   notificarEpodEvidenciaRejeitada,

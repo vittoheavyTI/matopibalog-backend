@@ -68,4 +68,14 @@ describe('MesaLancamentoFrete', () => {
     await waitFor(() => expect(screen.getByText(/motorista escolhido foi notificado/)).toBeTruthy());
     expect(screen.queryByText(/Chame os motoristas/)).toBeNull();
   });
+
+  it('empresa com aprovação do gestor: lança aguardando, sem notificar motorista', async () => {
+    postMock.mockResolvedValue({ data: { aprovacao_status: 'aguardando' } });
+    await abrir();
+    fireEvent.change(screen.getByLabelText('Motorista (opcional)'), { target: { value: 'm1' } });
+    fireEvent.change(screen.getByLabelText('Valor do frete'), { target: { value: '1400000' } });
+    fireEvent.click(screen.getByText('Confirmar lançamento'));
+    await waitFor(() => expect(screen.getByText(/aguardando aprovação do gestor/)).toBeTruthy());
+    expect(screen.queryByText(/motorista escolhido foi notificado/)).toBeNull();
+  });
 });

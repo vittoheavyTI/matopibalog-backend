@@ -959,7 +959,12 @@ export const GerenciamentoViagens: React.FC = () => {
           currentCreationIntent,
         );
       }
-      if (!editingFrete && (canCreateFreight || podeFiscalNovoFrete)) {
+      if (!editingFrete && freteResultante?.aprovacao_status === 'aguardando') {
+        // Empresa exige aprovação do gestor: nada de chamar/fiscal antes da
+        // decisão. O gestor aprova/recusa na Mesa de Frete.
+        setShowModal(false);
+        alert('Frete lançado e aguardando aprovação do gestor. O motorista só será notificado depois que o gestor aprovar na Mesa de Frete.');
+      } else if (!editingFrete && (canCreateFreight || podeFiscalNovoFrete)) {
         // Frete criado -> tela final do assistente: chamar motoristas e/ou
         // Fiscal operacional deste frete, sem trocar de página. A chamada só
         // existe depois da criação (nunca antes de salvar). Snapshot editável

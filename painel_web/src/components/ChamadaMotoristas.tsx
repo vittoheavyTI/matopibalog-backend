@@ -174,7 +174,7 @@ export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
   iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string };
-  onChamadaCriada?: () => void;
+  onChamadaCriada?: (resultado?: any) => void;
 }> = ({ iniciais, onChamadaCriada }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
   // pode assumir outra empresa (?empresa= do modo trabalho ou seletor) —
@@ -486,12 +486,13 @@ export const ChamadaMotoristas: React.FC<{
       clientRequestIdRef.current = null;
       const necessarios = data?.caminhoes_necessarios ?? preview.caminhoes_necessarios;
       const confirmados = data?.confirmados ?? 0;
-      setSucesso(
-        `Chamada criada: ${data?.origem || origemEfetiva} → ${data?.destino || destino.trim()}. `
-        + `Ofertas enviadas aos motoristas — ${confirmados} de ${necessarios} caminhões confirmados.`,
-      );
+      setSucesso(data?.aprovacao_status === 'aguardando'
+        ? `Lançamento enviado: ${data?.origem || origemEfetiva} → ${data?.destino || destino.trim()}. `
+          + 'Aguardando aprovação do gestor — os motoristas só serão chamados depois que ele aprovar.'
+        : `Chamada criada: ${data?.origem || origemEfetiva} → ${data?.destino || destino.trim()}. `
+          + `Ofertas enviadas aos motoristas — ${confirmados} de ${necessarios} caminhões confirmados.`);
       setPreview(null);
-      onChamadaCriada?.();
+      onChamadaCriada?.(data);
       await carregarChamadas();
     } catch (e: any) {
       setErro(mensagemErro(e, 'Não foi possível criar a chamada de motoristas.'));

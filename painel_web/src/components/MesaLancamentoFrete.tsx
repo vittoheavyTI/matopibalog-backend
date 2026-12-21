@@ -8,8 +8,9 @@ import { ChamadaMotoristas } from './ChamadaMotoristas';
 // abria o modal lá — o Comercial perdia a estimativa e o contexto da Mesa.
 // Aqui o formulário é inline, pré-preenchido pela estimativa de rota, e
 // cria pelo mesmo POST /fretes do Gerenciamento (idempotente por
-// client_request_id). Aprovação real do gestor segue pendente de decisão:
-// o frete nasce ativo, como hoje, e a tela diz isso sem prometer fila.
+// client_request_id). Aprovação do gestor é configurável por empresa
+// (Configurações): ligada, Comercial lança aguardando e motorista só é
+// notificado/chamado após o gestor aprovar; desligada, fecha direto.
 // Motorista é OPCIONAL (mesma regra do Novo Frete, 2026-12-21): escolhido,
 // o frete é criado e ele só é notificado; sem escolha, a chamada final é
 // obrigatória — quem estiver disponível aceita (um no simples, vários no
@@ -37,6 +38,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [ok, setOk] = useState('');
   const [chamadaFinal, setChamadaFinal] = useState(false);
   const [chamadaFeita, setChamadaFeita] = useState(false);
+  const [chamadaAguardando, setChamadaAguardando] = useState(false);
 
   useEffect(() => {
     if (estimativa?.ok) {
@@ -47,7 +49,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
 
   const abrir = async () => {
     setAberto(true);
-    setErro(''); setOk(''); setChamadaFinal(false); setChamadaFeita(false);
+    setErro(''); setOk(''); setChamadaFinal(false); setChamadaFeita(false); setChamadaAguardando(false);
     if (!motoristas.length) {
       try {
         const { data: lista } = await api.get('/admin/motoristas');
@@ -94,8 +96,10 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
     }
     setSalvando(true);
     try {
-      await api.post('/fretes', payload);
-      setOk('Frete lançado a partir da Mesa e o motorista escolhido foi notificado. Ele já aparece no Gerenciamento de Fretes e na Torre.');
+      const { data } = await api.post('/fretes', payload);
+      setOk(data?.aprovacao_status === 'aguardando'
+        ? 'Frete lançado e aguardando aprovação do gestor. O motorista só será notificado depois que o gestor aprovar na Mesa de Frete.'
+        : 'Frete lançado a partir da Mesa e o motorista escolhido foi notificado. Ele já aparece no Gerenciamento de Fretes e na Torre.');
       setAberto(false);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível lançar o frete.');
@@ -118,8 +122,9 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
           <p className="mt-1 text-xs text-gray-500">
             Pré-preenchido pela estimativa. Motorista é opcional: escolhido, ele
             só é notificado; sem escolha, você chama os motoristas no final e
-            quem estiver disponível aceita. Hoje o frete nasce ativo e já entra
-            na operação; a aprovação prévia do gestor ainda não está ativa.
+            quem estiver disponível aceita. Se a empresa exige aprovação do
+            gestor, o lançamento fica aguardando e o motorista só é notificado
+            ou chamado depois que o gestor aprovar.
           </p>
           {erro && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -191,12 +196,12 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                     valorPorCaminhao: modalidade === 'por_tonelada' ? valorTonelada : valorFrete,
                     modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
                   }}
-                  onChamadaCriada={() => setChamadaFeita(true)}
+                  onChamadaCriada={(resultado: any) => { setChamadaFeita(true); setChamadaAguardando(resultado?.aprovacao_status === 'aguardando'); }}
                 />
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" disabled={!chamadaFeita}
-                  onClick={() => { setAberto(false); setOk('Chamada disparada a partir da Mesa. Quem aceitar gera o frete e aparece no Gerenciamento de Fretes e na Torre.'); }}
+                  onClick={() => { setAberto(false); setOk(chamadaAguardando ? 'Lançamento enviado e aguardando aprovação do gestor. Os motoristas só serão chamados depois que o gestor aprovar na Mesa de Frete.' : 'Chamada disparada a partir da Mesa. Quem aceitar gera o frete e aparece no Gerenciamento de Fretes e na Torre.'); }}
                   className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                   {chamadaFeita ? 'Concluir' : 'Chame para concluir'}
                 </button>
