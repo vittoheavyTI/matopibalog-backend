@@ -7,6 +7,7 @@ import {
 import { RotaInteligente } from './RotaInteligente';
 import { usePermissions } from '../hooks/usePermissions';
 import { MesaFreteGerencial } from '../components/MesaFreteGerencial';
+import { MesaAprovacoesGestor } from '../components/MesaAprovacoesGestor';
 import { ChamadaMotoristas } from '../components/ChamadaMotoristas';
 import { MesaLancamentoFrete } from '../components/MesaLancamentoFrete';
 import { MesaFinanceiroResumo } from '../components/MesaFinanceiroResumo';
@@ -144,6 +145,7 @@ export const MesaFrete: React.FC = () => {
           Etapa do gestor: acompanhar a operação no seu escopo, intervir nos
           fretes que precisam de atenção e cancelar com motivo quando necessário.
         </p>
+        <MesaAprovacoesGestor ativa={etapa === 'gestor'} />
         <MesaFreteGerencial ativa={etapa === 'gestor'} />
       </section>
     )}

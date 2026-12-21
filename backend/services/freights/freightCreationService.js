@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { calcularComissao } = require('../../utils/comissao');
 const { normalizarModalidade, calcularValorFrete, MODALIDADES_DERIVADAS } = require('../../utils/calculoFrete');
 const { validarLimitesFrete } = require('../../utils/limitesFrete');
+const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('./aprovacaoGestor');
 
 class FreightCreationError extends Error {
   constructor(message, { status = 400, code = 'freight_creation_error', details = null, dbError = null } = {}) {
@@ -105,6 +106,7 @@ function buildFreightInsertPayload({
   unidadeOperacionalId,
   forcedId = null,
   empresaIdOverride = null,
+  aprovacao = null,
 }) {
   const modalidade = normalizarModalidade(body.modalidade_calculo) || 'valor_fixo';
   let valorFreteFinal = body.valor_frete !== undefined ? Number(body.valor_frete) : null;
@@ -154,8 +156,20 @@ function buildFreightInsertPayload({
     valor_tonelada: modalidade === 'por_tonelada' && body.valor_tonelada !== undefined ? Number(body.valor_tonelada) : null,
     quem_recebeu: resolveQuemRecebeu({ requestedQuemRecebeu: body.quem_recebeu, empresaTipo: empresa?.tipo }),
     placa: motorista.placa_veiculo,
-    status: body.odometro_obrigatorio === true ? 'pendente' : 'ativo',
+    // Aguardando aprovação do gestor: nasce 'pendente' e motorista NÃO é
+    // notificado até o gestor aprovar (controller decide a notificação).
+    status: aprovacao?.status === 'aguardando' || body.odometro_obrigatorio === true ? 'pendente' : 'ativo',
   };
+  // Colunas da migration 140 só entram quando a empresa exige aprovação:
+  // opção desligada não depende da migration (fluxo atual intacto).
+  if (aprovacao && aprovacao.status && aprovacao.status !== 'nao_exigida') {
+    payload.aprovacao_status = aprovacao.status;
+    payload.aprovacao_solicitada_por = aprovacao.solicitadaPor || null;
+    if (aprovacao.status === 'aprovada') {
+      payload.aprovacao_decidida_por = aprovacao.solicitadaPor || null;
+      payload.aprovacao_decidida_em = new Date().toISOString();
+    }
+  }
   if (typeof body.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.data)) payload.data = body.data;
   const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
   if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
@@ -238,6 +252,7 @@ async function createFreight(supabase, {
   empresaIdOverride = null,
   clientRequestId = null,
   authorizeReplay,
+  aprovacao = null,
 } = {}) {
   if (forcedId && clientRequestId) {
     throw new FreightCreationError('Autoridades de idempotencia conflitantes.', {
@@ -279,6 +294,7 @@ async function createFreight(supabase, {
     unidadeOperacionalId,
     forcedId,
     empresaIdOverride,
+    aprovacao,
   });
   const intent = buildFreightIntent({ body, payload });
   const creationIntentHash = clientRequestId ? freightIntentFingerprint(intent) : null;
@@ -305,6 +321,12 @@ async function createFreight(supabase, {
     ({ data, error } = await supabase.from('fretes').insert(semColunasNovas).select().single());
   }
 
+  if (error && payload.aprovacao_status && ehSchemaAprovacaoAusente(error)) {
+    const schemaError = new AprovacaoSchemaError();
+    throw new FreightCreationError(schemaError.message, {
+      status: schemaError.status, code: schemaError.code, dbError: error,
+    });
+  }
   if (error) {
     if (clientRequestId && error.code === '23505') {
       const { data: existing, error: existingError } = await supabase

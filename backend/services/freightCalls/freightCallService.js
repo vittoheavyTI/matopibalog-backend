@@ -40,6 +40,7 @@
 const crypto = require('node:crypto');
 const notificacaoService = require('../notificacaoService');
 const { createFreight } = require('../freights/freightCreationService');
+const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('../freights/aprovacaoGestor');
 
 // SSE best-effort (mesmo bus do dispatchRealtimeSignal); ausência do módulo
 // nunca impede a chamada — polling/refresh do cliente cobrem.
@@ -63,7 +64,7 @@ class FreightCallError extends Error {
 // 'cancelada' (operador). Persistido a partir da migration 133; antes dela
 // o CHECK da 129 rejeita o valor e o estado é derivado na leitura
 // (status_efetivo em resumirChamada), sem mascarar como cancelamento.
-const STATUS_CHAMADA = Object.freeze(['aberta', 'preenchida', 'cancelada', 'expirada', 'sem_motoristas']);
+const STATUS_CHAMADA = Object.freeze(['aberta', 'preenchida', 'cancelada', 'expirada', 'sem_motoristas', 'aguardando_aprovacao', 'recusada']);
 const VALIDADE_PADRAO_MINUTOS = 30;
 const VALIDADE_MAXIMA_MINUTOS = 24 * 60;
 
@@ -1250,6 +1251,8 @@ async function criarChamada(supabase, {
   distanciaMaximaKm = null,
   motoristasExcluidosIds = null,
   unidadeOperacionalId = null,
+  aprovacaoStatus = 'nao_exigida',
+  aprovacaoSolicitadaPor = null,
 } = {}) {
   const origemTexto = textoObrigatorio(origem, 'origem', 'Origem');
   const destinoTexto = textoObrigatorio(destino, 'destino', 'Destino');
@@ -1330,7 +1333,7 @@ async function criarChamada(supabase, {
     ...escolha.excluidos.capacidade_minima,
     ...escolha.excluidos.distancia_maxima,
   ];
-  if (!destinatarios.length) {
+  if (!destinatarios.length && aprovacaoStatus !== 'aguardando') {
     throw new FreightCallError(
       exigir
         ? `Nenhum motorista aprovado e ativo com o equipamento exigido (${equipamentoPedido}) para receber a chamada agora. Confira o tipo de carreta no cadastro da carreta/ativo da frota vinculado ao motorista.`
@@ -1346,7 +1349,7 @@ async function criarChamada(supabase, {
   const calculo = calcularCaminhoes(peso, destinatarios, { equipamento: equipamentoPedido, ordenarProximidade: escopo !== 'frota_propria' });
   // Sem nenhuma capacidade conhecida o cálculo devolve null; a chamada abre
   // com 1 vaga e a flag avisa o gestor (ver regra 4 de calcularCaminhoes).
-  const caminhoesNecessarios = calculo.caminhoes_necessarios ?? 1;
+  const caminhoesNecessarios = calculo.caminhoes_necessarios ?? (aprovacaoStatus === 'aguardando' ? Math.max(1, Math.ceil(peso / 50000)) : 1);
   const expiresAt = new Date(Date.now() + validade * 60 * 1000).toISOString();
 
   // Pré-migration 132: o backend novo grava colunas que ainda não existem.
@@ -1373,7 +1376,21 @@ async function criarChamada(supabase, {
     origem_latitude: latOrigem,
     origem_longitude: lngOrigem,
     caminhoes_necessarios: caminhoesNecessarios,
-    status: 'aberta',
+    status: aprovacaoStatus === 'aguardando' ? 'aguardando_aprovacao' : 'aberta',
+    ...(aprovacaoStatus && aprovacaoStatus !== 'nao_exigida' ? {
+      aprovacao_status: aprovacaoStatus,
+      aprovacao_solicitada_por: aprovacaoSolicitadaPor || createdBy,
+      aprovacao_exigir_equipamento: exigir,
+      aprovacao_incluir_em_viagem: incluirEmViagem === true,
+      aprovacao_validade_minutos: validade,
+      aprovacao_capacidade_minima_kg: capacidadeMinimaKg ?? null,
+      aprovacao_distancia_maxima_km: distanciaMaximaKm ?? null,
+      aprovacao_motoristas_excluidos_ids: Array.isArray(motoristasExcluidosIds) ? motoristasExcluidosIds : [],
+      ...(aprovacaoStatus === 'aprovada' ? {
+        aprovacao_decidida_por: aprovacaoSolicitadaPor || createdBy,
+        aprovacao_decidida_em: new Date().toISOString(),
+      } : {}),
+    } : {}),
     expires_at: expiresAt,
     client_request_id: clientRequestId || null,
     created_by: createdBy,
@@ -1383,6 +1400,10 @@ async function criarChamada(supabase, {
     .insert(linhaChamada)
     .select('*')
     .single();
+  if (chamadaError && linhaChamada.aprovacao_status && ehSchemaAprovacaoAusente(chamadaError)) {
+    const schemaError = new AprovacaoSchemaError();
+    throw new FreightCallError(schemaError.message, { status: schemaError.status, code: schemaError.code });
+  }
   if (chamadaError && ehColuna132Ausente(chamadaError)) {
     logarErroDb(chamadaError, 'criar a chamada de frete (migration 132 pendente)');
     if (!representavelPre132) throw erroSchema132Ausente();
@@ -1409,6 +1430,28 @@ async function criarChamada(supabase, {
       }
     }
     throwDb(chamadaError, 'criar a chamada de frete');
+  }
+
+  if (aprovacaoStatus === 'aguardando') {
+    // Sem ofertas e sem tocar motorista: só o gestor é avisado. Ofertas
+    // nascem em despacharChamadaAprovada, após a aprovação.
+    notificacaoService.notificarAprovacaoSolicitada({
+      empresa_id: empresaId, origem: origemTexto, destino: destinoTexto,
+      entidade_tipo: 'chamada_frete', entidade_id: chamada.id, actorId: createdBy,
+      unidade_operacional_id: unidadeOperacionalId || null,
+    }).catch((e) => console.warn('[freight-calls] notificarAprovacaoSolicitada falhou:', e?.message || e));
+    publicarRealtime(chamada, 'freight_call.aguardando_aprovacao');
+    return {
+      ...resumirChamada(chamada, []),
+      replay: false,
+      exigir_equipamento: exigir,
+      estimativa_sem_capacidade: calculo.estimativa_sem_capacidade,
+      capacidade_disponivel_kg: calculo.capacidade_disponivel_kg,
+      suficiente: calculo.suficiente,
+      excluidos,
+      aprovacao_status: 'aguardando',
+      schema_132_pendente: schema132Pendente,
+    };
   }
 
   const linhasOfertas = destinatarios.map((c) => ({
@@ -1474,6 +1517,107 @@ async function criarChamada(supabase, {
   publicarRealtime(chamada, 'freight_call.created');
   for (const oferta of ofertas || []) notificarMotoristaOferta(oferta, chamada);
   return resultado;
+}
+
+// ---------------------------------------------------------------------------
+// Despacho após aprovação do gestor: ofertas nascem só aqui. Claim atômico
+// aguardando_aprovacao -> aberta; sem motorista elegível agora, volta para
+// aguardando (gestor tenta de novo) e responde 422 nomeando a causa.
+// ---------------------------------------------------------------------------
+async function despacharChamadaAprovada(supabase, { empresaId, callId, user } = {}) {
+  const chamada = await buscarChamada(supabase, empresaId, callId);
+  if (!chamada) throw new FreightCallError('Chamada não encontrada.', { status: 404, code: 'chamada_nao_encontrada' });
+  if (chamada.aprovacao_status !== 'aguardando' || chamada.status !== 'aguardando_aprovacao') {
+    throw new FreightCallError('Esta chamada não está aguardando aprovação.', { status: 409, code: 'chamada_nao_aguardando' });
+  }
+  const modalidade = normalizarModalidadeValor(chamada.modalidade_valor);
+  const escopo = normalizarEscopoMotoristas(chamada.escopo_motoristas);
+  const valor = chamada.valor_unitario ?? chamada.valor_por_caminhao ?? null;
+  const peso = Number(chamada.peso_total_kg);
+  const equipamentoPedido = textoEquipamento(chamada.equipamento);
+  const exigir = chamada.aprovacao_exigir_equipamento === true && !!equipamentoPedido;
+  let destinatarios = await listarCandidatos(supabase, {
+    empresaId,
+    incluirEmViagem: chamada.aprovacao_incluir_em_viagem === true,
+    escopoMotoristas: escopo,
+    origemLatitude: chamada.origem_latitude ?? null,
+    origemLongitude: chamada.origem_longitude ?? null,
+  });
+  let excluidos = [];
+  if (exigir) {
+    const filtro = filtrarEquipamentoExigido(destinatarios, equipamentoPedido);
+    destinatarios = filtro.compativeis;
+    excluidos = [...excluidos, ...filtro.excluidos];
+  }
+  const escolha = aplicarFiltrosEscolha(destinatarios, {
+    capacidadeMinimaKg: chamada.aprovacao_capacidade_minima_kg ?? null,
+    distanciaMaximaKm: chamada.aprovacao_distancia_maxima_km ?? null,
+    motoristasExcluidosIds: Array.isArray(chamada.aprovacao_motoristas_excluidos_ids)
+      ? chamada.aprovacao_motoristas_excluidos_ids : null,
+  });
+  destinatarios = escolha.filtrados;
+  if (!destinatarios.length) {
+    throw new FreightCallError(
+      'Aprovada, mas nenhum motorista aprovado e ativo para receber a chamada agora. A chamada segue aguardando; tente aprovar novamente quando houver motorista disponível.',
+      { status: 422, code: 'sem_motoristas_disponiveis', details: { excluidos } },
+    );
+  }
+  const calculo = calcularCaminhoes(peso, destinatarios, { equipamento: equipamentoPedido, ordenarProximidade: escopo !== 'frota_propria' });
+  const validade = Number(chamada.aprovacao_validade_minutos) || VALIDADE_PADRAO_MINUTOS;
+  const decididaPor = user?.uid || user?.id || null;
+  const { data: aberta, error: claimError } = await supabase
+    .from('freight_calls')
+    .update({
+      status: 'aberta',
+      aprovacao_status: 'aprovada',
+      aprovacao_decidida_por: decididaPor,
+      aprovacao_decidida_em: new Date().toISOString(),
+      caminhoes_necessarios: calculo.caminhoes_necessarios ?? chamada.caminhoes_necessarios ?? 1,
+      expires_at: new Date(Date.now() + validade * 60 * 1000).toISOString(),
+    })
+    .eq('id', callId).eq('empresa_id', empresaId)
+    .eq('status', 'aguardando_aprovacao').eq('aprovacao_status', 'aguardando')
+    .select('*').maybeSingle();
+  throwDb(claimError, 'aprovar a chamada de frete');
+  if (!aberta) {
+    throw new FreightCallError('Esta chamada já foi decidida por outro gestor.', { status: 409, code: 'chamada_ja_decidida' });
+  }
+  const linhasOfertas = destinatarios.map((c) => ({
+    empresa_id: empresaId,
+    motorista_empresa_id: c.empresa_id,
+    distancia_origem_km: c.distancia_origem_km ?? null,
+    ...remuneracaoOferta({ modalidadeValor: modalidade, valorUnitario: valor, pesoTotalKg: peso, candidato: c, empresaChamadoraId: empresaId }),
+    call_id: aberta.id,
+    motorista_id: c.motorista_id,
+    asset_id: c.asset_id || null,
+    composition_id: c.composition_id || null,
+    capacidade_kg: c.capacidade_kg,
+    equipamento: c.equipamento || null,
+    fracoes: [],
+    status: 'pendente',
+  }));
+  let { data: ofertas, error: ofertasError } = await supabase
+    .from('freight_call_offers').insert(linhasOfertas).select('*');
+  if (ofertasError && ehColuna132Ausente(ofertasError)
+      && modalidade === 'valor_fixo_caminhao' && escopo === 'frota_propria') {
+    ({ data: ofertas, error: ofertasError } = await supabase
+      .from('freight_call_offers')
+      .insert(linhasOfertas.map((linha) => semColunas(linha, COLUNAS_132_OFERTA)))
+      .select('*'));
+  }
+  if (ofertasError) {
+    // Reverte para aguardando: aprovação sem ofertas não pode virar chamada
+    // aberta vazia nem perder o lançamento do Comercial.
+    try {
+      await supabase.from('freight_calls')
+        .update({ status: 'aguardando_aprovacao', aprovacao_status: 'aguardando', aprovacao_decidida_por: null, aprovacao_decidida_em: null })
+        .eq('id', callId).eq('empresa_id', empresaId);
+    } catch { /* gestor vê o erro e pode tentar de novo */ }
+    throwDb(ofertasError, 'criar as ofertas da chamada aprovada');
+  }
+  publicarRealtime(aberta, 'freight_call.created');
+  for (const oferta of ofertas || []) notificarMotoristaOferta(oferta, aberta);
+  return { ...resumirChamada(aberta, ofertas || []), aprovacao_status: 'aprovada' };
 }
 
 // ---------------------------------------------------------------------------
@@ -2068,6 +2212,7 @@ module.exports = {
   avaliarDisponibilidade,
   preview,
   criarChamada,
+  despacharChamadaAprovada,
   listarChamadas,
   cancelarChamada,
   minhasOfertas,

@@ -37,6 +37,7 @@ interface CompanyData {
   nome: string; cnpj: string; endereco: string; cep: string;
   complemento: string; pontoReferencia: string; cidade: string;
   estado: string; telefone: string; email: string;
+  exige_aprovacao_gestor_frete?: boolean;
 }
 
 
@@ -915,6 +916,28 @@ export const Configuracoes: React.FC = () => {
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Aprovação do gestor configurável por empresa */}
+          <div className="pt-4 border-t border-gray-50">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1 h-5 w-5 accent-green-700"
+                checked={company.exige_aprovacao_gestor_frete === true}
+                disabled={!podeGerenciarEmpresa}
+                onChange={(e) => setCompany({ ...company, exige_aprovacao_gestor_frete: e.target.checked })}
+              />
+              <span>
+                <span className="block text-sm font-bold text-gray-700">Exigir aprovação do gestor para fechar frete</span>
+                <span className="block text-xs text-gray-500 mt-1">
+                  Ligado: o Comercial lança e o frete fica aguardando; o gestor aprova ou recusa
+                  (com motivo) na Mesa de Frete, e só então o motorista é notificado ou chamado.
+                  Desligado: quem lança fecha direto, sem aprovação. Quem já pode aprovar
+                  (gestor/administrador) lançando fecha direto, com registro.
+                </span>
+              </span>
+            </label>
           </div>
 
           {/* Código de convite para motoristas */}

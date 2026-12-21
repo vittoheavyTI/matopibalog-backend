@@ -10,6 +10,8 @@
 
 const supabase = require('../config/supabase');
 const freightCallService = require('../services/freightCalls/freightCallService');
+const { carregarExigeAprovacao, decidirAprovacao } = require('../services/freights/aprovacaoGestor');
+const { ensureEffective } = require('../middlewares/requirePermission');
 
 function responderErro(res, error) {
   if (error && typeof error.status === 'number' && error.code) {
@@ -66,7 +68,16 @@ const preview = async (req, res) => {
 // POST /freight-calls
 const criar = async (req, res) => {
   try {
+    const exigeAprovacao = await carregarExigeAprovacao(supabase, req.empresa_id);
+    let criadorPodeAprovar = req.user?.is_super_admin === true;
+    if (exigeAprovacao && !criadorPodeAprovar) {
+      const eff = await ensureEffective(req).catch(() => null);
+      criadorPodeAprovar = eff?.permissions?.['launch.approve'] === true;
+    }
+    const aprovacaoStatus = decidirAprovacao({ exige: exigeAprovacao, criadorPodeAprovar });
     const chamada = await freightCallService.criarChamada(supabase, {
+      aprovacaoStatus,
+      aprovacaoSolicitadaPor: req.user?.uid || req.user?.id || null,
       empresaId: req.empresa_id,
       user: req.user,
       origem: req.body.origem,

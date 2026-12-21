@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const fretesController = require('../controllers/fretesController');
+const aprovacaoFreteController = require('../controllers/aprovacaoFreteController');
 const freteDocumentosController = require('../controllers/freteDocumentosController');
 const freteEpodController = require('../controllers/freteEpodController');
 const freteOcorrenciasController = require('../controllers/freteOcorrenciasController');
@@ -47,6 +48,9 @@ router.get('/', requirePermission('freight.view'), fretesController.getAll);
 router.post('/', requirePermission('freight.create'), validate(createFreteSchema), fretesController.create);
 // Estimativa de viagem/frete (não persiste): quem pode ver frete pode estimar;
 // a resposta é recortada pelo tipo de remuneração no controller.
+// Aprovação do gestor: fila e decisão só para quem pode aprovar.
+router.get('/aprovacoes/pendentes', requirePermission('launch.approve'), aprovacaoFreteController.listarPendentes);
+router.post('/aprovacoes/:tipo/:id/decidir', requirePermission('launch.approve'), aprovacaoFreteController.decidir);
 router.post('/estimativa', requirePermission('freight.view'), validate(estimativaFreteSchema), fretesController.estimativa);
 // Emissão da credencial de rastreamento — SEMPRE sob sessão SEC-1 (guard global acima).
 router.post('/localizacao/credencial', trackingCredentialController.emitir);

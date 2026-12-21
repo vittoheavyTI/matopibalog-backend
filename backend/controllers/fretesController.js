@@ -56,6 +56,7 @@ const {
 const { revogarTrackingSeSemViagemAtiva } = require('../services/auth/trackingRevocacaoHook');
 const { publicarStatusFrete } = require('../services/campaign/freightRealtimeSignal');
 const { ensureEffective } = require('../middlewares/requirePermission');
+const { carregarExigeAprovacao, decidirAprovacao } = require('../services/freights/aprovacaoGestor');
 const { buscarFreteComAcesso } = require('./freteAcesso');
 const {
   finalizarFreteComEnvelope,
@@ -394,6 +395,11 @@ exports.getAll = async (req, res) => {
 
     let { data, error } = await query.order('data', { ascending: false });
     if (error) throw error;
+    // Motorista não vê frete aguardando aprovação/recusado pelo gestor:
+    // ele só existe para o motorista depois da aprovação.
+    if (!isAdmin && Array.isArray(data)) {
+      data = data.filter((f) => f.aprovacao_status !== 'aguardando' && f.aprovacao_status !== 'recusada');
+    }
 
     // Frente F: frete legado sem toneladas deriva o peso da oferta
     // aceita (somente leitura), ANTES da redação financeira abaixo —
@@ -442,7 +448,18 @@ async function replayPermitidoNoContextoAtual(req, existing) {
 
 exports.create = async (req, res) => {
   try {
+    // Aprovação do gestor configurável por empresa: ligada e criador sem
+    // launch.approve -> frete nasce aguardando, motorista não é notificado.
+    const empresaAprovacaoId = req.empresa_id || req.user?.empresa_id || null;
+    const exigeAprovacao = await carregarExigeAprovacao(supabase, empresaAprovacaoId);
+    let criadorPodeAprovar = req.user?.is_super_admin === true;
+    if (exigeAprovacao && !criadorPodeAprovar) {
+      const eff = await ensureEffective(req).catch(() => null);
+      criadorPodeAprovar = eff?.permissions?.['launch.approve'] === true;
+    }
+    const aprovacaoStatus = decidirAprovacao({ exige: exigeAprovacao, criadorPodeAprovar });
     const result = await createFreight(supabase, {
+      aprovacao: { status: aprovacaoStatus, solicitadaPor: req.user?.uid || req.user?.id || null },
       user: req.user,
       body: req.body,
       clientRequestId: req.body.client_request_id || null,
@@ -482,7 +499,13 @@ exports.create = async (req, res) => {
     });
 
     const { data, comissao, replay } = result;
-    if (!replay) {
+    if (!replay && aprovacaoStatus === 'aguardando') {
+      notificacaoService.notificarAprovacaoSolicitada({
+        empresa_id: data.empresa_id, origem: data.origem, destino: data.destino,
+        entidade_tipo: 'frete', entidade_id: data.id, actorId: req.user?.uid,
+        unidade_operacional_id: data.unidade_operacional_id || null,
+      }).catch((e) => console.warn('[fretesController:create] notificarAprovacaoSolicitada falhou:', e?.message || e));
+    } else if (!replay) {
       notificacaoService.notificarFreteCriado(data, { actorId: req.user?.uid })
         .catch((e) => console.warn('[fretesController:create] notificarFreteCriado falhou:', e?.message || e));
     }
@@ -509,6 +532,7 @@ exports.create = async (req, res) => {
         ? {}
         : { comissao_calculada: comissao }),
       idempotent: replay === true,
+      aprovacao_status: data.aprovacao_status || aprovacaoStatus,
     });
   } catch (error) {
     if (error instanceof FreightCreationError) {
