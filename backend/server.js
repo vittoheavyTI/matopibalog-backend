@@ -196,6 +196,9 @@ app.use('/notificacoes', notificacoesRoutes);
 // gate de homologação/contador continua fechado (migration 096).
 app.use('/fiscal', require('./routes/fiscal'));
 app.use('/observabilidade', require('./routes/observabilidade'));
+// Conector de monitoramento do Jack: chamados/incidentes + atuação auditada
+// em algo quebrado (token de serviço fail-closed ou analista/super-admin).
+app.use('/monitoramento-jack', require('./routes/monitoramentoJack'));
 app.use('/push', require('./routes/push'));
 app.use('/termos', termosRoutes);
 // Politica de versao do app (MOBILE-M1-008 / D-053) — rota publica read-only, sem
@@ -301,7 +304,7 @@ const PREFIXOS_API = ['/auth', '/admin', '/fleet', '/operation-campaigns', '/dis
   '/fretes', '/despesas', '/abastecimentos', '/vales', '/dashboard', '/relatorios',
   '/configuracoes', '/operacional', '/impressoras', '/integracoes', '/painel-admin',
   '/planos', '/contratacao', '/pagamentos', '/notificacoes', '/fiscal',
-  '/observabilidade', '/push', '/termos', '/app', '/ai', '/route-intelligence', '/mapa-vivo', '/estradas',
+  '/observabilidade', '/monitoramento-jack', '/push', '/termos', '/app', '/ai', '/route-intelligence', '/mapa-vivo', '/estradas',
   '/erp-hub', '/portal', '/shipper-inbox', '/rede-parceiros', '/realtime', '/health', '/tickets', '/conversas'];
 app.use((req, res, next) => {
   const caminho = req.path || '';
