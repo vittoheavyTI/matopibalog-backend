@@ -358,7 +358,20 @@ export const Motoristas: React.FC = () => {
                   {motoristasFiltrados.map(mot => {
                     const whatsapp = numeroWhatsapp(mot.telefone);
                     return (
-                      <tr key={mot.uid} className="hover:bg-gray-50/50 transition-colors">
+                      <tr
+                        key={mot.uid}
+                        className="hover:bg-gray-50/50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-700"
+                        tabIndex={0}
+                        aria-label={`Abrir cadastro de ${mot.nomeCompleto}`}
+                        title="Clique para abrir o cadastro"
+                        onClick={() => openEditModal(mot)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openEditModal(mot);
+                          }
+                        }}
+                      >
                         <td className="px-4 py-1.5">
                           <div className="flex items-center">
                             <div className="bg-gray-100 text-gray-600 w-8 h-8 rounded-full flex items-center justify-center mr-3 font-bold text-xs overflow-hidden border border-gray-200">
@@ -385,7 +398,7 @@ export const Motoristas: React.FC = () => {
                             {(mot.statusCadastro || '').toUpperCase()}
                           </span>
                         </td>
-                        <td className="px-4 py-1.5"><div className="flex items-center justify-center gap-2">
+                        <td className="px-4 py-1.5" onClick={(e) => e.stopPropagation()}><div className="flex items-center justify-center gap-2">
                           {whatsapp && (
                           <a
                             href={`https://wa.me/${whatsapp}`}
@@ -621,15 +634,16 @@ export const Motoristas: React.FC = () => {
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 animate-fade-in">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="flex justify-between items-center p-5 border-b border-gray-100 bg-gray-50/50">
-              <h3 className="font-bold text-lg text-gray-800">Editar Cadastro: {editingMot.nomeCompleto}</h3>
+              <h3 className="font-bold text-lg text-gray-800">{podeGerenciar ? 'Editar Cadastro' : 'Cadastro'}: {editingMot.nomeCompleto}</h3>
               <button onClick={() => setShowEditModal(false)} className="text-gray-400 hover:text-gray-600 p-1.5 hover:bg-gray-100 rounded-lg transition-colors"><X size={20}/></button>
             </div>
-            <div className="p-6 space-y-5 overflow-y-auto max-h-[70vh]">
+            <div className="p-6 overflow-y-auto max-h-[70vh]">
+            <fieldset disabled={!podeGerenciar} className="space-y-5 min-w-0 border-0 p-0 m-0">
 
               <div className="flex flex-col items-center space-y-2 pb-2">
                 <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
-                <div 
-                  onClick={() => fileInputRef.current?.click()}
+                <div
+                  onClick={() => { if (podeGerenciar) fileInputRef.current?.click(); }}
                   className="w-24 h-24 rounded-2xl bg-gray-100 border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-gray-400 group hover:border-blue-400 hover:text-blue-500 cursor-pointer transition-all overflow-hidden relative"
                 >
                   {editingMot.fotoUrl ? (
@@ -714,13 +728,16 @@ export const Motoristas: React.FC = () => {
                   aoAlterar={(patch) => setEditingMot((prev: any) => ({ ...prev, ...patch }))}
                 />
               </div>
-              <p className="text-xs text-gray-400 mt-2">* Administradores agora podem editar todas as informações, exceto o CPF.</p>
+              <p className="text-xs text-gray-400 mt-2">{podeGerenciar ? '* Administradores agora podem editar todas as informações, exceto o CPF.' : 'Você pode consultar o cadastro; alterações ficam com quem gerencia motoristas.'}</p>
+            </fieldset>
             </div>
             <div className="p-5 bg-gray-50/80 border-t flex justify-end space-x-3">
-              <button onClick={() => setShowEditModal(false)} className="px-5 py-2.5 text-gray-600 hover:bg-gray-200 rounded-xl font-bold text-sm">Cancelar</button>
+              <button onClick={() => setShowEditModal(false)} className="px-5 py-2.5 text-gray-600 hover:bg-gray-200 rounded-xl font-bold text-sm">{podeGerenciar ? 'Cancelar' : 'Fechar'}</button>
+              {podeGerenciar && (
               <button onClick={handleUpdateMotorista} disabled={isSubmitting} className="px-6 py-2.5 bg-green-600 text-white hover:bg-green-700 rounded-xl font-bold text-sm shadow-md disabled:opacity-50">
                 {isSubmitting ? 'Salvando...' : 'Salvar Alterações'}
               </button>
+              )}
             </div>
           </div>
         </div>
