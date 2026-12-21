@@ -156,7 +156,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
             const SizedBox(height: 12),
             Text(
               'Nenhuma notificação por enquanto.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -177,7 +177,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
             leading: CircleAvatar(
               backgroundColor: lida
                   ? Colors.grey.shade200
-                  : const Color(0xFF1B5E20),
+                  : Theme.of(context).colorScheme.primary,
               child: Icon(
                 _icone(notificacao['tipo']?.toString() ?? ''),
                 color: lida ? Colors.grey : Colors.white,
@@ -197,7 +197,7 @@ class _NotificacoesScreenState extends State<NotificacoesScreen> {
                 if (data.isNotEmpty)
                   Text(
                     data,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
               ],
             ),

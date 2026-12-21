@@ -67,7 +67,7 @@ class BoasVindasScreen extends StatelessWidget {
               Text(
                 _mensagemPrincipal(),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: Colors.grey.shade700),
+                style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 24),
               ..._blocoProximoPasso(context),
@@ -143,7 +143,7 @@ class BoasVindasScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.amber.shade50,
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: Colors.amber.shade200),
           ),

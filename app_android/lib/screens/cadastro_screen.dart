@@ -304,7 +304,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: Colors.red.shade200),
                   ),
@@ -323,9 +323,9 @@ class _CadastroScreenState extends State<CadastroScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.blue.shade100),
+                    border: Border.all(color: Theme.of(context).colorScheme.outline),
                   ),
                   child: const Text(
                     'Você vai se vincular a uma empresa. Informe o código recebido para concluir o cadastro.',
@@ -477,9 +477,9 @@ class _CadastroScreenState extends State<CadastroScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.admin_panel_settings_outlined, color: Color(0xFF1B5E20)),
+                          Icon(Icons.admin_panel_settings_outlined, color: Theme.of(context).colorScheme.primary),
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -487,7 +487,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF1B5E20),
+                                color: Theme.of(context).colorScheme.primary,
                               ),
                             ),
                           ),
@@ -496,7 +496,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
                       const SizedBox(height: 6),
                       Text(
                         'Essa pessoa acessará o painel web para acompanhar a conta.',
-                        style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                        style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                       const SizedBox(height: 16),
                       TextFormField(

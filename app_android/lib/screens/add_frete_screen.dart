@@ -500,9 +500,9 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.folder_open_outlined, color: Color(0xFF1B5E20)),
+                Icon(Icons.folder_open_outlined, color: Theme.of(context).colorScheme.primary),
                 SizedBox(width: 8),
                 Text('Documentos fiscais',
                     style:
@@ -512,13 +512,13 @@ class _AddFreteScreenState extends State<AddFreteScreen> {
             const SizedBox(height: 6),
             Text(
               'Opcional. Você também pode anexar depois no detalhe do frete.',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
             ),
             const SizedBox(height: 10),
             if (_documentosPendentes.isEmpty)
               Text(
                 'Nenhum documento selecionado.',
-                style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
               )
             else
               ..._documentosPendentes.asMap().entries.map((entry) {

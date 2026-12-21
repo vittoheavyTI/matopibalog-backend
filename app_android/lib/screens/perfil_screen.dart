@@ -289,7 +289,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: const BoxDecoration(
-                          color: Color(0xFF1B5E20),
+                          color: Theme.of(context).colorScheme.primary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.camera_alt, color: Colors.white, size: 16),
@@ -303,7 +303,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
             Center(child: Text(nome, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
             const SizedBox(height: 4),
             if (empresa != null)
-              Center(child: Text(empresa['nome'] ?? '--', style: TextStyle(color: Colors.grey.shade600))),
+              Center(child: Text(empresa['nome'] ?? '--', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
             const SizedBox(height: 24),
 
             // Dados editáveis
@@ -380,7 +380,7 @@ class _PerfilScreenState extends State<PerfilScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20), letterSpacing: 0.3)),
+        Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary, letterSpacing: 0.3)),
         const SizedBox(height: 4),
         const Divider(height: 1),
       ],
@@ -518,7 +518,7 @@ class _AlterarSenhaPageState extends State<_AlterarSenhaPage> {
             const SizedBox(height: 8),
             Text(
               'Digite sua nova senha pessoal.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade600),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),

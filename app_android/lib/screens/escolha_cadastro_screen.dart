@@ -40,7 +40,7 @@ class EscolhaCadastroScreen extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Escolha o tipo de conta para continuar.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 24),
             _CartaoOpcao(
@@ -120,7 +120,7 @@ class _CartaoOpcao extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       descricao,
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                      style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),

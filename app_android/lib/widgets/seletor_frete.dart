@@ -39,7 +39,7 @@ class SeletorFrete {
             const SizedBox(height: 4),
             Text(
               'Há mais de um frete ativo. Escolha em qual deseja lançar.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -48,9 +48,9 @@ class SeletorFrete {
               final destino = f['destino'] ?? '-';
               final status = f['status'] ?? 'pendente';
               return ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.local_shipping_outlined,
-                  color: Color(0xFF1B5E20),
+                  color: Theme.of(context).colorScheme.primary,
                 ),
                 title: Text(
                   '$origem → $destino',
