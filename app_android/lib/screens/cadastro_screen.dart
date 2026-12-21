@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/email_formatter.dart';
 import 'package:flutter/services.dart'; // TextInputFormatter
 import '../models/plano_publico.dart';
 import '../services/api_service.dart';
@@ -423,6 +424,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
                 textCapitalization: TextCapitalization.none,
                 autocorrect: false,
                 enableSuggestions: false,
+                inputFormatters: [emailMinusculasFormatter],
                 validator: _validateEmail,
                 textInputAction: TextInputAction.next,
               ),
@@ -518,6 +520,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
                 textCapitalization: TextCapitalization.none,
                 autocorrect: false,
                 enableSuggestions: false,
+                inputFormatters: [emailMinusculasFormatter],
                         validator: _validateAdminEmail,
                         textInputAction: TextInputAction.done,
                         onFieldSubmitted: (_) => _submeter(),

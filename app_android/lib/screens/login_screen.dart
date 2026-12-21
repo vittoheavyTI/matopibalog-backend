@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/email_formatter.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
@@ -58,6 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 textCapitalization: TextCapitalization.none,
                 autocorrect: false,
                 enableSuggestions: false,
+                inputFormatters: [emailMinusculasFormatter],
           autofocus: true,
         ),
         actions: [
@@ -226,6 +228,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 textCapitalization: TextCapitalization.none,
                 autocorrect: false,
                 enableSuggestions: false,
+                inputFormatters: [emailMinusculasFormatter],
                                 textInputAction: TextInputAction.next,
                               ),
                               const SizedBox(height: 16),
