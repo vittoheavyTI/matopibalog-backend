@@ -18,6 +18,7 @@ class AppLockService {
   static const _minutosKey = 'app_lock_minutos';
   static const _pinHashKey = 'app_lock_pin_hash';
   static const _pinSaltKey = 'app_lock_pin_salt';
+  static const _ultimaAtividadeKey = 'app_lock_ultima_atividade_ms';
   static const _secure = FlutterSecureStorage();
   static final LocalAuthentication _localAuth = LocalAuthentication();
 
@@ -33,6 +34,21 @@ class AppLockService {
       _minutosKey,
       opcoesMinutos.contains(minutos) ? minutos : padraoMinutos,
     );
+  }
+
+  /// Última atividade persistida: a trava vale mesmo se o sistema
+  /// encerrar o processo em segundo plano (abrir pelo ícone após o
+  /// período pede biometria direto).
+  static Future<void> registrarUltimaAtividade(DateTime quando) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+        _ultimaAtividadeKey, quando.millisecondsSinceEpoch);
+  }
+
+  static Future<DateTime?> ultimaAtividade() async {
+    final prefs = await SharedPreferences.getInstance();
+    final ms = prefs.getInt(_ultimaAtividadeKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   static bool deveBloquear({

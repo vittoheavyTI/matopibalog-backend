@@ -31,6 +31,8 @@ class _AppLockGateState extends State<AppLockGate>
   bool _biometriaDisponivel = false;
   bool _temPin = false;
   bool _tentandoBiometria = false;
+  bool _biometriaAutomaticaTentada = false;
+  DateTime? _ultimaTentativaBiometria;
   String _erro = '';
   final _pinCtrl = TextEditingController();
 
@@ -46,11 +48,42 @@ class _AppLockGateState extends State<AppLockGate>
     final minutos = await AppLockService.minutos();
     final biometria = await AppLockService.biometriaDisponivel();
     final temPin = await AppLockService.temPin();
+    final ultima = await AppLockService.ultimaAtividade();
     if (!mounted) return;
     setState(() {
       _minutos = minutos;
       _biometriaDisponivel = biometria;
       _temPin = temPin;
+      // Abertura pelo ícone após o período (inclusive com o processo
+      // encerrado): já nasce bloqueado e pede a biometria direto.
+      if (!_bloqueado &&
+          (biometria || temPin) &&
+          ultima != null &&
+          AppLockService.deveBloquear(
+            minutosConfigurados: minutos,
+            inatividade: DateTime.now().difference(ultima),
+            viagemAtiva: _viagemAtiva,
+          )) {
+        _bloqueado = true;
+        _biometriaAutomaticaTentada = false;
+      }
+    });
+    if (ultima == null) {
+      AppLockService.registrarUltimaAtividade(DateTime.now());
+    }
+    _talvezBiometriaAutomatica();
+  }
+
+  /// Ao abrir/voltar ao app já bloqueado, pede a biometria direto, sem
+  /// exigir toque em botão. Uma vez por episódio de bloqueio/retorno:
+  /// se cancelar ou falhar, o botão continua como alternativa manual
+  /// (sem loop de prompts).
+  void _talvezBiometriaAutomatica() {
+    if (!_bloqueado || !_biometriaDisponivel) return;
+    if (_biometriaAutomaticaTentada || _tentandoBiometria) return;
+    _biometriaAutomaticaTentada = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _bloqueado) _usarBiometria();
     });
   }
 
@@ -89,8 +122,10 @@ class _AppLockGateState extends State<AppLockGate>
       setState(() {
         _bloqueado = true;
         _erro = '';
+        _biometriaAutomaticaTentada = false;
       });
       _carregar();
+      _talvezBiometriaAutomatica();
     }
   }
 
@@ -99,11 +134,22 @@ class _AppLockGateState extends State<AppLockGate>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _foiParaSegundoPlano = DateTime.now();
+      if (!_bloqueado) {
+        AppLockService.registrarUltimaAtividade(_foiParaSegundoPlano!);
+      }
     }
     if (state == AppLifecycleState.resumed) {
       final saiu = _foiParaSegundoPlano;
       _foiParaSegundoPlano = null;
+      // Retorno do prompt de biometria (cancelado/falho) também gera
+      // resumed: não reabrir o prompt em loop logo após uma tentativa.
+      final ultima = _ultimaTentativaBiometria;
+      final retornoDoPrompt = _tentandoBiometria ||
+          (ultima != null &&
+              DateTime.now().difference(ultima) < const Duration(seconds: 3));
+      if (!retornoDoPrompt) _biometriaAutomaticaTentada = false;
       _carregar();
+      if (_bloqueado) _talvezBiometriaAutomatica();
       if (saiu != null && !_bloqueado) {
         // Tempo em segundo plano conta como inatividade.
         _ultimaAtividade = saiu;
@@ -116,16 +162,19 @@ class _AppLockGateState extends State<AppLockGate>
     if (!mounted) return;
     setState(() {
       _bloqueado = false;
+      _biometriaAutomaticaTentada = false;
       _erro = '';
       _pinCtrl.clear();
       _ultimaAtividade = DateTime.now();
     });
+    AppLockService.registrarUltimaAtividade(DateTime.now());
   }
 
   Future<void> _usarBiometria() async {
     if (_tentandoBiometria) return;
     setState(() => _tentandoBiometria = true);
     final ok = await AppLockService.desbloquearComBiometria();
+    _ultimaTentativaBiometria = DateTime.now();
     if (!mounted) return;
     setState(() => _tentandoBiometria = false);
     if (ok) {
