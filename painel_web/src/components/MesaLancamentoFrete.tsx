@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api';
+import { CampoValorReais } from './CampoValorReais';
+import { ChamadaMotoristas } from './ChamadaMotoristas';
 
 // Lançamento do frete DENTRO da Mesa (etapa Comercial): antes o botão
 // "Lançar frete para aprovação" navegava para Relatórios/Gerenciamento e
@@ -8,6 +10,11 @@ import api from '../api';
 // cria pelo mesmo POST /fretes do Gerenciamento (idempotente por
 // client_request_id). Aprovação real do gestor segue pendente de decisão:
 // o frete nasce ativo, como hoje, e a tela diz isso sem prometer fila.
+// Motorista é OPCIONAL (mesma regra do Novo Frete, 2026-12-21): escolhido,
+// o frete é criado e ele só é notificado; sem escolha, a chamada final é
+// obrigatória — quem estiver disponível aceita (um no simples, vários no
+// lote) e o frete nasce no aceite. Valor em reais com a máscara padrão do
+// sistema (CampoValorReais): digita números, o campo organiza 14.000,00.
 type Motorista = { id: string; nome: string };
 
 const novoRequestId = () =>
@@ -28,6 +35,8 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [ok, setOk] = useState('');
+  const [chamadaFinal, setChamadaFinal] = useState(false);
+  const [chamadaFeita, setChamadaFeita] = useState(false);
 
   useEffect(() => {
     if (estimativa?.ok) {
@@ -38,7 +47,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
 
   const abrir = async () => {
     setAberto(true);
-    setErro(''); setOk('');
+    setErro(''); setOk(''); setChamadaFinal(false); setChamadaFeita(false);
     if (!motoristas.length) {
       try {
         const { data: lista } = await api.get('/admin/motoristas');
@@ -53,8 +62,20 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
 
   const salvar = async () => {
     setErro(''); setOk('');
-    if (!motoristaId) { setErro('Selecione um motorista.'); return; }
     if (!origem.trim() || !destino.trim()) { setErro('Informe origem e destino.'); return; }
+    if (modalidade === 'por_tonelada') {
+      if (!(Number(toneladas) > 0) || !(Number(valorTonelada) > 0)) {
+        setErro('Informe toneladas e valor por tonelada maiores que zero.'); return;
+      }
+    } else if (!(Number(valorFrete) > 0)) {
+      setErro('Informe um valor de frete válido.'); return;
+    }
+    if (!motoristaId) {
+      // Sem motorista escolhido: nada de obrigar seleção — a chamada final
+      // (pré-preenchida) é o caminho, e o frete nasce no aceite.
+      setChamadaFinal(true);
+      return;
+    }
     const payload: any = {
       motorista_id: motoristaId,
       origem: origem.trim(),
@@ -66,19 +87,15 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
       ...(estimativa?.ok ? { rota_estimativa: estimativa } : {}),
     };
     if (modalidade === 'por_tonelada') {
-      if (!(Number(toneladas) > 0) || !(Number(valorTonelada) > 0)) {
-        setErro('Informe toneladas e valor por tonelada maiores que zero.'); return;
-      }
       payload.toneladas = Number(toneladas);
       payload.valor_tonelada = Number(valorTonelada);
     } else {
-      if (!(Number(valorFrete) > 0)) { setErro('Informe um valor de frete válido.'); return; }
       payload.valor_frete = Number(valorFrete);
     }
     setSalvando(true);
     try {
       await api.post('/fretes', payload);
-      setOk('Frete lançado a partir da Mesa. Ele já aparece no Gerenciamento de Fretes e na Torre.');
+      setOk('Frete lançado a partir da Mesa e o motorista escolhido foi notificado. Ele já aparece no Gerenciamento de Fretes e na Torre.');
       setAberto(false);
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível lançar o frete.');
@@ -99,14 +116,16 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
         <section aria-label="Lançar frete" className="mt-4 rounded-2xl border border-gray-100 bg-white p-4">
           <h3 className="text-sm font-bold text-gray-800">Lançar frete sem sair da Mesa</h3>
           <p className="mt-1 text-xs text-gray-500">
-            Pré-preenchido pela estimativa. Hoje o frete nasce ativo e já entra na
-            operação; a aprovação prévia do gestor ainda não está ativa.
+            Pré-preenchido pela estimativa. Motorista é opcional: escolhido, ele
+            só é notificado; sem escolha, você chama os motoristas no final e
+            quem estiver disponível aceita. Hoje o frete nasce ativo e já entra
+            na operação; a aprovação prévia do gestor ainda não está ativa.
           </p>
           {erro && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-gray-600">Motorista
-              <select aria-label="Motorista" value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={campo}>
-                <option value="">Selecione…</option>
+            <label className="text-xs font-semibold text-gray-600">Motorista (opcional)
+              <select aria-label="Motorista (opcional)" value={motoristaId} onChange={(e) => setMotoristaId(e.target.value)} className={campo}>
+                <option value="">A definir na chamada final</option>
                 {motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
               </select>
             </label>
@@ -128,8 +147,8 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             </label>
             {modalidade === 'valor_fixo' ? (
               <label className="text-xs font-semibold text-gray-600">Valor do frete (R$)
-                <input aria-label="Valor do frete" inputMode="decimal" value={valorFrete}
-                  onChange={(e) => setValorFrete(e.target.value)} className={campo} />
+                <CampoValorReais ariaLabel="Valor do frete" valor={valorFrete}
+                  aoMudar={setValorFrete} className={campo} />
               </label>
             ) : (
               <>
@@ -138,8 +157,8 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                     onChange={(e) => setToneladas(e.target.value)} className={campo} />
                 </label>
                 <label className="text-xs font-semibold text-gray-600">Valor por tonelada (R$)
-                  <input aria-label="Valor por tonelada" inputMode="decimal" value={valorTonelada}
-                    onChange={(e) => setValorTonelada(e.target.value)} className={campo} />
+                  <CampoValorReais ariaLabel="Valor por tonelada" valor={valorTonelada}
+                    aoMudar={setValorTonelada} className={campo} />
                 </label>
               </>
             )}
@@ -147,13 +166,47 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" disabled={salvando} onClick={() => void salvar()}
               className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
-              {salvando ? 'Lançando…' : 'Confirmar lançamento'}
+              {salvando ? 'Lançando…' : motoristaId ? 'Confirmar lançamento' : 'Continuar para chamar motoristas'}
             </button>
             <button type="button" onClick={() => setAberto(false)}
               className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700">
               Cancelar
             </button>
           </div>
+          {chamadaFinal && (
+            <div className="mt-4 rounded-2xl border border-green-100 bg-green-50/50 p-4">
+              <h4 className="text-sm font-bold text-gray-800">Chamar motoristas</h4>
+              <p className="mt-1 text-sm text-gray-600">
+                <b>Chame os motoristas.</b> Quem estiver disponível aceita: um no
+                frete simples ou vários no lote. O frete nasce no aceite de cada
+                motorista. A chamada é obrigatória para concluir — ou volte e
+                escolha um motorista acima.
+              </p>
+              <div className="mt-3">
+                <ChamadaMotoristas
+                  iniciais={{
+                    origem: origem.trim(),
+                    destino: destino.trim(),
+                    pesoToneladas: modalidade === 'por_tonelada' ? toneladas : '',
+                    valorPorCaminhao: modalidade === 'por_tonelada' ? valorTonelada : valorFrete,
+                    modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
+                  }}
+                  onChamadaCriada={() => setChamadaFeita(true)}
+                />
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" disabled={!chamadaFeita}
+                  onClick={() => { setAberto(false); setOk('Chamada disparada a partir da Mesa. Quem aceitar gera o frete e aparece no Gerenciamento de Fretes e na Torre.'); }}
+                  className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+                  {chamadaFeita ? 'Concluir' : 'Chame para concluir'}
+                </button>
+                <button type="button" onClick={() => setChamadaFinal(false)}
+                  className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700">
+                  Voltar ao lançamento
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>
