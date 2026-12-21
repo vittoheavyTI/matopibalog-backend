@@ -12,6 +12,14 @@ describe('IndicadorEtapasNovoFrete', () => {
     expect(screen.getByText('Motorista e rota')).toBeTruthy();
     expect(screen.getByText('Revisão').closest('button')?.getAttribute('aria-current')).toBe('step');
   });
+  it('todas as etapas são botões clicáveis, inclusive futuras e anteriores', () => {
+    const ir = vi.fn();
+    render(<IndicadorEtapasNovoFrete etapas={[{ id: 'rota', rotulo: 'Motorista e rota' }, { id: 'valores', rotulo: 'Valores' }, { id: 'pos', rotulo: 'Chamar e fiscal' }]} etapaAtual={2} onIrEtapa={ir} />);
+    fireEvent.click(screen.getByText('Motorista e rota'));
+    fireEvent.click(screen.getByText('Valores'));
+    expect(ir.mock.calls).toEqual([[0], [1]]);
+    expect((screen.getByText('Motorista e rota').closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
 });
 
 describe('PosCriacaoFrete', () => {

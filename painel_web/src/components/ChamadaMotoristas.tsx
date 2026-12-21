@@ -173,7 +173,7 @@ const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
-  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string };
+  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string };
 }> = ({ iniciais }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
   // pode assumir outra empresa (?empresa= do modo trabalho ou seletor) —
@@ -194,7 +194,7 @@ export const ChamadaMotoristas: React.FC<{
   const [carga, setCarga] = useState('');
   const [pesoToneladas, setPesoToneladas] = useState(iniciais?.pesoToneladas || '');
   const [valorPorCaminhao, setValorPorCaminhao] = useState(iniciais?.valorPorCaminhao || '');
-  const [modalidadeValor, setModalidadeValor] = useState('valor_fixo_caminhao');
+  const [modalidadeValor, setModalidadeValor] = useState(iniciais?.modalidadeValor || 'valor_fixo_caminhao');
   const [escopoMotoristas, setEscopoMotoristas] = useState('frota_propria');
   const [origemLatitude, setOrigemLatitude] = useState('');
   const [destinoLatitude, setDestinoLatitude] = useState('');
@@ -497,6 +497,19 @@ export const ChamadaMotoristas: React.FC<{
       setCriando(false);
     }
   };
+
+  // Vindo do Novo Frete (frete já criado): calcula sozinho uma vez para o
+  // operador só conferir disponibilidade e clicar em Chamar. Sem isso, criar
+  // o frete não chamava ninguém e parecia falha.
+  const autoCalculoRef = useRef(false);
+  useEffect(() => {
+    if (autoCalculoRef.current) return;
+    if (iniciais?.origem && iniciais?.destino && parseNumeroPtBr(iniciais?.pesoToneladas || '')) {
+      autoCalculoRef.current = true;
+      void calcular();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cancelar = async (chamada: Chamada) => {
     setCancelandoId(chamada.id);
@@ -1041,8 +1054,8 @@ export const ChamadaMotoristas: React.FC<{
                   <span className="text-gray-500">{c.remuneracao?.mostrar_valor && c.remuneracao.valor_motorista_estimado != null
                     ? (c.vinculo_tipo === 'externo_autonomo' ? `Vê R$ ${c.remuneracao.valor_motorista_estimado.toLocaleString('pt-BR',{minimumFractionDigits:2})}` : `Comissão ${c.remuneracao.comissao_percentual}% · R$ ${c.remuneracao.valor_motorista_estimado.toLocaleString('pt-BR',{minimumFractionDigits:2})}`)
                     : 'Não vê valor'}</span>
-                  <span className={c.em_viagem ? 'text-amber-700' : 'text-green-700'}>
-                    {c.em_viagem ? 'Em viagem' : 'Ativado'}
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${c.em_viagem ? 'bg-amber-100 text-amber-800' : c.disponivel === false ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'}`}>
+                    {c.em_viagem ? 'Em viagem' : c.disponivel === false ? 'Indisponível' : 'Disponível para atender'}
                   </span>
                   {c.selecionado_no_calculo && (
                     <span className="rounded-full bg-green-700 px-2 py-0.5 text-xs font-semibold text-white">
