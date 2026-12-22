@@ -15,6 +15,7 @@ type Item = {
   destino_exato?: string | null;
   pontos_coleta?: Array<{ nome?: string | null; endereco?: string | null; peso_kg?: number | null }>;
   carga_descricao?: string | null;
+  observacao_lancamento?: string | null;
   equipamento?: string | null;
   valor_frete?: number | null;
   valor_total_estimado?: number | null;
@@ -77,6 +78,8 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
   const [motivo, setMotivo] = useState('');
   const [decidindoId, setDecidindoId] = useState<string | null>(null);
   const [detalheId, setDetalheId] = useState<string | null>(null);
+  const [aprovandoId, setAprovandoId] = useState<string | null>(null);
+  const [observacaoGestor, setObservacaoGestor] = useState('');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -104,9 +107,13 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
       await api.post(`/fretes/aprovacoes/${item.tipo}/${item.id}/decidir`, {
         decisao,
         ...(decisao === 'recusar' ? { motivo: motivo.trim() } : {}),
+        ...(decisao === 'aprovar' && observacaoGestor.trim()
+          ? { observacao: observacaoGestor.trim() } : {}),
       });
       setRecusandoId(null);
       setMotivo('');
+      setAprovandoId(null);
+      setObservacaoGestor('');
       setAviso(decisao === 'aprovar'
         ? 'Frete aprovado. O motorista foi notificado ou a chamada foi disparada.'
         : 'Frete recusado. Quem lançou foi notificado com o motivo.');
@@ -152,6 +159,7 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
           });
           add('Destino exato (entrega)', item.destino_exato || item.destino);
           add('Carga', item.carga_descricao);
+          add('Observação do Comercial', item.observacao_lancamento);
           add('Equipamento pedido', item.equipamento
             ? `${item.equipamento}${item.exigir_equipamento ? ' (obrigatório)' : ''}` : null);
           add('Peso total', pesoT !== null ? `${num(pesoT, pesoT % 1 ? 1 : 0)} t` : null);
@@ -215,7 +223,7 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                     {aberto ? 'Ocultar detalhes' : 'Ver detalhes'}
                   </button>
                   <button type="button" disabled={decidindoId === item.id}
-                    onClick={() => void decidir(item, 'aprovar')}
+                    onClick={() => { setAprovandoId(aprovandoId === item.id ? null : item.id); setObservacaoGestor(''); }}
                     className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
                     Aprovar
                   </button>
@@ -235,6 +243,33 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                     </div>
                   ))}
                 </dl>
+              )}
+              {item.observacao_lancamento && (
+                <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
+                  <span className="font-semibold">Observação do Comercial: </span>
+                  {item.observacao_lancamento}
+                </p>
+              )}
+              {aprovandoId === item.id && (
+                <div className="mt-3 rounded-xl border border-green-100 bg-green-50 p-3">
+                  <label className="block text-xs font-semibold text-green-800" htmlFor={`observacao-gestor-${item.id}`}>
+                    Observação ao aprovar (opcional, vai para quem lançou)
+                  </label>
+                  <textarea id={`observacao-gestor-${item.id}`} value={observacaoGestor}
+                    onChange={(e) => setObservacaoGestor(e.target.value)} rows={2}
+                    className="mt-1 w-full rounded-lg border border-green-200 bg-white p-2 text-sm" />
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" disabled={decidindoId === item.id}
+                      onClick={() => void decidir(item, 'aprovar')}
+                      className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                      Confirmar aprovação
+                    </button>
+                    <button type="button" onClick={() => setAprovandoId(null)}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
+                      Voltar
+                    </button>
+                  </div>
+                </div>
               )}
               {recusandoId === item.id && (
                 <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3">

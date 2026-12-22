@@ -28,6 +28,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [motoristaId, setMotoristaId] = useState('');
   const [origem, setOrigem] = useState('');
   const [destino, setDestino] = useState('');
+  const [observacao, setObservacao] = useState('');
   const [modalidade, setModalidade] = useState<'valor_fixo' | 'por_tonelada'>('valor_fixo');
   const [valorFrete, setValorFrete] = useState('');
   const [toneladas, setToneladas] = useState('');
@@ -87,6 +88,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
       data,
       client_request_id: novoRequestId(),
       ...(estimativa?.ok ? { rota_estimativa: estimativa } : {}),
+      ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
     };
     if (modalidade === 'por_tonelada') {
       payload.toneladas = Number(toneladas);
@@ -143,6 +145,11 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             <label className="text-xs font-semibold text-gray-600">Destino
               <input aria-label="Destino" value={destino} onChange={(e) => setDestino(e.target.value)} className={campo} />
             </label>
+            <label className="text-xs font-semibold text-gray-600 sm:col-span-2">Observação para o gestor (opcional)
+              <textarea aria-label="Observação para o gestor" value={observacao}
+                onChange={(e) => setObservacao(e.target.value)} rows={2} className={campo}
+                placeholder="Ex.: cliente pede coleta só após as 7h; fazenda sem balança" />
+            </label>
             <label className="text-xs font-semibold text-gray-600">Forma de cálculo
               <select aria-label="Forma de cálculo" value={modalidade}
                 onChange={(e) => setModalidade(e.target.value as 'valor_fixo' | 'por_tonelada')} className={campo}>
@@ -198,6 +205,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                     pesoToneladas: modalidade === 'por_tonelada' ? toneladas : '',
                     valorPorCaminhao: modalidade === 'por_tonelada' ? valorTonelada : valorFrete,
                     modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
+                    observacao: observacao.trim(),
                   }}
                   onChamadaCriada={(resultado: any) => { setChamadaFeita(true); setChamadaAguardando(resultado?.aprovacao_status === 'aguardando'); }}
                 />

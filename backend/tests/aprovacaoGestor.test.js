@@ -48,6 +48,7 @@ test('card do gestor (chamada): carga, pontos, valor total e quem lançou; clien
     pontos_coleta: [{ nome: 'Fazenda Boa Vista', endereco: 'Rod. BA-460, km 12', peso_kg: 50000 }],
     peso_total_kg: 50000, caminhoes_necessarios: 1,
     modalidade_valor: 'valor_fixo_caminhao', valor_por_caminhao: 14000, valor_unitario: 14000,
+    observacao_lancamento: 'Coleta só após as 7h',
     aprovacao_solicitada_por: 'comercial-1', created_at: '2026-12-22T01:00:00Z',
   }, { 'comercial-1': 'TESTE Comercial' });
   assert.equal(item.cliente_contratante, null);
@@ -57,6 +58,7 @@ test('card do gestor (chamada): carga, pontos, valor total e quem lançou; clien
   assert.equal(item.valor_tonelada, 280);
   assert.equal(item.solicitada_por_nome, 'TESTE Comercial');
   assert.equal(item.destino_exato, 'Salvador, Bahia');
+  assert.equal(item.observacao_lancamento, 'Coleta só após as 7h');
 });
 
 test('card do gestor (frete): rota estimada, comissão e destino exato', () => {

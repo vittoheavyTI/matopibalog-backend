@@ -1232,6 +1232,7 @@ async function criarChamada(supabase, {
   origem,
   destino,
   cargaDescricao = null,
+  observacaoLancamento = null,
   pesoTotalKg,
   pontosColeta = null,
   equipamento = null,
@@ -1366,6 +1367,8 @@ async function criarChamada(supabase, {
     origem: origemTexto,
     destino: destinoTexto,
     carga_descricao: cargaDescricao ? String(cargaDescricao).trim().slice(0, 500) : null,
+    ...(observacaoLancamento && String(observacaoLancamento).trim()
+      ? { observacao_lancamento: String(observacaoLancamento).trim().slice(0, 1000) } : {}),
     pontos_coleta: pontos,
     equipamento: equipamentoPedido,
     peso_total_kg: peso,
@@ -1400,6 +1403,16 @@ async function criarChamada(supabase, {
     .insert(linhaChamada)
     .select('*')
     .single();
+  if (chamadaError && linhaChamada.observacao_lancamento
+    && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
+    && /observacao_lancamento/.test(chamadaError.message || '')) {
+    // Migration 142 ainda não aplicada: chamada segue sem a observação.
+    ({ data: chamada, error: chamadaError } = await supabase
+      .from('freight_calls')
+      .insert(semColunas(linhaChamada, ['observacao_lancamento']))
+      .select('*')
+      .single());
+  }
   if (chamadaError && linhaChamada.aprovacao_status && ehSchemaAprovacaoAusente(chamadaError)) {
     const schemaError = new AprovacaoSchemaError();
     throw new FreightCallError(schemaError.message, { status: schemaError.status, code: schemaError.code });

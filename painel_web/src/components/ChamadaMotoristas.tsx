@@ -173,7 +173,7 @@ const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
-  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string };
+  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string; observacao?: string };
   onChamadaCriada?: (resultado?: any) => void;
 }> = ({ iniciais, onChamadaCriada }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
@@ -193,6 +193,7 @@ export const ChamadaMotoristas: React.FC<{
   const [origem, setOrigem] = useState(iniciais?.origem || '');
   const [destino, setDestino] = useState(iniciais?.destino || '');
   const [carga, setCarga] = useState('');
+  const [observacao, setObservacao] = useState(iniciais?.observacao || '');
   const [pesoToneladas, setPesoToneladas] = useState(iniciais?.pesoToneladas || '');
   const [valorPorCaminhao, setValorPorCaminhao] = useState(iniciais?.valorPorCaminhao || '');
   const [modalidadeValor, setModalidadeValor] = useState(iniciais?.modalidadeValor || 'valor_fixo_caminhao');
@@ -476,6 +477,7 @@ export const ChamadaMotoristas: React.FC<{
         origem: origemEfetiva,
         destino: destino.trim(),
         ...(carga.trim() ? { carga_descricao: carga.trim() } : {}),
+        ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
         peso_total_kg: kg,
         ...(valor != null ? { valor_por_caminhao: valor } : {}),
         validade_minutos: Number.isFinite(validade) && validade > 0 ? validade : 30,
@@ -598,6 +600,14 @@ export const ChamadaMotoristas: React.FC<{
             id="chamada-carga" className={inputCls} value={carga}
             onChange={(e) => setCarga(e.target.value)}
             placeholder="Ex.: soja a granel" autoComplete="off"
+          />
+        </div>
+        <div>
+          <label htmlFor="chamada-observacao" className={labelCls}>Observação para o gestor (opcional)</label>
+          <textarea
+            id="chamada-observacao" className={inputCls} value={observacao} rows={2}
+            onChange={(e) => setObservacao(e.target.value)}
+            placeholder="Ex.: cliente pede coleta só após as 7h"
           />
         </div>
         <div>

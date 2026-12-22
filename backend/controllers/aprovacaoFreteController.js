@@ -28,9 +28,9 @@ function responderErro(res, error) {
 // Card do gestor com tudo que já está persistido (carga, pontos de coleta,
 // equipamento, rota estimada, valores derivados, quem lançou). Coluna
 // ainda não migrada não derruba a fila: cai para a seleção básica.
-const SELECT_FRETE_RICO = 'id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, valor_km, valor_tonelada_km, quem_recebeu, placa, rota_estimativa, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(placa_veiculo, percentual_comissao, paga_comissao, usuarios(nome))';
+const SELECT_FRETE_RICO = 'id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, valor_km, valor_tonelada_km, quem_recebeu, placa, observacao_lancamento, rota_estimativa, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(placa_veiculo, percentual_comissao, paga_comissao, usuarios(nome))';
 const SELECT_FRETE_BASICO = 'id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(usuarios(nome))';
-const SELECT_CHAMADA_RICO = 'id, empresa_id, origem, destino, carga_descricao, pontos_coleta, equipamento, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, escopo_motoristas, expires_at, created_by, status, aprovacao_status, aprovacao_solicitada_por, aprovacao_validade_minutos, aprovacao_exigir_equipamento, aprovacao_incluir_em_viagem, aprovacao_capacidade_minima_kg, aprovacao_distancia_maxima_km, unidade_operacional_id, created_at';
+const SELECT_CHAMADA_RICO = 'id, empresa_id, origem, destino, carga_descricao, observacao_lancamento, pontos_coleta, equipamento, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, escopo_motoristas, expires_at, created_by, status, aprovacao_status, aprovacao_solicitada_por, aprovacao_validade_minutos, aprovacao_exigir_equipamento, aprovacao_incluir_em_viagem, aprovacao_capacidade_minima_kg, aprovacao_distancia_maxima_km, unidade_operacional_id, created_at';
 const SELECT_CHAMADA_BASICO = 'id, empresa_id, origem, destino, carga_descricao, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, created_at';
 
 async function consultarPendentes(tabela, selectRico, selectBasico, empresaId, ordem) {
@@ -81,6 +81,7 @@ exports.decidir = async (req, res) => {
     const { tipo, id } = req.params;
     const decisao = req.body?.decisao;
     const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 500) : '';
+    const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao.trim().slice(0, 1000) : '';
     if (!['frete', 'chamada'].includes(tipo) || !['aprovar', 'recusar'].includes(decisao)) {
       return res.status(422).json({ message: 'Decisão inválida.', code: 'decisao_invalida' });
     }
@@ -95,8 +96,17 @@ exports.decidir = async (req, res) => {
       const chamada = await freightCallService.despacharChamadaAprovada(supabase, {
         empresaId, callId: id, user: req.user,
       });
+      if (observacao) {
+        // Observação do gestor ao aprovar (migration 142); sem a coluna,
+        // a aprovação segue e a observação vai só na notificação.
+        await supabase.from('freight_calls')
+          .update({ aprovacao_observacao: observacao })
+          .eq('id', id).eq('empresa_id', empresaId)
+          .then(() => {}, () => {});
+      }
       notificacaoService.notificarAprovacaoDecidida({
         empresa_id: empresaId, origem: chamada.origem, destino: chamada.destino,
+        observacao: observacao || null,
         entidade_tipo: 'chamada_frete', entidade_id: id,
         solicitanteId: chamada.aprovacao_solicitada_por, aprovado: true, actorId,
         unidade_operacional_id: chamada.unidade_operacional_id || null,
@@ -109,16 +119,25 @@ exports.decidir = async (req, res) => {
       ? {
         aprovacao_status: 'aprovada', aprovacao_decidida_por: actorId,
         aprovacao_decidida_em: new Date().toISOString(), status: 'ativo',
+        ...(observacao ? { aprovacao_observacao: observacao } : {}),
       }
       : {
         aprovacao_status: 'recusada', aprovacao_decidida_por: actorId,
         aprovacao_decidida_em: new Date().toISOString(), aprovacao_motivo_recusa: motivo,
         status: tipo === 'frete' ? 'cancelado' : 'recusada',
       };
-    const { data: atualizado, error } = await supabase.from(tabela)
-      .update(patch)
+    const executarClaim = (p) => supabase.from(tabela)
+      .update(p)
       .eq('id', id).eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
       .select('*').maybeSingle();
+    let { data: atualizado, error } = await executarClaim(patch);
+    if (error && patch.aprovacao_observacao
+      && (error.code === 'PGRST204' || error.code === '42703')) {
+      // Migration 142 ainda não aplicada: claim segue sem a observação
+      // persistida (ela vai na notificação de quem lançou).
+      const { aprovacao_observacao: _omitida, ...semObservacao } = patch;
+      ({ data: atualizado, error } = await executarClaim(semObservacao));
+    }
     if (error) throw error;
     if (!atualizado) {
       return res.status(409).json({
@@ -130,6 +149,7 @@ exports.decidir = async (req, res) => {
       empresa_id: empresaId, origem: atualizado.origem, destino: atualizado.destino,
       entidade_tipo: tipo === 'frete' ? 'frete' : 'chamada_frete', entidade_id: id,
       solicitanteId: atualizado.aprovacao_solicitada_por, aprovado, motivo: aprovado ? null : motivo,
+      observacao: aprovado ? (observacao || null) : null,
       actorId, unidade_operacional_id: atualizado.unidade_operacional_id || null,
     }).catch(() => {});
     if (tipo === 'frete' && aprovado) {
