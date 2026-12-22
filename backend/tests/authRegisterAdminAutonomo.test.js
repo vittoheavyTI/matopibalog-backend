@@ -114,7 +114,7 @@ async function registrar(body, cenario) {
 const BASE = {
   nome: 'Autonomo Dono',
   email: 'dono@example.com',
-  senha: '123456',
+  senha: 'abc12345',
   placa_veiculo: 'ABC1D23',
   documento_billing: '12345678909',
 };

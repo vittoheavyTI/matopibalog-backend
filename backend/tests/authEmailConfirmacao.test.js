@@ -126,7 +126,7 @@ function resMock() {
 }
 
 const BASE_AUTONOMO = {
-  nome: 'Autonomo Dono', email: 'dono@example.com', senha: '123456',
+  nome: 'Autonomo Dono', email: 'dono@example.com', senha: 'abc12345',
   placa_veiculo: 'ABC1D23', documento_billing: '12345678909',
 };
 
@@ -152,7 +152,7 @@ test('register com convite: código sozinho não cria motorista (403)', async ()
   const { controller, chamadas } = carregarController({ empresas: [empresa] });
   const res = resMock();
   await controller.register({ body: {
-    nome: 'Motorista', email: 'mot@example.com', senha: '123456',
+    nome: 'Motorista', email: 'mot@example.com', senha: 'abc12345',
     codigo_convite: 'MATOABC123', placa_veiculo: 'ABC1D23',
   } }, res);
 
@@ -166,7 +166,7 @@ test('registerEmpresa: createUser email_confirm=false e envia confirmação', as
   const { controller, chamadas } = carregarController();
   const res = resMock();
   await controller.registerEmpresa({ body: {
-    nome: 'Responsavel', email: 'empresa@example.com', senha: '123456', empresa: 'Transportadora X',
+    nome: 'Responsavel', email: 'empresa@example.com', senha: 'abc12345', empresa: 'Transportadora X',
   } }, res);
 
   assert.equal(res.statusCode, 201);
@@ -187,7 +187,7 @@ test('registerEmpresa: sem template administrador, desfaz o cadastro (500, sem t
   const { controller, chamadas } = carregarController({ semTemplate: true });
   const res = resMock();
   await controller.registerEmpresa({ body: {
-    nome: 'Responsavel', email: 'empresa@example.com', senha: '123456', empresa: 'Transportadora X',
+    nome: 'Responsavel', email: 'empresa@example.com', senha: 'abc12345', empresa: 'Transportadora X',
   } }, res);
 
   assert.equal(res.statusCode, 500);
@@ -208,7 +208,7 @@ test('register autônomo: falha no resend é não-fatal (segue 201)', async () =
 test('login: email_not_confirmed retorna 403 naoConfirmado e nao alcanca gatilho de trial', async () => {
   const { controller, chamadas } = carregarController({ authError: { code: 'email_not_confirmed', message: 'Email not confirmed' } });
   const res = resMock();
-  await controller.login({ body: { email: 'x@example.com', senha: '123456' } }, res);
+  await controller.login({ body: { email: 'x@example.com', senha: 'abc12345' } }, res);
 
   assert.equal(res.statusCode, 403);
   assert.equal(res.body.naoConfirmado, true);

@@ -58,7 +58,7 @@ test('schema: e-mail normalizado; tipo proprietario/admin rejeitado, motorista o
   assert.equal(r.success, true);
   assert.equal(r.data.email, 'user@example.com');
 
-  const base = { nome: 'Motorista Teste', email: 'm@example.com', senha: '123456' };
+  const base = { nome: 'Motorista Teste', email: 'm@example.com', senha: 'abc12345' };
   assert.equal(registerSchema.safeParse({ ...base, tipo: 'motorista' }).success, true);
   assert.equal(registerSchema.safeParse(base).success, true);
   assert.equal(registerSchema.safeParse({ ...base, tipo: 'proprietario' }).success, false);

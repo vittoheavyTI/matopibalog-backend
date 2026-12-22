@@ -100,7 +100,7 @@ test('register autonomo: CPF alimenta empresas.cnpj e motoristas.cpf', async () 
   const { res, chamadas } = await registrar({
     nome: 'Autonomo CPF',
     email: 'cpf@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '123.456.789-09',
   });
@@ -115,7 +115,7 @@ test('register autonomo: CNPJ com CPF do responsavel alimenta billing e motorist
   const { res, chamadas } = await registrar({
     nome: 'Autonomo MEI',
     email: 'mei@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '11.444.777/0001-61',
     cpf: '123.456.789-09',
@@ -132,7 +132,7 @@ test('register autonomo: CNPJ sem CPF do responsavel retorna 400 antes de criar 
   const { res, chamadas } = await registrar({
     nome: 'Autonomo MEI Sem CPF',
     email: 'mei-sem-cpf@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '11.444.777/0001-61',
   });
@@ -146,7 +146,7 @@ test('register autonomo: app legado com apenas cpf continua alimentando billing'
   const { res, chamadas } = await registrar({
     nome: 'Autonomo Legado',
     email: 'legado@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     cpf: '12345678909',
   });
@@ -161,7 +161,7 @@ test('register autonomo: documento invalido para antes de criar empresa', async 
   const { res, chamadas } = await registrar({
     nome: 'Autonomo Invalido',
     email: 'invalido@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '123',
   });
@@ -175,7 +175,7 @@ test('register autonomo: sem plano elegivel a autonomo retorna 400 antes de cria
   const { res, chamadas } = await registrar({
     nome: 'Autonomo Sem Plano',
     email: 'semplano@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '12345678909',
   }, { plano: null });
@@ -189,7 +189,7 @@ test('register autonomo: conflito de documento retorna status amigavel do servic
   const { res } = await registrar({
     nome: 'Autonomo Duplicado',
     email: 'duplicado@example.com',
-    senha: '123456',
+    senha: 'abc12345',
     placa_veiculo: 'ABC1D23',
     documento_billing: '12345678909',
   }, {
