@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowLeft, Ban, CalendarClock, Check,
   CreditCard, ExternalLink, FileText, History, KeyRound, Receipt, ShieldAlert,
-  TowerControl, Trash2, Unlock, UserPlus, Users, X,
+  Settings, TowerControl, Trash2, Truck, Unlock, UserPlus, Users, X,
 } from 'lucide-react';
 import api from '../api';
 import { ErroCarregamento } from '../components/ErroCarregamento';
@@ -151,7 +151,7 @@ export const PainelEmpresaDetalhe: React.FC = () => {
     let vivo = true;
     api.get('/painel-admin/planos').then((r) => { if (vivo) setPlanos(r.data || []); }).catch(() => {});
     api.get(`/admin/usuarios?empresa_id=${id}`)
-      .then((r) => { if (vivo) setAdmins((r.data || []).filter((u: any) => u.tipo === 'admin')); })
+      .then((r) => { if (vivo) setAdmins((r.data || []).filter((u: any) => u.tipo === 'admin' && u.empresa_id === id)); })
       .catch(() => { if (vivo) setAdmins(null); });
     api.get('/admin/motoristas', { params: { empresa_id: id } })
       .then((r) => { if (vivo) setMotoristasQtd((r.data || []).length); })
@@ -646,7 +646,10 @@ export const PainelEmpresaDetalhe: React.FC = () => {
               <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/resumo', id, emModoTrabalho)}><History size={16} aria-hidden="true" /> Histórico de Fretes (travado nesta empresa)</Link>
               <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/acerto-motoristas', id, emModoTrabalho)}><Receipt size={16} aria-hidden="true" /> Acerto de Motoristas (travado nesta empresa)</Link>
               <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/torre-controle', id, emModoTrabalho)}><TowerControl size={16} aria-hidden="true" /> Torre em tela cheia</Link>
-              <Link className={classeBotaoRotina} to="/relatorios/viagens">Gerenciamento de Fretes</Link>
+              <Link className={classeBotaoRotina} to={comContextoEmpresa('/relatorios/viagens', id, emModoTrabalho)}>Gerenciamento de Fretes</Link>
+              <Link className={classeBotaoRotina} to={comContextoEmpresa('/frota', id, emModoTrabalho)}><Truck size={16} aria-hidden="true" /> Frota (travado nesta empresa)</Link>
+              <Link className={classeBotaoRotina} to={comContextoEmpresa('/mesa-frete', id, emModoTrabalho)}><Receipt size={16} aria-hidden="true" /> Mesa de Frete (travado nesta empresa)</Link>
+              <Link className={classeBotaoRotina} to={comContextoEmpresa('/configuracoes', id, emModoTrabalho)}><Settings size={16} aria-hidden="true" /> Configurações desta empresa</Link>
             </div>
           </section>
           <section className={classeCartao} aria-label="Torre de Controle desta empresa">
@@ -669,8 +672,11 @@ export const PainelEmpresaDetalhe: React.FC = () => {
               <ul className="divide-y divide-gray-50">
                 {admins.map((u: any) => (
                   <li key={u.id} className="flex min-h-11 items-center justify-between gap-3 py-2">
-                    <span className="text-sm font-medium text-gray-800">{u.nome || u.email || 'Administrador'}</span>
-                    <span className="text-xs text-gray-500">{u.email || ''}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-gray-800">{u.nome || u.email || 'Administrador'}</span>
+                      <span className="block truncate text-xs text-gray-500">{u.perfil_acesso_nome || 'Perfil não definido'} · {u.status === 'ativo' ? 'Ativo' : (u.status || 'Status não informado')}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-gray-500">{u.email || ''}</span>
                   </li>
                 ))}
               </ul>

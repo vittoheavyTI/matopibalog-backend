@@ -48,3 +48,13 @@ os conjuntos necessários.
    e o motorista vinculado recebe a oferta.
 3. **Motorista** aceita no app → frete nasce → Operador/Torre acompanha.
 4. Repetir com **500 t** para o lote (vários aceites).
+
+## Embarcador não aparece na lista de usuários?
+
+Diagnóstico (2026-12-21): a lista de usuários abria em "Todas as
+contas" ignorando o `empresa_id` da subpágina, e os órfãos do Auth
+inflavam "Administradores" da aba Pessoas — ambos corrigidos no
+painel/backend. Se mesmo filtrando pela empresa o Embarcador não
+aparecer, rode a conferência 5 do script: se ele estiver com
+`empresa_id` nulo, é dado faltante e o UPDATE guardado (comentado no
+script, idempotente) faz o vínculo uma única vez, sem trocar senha.

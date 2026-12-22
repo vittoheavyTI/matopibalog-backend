@@ -132,3 +132,28 @@ LEFT JOIN public.driver_vehicle_assignments v
   ON v.driver_id = m.id AND v.assignment_status = 'active' AND v.valid_until IS NULL
 WHERE m.empresa_id = 'bc2ed544-a5a4-42fa-8062-6204ca2ec989'
   AND m.status_cadastro = 'aprovado';
+
+-- Conferência 5: Embarcador da empresa teste. Ele aparecia na aba
+-- Pessoas mas não na lista de usuários filtrada pela empresa — causas
+-- possíveis: paginação global (filtro inicial corrigido no painel) ou
+-- vínculo faltante (empresa_id nulo/divergente). Esta consulta mostra
+-- onde ele está ancorado; NÃO altera nada.
+SELECT u.nome, u.email, u.status, u.empresa_id, t.stable_key AS perfil
+FROM public.usuarios u
+LEFT JOIN public.permission_templates t ON t.id = u.permission_template_id
+WHERE t.stable_key = 'embarcador'
+  AND (u.empresa_id = 'bc2ed544-a5a4-42fa-8062-6204ca2ec989'
+       OR u.nome ILIKE 'TESTE%embarcador%')
+ORDER BY u.nome;
+
+-- Se a conferência 5 mostrar o TESTE Embarcador com empresa_id NULO
+-- (dado faltante, não defeito de código), o vínculo idempotente é este
+-- UPDATE guardado — executar manualmente uma vez, conferindo o retorno
+-- (esperado: UPDATE 1; reexecutar retorna UPDATE 0). Nunca trocar senha.
+-- UPDATE public.usuarios u
+-- SET empresa_id = 'bc2ed544-a5a4-42fa-8062-6204ca2ec989'
+-- FROM public.permission_templates t
+-- WHERE t.id = u.permission_template_id
+--   AND t.stable_key = 'embarcador'
+--   AND u.nome ILIKE 'TESTE%embarcador%'
+--   AND u.empresa_id IS NULL;

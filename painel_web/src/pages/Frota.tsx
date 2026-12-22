@@ -382,8 +382,10 @@ export const Frota: React.FC = () => {
     return map;
   }, [motoristas]);
 
-  const carregar = useCallback(async () => {
-    setLoading(true);
+  const carregar = useCallback(async (silencioso = false) => {
+    // Recarga pós-mutação não apaga a tela (loading cheio fazia a lista
+    // "demorar a atualizar" e o formulário parecer não ter salvado).
+    if (!silencioso) setLoading(true);
     setErro('');
     try {
       const { data } = await apiEmpresa.get('/fleet/overview', {
@@ -398,7 +400,7 @@ export const Frota: React.FC = () => {
     } catch (error) {
       setErro(apiMessage(error, 'Não foi possível carregar a frota.'));
     } finally {
-      setLoading(false);
+      if (!silencioso) setLoading(false);
     }
   }, [assetType, q, status, empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -437,7 +439,7 @@ export const Frota: React.FC = () => {
     try {
       await action();
       setToast({ kind: 'ok', text: success });
-      await carregar();
+      await carregar(true);
     } catch (error) {
       setToast({ kind: 'error', text: apiMessage(error, 'Não foi possível salvar a operação de frota.') });
     } finally {
@@ -525,9 +527,13 @@ export const Frota: React.FC = () => {
         formData.append('client_request_id', `fleet-doc:${data.id}:${Date.now()}`);
         await apiEmpresa.post(`/fleet/assets/${data.id}/documents`, formData);
       }
+      // Limpa já para o próximo cadastro e tira filtros que esconderiam
+      // o ativo recém-criado da lista.
       setAssetForm({ asset_type: 'tractor', asset_type_custom: '', internal_identifier: '', plate: '', brand: '', model: '', capacidade_toneladas: '', tipo_carreta: '', tipo_carreta_custom: '' });
       setAssetDocumentForm({ document_type: '', nome_documento: '', descricao: '', expires_at: '', file: null });
       setDocumentFileKey((key) => key + 1);
+      setQ(''); setStatus(''); setAssetType('');
+      identificadorRef.current?.focus();
     }, assetDocumentForm.file ? 'Ativo e documento cadastrados.' : 'Ativo cadastrado.');
   };
 
@@ -785,7 +791,7 @@ export const Frota: React.FC = () => {
               {Object.entries(assetTypeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button onClick={carregar} disabled={loading} className="mt-5 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+          <button onClick={() => void carregar()} disabled={loading} className="mt-5 inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60">
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Atualizar
           </button>
         </div>

@@ -41,7 +41,12 @@ export const Usuarios: React.FC = () => {
   // requisição por tecla; qualquer filtro novo volta para a primeira página.
   const [searchTerm, setSearchTerm] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
-  const [empresaFiltro, setEmpresaFiltro] = useState('todas');
+  // Deep-link da subpágina da empresa (?empresa_id=): a lista já abre
+  // filtrada nesta conta — antes abria em "Todas as contas" e a pessoa
+  // procurada (ex.: Embarcador da empresa teste) sumia na paginação global.
+  const [empresaFiltro, setEmpresaFiltro] = useState(
+    () => new URLSearchParams(window.location.search).get('empresa_id') || 'todas',
+  );
   const [categoriaFiltro, setCategoriaFiltro] = useState<'todos' | 'admins' | 'vinculados' | 'autonomos' | 'superadmins' | 'outros'>('todos');
   const [pagina, setPagina] = useState(1);
   useEffect(() => {
