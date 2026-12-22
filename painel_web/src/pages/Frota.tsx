@@ -834,8 +834,10 @@ export const Frota: React.FC = () => {
         <section className="rounded-lg border border-dashed border-green-300 bg-green-50 p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <h2 className="text-lg font-bold text-green-900">Cadastre o primeiro ativo</h2>
-              <p className="mt-1 text-sm text-green-800">Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.</p>
+              <h2 className="text-lg font-bold text-green-900">{canManage ? 'Cadastre o primeiro ativo' : 'Nenhum ativo cadastrado ainda'}</h2>
+              <p className="mt-1 text-sm text-green-800">{canManage
+                ? 'Depois monte uma composição para transformar a base da frota em operação diária. Informe a capacidade em toneladas da carreta: é ela que a Mesa de Frete usa para calcular quantos caminhões são necessários.'
+                : 'Seu perfil só consulta a frota. Peça ao Gestor ou ao Gerente de Frota para cadastrar a carreta/ativo com a capacidade em toneladas e vincular ao motorista — sem isso, a Mesa de Frete lança com vagas estimadas, sem o cálculo exato de caminhões.'}</p>
             </div>
             {canManage && (
               <button type="button" onClick={comecarPelaFrota} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">

@@ -185,7 +185,10 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                 <b>Chame os motoristas.</b> Quem estiver disponível aceita: um no
                 frete simples ou vários no lote. O frete nasce no aceite de cada
                 motorista. A chamada é obrigatória para concluir — ou volte e
-                escolha um motorista acima.
+                escolha um motorista acima. Se a empresa exige aprovação do
+                gestor, confirmar a chamada só envia o lançamento para o gestor
+                aprovar na Mesa; os motoristas só são chamados depois da
+                aprovação.
               </p>
               <div className="mt-3">
                 <ChamadaMotoristas

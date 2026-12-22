@@ -984,7 +984,7 @@ export const ChamadaMotoristas: React.FC<{
                 {(preview.excluidos_em_viagem?.length ?? 0) > 0 && preview.candidatos.length === 0
                   ? `Motorista(s) fora do cálculo por estar em viagem: ${preview.excluidos_em_viagem!.map((m) => m.nome || 'Motorista').join(', ')}. Finalize o frete ativo ou aguarde o retorno para chamar.`
                   : preview.estimativa_sem_capacidade || preview.caminhoes_necessarios == null
-                  ? 'Nenhum candidato tem capacidade conhecida no cadastro da carreta, então não foi possível estimar quantos caminhões são necessários. Cadastre as toneladas na carreta/ativo da frota vinculado ao motorista.'
+                  ? 'Nenhum candidato tem capacidade conhecida no cadastro da carreta, então não foi possível estimar quantos caminhões são necessários. Isso NÃO trava o lançamento: você pode seguir pelo botão abaixo — a chamada abre com vagas estimadas e, se a empresa exige aprovação do gestor, fica aguardando a aprovação antes de chamar os motoristas. Para o cálculo ficar exato, peça ao Gestor ou ao Gerente de Frota para cadastrar as toneladas na carreta/ativo da frota vinculado ao motorista (Frota); o perfil Comercial só consulta a frota.'
                   : Number(preview.capacidade_disponivel_kg) > 0
                     ? 'A capacidade das carretas cadastradas não é suficiente para todo o peso informado. A chamada pode ser criada, mas nem toda a carga será atendida de imediato.'
                     : 'Nenhum motorista aprovado e ativo com capacidade cadastrada na carreta foi encontrado para este cálculo. Confira a aprovação dos motoristas e o cadastro das carretas, ou ajuste os filtros.'}
@@ -1071,6 +1071,24 @@ export const ChamadaMotoristas: React.FC<{
           ) : (
             <p className="mt-3 text-sm text-gray-500">Nenhum candidato encontrado para este cálculo.</p>
           )}
+
+          {/* Ação repetida no fim da prévia: após calcular, o operador rola
+              até aqui e o botão do topo sai da tela — sem isto, a prévia
+              virava beco sem saída (caso Comercial 50 t, 2026-12-21). */}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button" onClick={() => void chamar()} disabled={criando || calculando}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Megaphone size={16} aria-hidden="true" />
+              {criando ? 'Enviando…' : 'Confirmar e chamar'}
+            </button>
+            <p className="text-xs text-gray-500">
+              Se a empresa exige aprovação do gestor, confirmar aqui só envia o
+              lançamento para aprovação — os motoristas são chamados depois que
+              o gestor aprovar.
+            </p>
+          </div>
         </div>
       )}
 
