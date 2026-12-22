@@ -147,6 +147,10 @@ async function criarNotificacao({
         entidade_id,
         ...(tipo === 'freight_call_offer' ? { oferta_id: entidade_id } : {}),
         ...(metadata?.expires_at ? { expires_at: metadata.expires_at } : {}),
+        ...(tipo === 'freight_call_offer' && metadata?.call_id
+          ? { call_id: metadata.call_id } : {}),
+        ...(tipo === 'freight_call_offer' && metadata?.tentativa_numero
+          ? { tentativa_numero: metadata.tentativa_numero } : {}),
       },
     }).catch(() => {});
 

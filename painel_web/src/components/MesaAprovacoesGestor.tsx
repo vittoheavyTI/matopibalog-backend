@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api';
+import { agruparCadeiasChamadas } from '../utils/cadeiaChamadas';
+import type { TentativaHistorico } from '../utils/cadeiaChamadas';
 
 // Fila de aprovação do gestor: lançamentos do Comercial aguardando decisão
 // (frete com motorista ou chamada sem motorista/lote). Aprovar libera a
@@ -60,7 +62,13 @@ type Item = {
   aceitos?: Array<{ motorista_nome?: string | null; placa?: string | null;
     frete_id?: string | null; frete_status?: string | null }>;
   tentativa_numero?: number | null;
+  chamada_anterior_id?: string | null;
   resultado_anterior?: string | null;
+  // Um card por cadeia no acompanhamento: vigente + histórico dentro.
+  cadeia_id?: string | null;
+  vigente_id?: string | null;
+  total_tentativas?: number | null;
+  historico_tentativas?: TentativaHistorico[] | null;
   insercao_manual?: {
     caminho?: string | null; motivo?: string | null;
     tentativas_expiradas_sem_resposta?: number | null;
@@ -80,6 +88,12 @@ const ROTULO_STATUS: Record<string, string> = {
   concluido: 'Frete concluído',
   finalizado: 'Frete finalizado',
   cancelado: 'Frete cancelado',
+};
+
+const ROTULO_CURTO: Record<string, string> = {
+  aberta: 'aberta', preenchida: 'preenchida', expirada: 'expirada',
+  cancelada: 'cancelada', sem_motoristas: 'sem motoristas',
+  recusada_gestor: 'recusada pelo gestor', aguardando_aprovacao: 'aguardando aprovação',
 };
 
 const reais = (v: any) => v === null || v === undefined
@@ -128,8 +142,14 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
     if (manual) { setAtualizando(true); setErroAtualizacao(''); }
     try {
       const { data } = await api.get('/fretes/aprovacoes/pendentes');
+      // Pendentes NÃO agrupam: cada aguardando precisa da decisão do
+      // gestor. Recentes (acompanhamento) são um card por cadeia —
+      // backend já agrupa, aqui é defesa contra tentativas separadas.
       setItens(Array.isArray(data?.itens) ? data.itens : []);
-      setRecentes(Array.isArray(data?.recentes) ? data.recentes : []);
+      setRecentes(agruparCadeiasChamadas(
+        Array.isArray(data?.recentes) ? data.recentes : [],
+        { ehChamada: (item: Item) => item.tipo === 'chamada' },
+      ) as Item[]);
       setErro('');
       setErroAtualizacao('');
       setUltimaAtualizacao(new Date());
@@ -385,7 +405,7 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                 || item.status_efetivo || '—';
               const aprovada = item.aprovacao_status === 'aprovada';
               return (
-                <li key={`recente-${item.tipo}-${item.id}`}
+                <li key={`recente-${item.tipo}-${item.cadeia_id || item.id}`}
                   className="rounded-2xl border border-gray-100 bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -413,10 +433,20 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                           {a.frete_status ? ` · ${ROTULO_STATUS[a.frete_status] || a.frete_status}` : ''}
                         </p>
                       ))}
-                      {Number(item.tentativa_numero) > 1 && (
+                      {Number(item.total_tentativas) > 1 && (
                         <p className="mt-1 text-xs font-medium text-amber-800">
-                          Re-chamada — tentativa {item.tentativa_numero}
-                          {item.resultado_anterior ? ` (anterior: ${item.resultado_anterior})` : ''}
+                          Re-chamada — tentativa {Number(item.tentativa_numero) || item.total_tentativas} de {item.total_tentativas}
+                          {item.resultado_anterior ? ` (anterior: ${ROTULO_CURTO[item.resultado_anterior] || item.resultado_anterior})` : ''}
+                        </p>
+                      )}
+                      {Number(item.total_tentativas) > 1
+                        && Array.isArray(item.historico_tentativas)
+                        && item.historico_tentativas.length > 0 && (
+                        <p className="mt-1 text-xs text-gray-500">
+                          Histórico das tentativas: {item.historico_tentativas.map((t) =>
+                            `tentativa ${t.tentativa_numero} ${ROTULO_CURTO[t.status_efetivo || ''] || t.status_efetivo || '—'} (${t.confirmados}/${t.necessarios}${Number(t.recusadas) > 0 ? `, ${t.recusadas} recusaram` : ''})`).join(' · ')}
+                          {item.historico_tentativas.length < Number(item.total_tentativas)
+                            ? ' · tentativas anteriores fora da lista recente' : ''}
                         </p>
                       )}
                       {item.insercao_manual && (

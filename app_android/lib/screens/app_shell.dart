@@ -55,6 +55,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// ofertas a cada resume/aba para a mesma oferta; oferta nova reabre).
   String? _ofertaChamadaApresentadaId;
   bool _verificandoChamada = false;
+  Timer? _retryVerificacaoChamada;
   DateTime? _ultimaVerificacaoChamada;
   StreamSubscription<List<ConnectivityResult>>? _conectividadeSub;
 
@@ -98,11 +99,27 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// cheia sobreposta uma vez por oferta nova, sem abrir Ofertas antes da
   /// decisão. Throttle curto para troca de aba não virar polling.
   Future<void> _verificarChamadaPendente() async {
-    if (_verificandoChamada) return;
-    final agora = DateTime.now();
-    final ultima = _ultimaVerificacaoChamada;
-    if (ultima != null && agora.difference(ultima).inSeconds < 10) return;
-    _ultimaVerificacaoChamada = agora;
+    // Push que abriu o app antes de o Navigator existir fica na fila do
+    // PushService; qualquer verificação também tenta abri-lo.
+    PushService.tentarAbrirDestinoPendente();
+    if (_verificandoChamada) {
+      // Já há verificação em curso (pode ter começado antes de a
+      // re-chamada existir): agenda outra em vez de descartar o pedido.
+      _agendarRetryVerificacao(const Duration(seconds: 2));
+      return;
+    }
+    final atraso = PushService.atrasoRetryVerificacao(
+      ultima: _ultimaVerificacaoChamada,
+      agora: DateTime.now(),
+    );
+    if (atraso != null) {
+      // Throttle agenda a repetição — descartar aqui era o defeito da
+      // re-chamada rápida após a recusa: o resume caía no throttle, a
+      // tela cheia nunca abria e só o toque na notificação apresentava.
+      _agendarRetryVerificacao(atraso);
+      return;
+    }
+    _ultimaVerificacaoChamada = DateTime.now();
     _verificandoChamada = true;
     try {
       final pendente = await PushService.verificarOfertaPendente();
@@ -112,20 +129,39 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         return;
       }
       final id = pendente['id']?.toString();
-      if (id != null && id != _ofertaChamadaApresentadaId) {
+      if (PushService.deveApresentarOferta(
+        apresentadaId: _ofertaChamadaApresentadaId,
+        pendenteId: id,
+      )) {
         _ofertaChamadaApresentadaId = id;
         await ChamadaFreteTelaCheiaScreen.mostrar(
           Navigator.of(context),
           oferta: pendente,
         );
+        // Tela fechou (aceitou/recusou/expirou): limpa a apresentada e
+        // confere de novo — outra oferta pendente (ou a re-chamada que
+        // chegou enquanto decidia) apresenta sem esperar novo resume.
+        if (!mounted) return;
+        _ofertaChamadaApresentadaId = null;
+        _ultimaVerificacaoChamada = null;
+        _verificandoChamada = false;
+        await _verificarChamadaPendente();
       }
     } finally {
       _verificandoChamada = false;
     }
   }
 
+  void _agendarRetryVerificacao(Duration atraso) {
+    _retryVerificacaoChamada?.cancel();
+    _retryVerificacaoChamada = Timer(atraso, () {
+      if (mounted) _verificarChamadaPendente();
+    });
+  }
+
   @override
   void dispose() {
+    _retryVerificacaoChamada?.cancel();
     NotificacoesBadge.naoLidas.removeListener(_aoMudarBadge);
     _conectividadeSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);

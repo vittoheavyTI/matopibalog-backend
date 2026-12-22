@@ -77,6 +77,9 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
         _erro = null;
       });
     }
+    // Geração do toque antes da busca: resultado velho "sem pendência"
+    // não pode parar a re-chamada que chegou durante o fetch.
+    final geracaoToque = PushService.geracaoToque;
     // As duas fontes são independentes: se uma falhar, a outra ainda aparece.
     var campanhaOk = false;
     var chamadaOk = false;
@@ -126,7 +129,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
           expiraEm: pendentes.first['expires_at'],
         );
       } else {
-        PushService.pararChamada();
+        PushService.pararChamada(geracaoEsperada: geracaoToque);
       }
     }
   }

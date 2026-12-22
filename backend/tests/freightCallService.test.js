@@ -1378,3 +1378,52 @@ test('disponibilidade: descansando/férias/fora do horário/em viagem não receb
   assert.equal(service.avaliarDisponibilidade({}, agora, true).disponivel, false);
   assert.equal(service.avaliarDisponibilidade({}, new Date('2026-12-20T13:00:00Z')).disponivel, true);
 });
+
+test('listarChamadas: um card por cadeia, vigente com ações e histórico completo', async () => {
+  limparRegistros();
+  const base = {
+    empresa_id: EMPRESA, origem: 'Luís Eduardo Magalhães, Bahia', destino: 'Salvador, Bahia',
+    peso_total_kg: 50000, valor_por_caminhao: 14000, caminhoes_necessarios: 1,
+    created_by: 'gestor-1',
+  };
+  const marcador = (n, anterior, resultado) =>
+    `[rechamada tentativa:${n} anterior:${anterior} resultado_anterior:${resultado}] Re-chamada`;
+  const supabase = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', nome: 'Motorista Um', disponivel: true, capacidade: 60000 }]),
+    // Ordem desc por created_at, como a query real devolve.
+    freight_calls: [
+      { ...base, id: 'c4', status: 'aberta', created_at: '2026-12-22T08:00:00Z',
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+        observacao_lancamento: marcador(4, 'c3', 'cancelada') },
+      { ...base, id: 'c3', status: 'cancelada', created_at: '2026-12-22T07:00:00Z',
+        expires_at: '2026-12-22T07:30:00Z', observacao_lancamento: marcador(3, 'c2', 'expirada') },
+      { ...base, id: 'c2', status: 'expirada', created_at: '2026-12-22T06:00:00Z',
+        expires_at: '2026-12-22T06:30:00Z', observacao_lancamento: marcador(2, 'c1', 'expirada') },
+      { ...base, id: 'c1', status: 'expirada', created_at: '2026-12-22T05:00:00Z',
+        expires_at: '2026-12-22T05:30:00Z' },
+    ],
+    freight_call_offers: [
+      { id: 'o4', empresa_id: EMPRESA, call_id: 'c4', motorista_id: 'm1', status: 'pendente', created_at: '2026-12-22T08:00:00Z' },
+      { id: 'o3', empresa_id: EMPRESA, call_id: 'c3', motorista_id: 'm1', status: 'recusada', created_at: '2026-12-22T07:00:00Z' },
+      { id: 'o2', empresa_id: EMPRESA, call_id: 'c2', motorista_id: 'm1', status: 'expirada', created_at: '2026-12-22T06:00:00Z' },
+      { id: 'o1', empresa_id: EMPRESA, call_id: 'c1', motorista_id: 'm1', status: 'expirada', created_at: '2026-12-22T05:00:00Z' },
+    ],
+  });
+  const itens = await service.listarChamadas(supabase, { empresaId: EMPRESA });
+  assert.equal(itens.length, 1);
+  assert.equal(itens[0].id, 'c4');
+  assert.equal(itens[0].status_efetivo, 'aberta');
+  assert.equal(itens[0].total_tentativas, 4);
+  assert.deepEqual(itens[0].historico_tentativas.map((t) => t.tentativa_numero), [1, 2, 3, 4]);
+  assert.equal(itens[0].tentativas_expiradas_sem_resposta, 2);
+  assert.equal(itens[0].pode_rechamar, false);
+  assert.equal(itens[0].ofertas.length, 1);
+  assert.equal(itens[0].ofertas[0].id, 'o4');
+
+  // Janela cortada (limit=1 card): anteriores fora dela entram só no
+  // histórico, buscadas pela ligação — o card continua único e completo.
+  const [cortado] = await service.listarChamadas(supabase, { empresaId: EMPRESA, limit: 1 });
+  assert.equal(cortado.id, 'c4');
+  assert.equal(cortado.total_tentativas, 4);
+  assert.equal(cortado.historico_tentativas.length, 4);
+});

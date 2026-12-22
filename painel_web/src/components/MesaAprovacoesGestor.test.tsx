@@ -69,4 +69,22 @@ describe('MesaAprovacoesGestor — botão Atualizar', () => {
     await waitFor(() => expect(screen.getAllByText(/Falha temporária ao atualizar/).length).toBeGreaterThan(0));
     expect(screen.getByText(/Chamada expirada/)).toBeTruthy();
   });
+
+  it('acompanhamento: cadeia de re-chamadas é um card só com histórico', async () => {
+    const tentativa = (n: number, status: string) => ({
+      ...recente(status), id: `c${n}`, tentativa_numero: n,
+      ...(n > 1 ? { chamada_anterior_id: `c${n - 1}`,
+        resultado_anterior: n === 3 ? 'cancelada' : 'expirada' } : {}),
+      decidida_em: `2026-12-22T0${n}:00:00Z`,
+    });
+    getMock.mockResolvedValueOnce({ data: { itens: [], recentes: [
+      tentativa(3, 'aberta'), tentativa(2, 'cancelada'), tentativa(1, 'expirada'),
+    ] } });
+    render(<MesaAprovacoesGestor />);
+    await waitFor(() => expect(screen.getByText(/Re-chamada — tentativa 3 de 3/)).toBeTruthy());
+    expect(screen.getAllByText('Luís Eduardo Magalhães, Bahia → Salvador, Bahia')).toHaveLength(1);
+    expect(screen.getByText(/Histórico das tentativas: tentativa 1 expirada/)).toBeTruthy();
+    expect(screen.getByText(/tentativa 3 aberta/)).toBeTruthy();
+    expect(screen.getAllByText(/Chamada aberta — aguardando resposta/)).toHaveLength(1);
+  });
 });

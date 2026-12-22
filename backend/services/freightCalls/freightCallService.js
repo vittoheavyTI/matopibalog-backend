@@ -978,7 +978,12 @@ function notificarMotoristaOferta(oferta, chamada) {
       dedupe_key: `freight_call_offer:${oferta.id}`,
       // Prazo da chamada no push data-only: o toque para na expiracao mesmo
       // com o app encerrado (sem depender de abrir a tela de ofertas).
-      metadata: { expires_at: chamada.expires_at || null },
+      metadata: {
+        expires_at: chamada.expires_at || null,
+        call_id: chamada.id || null,
+        oferta_id: oferta.id,
+        tentativa_numero: chamada.tentativa_numero || 1,
+      },
     });
   } catch { /* best-effort */ }
 }
@@ -1684,22 +1689,48 @@ async function despacharChamadaAprovada(supabase, { empresaId, callId, user } = 
 
 async function listarChamadas(supabase, { empresaId, status = null, limit = 100 } = {}) {
   await expirarChamadasVencidas(supabase, empresaId);
+  // Um card por cadeia: o limit é de CARDS (cadeias), não de tentativas.
+  // Busca janela maior de linhas, agrupa e só então corta — senão as
+  // tentativas 2/3/4 da mesma operação ocupavam a lista e empurravam
+  // outras operações para fora das "recentes".
+  const limiteCards = Math.min(Math.max(Number(limit) || 100, 1), 200);
   let query = supabase
     .from('freight_calls')
     .select('*')
     .eq('empresa_id', empresaId)
     .order('created_at', { ascending: false })
-    .limit(Math.min(Math.max(Number(limit) || 100, 1), 200));
+    .limit(Math.min(200, Math.max(limiteCards, limiteCards * 2)));
   if (status && STATUS_CHAMADA.includes(status)) query = query.eq('status', status);
   const { data: chamadas, error } = await query;
   throwDb(error, 'listar as chamadas de frete');
   if (!chamadas?.length) return [];
 
+  // Anteriores fora da janela (ou fora do filtro de status) entram só
+  // para o histórico/auditoria do card único — nunca como card próprio
+  // e nunca de outra empresa. Best-effort: falhar aqui mantém a
+  // listagem com histórico parcial (total_tentativas ainda vem do
+  // tentativa_numero da vigente), não derruba as recentes.
+  const conhecidas = new Map(chamadas.map((c) => [c.id, c]));
+  for (let rodada = 0; rodada < 20 && conhecidas.size < 400; rodada += 1) {
+    const faltantes = [...new Set([...conhecidas.values()]
+      .map((c) => rechamadaManual.ligacaoDaChamada(c).chamada_anterior_id)
+      .filter((id) => id && !conhecidas.has(id)))];
+    if (!faltantes.length) break;
+    const { data: anteriores, error: anterioresError } = await supabase
+      .from('freight_calls')
+      .select('*')
+      .eq('empresa_id', empresaId)
+      .in('id', faltantes.slice(0, 200));
+    if (anterioresError || !anteriores?.length) break;
+    for (const anterior of anteriores) conhecidas.set(anterior.id, anterior);
+  }
+  const todas = [...conhecidas.values()];
+
   const { data: ofertas, error: ofertasError } = await supabase
     .from('freight_call_offers')
     .select('*')
     .eq('empresa_id', empresaId)
-    .in('call_id', chamadas.map((c) => c.id))
+    .in('call_id', todas.map((c) => c.id))
     .order('created_at', { ascending: true });
   throwDb(ofertasError, 'listar as ofertas das chamadas');
   const ofertasPorChamada = new Map();
@@ -1718,10 +1749,10 @@ async function listarChamadas(supabase, { empresaId, status = null, limit = 100 
       for (const u of usuarios || []) if (u.nome) nomesPorMotorista.set(u.id, u.nome);
     }
   }
-  const porId = Object.fromEntries(chamadas.map((c) => [c.id, {
+  const porId = Object.fromEntries(todas.map((c) => [c.id, {
     chamada: c, ofertas: ofertasPorChamada.get(c.id) || [],
   }]));
-  return chamadas.map((chamada) => {
+  const resumidas = chamadas.map((chamada) => {
     const cadeia = rechamadaManual.cadeiaTentativas(chamada.id, porId);
     const expiradasSemResposta = rechamadaManual.contarExpiradasSemResposta(cadeia);
     return {
@@ -1730,6 +1761,10 @@ async function listarChamadas(supabase, { empresaId, status = null, limit = 100 
       historico_tentativas: cadeia,
     };
   });
+  // Estado, contadores, ofertas e ações (pode_rechamar/pode_inserir_manual/
+  // cancelar) são os da tentativa vigente; as anteriores ficam no
+  // historico_tentativas/total_tentativas do mesmo card.
+  return rechamadaManual.agruparCadeiasChamadas(resumidas).slice(0, limiteCards);
 }
 
 // ---------------------------------------------------------------------------

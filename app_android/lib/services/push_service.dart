@@ -49,6 +49,66 @@ class PushService {
   static bool _configurado = false;
   static GlobalKey<NavigatorState>? _navigatorKey;
 
+  /// Oferta que está tocando neste isolate e geração do toque. A geração
+  /// muda a cada oferta NOVA (re-chamada = oferta nova) e a cada parada:
+  /// quem capturou a geração antes de uma busca assíncrona não pode parar
+  /// o toque de uma chamada que chegou durante a busca (resultado velho
+  /// "sem pendência" apagando a re-chamada recém-chegada).
+  static String? _tocandoOfertaId;
+  static int _geracaoToque = 0;
+  static int get geracaoToque => _geracaoToque;
+
+  /// Destino de push recebido antes de o Navigator existir (abertura a
+  /// frio pelo fullScreenIntent/toque na notificação): guardado e aberto
+  /// assim que o Navigator estiver pronto, em vez de descartado.
+  static Map<String, dynamic>? _destinoPendente;
+
+  /// Pura, para teste: oferta pendente deve ser apresentada se é nova em
+  /// relação à já apresentada nesta sessão (re-chamada tem id novo).
+  static bool deveApresentarOferta({
+    required String? apresentadaId,
+    required String? pendenteId,
+  }) =>
+      pendenteId != null &&
+      pendenteId.isNotEmpty &&
+      pendenteId != apresentadaId;
+
+  /// Pura, para teste: quanto esperar para repetir a verificação de
+  /// oferta pendente respeitando o throttle de 10s — null se já pode
+  /// verificar agora. O chamador AGENDA a repetição; nunca descarta.
+  static Duration? atrasoRetryVerificacao({
+    required DateTime? ultima,
+    required DateTime agora,
+  }) {
+    if (ultima == null) return null;
+    final decorrido = agora.difference(ultima);
+    const throttle = Duration(seconds: 10);
+    return decorrido >= throttle ? null : throttle - decorrido;
+  }
+
+  /// Pura, para teste: parada só vale se a geração capturada antes da
+  /// busca ainda é a atual (nenhuma chamada nova tocou no meio).
+  static bool pararPermitido({
+    required int? geracaoEsperada,
+    required int geracaoAtual,
+  }) =>
+      geracaoEsperada == null || geracaoEsperada == geracaoAtual;
+
+  /// Registra o início/continuação do toque de [ofertaId]. Oferta nova
+  /// (re-chamada) ganha relógio de 2 min próprio e nova geração; repetir
+  /// a mesma oferta não estende o teto.
+  static void _registrarToque(String? ofertaId) {
+    if (ofertaId != null &&
+        ofertaId.isNotEmpty &&
+        ofertaId != _tocandoOfertaId) {
+      _tocandoOfertaId = ofertaId;
+      _tocandoDesde = DateTime.now();
+      _geracaoToque++;
+    } else {
+      _tocandoDesde ??= DateTime.now();
+    }
+  }
+
   /// Registro de token pedido antes do [init] terminar (corrida da abertura:
   /// o auto-login pode concluir antes do Firebase inicializar). Sem esta
   /// fila, o pedido era descartado em silêncio e o aparelho ficava sem token
@@ -138,7 +198,12 @@ class PushService {
       Map<String, dynamic> dados) async {
     // Descansando/Férias/fora do horário: não toca, nem com app fechado.
     if (!await DisponibilidadeService.podeTocarAgora()) return;
-    _tocandoDesde ??= DateTime.now();
+    final ofertaId = (dados['oferta_id'] ??
+            dados['entidade_id'] ??
+            dados['referencia_id'] ??
+            dados['id'])
+        ?.toString();
+    _registrarToque(ofertaId);
     final titulo = (dados['titulo'] ?? 'Nova chamada de frete').toString();
     final mensagem =
         (dados['mensagem'] ?? 'Toque para ver e aceitar a chamada.')
@@ -148,11 +213,7 @@ class PushService {
       tocandoNativo = await FreightCallRing.start(
         titulo: titulo,
         mensagem: mensagem,
-        ofertaId: (dados['entidade_id'] ??
-                dados['oferta_id'] ??
-                dados['referencia_id'] ??
-                dados['id'])
-            ?.toString(),
+        ofertaId: ofertaId,
         timeoutSeconds: _segundosAteExpirar(dados['expires_at']),
       ).timeout(const Duration(seconds: 5), onTimeout: () => false);
     } catch (_) {
@@ -169,6 +230,15 @@ class PushService {
     await android?.createNotificationChannel(_canalChamada);
     await android?.createNotificationChannel(_canalChamadaSilencioso);
     final canal = tocandoNativo ? _canalChamadaSilencioso : _canalChamada;
+    // Cancela a notificação anterior (mesmo id fixo) antes de postar a
+    // nova: repostar sobre uma notificação existente é só atualização e
+    // o Android pode não relançar o fullScreenIntent — na re-chamada a
+    // tela cheia não abria e só o toque manual na notificação abria.
+    try {
+      await _local.cancel(_idChamada);
+    } catch (_) {
+      /* best-effort: postar mesmo assim */
+    }
     await _local.show(
       _idChamada,
       titulo,
@@ -225,8 +295,9 @@ class PushService {
   static Future<void> retocarChamada(
       {String? ofertaId, Object? expiraEm}) async {
     if (!await DisponibilidadeService.podeTocarAgora()) { await pararChamada(); return; }
+    // Oferta nova (re-chamada) reinicia o teto de 2 min; a mesma, não.
+    _registrarToque(ofertaId);
     final agora = DateTime.now();
-    _tocandoDesde ??= agora;
     if (agora.difference(_tocandoDesde!) >= const Duration(minutes: 2)) {
       await pararChamada();
       return;
@@ -261,8 +332,24 @@ class PushService {
   /// Para o toque da chamada. Só deve ser chamado quando a oferta foi
   /// aceita, recusada, expirou/encerrou ou no teto de segurança — nunca
   /// só porque o motorista abriu a tela de ofertas. Idempotente.
-  static Future<void> pararChamada() async {
+  static Future<void> pararChamada({
+    int? geracaoEsperada,
+    String? ofertaId,
+  }) async {
+    // Resultado velho de busca assíncrona não para chamada nova que
+    // chegou durante a busca (geração/oferta diferentes da capturada).
+    if (!pararPermitido(
+        geracaoEsperada: geracaoEsperada, geracaoAtual: _geracaoToque)) {
+      return;
+    }
+    if (ofertaId != null &&
+        _tocandoOfertaId != null &&
+        ofertaId != _tocandoOfertaId) {
+      return;
+    }
     _tocandoDesde = null;
+    _tocandoOfertaId = null;
+    _geracaoToque++;
     await FreightCallRing.stop();
     try {
       await _local.cancel(_idChamada);
@@ -299,7 +386,16 @@ class PushService {
   /// ofertas: se o push não chegou com o app fechado, abrir qualquer tela
   /// ainda apresenta a chamada tocando. Retorna a oferta pendente (para a
   /// UI abrir as ofertas) ou null. Falha de rede não mexe no toque.
-  static Future<Map<String, dynamic>?> verificarOfertaPendente() async {
+  static Future<Map<String, dynamic>?> verificarOfertaPendente() =>
+      _verificarOfertaPendente(repeticao: false);
+
+  // Helper privado: parâmetro nomeado não pode começar com '_' em Dart
+  // (private_named_non_field_parameter) — a repetição interna fica aqui,
+  // sem vazar na API pública.
+  static Future<Map<String, dynamic>?> _verificarOfertaPendente({
+    required bool repeticao,
+  }) async {
+    final geracaoCapturada = _geracaoToque;
     try {
       final ofertas = await ApiService.getFreightCallOffers();
       final pendente = ofertaPendenteVigente(ofertas);
@@ -308,10 +404,16 @@ class PushService {
           ofertaId: pendente['id']?.toString(),
           expiraEm: pendente['expires_at'],
         );
-      } else {
-        await pararChamada();
+        return pendente;
       }
-      return pendente;
+      // "Sem pendência" de uma busca que começou antes de a re-chamada
+      // tocar é resultado velho: não para o toque novo e confere de novo
+      // (a oferta nova já deve estar visível na busca seguinte).
+      if (!repeticao && _geracaoToque != geracaoCapturada) {
+        return await _verificarOfertaPendente(repeticao: true);
+      }
+      await pararChamada(geracaoEsperada: geracaoCapturada);
+      return null;
     } catch (_) {
       return null;
     }
@@ -383,6 +485,26 @@ class PushService {
         WidgetsBinding.instance
             .addPostFrameCallback((_) => _abrirDestino(inicial.data));
       }
+      // App aberto pelo fullScreenIntent/toque na notificação LOCAL da
+      // chamada (push data-only não gera getInitialMessage): sem isto, a
+      // abertura a frio dependia só da verificação do AppShell, que pode
+      // estar em throttle/erro — a tela cheia só aparecia tocando de novo
+      // na notificação.
+      try {
+        final lancamento = await _local.getNotificationAppLaunchDetails();
+        if (lancamento?.didNotificationLaunchApp == true) {
+          final dados =
+              _dadosDoPayload(lancamento?.notificationResponse?.payload);
+          if (dados.isNotEmpty) {
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) => _abrirDestino(dados));
+          }
+        }
+      } catch (_) {
+        /* best-effort: verificação do AppShell cobre */
+      }
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => tentarAbrirDestinoPendente());
     } catch (e) {
       AppLogger.error('PushService', 'Falha ao configurar messaging', e);
     }
@@ -505,12 +627,28 @@ class PushService {
   /// Deep-link mínimo pelo tipo do push: chamada de frete abre a tela cheia
   /// sobreposta de aceitar/recusar, sem entrar em Ofertas; o resto segue
   /// para as notificações, como antes.
+  /// Abre o destino guardado quando o Navigator ainda não existia.
+  static void tentarAbrirDestinoPendente() {
+    final dados = _destinoPendente;
+    if (dados == null) return;
+    if (_navigatorKey?.currentState == null) return;
+    _destinoPendente = null;
+    _abrirDestino(dados);
+  }
+
   static void _abrirDestino(Map<String, dynamic> dados) {
     // NÃO parar o toque aqui: apresentar a chamada (inclusive pelo
     // fullScreenIntent com a tela bloqueada) é justamente quando o
     // motorista precisa continuar ouvindo até aceitar/recusar/expirar.
     final nav = _navigatorKey?.currentState;
-    if (nav == null) return;
+    if (nav == null) {
+      // Abertura a frio: guarda em vez de descartar; o init/AppShell
+      // chamam tentarAbrirDestinoPendente quando a árvore estiver pronta.
+      _destinoPendente = dados;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => tentarAbrirDestinoPendente());
+      return;
+    }
     final tipo = (dados['type'] ?? dados['tipo'] ?? '').toString();
     if (tipo == 'freight_call_offer') {
       ChamadaFreteTelaCheiaScreen.mostrar(

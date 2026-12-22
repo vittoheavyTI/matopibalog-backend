@@ -177,6 +177,145 @@ function decidirInsercaoManual({ exige = false, criadorPodeAprovar = false, tent
   return { caminho: 'imediato_com_gestor', exige_gestor: true, aprovacao_status: 'aguardando', notificar_gestor_ciencia: false };
 }
 
+// Um card por cadeia de re-chamadas (listarChamadas e recentes do
+// gestor): as tentativas 2/3/4 da mesma operação não viram cards
+// separados — o card é o da tentativa vigente (estado/contadores/
+// ofertas/ações dela) e as anteriores ficam em historico_tentativas +
+// total_tentativas, sem perder auditoria. Mesma regra do cliente
+// (painel_web/src/utils/cadeiaChamadas.ts), que reagrupa como defesa:
+// reagrupar a saída daqui é idempotente (total/histórico preservados).
+// Ligação pré/pós-migration 145: coluna chamada_anterior_id, marcador
+// na observação ou ids do historico_tentativas já montado. Ramificação
+// (duas filhas da mesma anterior) colapsa igual: vigente é a maior
+// tentativa (desempate: cabeça da cadeia, depois a mais recente).
+// `ehChamada` protege itens que não são chamada (frete de inserção
+// manual no acompanhamento continua card próprio, nunca absorvido).
+function entradaHistoricoCadeia(item = {}) {
+  const ligacao = ligacaoDaChamada(item);
+  const necessarios = num(item.caminhoes_necessarios) ?? 1;
+  const confirmados = num(item.confirmados) ?? 0;
+  const statusEfetivo = texto(item.status_efetivo) || texto(item.status);
+  return {
+    id: item.id,
+    tentativa_numero: ligacao.tentativa_numero,
+    chamada_anterior_id: ligacao.chamada_anterior_id,
+    resultado_anterior: ligacao.resultado_anterior,
+    created_at: item.created_at || null,
+    decidida_em: item.decidida_em || null,
+    expires_at: item.expires_at || null,
+    status_efetivo: statusEfetivo,
+    necessarios,
+    confirmados,
+    pendentes: num(item.pendentes) ?? num(item.aguardando_resposta),
+    recusadas: num(item.recusadas) ?? num(item.recusados),
+    expirada_sem_resposta:
+      ['expirada', 'sem_motoristas'].includes(statusEfetivo || '') && confirmados < necessarios,
+  };
+}
+
+function agruparCadeiasChamadas(itens = [], { ehChamada = () => true } = {}) {
+  const lista = Array.isArray(itens) ? itens : [];
+  const indicePorId = new Map();
+  lista.forEach((item, i) => {
+    if (item?.id && ehChamada(item) && !indicePorId.has(item.id)) indicePorId.set(item.id, i);
+  });
+  const pai = lista.map((_, i) => i);
+  const raiz = (i) => (pai[i] === i ? i : (pai[i] = raiz(pai[i])));
+  const unir = (a, b) => {
+    const ra = raiz(a); const rb = raiz(b);
+    if (ra !== rb) pai[rb] = ra;
+  };
+  lista.forEach((item, i) => {
+    if (!item?.id || !ehChamada(item)) return;
+    const anterior = ligacaoDaChamada(item).chamada_anterior_id;
+    if (anterior && indicePorId.has(anterior)) unir(i, indicePorId.get(anterior));
+    for (const t of Array.isArray(item.historico_tentativas) ? item.historico_tentativas : []) {
+      if (t?.id && indicePorId.has(t.id)) unir(i, indicePorId.get(t.id));
+      if (t?.chamada_anterior_id && indicePorId.has(t.chamada_anterior_id)) {
+        unir(i, indicePorId.get(t.chamada_anterior_id));
+      }
+    }
+  });
+
+  const grupos = new Map();
+  lista.forEach((item, i) => {
+    const chave = item?.id && ehChamada(item) ? `cadeia-${raiz(i)}` : `solo-${i}`;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push({ item, indice: i });
+  });
+
+  const resultado = [];
+  for (const membros of grupos.values()) {
+    const primeiro = membros[0];
+    if (!primeiro.item?.id || !ehChamada(primeiro.item)) {
+      resultado.push({ ordem: primeiro.indice, item: primeiro.item });
+      continue;
+    }
+    const referenciados = new Set(membros
+      .map(({ item }) => ligacaoDaChamada(item).chamada_anterior_id)
+      .filter(Boolean));
+    const instante = (item) => {
+      const t = new Date(item.created_at || item.decidida_em || 0).getTime();
+      return Number.isFinite(t) ? t : 0;
+    };
+    const vigente = [...membros].sort((a, b) => {
+      const la = ligacaoDaChamada(a.item); const lb = ligacaoDaChamada(b.item);
+      if (lb.tentativa_numero !== la.tentativa_numero) return lb.tentativa_numero - la.tentativa_numero;
+      const cabecaA = referenciados.has(a.item.id) ? 0 : 1;
+      const cabecaB = referenciados.has(b.item.id) ? 0 : 1;
+      if (cabecaB !== cabecaA) return cabecaB - cabecaA;
+      if (instante(b.item) !== instante(a.item)) return instante(b.item) - instante(a.item);
+      return a.indice - b.indice;
+    })[0].item;
+
+    const historicoPorChave = new Map();
+    const membrosAsc = [...membros].sort((a, b) =>
+      ligacaoDaChamada(a.item).tentativa_numero - ligacaoDaChamada(b.item).tentativa_numero);
+    for (const { item } of membrosAsc) {
+      historicoPorChave.set(item.id, { ...historicoPorChave.get(item.id), ...entradaHistoricoCadeia(item) });
+      for (const t of Array.isArray(item.historico_tentativas) ? item.historico_tentativas : []) {
+        if (!t || (t.id == null && t.tentativa_numero == null)) continue;
+        const chave = t.id || `tentativa:${t.tentativa_numero}`;
+        const anteriorEntrada = historicoPorChave.get(chave);
+        historicoPorChave.set(chave, {
+          ...anteriorEntrada,
+          ...t,
+          pendentes: t.pendentes ?? anteriorEntrada?.pendentes ?? null,
+          recusadas: t.recusadas ?? anteriorEntrada?.recusadas ?? null,
+          expirada_sem_resposta: t.expirada_sem_resposta === true
+            || anteriorEntrada?.expirada_sem_resposta === true
+            || (['expirada', 'sem_motoristas'].includes(t.status_efetivo || '')
+              && (num(t.confirmados) ?? 0) < (num(t.necessarios) ?? 1)),
+        });
+      }
+    }
+    const historico = [...historicoPorChave.values()].sort((a, b) =>
+      (num(a.tentativa_numero) ?? 0) - (num(b.tentativa_numero) ?? 0)
+      || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const maiorTentativa = Math.max(1,
+      ...historico.map((t) => num(t.tentativa_numero) ?? 1),
+      ...membros.map(({ item }) => ligacaoDaChamada(item).tentativa_numero),
+      // Já agrupado antes: total_tentativas pode contar anteriores que
+      // não vieram como item nem no histórico conhecido.
+      ...membros.map(({ item }) => num(item.total_tentativas) ?? 1));
+    const expiradasHistorico = historico.filter((t) => t.expirada_sem_resposta).length;
+    resultado.push({
+      ordem: Math.min(...membros.map((m) => m.indice)),
+      item: {
+        ...vigente,
+        cadeia_id: historico[0]?.id || vigente.id,
+        vigente_id: vigente.id,
+        total_tentativas: Math.max(historico.length, maiorTentativa),
+        tentativas_ids: historico.map((t) => t.id).filter(Boolean),
+        historico_tentativas: historico,
+        tentativas_expiradas_sem_resposta: Math.max(
+          num(vigente.tentativas_expiradas_sem_resposta) ?? 0, expiradasHistorico),
+      },
+    });
+  }
+  return resultado.sort((a, b) => a.ordem - b.ordem).map(({ item }) => item);
+}
+
 module.exports = {
   TENTATIVAS_PARA_MANUAL_SEM_GESTOR,
   marcadorRechamada,
@@ -191,4 +330,5 @@ module.exports = {
   detectarAlteracao,
   decidirRechamada,
   decidirInsercaoManual,
+  agruparCadeiasChamadas,
 };
