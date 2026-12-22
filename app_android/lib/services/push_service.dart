@@ -410,7 +410,7 @@ class PushService {
       // tocar é resultado velho: não para o toque novo e confere de novo
       // (a oferta nova já deve estar visível na busca seguinte).
       if (!repeticao && _geracaoToque != geracaoCapturada) {
-        return _verificarOfertaPendente(repeticao: true);
+        return await _verificarOfertaPendente(repeticao: true);
       }
       await pararChamada(geracaoEsperada: geracaoCapturada);
       return null;
