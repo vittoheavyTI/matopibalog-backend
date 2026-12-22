@@ -188,7 +188,7 @@ const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
-  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string; observacao?: string; clienteContratante?: string };
+  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string; observacao?: string; clienteContratante?: string; carga?: string; equipamento?: string };
   onChamadaCriada?: (resultado?: any) => void;
 }> = ({ iniciais, onChamadaCriada }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
@@ -207,7 +207,7 @@ export const ChamadaMotoristas: React.FC<{
   const empresaParams = isSuper && empresaId ? { empresa_id: empresaId } : undefined;
   const [origem, setOrigem] = useState(iniciais?.origem || '');
   const [destino, setDestino] = useState(iniciais?.destino || '');
-  const [carga, setCarga] = useState('');
+  const [carga, setCarga] = useState(iniciais?.carga || '');
   const [observacao, setObservacao] = useState(iniciais?.observacao || '');
   const [clienteContratante, setClienteContratante] = useState(iniciais?.clienteContratante || '');
   const [clientesAnteriores, setClientesAnteriores] = useState<string[]>([]);
@@ -225,7 +225,7 @@ export const ChamadaMotoristas: React.FC<{
   // Multi-coleta: a ordem da lista é a sequência da rota (1 → 2 → 3 → destino)
   // e o peso total passa a ser a soma dos pontos.
   const [pontosColeta, setPontosColeta] = useState<PontoColetaForm[]>([]);
-  const [equipamento, setEquipamento] = useState('');
+  const [equipamento, setEquipamento] = useState(iniciais?.equipamento || '');
   const [exigirEquipamento, setExigirEquipamento] = useState(false);
   // Localização colada (WhatsApp/Google Maps/coordenadas) da origem e
   // filtros de escolha dos caminhões.

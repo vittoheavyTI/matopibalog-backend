@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { IndicadorEtapasNovoFrete, PosCriacaoFrete } from './NovoFretePassos';
 vi.mock('../pages/FiscalOperacional', () => ({ FiscalOperacional: ({ freteIdInicial }: any) => <div>Fiscal {freteIdInicial}</div> }));
-vi.mock('./ChamadaMotoristas', () => ({ ChamadaMotoristas: ({ iniciais }: any) => <div>Chamada {iniciais?.origem}→{iniciais?.destino}</div> }));
+vi.mock('./ChamadaMotoristas', () => ({ ChamadaMotoristas: ({ iniciais }: any) => <div>Chamada {iniciais?.origem}→{iniciais?.destino} {iniciais?.clienteContratante} {iniciais?.carga} {iniciais?.equipamento} {iniciais?.observacao}</div> }));
 
 const iniciais = { origem: 'Fazenda A', destino: 'Cidade B', pesoToneladas: '30', valorPorCaminhao: '5000' };
 
@@ -42,6 +42,10 @@ describe('PosCriacaoFrete', () => {
     expect(screen.getByText(/chamada é obrigatória para concluir/)).toBeTruthy();
     expect(screen.getByText('Chamada Fazenda A→Cidade B')).toBeTruthy();
     expect(screen.queryByText(/Fiscal operacional/)).toBeNull();
+  });
+  it('propaga paridade da Mesa: cliente, carga, equipamento e observação', () => {
+    render(<PosCriacaoFrete podeChamar podeFiscal={false} iniciaisChamada={{ ...iniciais, clienteContratante: 'Fazenda Boa Vista', carga: 'soja a granel', equipamento: 'graneleiro', observacao: 'coleta após as 7h' }} />);
+    expect(screen.getByText(/Fazenda Boa Vista soja a granel graneleiro coleta após as 7h/)).toBeTruthy();
   });
   it('sem permissão de chamar, abre direto no fiscal', () => {
     render(<PosCriacaoFrete freteId="f2" podeChamar={false} podeFiscal iniciaisChamada={iniciais} />);

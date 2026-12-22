@@ -289,6 +289,9 @@ export const GerenciamentoViagens: React.FC = () => {
   const [formData, setFormData] = useState({
     motorista_id: '',
     cliente_contratante: '',
+    observacao_lancamento: '',
+    carga_descricao: '',
+    equipamento: '',
     origem: '',
     destino: '',
     modalidade_calculo: 'valor_fixo',
@@ -645,6 +648,9 @@ export const GerenciamentoViagens: React.FC = () => {
     setFormData({
       motorista_id: motId || '',
       cliente_contratante: '',
+      observacao_lancamento: '',
+      carga_descricao: '',
+      equipamento: '',
       origem: estimativa?.origin || '',
       destino: estimativa?.destination || '',
       modalidade_calculo: 'valor_fixo',
@@ -689,6 +695,9 @@ export const GerenciamentoViagens: React.FC = () => {
     setFormData({
       motorista_id: frete.motorista_id,
       cliente_contratante: frete.cliente_contratante || '',
+      observacao_lancamento: frete.observacao_lancamento || '',
+      carga_descricao: frete.carga_descricao || '',
+      equipamento: frete.equipamento || '',
       origem: frete.origem,
       destino: frete.destino,
       modalidade_calculo: frete.modalidade_calculo || 'valor_fixo',
@@ -807,7 +816,8 @@ export const GerenciamentoViagens: React.FC = () => {
     try {
       setIsSubmitting(true);
       const payload: any = {
-        ...(formData.cliente_contratante?.trim() ? { cliente_contratante: formData.cliente_contratante.trim() } : {}),
+         ...(formData.cliente_contratante?.trim() ? { cliente_contratante: formData.cliente_contratante.trim() } : {}),
+        ...(formData.observacao_lancamento?.trim() ? { observacao_lancamento: formData.observacao_lancamento.trim() } : {}),
         origem: formData.origem,
         destino: formData.destino,
         modalidade_calculo: formData.modalidade_calculo,
@@ -831,6 +841,7 @@ export const GerenciamentoViagens: React.FC = () => {
         payload.valor_tonelada_km = parseFloat(formData.valor_tonelada_km);
       } else {
         payload.valor_frete = parseFloat(formData.valor_frete);
+        if (Number(formData.toneladas) > 0) payload.toneladas = parseFloat(formData.toneladas);
       }
 
       let freteId: string;
@@ -2284,6 +2295,9 @@ export const GerenciamentoViagens: React.FC = () => {
                     valorPorCaminhao: formData.modalidade_calculo === 'por_tonelada' ? String(formData.valor_tonelada || '') : formData.modalidade_calculo === 'valor_fixo' ? String(formData.valor_frete || '') : '',
                     modalidadeValor: formData.modalidade_calculo === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
                     clienteContratante: formData.cliente_contratante || '',
+                    observacao: formData.observacao_lancamento || '',
+                    carga: formData.carga_descricao || '',
+                    equipamento: formData.equipamento || '',
                   }}
                 />
               )}
@@ -2359,6 +2373,26 @@ export const GerenciamentoViagens: React.FC = () => {
                   <datalist id="frete-clientes-anteriores">
                     {[...new Set((fretes || []).map((x: any) => (typeof x?.cliente_contratante === 'string' ? x.cliente_contratante.trim() : '')).filter(Boolean))].slice(0, 50).map((nome: string) => <option key={nome} value={nome} />)}
                   </datalist>
+                </div>
+                                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1" htmlFor="frete-carga">Carga (opcional)</label>
+                  <input id="frete-carga" type="text" autoComplete="off" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="Ex.: soja a granel" value={formData.carga_descricao || ''} onChange={e => setFormData({...formData, carga_descricao: e.target.value})} />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1" htmlFor="frete-equipamento">Equipamento / tipo de carreta (opcional)</label>
+                  <select id="frete-equipamento" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:border-blue-500" value={formData.equipamento || ''} onChange={e => setFormData({...formData, equipamento: e.target.value})}>
+                    <option value="">Qualquer equipamento</option>
+                    <option value="graneleiro">Graneleiro</option>
+                    <option value="basculante">Basculante</option>
+                    <option value="baú">Baú</option>
+                    <option value="sider">Sider</option>
+                    <option value="tanque">Tanque</option>
+                    <option value="plataforma">Plataforma</option>
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1" htmlFor="frete-observacao-gestor">Observação para o gestor (opcional)</label>
+                  <textarea id="frete-observacao-gestor" rows={2} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" placeholder="Ex.: cliente pede coleta só após as 7h" value={formData.observacao_lancamento || ''} onChange={e => setFormData({...formData, observacao_lancamento: e.target.value})} />
                 </div>
                 <CampoLocalAutocomplete id="frete-destino" rotulo="Destino *" valor={formData.destino} placeholder="Cidade, povoado, sítio ou fazenda" inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" labelCls="block text-xs font-bold text-gray-600 uppercase mb-1" ajuda={null} aoDigitar={(t) => setFormData({...formData, destino: t})} />
               </div>
@@ -2537,7 +2571,11 @@ export const GerenciamentoViagens: React.FC = () => {
                       <p className="text-[11px] text-red-600 mt-1 flex items-start"><AlertTriangle size={12} className="mr-1 mt-0.5 shrink-0" />{sanidadeFreteErro}</p>
                     )}
                   </div>
-                  <div />
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Peso total (toneladas, opcional)</label>
+                    <input type="number" step="0.001" min="0" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" value={formData.toneladas} onChange={e => setFormData({...formData, toneladas: e.target.value})} placeholder="Ex.: 50" />
+                    <p className="text-[10px] text-gray-400 mt-0.5">Usado para calcular caminhões na chamada final.</p>
+                  </div>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
@@ -2598,6 +2636,9 @@ export const GerenciamentoViagens: React.FC = () => {
                     { etapa: 0, titulo: 'Motorista e rota', linhas: [
                       ['Motorista', motoristaSelecionadoLabel || 'A definir na chamada final'],
                       ['Cliente/embarcador', formData.cliente_contratante?.trim() || 'Não informado'],
+                      ['Carga', formData.carga_descricao?.trim() || 'Não informada'],
+                      ['Equipamento', formData.equipamento || 'Qualquer'],
+                      ['Observação para o gestor', formData.observacao_lancamento?.trim() || 'Nenhuma'],
                       ['Origem', formData.origem || '—'],
                       ['Destino', formData.destino || '—'],
                       ...(rotaEstimativa ? [['Estimativa', `${rotaEstimativa.distance_km ?? '—'} km${rotaEstimativa.cost?.estimated_route_cost != null ? ` · ${Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : ''}`]] : []),
@@ -2605,7 +2646,7 @@ export const GerenciamentoViagens: React.FC = () => {
                     { etapa: 1, titulo: 'Valores e detalhes', linhas: [
                       ['Modalidade', formData.modalidade_calculo === 'por_tonelada' ? 'Valor por tonelada' : formData.modalidade_calculo === 'tonelada_km' ? 'Tonelada / km' : 'Valor fixo'],
                       ...(formData.modalidade_calculo === 'valor_fixo'
-                        ? [['Valor do frete', formatCurrency(Number(formData.valor_frete) || 0)]]
+                        ? [['Valor do frete', formatCurrency(Number(formData.valor_frete) || 0)], ['Peso total', formData.toneladas ? `${formData.toneladas} t` : 'Não informado']]
                         : [['Toneladas', `${formData.toneladas || '—'} t`], [formData.modalidade_calculo === 'por_tonelada' ? 'Valor por tonelada' : 'Valor por tonelada/km', formatCurrency(Number(formData.modalidade_calculo === 'por_tonelada' ? formData.valor_tonelada : formData.valor_tonelada_km) || 0)]]),
                       ['Data', formData.data || '—'],
                       ['KM inicial', formData.km_inicial || '—'],
