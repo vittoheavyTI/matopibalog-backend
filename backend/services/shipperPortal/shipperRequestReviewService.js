@@ -347,6 +347,30 @@ async function reconverterSolicitacao(supabase, opcoes) {
   return aceitarSolicitacao(supabase, opcoes);
 }
 
+// Pré-preenchimento do lançamento na Mesa a partir da solicitação: Comercial
+// não redigita; cliente contratante = organização embarcadora. Valor continua
+// decisão comercial; aprovação do Gestor segue a regra da empresa no lançamento.
+async function lancamentoMesa(supabase, { empresaId, requestId }) {
+  const reqRow = await obterSolicitacao(supabase, { empresaId, requestId });
+  let cliente = null;
+  if (reqRow.shipper_org_id) {
+    const { data } = await supabase.from('shipper_organizations')
+      .select('nome').eq('id', reqRow.shipper_org_id).maybeSingle();
+    cliente = data?.nome || null;
+  }
+  const peso = reqRow.quantity_unit === 'kg'
+    ? reqRow.total_quantidade / 1000 : reqRow.total_quantidade;
+  return {
+    solicitacao_id: reqRow.id, reference_code: reqRow.reference_code, status: reqRow.status,
+    cliente_contratante: cliente, carga: reqRow.cargo_name,
+    origem: reqRow.origins?.[0]?.nome || '', pontos_coleta: reqRow.origins || [],
+    destino: reqRow.destination_name, peso_toneladas: peso || null,
+    data: reqRow.window_start ? String(reqRow.window_start).slice(0, 10) : null,
+    observacao_lancamento: [reqRow.notes, `Solicitação do embarcador ${reqRow.reference_code || ''}`.trim()]
+      .filter(Boolean).join(' — '),
+  };
+}
+
 module.exports = {
   listarCaixaDeEntrada,
   obterSolicitacao,
@@ -354,6 +378,7 @@ module.exports = {
   decidirSemAceite,
   historicoDaSolicitacao,
   reconverterSolicitacao,
+  lancamentoMesa,
   snapshotParaObjetivo,
   projetarParaTransportadora,
   mapRpcError,

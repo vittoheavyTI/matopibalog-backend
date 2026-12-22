@@ -369,6 +369,10 @@ export const Usuarios: React.FC = () => {
         const resp = await api.post('/admin/usuarios', payload, { params });
         // Senha gerada pelo backend → exibe one-time (admin não informou senha).
         if (resp?.data?.senha_temporaria_gerada) { setSenhaCopiada(false); setSenhaGerada(resp.data.senha_temporaria_gerada); }
+        if (resp?.data?.externo && resp?.data?.convite_link) {
+          setSenhaCopiada(false);
+          setSenhaGerada(`${window.location.origin}${resp.data.convite_link}`);
+        }
       }
       await loadUsuarios();
       setShowModal(false);
@@ -1142,7 +1146,7 @@ export const Usuarios: React.FC = () => {
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="p-6 flex flex-col items-center text-center space-y-3">
               <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center"><KeyRound size={32} className="text-amber-600" /></div>
-              <h3 className="text-xl font-bold text-gray-800">Senha temporária</h3>
+              <h3 className="text-xl font-bold text-gray-800">{senhaGerada.startsWith("http") ? "Link de convite do Embarcador" : "Senha temporária"}</h3>
               <p className="text-sm text-gray-500">Copie esta senha agora e entregue ao usuário. <strong className="text-gray-700">Ela será exibida somente uma vez.</strong></p>
               <div className="w-full flex items-center gap-2 bg-gray-50 border-2 border-dashed border-gray-200 rounded-xl p-3">
                 <code className="flex-1 text-lg font-mono font-bold text-gray-800 break-all select-all">{senhaGerada}</code>
@@ -1153,7 +1157,7 @@ export const Usuarios: React.FC = () => {
                   {senhaCopiada ? <><Check size={16} className="mr-1.5" /> Copiado</> : <><Copy size={16} className="mr-1.5" /> Copiar</>}
                 </button>
               </div>
-              <p className="text-xs text-gray-400">O usuário será obrigado a trocar a senha no primeiro acesso.</p>
+              <p className="text-xs text-gray-400">{senhaGerada.startsWith("http") ? "Envie o link ao embarcador: ele ativa o Portal e define a própria senha. Sem acesso ao sistema interno." : "O usuário será obrigado a trocar a senha no primeiro acesso."}</p>
             </div>
             <div className="p-4 bg-gray-50 border-t flex justify-end">
               <button onClick={() => { setSenhaGerada(null); setSenhaCopiada(false); }} className="px-6 py-2.5 bg-gray-800 text-white font-bold rounded-xl hover:bg-gray-900">Fechar</button>

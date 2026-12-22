@@ -94,6 +94,13 @@ function perfilPermitidoNaMatriz(contexto, template) {
   return PERFIS_EQUIPE_EMPRESA.includes(key) || ehPerfilPersonalizado(template);
 }
 
+// Embarcador é perfil EXTERNO (Portal), não equipe: disponível para empresa
+// e Autônomo + Admin; Solo não tem painel nem portal de cliente.
+function perfilExternoPermitidoNaMatriz(contexto, template) {
+  if (!contexto || template?.stable_key !== TEMPLATE_KEYS.EMBARCADOR) return false;
+  return contexto.conta === 'empresa' || contexto.conta === 'autonomo_admin';
+}
+
 function mensagemForaDaMatriz(contexto) {
   if (contexto?.conta === 'autonomo_solo') {
     return 'O plano Autônomo Solo não inclui usuários do painel. Faça upgrade para Autônomo + Admin ou um plano de empresa.';
@@ -381,6 +388,7 @@ module.exports = {
   classificarConta,
   ehPerfilPersonalizado,
   perfilPermitidoNaMatriz,
+  perfilExternoPermitidoNaMatriz,
   mensagemForaDaMatriz,
   estruturaAplicada,
   escopoDoPerfil,
