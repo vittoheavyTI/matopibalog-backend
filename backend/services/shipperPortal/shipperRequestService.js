@@ -37,6 +37,7 @@ function numero(value, field) {
 }
 
 function coordenada(value, min, max) {
+  if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }

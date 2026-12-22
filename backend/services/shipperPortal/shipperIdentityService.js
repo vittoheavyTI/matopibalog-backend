@@ -167,6 +167,18 @@ async function resolverOuCriarIdentidade(supabase, {
   }
 
   if (!senha || !senhaValida(senha)) {
+    // A regra nova vale para senha DEFINIDA agora. Se a conta passou a existir
+    // entre a primeira busca e esta validação (corrida), a senha informada é a
+    // senha ATUAL dessa conta — mesmo antiga/fora da regra nova, ela só precisa
+    // provar posse, igual ao caminho de conta existente acima. Sem conta, aí
+    // sim é senha nova fraca e barra antes de criar qualquer coisa.
+    if (senha) {
+      const agora = await localizarIdentidadePorEmail(supabase, alvo);
+      if (agora) {
+        await provarControleDaIdentidade({ alvo, senha, identidadeEsperada: agora.id, auth });
+        return { id: agora.id, jaExistia: true, senhaDefinidaAgora: false };
+      }
+    }
     throw new ShipperPortalError(MENSAGEM_SENHA, {
       status: 400, code: 'weak_password',
     });
