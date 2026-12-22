@@ -566,7 +566,9 @@ export const ChamadaMotoristas: React.FC<{
     setSucessoChamadas('');
     try {
       const { data } = await api.post(`/freight-calls/${chamada.id}/rechamar`, {}, { params: empresaParams });
-      setSucessoChamadas(data?.exige_nova_aprovacao || data?.aprovacao_status === 'aguardando'
+      setSucessoChamadas(data?.replay
+        ? `Esta chamada já tinha sido re-chamada — tentativa ${data?.tentativa_numero ?? ''} é a vigente (${rotuloStatus(data?.status_efetivo || data?.status)}). Nenhuma chamada nova foi disparada agora.`
+        : data?.exige_nova_aprovacao || data?.aprovacao_status === 'aguardando'
         ? `Re-chamada (tentativa ${data?.tentativa_numero ?? ''}) enviada para aprovação do gestor — os motoristas só serão chamados depois que ele aprovar.`
         : `Motoristas re-chamados (tentativa ${data?.tentativa_numero ?? ''}): ${data?.origem || chamada.origem} → ${data?.destino || chamada.destino}. Aguardando resposta no app.`);
       await carregarChamadas();
