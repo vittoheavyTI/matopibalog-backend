@@ -45,6 +45,35 @@ type Item = {
   quem_recebeu?: string | null;
   solicitada_por_nome?: string | null;
   created_at?: string;
+  aprovacao_status?: string | null;
+  decidida_por_nome?: string | null;
+  decidida_em?: string | null;
+  aprovacao_observacao?: string | null;
+  motivo_recusa?: string | null;
+  chamada_status?: string | null;
+  status_efetivo?: string | null;
+  frete_status?: string | null;
+  expires_at?: string | null;
+  confirmados?: number;
+  aguardando_resposta?: number;
+  recusados?: number;
+  aceitos?: Array<{ motorista_nome?: string | null; placa?: string | null;
+    frete_id?: string | null; frete_status?: string | null }>;
+};
+
+const ROTULO_STATUS: Record<string, string> = {
+  aberta: 'Chamada aberta — aguardando resposta',
+  preenchida: 'Chamada preenchida',
+  expirada: 'Chamada expirada',
+  cancelada: 'Chamada cancelada',
+  sem_motoristas: 'Encerrada sem motoristas',
+  recusada_gestor: 'Recusada por você',
+  ativo: 'Frete ativo',
+  pendente: 'Frete pendente',
+  em_andamento: 'Frete em andamento',
+  concluido: 'Frete concluído',
+  finalizado: 'Frete finalizado',
+  cancelado: 'Frete cancelado',
 };
 
 const reais = (v: any) => v === null || v === undefined
@@ -71,6 +100,7 @@ const duracao = (min?: number | null) => {
 
 export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = true }) => {
   const [itens, setItens] = useState<Item[]>([]);
+  const [recentes, setRecentes] = useState<Item[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -86,6 +116,7 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
     try {
       const { data } = await api.get('/fretes/aprovacoes/pendentes');
       setItens(Array.isArray(data?.itens) ? data.itens : []);
+      setRecentes(Array.isArray(data?.recentes) ? data.recentes : []);
       setErro('');
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Não foi possível carregar os fretes aguardando aprovação.');
@@ -95,6 +126,12 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
   }, []);
 
   useEffect(() => { if (ativa) void carregar(); }, [carregar, ativa]);
+  // Acompanhamento vivo: aceite/recusa/expiração aparecem sem recarregar.
+  useEffect(() => {
+    if (!ativa) return undefined;
+    const t = setInterval(() => { void carregar(); }, 30000);
+    return () => clearInterval(t);
+  }, [carregar, ativa]);
 
   const decidir = async (item: Item, decisao: 'aprovar' | 'recusar') => {
     if (decisao === 'recusar' && motivo.trim().length < 3) {
@@ -296,6 +333,72 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
           );
         })}
       </ul>
+      {recentes.length > 0 && (
+        <div className="mt-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-gray-800">Suas decisões recentes — acompanhamento</h3>
+            <button type="button" onClick={() => void carregar()}
+              className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
+              Atualizar
+            </button>
+          </div>
+          <p className="mb-3 max-w-2xl text-sm text-gray-500">
+            Depois de aprovar, acompanhe aqui se o motorista aceitou, quantos
+            confirmaram e o estado da chamada/frete.
+          </p>
+          <ul className="space-y-2">
+            {recentes.map((item) => {
+              const rotulo = ROTULO_STATUS[item.status_efetivo || '']
+                || item.status_efetivo || '—';
+              const aprovada = item.aprovacao_status === 'aprovada';
+              return (
+                <li key={`recente-${item.tipo}-${item.id}`}
+                  className="rounded-2xl border border-gray-100 bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-800">{item.origem} → {item.destino}</p>
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {aprovada ? 'Aprovada' : 'Recusada'}
+                        {item.decidida_por_nome ? ` por ${item.decidida_por_nome}` : ''}
+                        {dataHora(item.decidida_em) ? ` em ${dataHora(item.decidida_em)}` : ''}
+                        {item.cliente_contratante ? ` · Cliente: ${item.cliente_contratante}` : ''}
+                        {item.carga_descricao ? ` · ${item.carga_descricao}` : ''}
+                      </p>
+                      {item.tipo === 'chamada' && aprovada && (
+                        <p className="mt-1 text-sm text-gray-700">
+                          {item.confirmados ?? 0} de {item.caminhoes_necessarios ?? 1} caminhão(ões) confirmados
+                          {` · ${item.aguardando_resposta ?? 0} aguardando resposta`}
+                          {` · ${item.recusados ?? 0} recusado(s)`}
+                          {item.expires_at && item.status_efetivo === 'aberta'
+                            ? ` · válida até ${dataHora(item.expires_at)}` : ''}
+                        </p>
+                      )}
+                      {(item.aceitos || []).map((a, i) => (
+                        <p key={i} className="mt-1 text-sm font-medium text-green-800">
+                          Aceitou: {a.motorista_nome || 'Motorista'}
+                          {a.placa ? ` · ${a.placa}` : ''}
+                          {a.frete_status ? ` · ${ROTULO_STATUS[a.frete_status] || a.frete_status}` : ''}
+                        </p>
+                      ))}
+                      {item.aprovacao_observacao && (
+                        <p className="mt-1 text-xs text-gray-500">Sua observação: {item.aprovacao_observacao}</p>
+                      )}
+                      {!aprovada && item.motivo_recusa && (
+                        <p className="mt-1 text-xs text-red-700">Motivo: {item.motivo_recusa}</p>
+                      )}
+                    </div>
+                    <span className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-xs font-semibold ${
+                      item.status_efetivo === 'aberta' ? 'bg-amber-100 text-amber-800'
+                        : aprovada ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700'}`}>
+                      {rotulo}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </section>
   );
 };
