@@ -98,6 +98,11 @@ async function enviarResend(msg, { http, apiKey, remetente }) {
       ...(Array.isArray(msg.copia) && msg.copia.length ? { cc: msg.copia } : {}),
       ...(Array.isArray(msg.anexos) && msg.anexos.length
         ? { attachments: msg.anexos.map((a) => ({ filename: a.filename, content: a.content })) } : {}),
+      ...(msg.cabecalhos ? { headers: {
+        ...(msg.cabecalhos.messageId ? { 'Message-ID': msg.cabecalhos.messageId } : {}),
+        ...(msg.cabecalhos.inReplyTo ? { 'In-Reply-To': msg.cabecalhos.inReplyTo } : {}),
+        ...(msg.cabecalhos.references ? { References: msg.cabecalhos.references } : {}),
+      } } : {}),
     }, { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 10000 });
     const id = resposta?.data?.id || null;
     if (!id || resposta?.data?.error) {
@@ -128,6 +133,9 @@ async function enviarSmtp(msg, { smtp, transporteSmtp = null }) {
       ...(msg.responderPara ? { replyTo: msg.responderPara } : {}),
       ...(Array.isArray(msg.copia) && msg.copia.length ? { cc: msg.copia } : {}),
       ...(Array.isArray(msg.anexos) && msg.anexos.length ? { attachments: msg.anexos } : {}),
+      ...(msg.cabecalhos?.messageId ? { messageId: msg.cabecalhos.messageId } : {}),
+      ...(msg.cabecalhos?.inReplyTo ? { inReplyTo: msg.cabecalhos.inReplyTo } : {}),
+      ...(msg.cabecalhos?.references ? { references: msg.cabecalhos.references } : {}),
     });
     const rejeitados = Array.isArray(info?.rejected) ? info.rejected : [];
     if (!info?.messageId || rejeitados.length) {

@@ -39,6 +39,7 @@
 
 const crypto = require('node:crypto');
 const notificacaoService = require('../notificacaoService');
+const freteEmailFio = require('../fretes/freteEmailFioService');
 const { createFreight } = require('../freights/freightCreationService');
 const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('../freights/aprovacaoGestor');
 
@@ -1468,6 +1469,18 @@ async function criarChamada(supabase, {
       entidade_tipo: 'chamada_frete', entidade_id: chamada.id, actorId: createdBy,
       unidade_operacional_id: unidadeOperacionalId || null,
     }).catch((e) => console.warn('[freight-calls] notificarAprovacaoSolicitada falhou:', e?.message || e));
+    // Início do fio de e-mail do frete (registro): quem lançou recebe o
+    // primeiro e-mail; aprovação/aceite respondem no mesmo fio.
+    freteEmailFio.emailsDeUsuarios(supabase, [createdBy]).then((destinatarios) =>
+      freteEmailFio.enviarPassoFrete({
+        supabase, empresaId, entidadeTipo: 'chamada_frete', entidadeId: chamada.id,
+        origem: origemTexto, destino: destinoTexto, passo: 'lancamento', primeiro: true,
+        titulo: 'Frete lançado e aguardando aprovação do gestor.',
+        detalhes: [`Rota: ${origemTexto} → ${destinoTexto}`,
+          chamada.cliente_contratante ? `Cliente/embarcador: ${chamada.cliente_contratante}` : null,
+          chamada.observacao_lancamento ? `Observação do Comercial: ${chamada.observacao_lancamento}` : null],
+        destinatarios,
+      })).catch(() => {});
     publicarRealtime(chamada, 'freight_call.aguardando_aprovacao');
     return {
       ...resumirChamada(chamada, []),
@@ -2010,6 +2023,16 @@ async function aceitarOferta(supabase, { empresaId, offerId, motoristaId, user }
       dedupe_key: `freight_call_aceita:${oferta.id}`,
     }, { permissao: 'freight.create', excluir_usuario_id: motoristaId, unidade_operacional_id: chamada.unidade_operacional_id || null });
   } catch { /* best-effort */ }
+  // Aceite responde no mesmo fio de e-mail da chamada.
+  freteEmailFio.emailsDeUsuarios(supabase, [chamada.aprovacao_solicitada_por, chamada.created_by])
+    .then((destinatarios) => freteEmailFio.enviarPassoFrete({
+      supabase, empresaId, entidadeTipo: 'chamada_frete', entidadeId: chamada.id,
+      origem: chamada.origem, destino: chamada.destino, passo: 'aceite',
+      titulo: 'Motorista aceitou a chamada e o frete foi criado.',
+      detalhes: [`Rota: ${chamada.origem} → ${chamada.destino}`,
+        `${decisao.confirmados}/${decisao.caminhoes_necessarios} caminhões confirmados.`],
+      destinatarios,
+    })).catch(() => {});
 
   return {
     oferta: { ...oferta, frete_id: freteId },

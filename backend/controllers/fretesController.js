@@ -582,6 +582,41 @@ exports.getById = async (req, res) => {
     }
 
     const payload = await redigirFreteParaMotoristaSeAplicavel(req, data);
+    // Histórico completo para o detalhe no Gerenciamento (best-effort,
+    // mesmo tenant já validado acima): quem lançou/aprovou e a chamada.
+    try {
+      const ids = [data.aprovacao_solicitada_por, data.aprovacao_decidida_por].filter(Boolean);
+      let nomes = {};
+      if (ids.length) {
+        const { data: usuarios } = await supabase.from('usuarios')
+          .select('id, nome').in('id', ids).limit(10);
+        nomes = Object.fromEntries((usuarios || []).map((u) => [u.id, u.nome]));
+      }
+      let chamada = null;
+      const { data: oferta } = await supabase.from('freight_call_offers')
+        .select('call_id, status, responded_at')
+        .eq('empresa_id', data.empresa_id).eq('frete_id', data.id).maybeSingle();
+      if (oferta?.call_id) {
+        const [{ data: call }, { data: ofertas }] = await Promise.all([
+          supabase.from('freight_calls')
+            .select('id, status, expires_at, caminhoes_necessarios, cliente_contratante, observacao_lancamento, pontos_coleta, carga_descricao, peso_total_kg')
+            .eq('empresa_id', data.empresa_id).eq('id', oferta.call_id).maybeSingle(),
+          supabase.from('freight_call_offers')
+            .select('status').eq('empresa_id', data.empresa_id).eq('call_id', oferta.call_id).limit(500),
+        ]);
+        if (call) {
+          const cont = (st) => (ofertas || []).filter((o) => o.status === st).length;
+          chamada = { ...call, aceitos: cont('aceita') + cont('accepted'),
+            recusados: cont('recusada') + cont('declined'),
+            aguardando: (ofertas || []).filter((o) => ['pendente', 'pending', 'enviada'].includes(o.status)).length };
+        }
+      }
+      payload.historico = {
+        lancado_por_nome: nomes[data.aprovacao_solicitada_por] || null,
+        decidido_por_nome: nomes[data.aprovacao_decidida_por] || null,
+        chamada,
+      };
+    } catch { payload.historico = null; }
     res.status(200).json(payload);
   } catch (error) {
     res.status(500).json({ message: 'Erro ao buscar frete.' });
