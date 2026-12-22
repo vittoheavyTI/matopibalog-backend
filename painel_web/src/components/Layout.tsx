@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { empresaDoDeepLink, modoTrabalhoPagina } from '../utils/empresaDeepLink';
+import { comContextoEmpresa, empresaDoDeepLink, modoTrabalhoPagina } from '../utils/empresaDeepLink';
 import { Sidebar } from './Sidebar';
 import { CarregandoRota } from './CarregandoRota';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -164,6 +164,16 @@ export const Layout: React.FC = () => {
             <span>{location.pathname.startsWith('/tickets')
               ? `Tickets — sessão de ${user?.nome || 'usuário'}; sem sidebar para trabalhar lado a lado, mesmas permissões.`
               : `${empresaTrabalhoNome ? `Trabalhando na conta ${empresaTrabalhoNome}` : 'Trabalhando em uma conta da plataforma'} — mesma sessão e permissões; assumir pela subpágina registra e notifica a conta.`}</span>
+            {empresaTrabalhoId && !location.pathname.startsWith('/tickets') && (
+              <nav aria-label="Operação da empresa em modo de trabalho" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link to={comContextoEmpresa('/', empresaTrabalhoId, true)} className="font-semibold underline underline-offset-2">Dashboard</Link>
+                <Link to={comContextoEmpresa('/frota', empresaTrabalhoId, true)} className="font-semibold underline underline-offset-2">Frota</Link>
+                <Link to={comContextoEmpresa('/mesa-frete', empresaTrabalhoId, true)} className="font-semibold underline underline-offset-2">Mesa de Frete</Link>
+                <Link to={comContextoEmpresa('/relatorios/viagens', empresaTrabalhoId, true)} className="font-semibold underline underline-offset-2">Fretes</Link>
+                <Link to={`/painel-administrativo/usuarios?empresa_id=${empresaTrabalhoId}`} className="font-semibold underline underline-offset-2">Usuários</Link>
+                <Link to={comContextoEmpresa('/configuracoes', empresaTrabalhoId, true)} className="font-semibold underline underline-offset-2">Configurações</Link>
+              </nav>
+            )}
             <span className="ml-auto flex items-center gap-3">
               {empresaTrabalhoId && (
                 <Link to={`/painel-administrativo/empresas/${empresaTrabalhoId}`} className="font-semibold underline underline-offset-2">Voltar à subpágina da empresa</Link>

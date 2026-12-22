@@ -37,13 +37,17 @@ const obterMetricas = async (req, res) => {
       viewTeam = p['tickets.view_team'] === true;
       viewNew = viewTeam || p['tickets.view_new'] === true;
     }
-    const empresaId = superAdmin ? null : (req.empresa_id || null);
+    // Modo de trabalho (?empresa_id=, só super-admin via verificarEmpresa):
+    // as métricas são da empresa assumida, não da plataforma inteira.
+    const empresaContexto = superAdmin && req.impersonating === true ? (req.empresa_id || null) : null;
+    const empresaId = empresaContexto || (superAdmin ? null : (req.empresa_id || null));
 
     const ticketsPromise = buscarTudo(() => {
       let query = supabase.from('support_tickets')
         .select('status, responsavel_id, criado_em, resolucao_ate, pausado_em, pausa_acumulada_min, contexto')
         .not('status', 'in', '("resolvido","fechado")')
         .order('criado_em', { ascending: true });
+      if (empresaContexto) query = query.eq('empresa_id', empresaContexto);
       if (!superAdmin && !viewTeam) {
         query = viewNew
           ? query.or(`responsavel_id.is.null,responsavel_id.eq.${uid}`)
@@ -62,7 +66,7 @@ const obterMetricas = async (req, res) => {
           .select('motorista_id, empresa_id')
           .eq('status', 'ativo')
           .order('id', { ascending: true });
-        if (!superAdmin) query = query.eq('empresa_id', empresaId);
+        if (empresaId) query = query.eq('empresa_id', empresaId);
         return query;
       });
 
@@ -73,7 +77,7 @@ const obterMetricas = async (req, res) => {
         let query = supabase.from('motoristas')
           .select('id', { count: 'exact', head: true })
           .eq('status_cadastro', 'bloqueado');
-        if (!superAdmin) query = query.eq('empresa_id', empresaId);
+        if (empresaId) query = query.eq('empresa_id', empresaId);
         const { count, error } = await query;
         if (error) throw error;
         return count || 0;
@@ -83,7 +87,7 @@ const obterMetricas = async (req, res) => {
     // 24 h e mesmo status da tela /saude-operacao, para o card do
     // Dashboard bater com o contador "Abertos" de lá. Falha aqui não
     // derruba o painel: vira null (card mostra 0/indisponível).
-    const incidentesPromise = !superAdmin ? Promise.resolve(null) : (async () => {
+    const incidentesPromise = (!superAdmin || empresaContexto) ? Promise.resolve(null) : (async () => {
       const desde24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { count, error } = await supabase.from('system_incidents')
         .select('id', { count: 'exact', head: true })
@@ -96,7 +100,7 @@ const obterMetricas = async (req, res) => {
       ticketsPromise, fretesPromise, bloqueadosPromise, incidentesPromise,
     ]);
     return res.json({
-      escopo: superAdmin ? 'plataforma' : viewTeam ? 'equipe' : viewNew ? 'minha-fila-e-novos' : 'minha-fila',
+      escopo: empresaContexto ? 'empresa' : superAdmin ? 'plataforma' : viewTeam ? 'equipe' : viewNew ? 'minha-fila-e-novos' : 'minha-fila',
       metricas: calcularMetricasPainel({ tickets, fretesAtivos, motoristasBloqueados, incidentesSaudeAbertos24h }),
     });
   } catch (error) {

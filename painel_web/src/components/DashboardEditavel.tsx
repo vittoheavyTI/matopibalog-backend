@@ -628,6 +628,8 @@ interface Props {
   motoristasBloqueados: number;
   empresasEmFrete: number;
   refreshKey?: number;
+  // Modo de trabalho: métricas só da empresa assumida (?empresa_id=).
+  empresaId?: string | null;
   onAbrirPendencias: (metrica: MetricaId) => void;
   // Cards de operação (motoristas/empresas): destino de navegação definido
   // pela página conforme o perfil (super-admin × analista). Sem isto o
@@ -636,7 +638,7 @@ interface Props {
 }
 
 export const DashboardEditavel: React.FC<Props> = ({
-  motoristasEmViagem, motoristasBloqueados, empresasEmFrete, refreshKey = 0, onAbrirPendencias, onNavegarMetrica,
+  motoristasEmViagem, motoristasBloqueados, empresasEmFrete, refreshKey = 0, empresaId = null, onAbrirPendencias, onNavegarMetrica,
 }) => {
   const { can, isSuper } = usePermissions();
   const { user } = useAuth();
@@ -693,14 +695,14 @@ export const DashboardEditavel: React.FC<Props> = ({
   useEffect(() => {
     if (!podeVerPainel) return;
     let ativo = true;
-    api.get('/dashboard/metricas-painel').then(({ data }) => {
+    api.get('/dashboard/metricas-painel', empresaId ? { params: { empresa_id: empresaId } } : undefined).then(({ data }) => {
       if (!ativo) return;
       const novo = data?.metricas || {};
       setMetricas((atual) => (atual && JSON.stringify(atual) === JSON.stringify(novo) ? atual : novo));
       setErroMetricas(false);
     }).catch(() => { if (ativo) setErroMetricas(true); });
     return () => { ativo = false; };
-  }, [podeVerPainel, refreshKey]);
+  }, [podeVerPainel, refreshKey, empresaId]);
 
   const valores = useMemo<ValoresDash>(() => ({
     'pendencias-abertas': metricas?.pendencias_abertas ?? 0,

@@ -897,6 +897,25 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
   });
   const attention = [];
   const unassignedAssets = assets.filter((asset) => asset.status === 'active' && !assetsInComposition.has(asset.id) && !assignedAssetIds.has(asset.id));
+  // "Disponíveis" = ativos prontos para operar: ativos, fora de manutenção
+  // aberta e fora de frete ativo. Antes contava só os SEM vínculo, então
+  // montar a composição e vincular o motorista zerava o card.
+  const maintenanceAssetIds = new Set(maintenanceOpen.map((item) => item.asset_id).filter(Boolean));
+  const freightAssetIds = new Set();
+  const freightCompositionIds = new Set();
+  freightAssignments.forEach((item) => {
+    if (item.asset_id) freightAssetIds.add(item.asset_id);
+    if (item.composition_id) freightCompositionIds.add(item.composition_id);
+  });
+  const assetsInFreightComposition = new Set((compositions || [])
+    .filter((composition) => freightCompositionIds.has(composition.id))
+    .flatMap((composition) => composition.vehicle_composition_members || [])
+    .filter((member) => !member.valid_until)
+    .map((member) => member.asset_id));
+  const availableAssets = assets.filter((asset) => asset.status === 'active'
+    && !maintenanceAssetIds.has(asset.id)
+    && !freightAssetIds.has(asset.id)
+    && !assetsInFreightComposition.has(asset.id));
   const compositionsWithoutDriver = compositions.filter((composition) => composition.status === 'active' && !assignedCompositionIds.has(composition.id));
   if (unassignedAssets.length) attention.push({ code: 'assets_without_assignment', label: 'Ativos sem composição ou motorista', count: unassignedAssets.length });
   if (compositionsWithoutDriver.length) attention.push({ code: 'compositions_without_driver', label: 'Composições sem motorista ativo', count: compositionsWithoutDriver.length });
@@ -909,7 +928,7 @@ async function getOverview(supabase, { empresaId, query = {}, operationalScope =
     summary: {
       assets_total: assets.length,
       assets_active: activeAssetIds.size,
-      assets_available: unassignedAssets.length,
+      assets_available: availableAssets.length,
       compositions_active: compositions.filter((composition) => composition.status === 'active').length,
       tires_installed: tires.filter((tire) => tire.status === 'installed').length,
       tires_stock: tires.filter((tire) => tire.status === 'stock').length,

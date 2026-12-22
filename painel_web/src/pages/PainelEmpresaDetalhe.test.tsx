@@ -66,6 +66,13 @@ describe('Subpágina da empresa (Lote 4)', () => {
       .toBe(`/relatorios/resumo?empresa=${ID}`);
     expect(screen.getByRole('link', { name: /acerto de motoristas \(travado/i }).getAttribute('href'))
       .toBe(`/relatorios/acerto-motoristas?empresa=${ID}`);
+    // Frota, Mesa e Configurações também travadas nesta empresa
+    expect(screen.getByRole('link', { name: /frota \(travado/i }).getAttribute('href'))
+      .toBe(`/frota?empresa=${ID}`);
+    expect(screen.getByRole('link', { name: /mesa de frete \(travado/i }).getAttribute('href'))
+      .toBe(`/mesa-frete?empresa=${ID}`);
+    expect(screen.getByRole('link', { name: /configurações desta empresa/i }).getAttribute('href'))
+      .toBe(`/configuracoes?empresa=${ID}`);
   });
 
   test('modo de trabalho é link real em outra aba e registra ao clicar (duplo clique não duplica)', async () => {

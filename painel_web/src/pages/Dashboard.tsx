@@ -13,6 +13,7 @@ import { PlanoBloqueadoCard } from '../components/PlanoBloqueadoCard';
 import { DashboardEditavel } from '../components/DashboardEditavel';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../contexts/AuthContext';
+import { empresaDoDeepLink, modoTrabalhoAtivo } from '../utils/empresaDeepLink';
 
 const extrairMensagemPlano = (err: any): string | null => {
   if (err?.response?.status !== 403) return null;
@@ -32,6 +33,11 @@ export const Dashboard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const isSuperAdmin = user?.is_super_admin === true;
+  // Modo de trabalho: Dashboard mostra a empresa assumida, não a
+  // plataforma inteira (métricas e motoristas em viagem recortados).
+  const empresaTrabalhoId = modoTrabalhoAtivo(window.location.search, isSuperAdmin)
+    ? empresaDoDeepLink(window.location.search, true)
+    : null;
   // Destino dos cards de chamados: a própria fila de tickets, já
   // filtrada pelo mesmo recorte do número (super-admin e analistas).
   const abrirPendencias = (metrica: string) => {
@@ -457,7 +463,9 @@ export const Dashboard: React.FC = () => {
   const empresasEmFrete = Array.from(
     new Map(motoristasEmViagem.map(m => [m.empresaId, { id: m.empresaId, nome: m.empresaNome }])).values()
   ).filter(e => e.id).sort((a, b) => a.nome.localeCompare(b.nome));
-  const motoristasEmViagemFiltrados = motoristasEmViagem;
+  const motoristasEmViagemFiltrados = empresaTrabalhoId
+    ? motoristasEmViagem.filter((m) => m.empresaId === empresaTrabalhoId)
+    : motoristasEmViagem;
 
   if (planoBloqueadoMsg) {
     return <div className="pt-10"><PlanoBloqueadoCard message={planoBloqueadoMsg} onRegularizar={() => navigate('/minhas-faturas')} /></div>;
@@ -488,8 +496,9 @@ export const Dashboard: React.FC = () => {
         <DashboardEditavel
           refreshKey={pendenciasRefresh}
           motoristasEmViagem={motoristasEmViagemFiltrados.length}
-          motoristasBloqueados={motoristasEmViagem.filter((m) => m.statusCadastro === 'bloqueado').length}
-          empresasEmFrete={empresasEmFrete.length}
+          motoristasBloqueados={motoristasEmViagemFiltrados.filter((m) => m.statusCadastro === 'bloqueado').length}
+          empresasEmFrete={empresaTrabalhoId ? (motoristasEmViagemFiltrados.length ? 1 : 0) : empresasEmFrete.length}
+          empresaId={empresaTrabalhoId}
           onAbrirPendencias={abrirPendencias}
           onNavegarMetrica={(metrica) => {
             if (metrica === 'incidentes-saude') {

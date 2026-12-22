@@ -895,7 +895,9 @@ exports.getUsuarios = async (req, res) => {
     let metaPaginacao = null;
     if (paginacao) {
       let orfaos = [];
-      if (isSuperAdmin) {
+      // Órfão do Auth não tem empresa: com filtro de empresa ele nunca
+      // pertence ao resultado (inflava "Administradores" da subpágina).
+      if (isSuperAdmin && !empresaAlvo && !paginacao.empresaFiltro) {
         authUsersPaginacao = await listarAuthUsersComCache();
         orfaos = montarOrfaosAuth(authUsersPaginacao, new Set((usuariosDb || []).map((u) => u.id)));
       }
@@ -1039,7 +1041,7 @@ exports.getUsuarios = async (req, res) => {
     }
 
     const dbIds = new Set((usuariosComEmpresa || []).map(u => u.id));
-    const orphans = montarOrfaosAuth(authUsers, dbIds);
+    const orphans = empresaAlvo ? [] : montarOrfaosAuth(authUsers, dbIds);
 
     res.status(200).json([...(usuariosComEmpresa || []), ...orphans].map((u) => projetarUsuario(u, { completo: true })));
   } catch (error) {

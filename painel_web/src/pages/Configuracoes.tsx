@@ -18,6 +18,7 @@ import { usePortalGovernanca } from '../hooks/usePortalGovernanca';
 import { LOGIN_TEMPLATES, TelaLoginVisual, TITULO_LOGIN_PADRAO, SUBTITULO_LOGIN_PADRAO } from '../components/LoginVisual';
 import { carregarTema, DISPOSITIVOS, type Dispositivo } from '../theme/interfaceTheme';
 import { PerfisPermissoes } from './PerfisPermissoes';
+import { empresaDoDeepLink } from '../utils/empresaDeepLink';
 
 const PREFIX = 'matopibalog_';
 
@@ -84,6 +85,11 @@ export const Configuracoes: React.FC = () => {
     abaInicial === 'perfil' ? 'perfil' : 'empresa'
   );
   const { user } = useAuth();
+  // Modo de trabalho/subpágina (?empresa=<id>, só super-admin): os dados
+  // da empresa são os DESTA conta. Sem passar empresa_id, a tela abria
+  // "Matopiba Log (Admin)" — risco real de editar a empresa errada.
+  const empresaContextoId = empresaDoDeepLink(location.search, user?.is_super_admin === true);
+  const paramsEmpresa = empresaContextoId ? { params: { empresa_id: empresaContextoId } } : undefined;
   const { governanca } = usePortalGovernanca();
   const [codigoConvite, setCodigoConvite] = useState<string | null>(null);
   const [regenerandoCodigo, setRegenerandoCodigo] = useState(false);
@@ -108,7 +114,7 @@ export const Configuracoes: React.FC = () => {
   const [perfilSalvo, setPerfilSalvo] = useState(false);
 
   // Logomarca da EMPRESA (per-tenant, config_empresa.logomarca)
-  const [empresaLogo, setEmpresaLogo] = useState<string | null>(() => localStorage.getItem(EMPRESA_LOGO_KEY) || null);
+  const [empresaLogo, setEmpresaLogo] = useState<string | null>(() => (empresaContextoId ? null : localStorage.getItem(EMPRESA_LOGO_KEY) || null));
   const [logoSalvando, setLogoSalvando] = useState(false);
   const [logoErro, setLogoErro] = useState<string>('');
   const [logoSalvo, setLogoSalvo] = useState(false);
@@ -188,7 +194,7 @@ export const Configuracoes: React.FC = () => {
 
   // Busca código de convite da empresa
   useEffect(() => {
-    api.get('/configuracoes/codigo-convite')
+    api.get('/configuracoes/codigo-convite', paramsEmpresa)
       .then((r) => setCodigoConvite(r.data.codigo_convite))
       .catch(() => setCodigoConvite(null));
   }, []);
@@ -197,7 +203,7 @@ export const Configuracoes: React.FC = () => {
     if (!window.confirm('Isso irá invalidar o código atual. Motoristas com o código antigo não conseguirão mais se cadastrar. Continuar?')) return;
     setRegenerandoCodigo(true);
     try {
-      const r = await api.post('/configuracoes/codigo-convite/regenerar');
+      const r = await api.post('/configuracoes/codigo-convite/regenerar', undefined, paramsEmpresa);
       setCodigoConvite(r.data.codigo_convite);
     } catch {
       alert('Erro ao regenerar código. Tente novamente.');
@@ -208,6 +214,7 @@ export const Configuracoes: React.FC = () => {
 
   // Carrega dados da empresa do localStorage
   useEffect(() => {
+    if (empresaContextoId) return; // cache local é da conta do super-admin
     const savedCompany = localStorage.getItem(`${PREFIX}company`);
     if (savedCompany) {
       try { setCompany(JSON.parse(savedCompany)); } catch { }
@@ -262,7 +269,7 @@ export const Configuracoes: React.FC = () => {
 
   // Dados da empresa vêm do caminho por-empresa (não do blob global) (#16/#32)
   useEffect(() => {
-    api.get('/configuracoes/empresa')
+    api.get('/configuracoes/empresa', paramsEmpresa)
       .then((response) => {
         if (response.data && Object.keys(response.data).length > 0) {
           // A logomarca vive no mesmo config_empresa, mas é tratada à parte: não é
@@ -270,18 +277,24 @@ export const Configuracoes: React.FC = () => {
           // usam para o nome/CNPJ.
           const { logomarca, ...dadosEmpresa } = response.data as any;
           setCompany(dadosEmpresa as CompanyData);
-          localStorage.setItem(`${PREFIX}company`, JSON.stringify(dadosEmpresa));
           const logo = typeof logomarca === 'string' && logomarca.trim() ? logomarca : null;
           setEmpresaLogo(logo);
-          if (logo) localStorage.setItem(EMPRESA_LOGO_KEY, logo);
-          else localStorage.removeItem(EMPRESA_LOGO_KEY);
-          notificarLogoEmpresa();
-        } else {
+          // Em outra empresa, não poluir o cache da conta do super-admin.
+          if (!empresaContextoId) {
+            localStorage.setItem(`${PREFIX}company`, JSON.stringify(dadosEmpresa));
+            if (logo) localStorage.setItem(EMPRESA_LOGO_KEY, logo);
+            else localStorage.removeItem(EMPRESA_LOGO_KEY);
+            notificarLogoEmpresa();
+          }
+        } else if (!empresaContextoId) {
           // API retornou vazio: limpa cache antigo para não vazar dados de outra conta
           localStorage.removeItem(`${PREFIX}company`);
           setEmpresaLogo(null);
           localStorage.removeItem(EMPRESA_LOGO_KEY);
           notificarLogoEmpresa();
+        } else {
+          setCompany({ nome: '', cnpj: '', endereco: '', cep: '', complemento: '', pontoReferencia: '', cidade: '', estado: '', telefone: '', email: '' });
+          setEmpresaLogo(null);
         }
       })
       .catch(() => { });
@@ -358,8 +371,8 @@ export const Configuracoes: React.FC = () => {
   const handleSaveCompany = async () => {
     if (!podeGerenciarEmpresa) return;
     try {
-      await api.put('/configuracoes/empresa', company);
-      localStorage.setItem(`${PREFIX}company`, JSON.stringify(company));
+      await api.put('/configuracoes/empresa', company, paramsEmpresa);
+      if (!empresaContextoId) localStorage.setItem(`${PREFIX}company`, JSON.stringify(company));
       setErroSalvar('');
       showSavedFeedback();
     } catch (err: any) {
@@ -392,10 +405,9 @@ export const Configuracoes: React.FC = () => {
     try {
       // Merge no backend (updateEmpresaConfig): salva só a logomarca sem apagar os
       // dados da empresa. Escopo por empresa_id (multi-tenant).
-      await api.put('/configuracoes/empresa', { logomarca: dataUrl });
+      await api.put('/configuracoes/empresa', { logomarca: dataUrl }, paramsEmpresa);
       setEmpresaLogo(dataUrl);
-      localStorage.setItem(EMPRESA_LOGO_KEY, dataUrl);
-      notificarLogoEmpresa();
+      if (!empresaContextoId) { localStorage.setItem(EMPRESA_LOGO_KEY, dataUrl); notificarLogoEmpresa(); }
       setLogoSalvo(true);
       setTimeout(() => setLogoSalvo(false), 3000);
     } catch (err) {
@@ -432,10 +444,9 @@ export const Configuracoes: React.FC = () => {
     setLogoErro('');
     try {
       // '' (não null) = remoção intencional; o merge do backend preserva os dados.
-      await api.put('/configuracoes/empresa', { logomarca: '' });
+      await api.put('/configuracoes/empresa', { logomarca: '' }, paramsEmpresa);
       setEmpresaLogo(null);
-      localStorage.removeItem(EMPRESA_LOGO_KEY);
-      notificarLogoEmpresa();
+      if (!empresaContextoId) { localStorage.removeItem(EMPRESA_LOGO_KEY); notificarLogoEmpresa(); }
       setLogoSalvo(true);
       setTimeout(() => setLogoSalvo(false), 3000);
     } catch (err) {
@@ -647,6 +658,11 @@ export const Configuracoes: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-20">
+      {empresaContextoId && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+          Você está editando as configurações da empresa <strong>{company.nome || 'selecionada na subpágina'}</strong> (modo de trabalho), não da sua conta.
+        </div>
+      )}
       {erroSalvar && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {erroSalvar}
