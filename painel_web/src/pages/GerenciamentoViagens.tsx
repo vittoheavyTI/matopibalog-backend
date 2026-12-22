@@ -648,6 +648,9 @@ export const GerenciamentoViagens: React.FC = () => {
     setFormData({
       motorista_id: motId || '',
       cliente_contratante: '',
+      observacao_lancamento: '',
+      carga_descricao: '',
+      equipamento: '',
       origem: estimativa?.origin || '',
       destino: estimativa?.destination || '',
       modalidade_calculo: 'valor_fixo',
