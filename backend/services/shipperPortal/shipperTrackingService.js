@@ -15,7 +15,7 @@
 // Se não há solicitação de origem, não aparece — mesmo que "pareça" ser dele.
 
 const {
-  ShipperPortalError, throwDb, loadPortalContext, scopeRequestsQuery,
+  ShipperPortalError, throwDb, loadPortalContext, scopeRequestsQuery, requireRelationship,
 } = require('./shipperBoundaryService');
 const { freightStatusToBucket, EXECUTION_BUCKET } = require('../campaign/freightExecutionStatus');
 const { getCampaignQuantitySummaryBatch } = require('../campaign/campaignProgressService');
@@ -289,13 +289,18 @@ function transportesDe(freights) {
   return (freights || []).filter((f) => f.motorista_nome || f.placa_veiculo)
     .map((f) => ({ motorista: f.motorista_nome || null, placa: f.placa_veiculo || null, status: f.status }));
 }
-async function listarMinhasOperacoes(supabase, { portalUserId }) {
+async function listarMinhasOperacoes(supabase, { portalUserId, relationshipId = null }) {
   const context = await loadPortalContext(supabase, { portalUserId });
-  const { data, error } = await scopeRequestsQuery(
+  // Seletor de transportadora FUNCIONAL: filtra no servidor e só aceita
+  // relacionamento ativo do próprio embarcador (requireRelationship → 404
+  // para relacionamento de outro). Sem seleção, todas as dele.
+  let query = scopeRequestsQuery(
     supabase.from('shipper_transport_requests').select('*')
       .order('created_at', { ascending: false }).limit(100),
     context,
   );
+  if (relationshipId) query = query.eq('relationship_id', requireRelationship(context, relationshipId).id);
+  const { data, error } = await query;
   throwDb(error, 'Não foi possível carregar suas operações.');
   const requests = data || [];
   if (!requests.length) return { itens: [] };
@@ -327,6 +332,7 @@ async function listarMinhasOperacoes(supabase, { portalUserId }) {
     const lista = (origensPorRequest.get(r.id) || []).sort((a, b) => a.ordem - b.ordem);
     return {
       request_id: r.id,
+      relationship_id: r.relationship_id,
       reference_code: r.reference_code,
       cargo_name: r.cargo_name,
       destination_name: r.destination_name,
@@ -430,8 +436,8 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
 }
 
 // Resumo para a home do portal (§79): o que precisa de atenção primeiro.
-async function resumoInicio(supabase, { portalUserId }) {
-  const { itens } = await listarMinhasOperacoes(supabase, { portalUserId });
+async function resumoInicio(supabase, { portalUserId, relationshipId = null }) {
+  const { itens } = await listarMinhasOperacoes(supabase, { portalUserId, relationshipId });
   const precisamAtencao = itens.filter((i) => i.proxima_acao.tipo === 'REVISAR');
   // PARCIALMENTE_ENTREGUE entra aqui porque É uma operação em curso: parte da
   // carga do cliente continua esperando. Ficar de fora produzia o pior estado
@@ -460,7 +466,60 @@ async function resumoInicio(supabase, { portalUserId }) {
   };
 }
 
+// Notificações REAIS do embarcador, derivadas dos eventos que já existem
+// (decisão da transportadora, comprovante compartilhado). Sem tabela nova:
+// a chave é estável por evento e a tela guarda o "visto até" por usuário.
+// Nada aqui inventa evento: só entra o que tem carimbo real no banco.
+function derivarNotificacoes(itens) {
+  const eventos = [];
+  for (const i of itens || []) {
+    const ref = i.reference_code || 'Pedido';
+    if (i.status_externo === EXTERNAL_STATUS.AJUSTES_SOLICITADOS) {
+      eventos.push({ chave: `ajustes:${i.request_id}:${i.atualizado_em || ''}`, tipo: 'AJUSTES_SOLICITADOS',
+        titulo: 'A transportadora pediu ajustes', mensagem: `${ref}: corrija o pedido para ele voltar à análise.`,
+        request_id: i.request_id, em: i.atualizado_em, acao: 'REVISAR' });
+    } else if (i.status_externo === EXTERNAL_STATUS.ACEITA || i.status_externo === EXTERNAL_STATUS.EM_PLANEJAMENTO
+      || i.status_externo === EXTERNAL_STATUS.AGENDADA || i.status_externo === EXTERNAL_STATUS.EM_TRANSPORTE) {
+      eventos.push({ chave: `aceito:${i.request_id}`, tipo: 'PEDIDO_ACEITO',
+        titulo: 'Pedido aceito pela transportadora', mensagem: `${ref}: ${i.status_rotulo}.`,
+        request_id: i.request_id, em: i.atualizado_em, acao: 'ACOMPANHAR' });
+    } else if (i.status_externo === EXTERNAL_STATUS.RECUSADA) {
+      eventos.push({ chave: `recusado:${i.request_id}`, tipo: 'PEDIDO_RECUSADO',
+        titulo: 'Pedido não atendido', mensagem: `${ref}: veja o motivo da transportadora.`,
+        request_id: i.request_id, em: i.atualizado_em, acao: 'VER' });
+    }
+    if (i.comprovante_disponivel) {
+      eventos.push({ chave: `comprovante:${i.request_id}`, tipo: 'COMPROVANTE_DISPONIVEL',
+        titulo: 'Comprovante disponível', mensagem: `${ref}: o comprovante de entrega já está no portal.`,
+        request_id: i.request_id, em: i.atualizado_em, acao: 'VER_COMPROVANTE' });
+    }
+    if (i.status_externo === EXTERNAL_STATUS.ENTREGUE) {
+      eventos.push({ chave: `entregue:${i.request_id}`, tipo: 'ENTREGA_CONCLUIDA',
+        titulo: 'Entrega concluída', mensagem: `${ref}: a carga foi entregue.`,
+        request_id: i.request_id, em: i.atualizado_em, acao: 'VER' });
+    }
+  }
+  return eventos.sort((a, b) => new Date(b.em || 0) - new Date(a.em || 0));
+}
+
+async function listarNotificacoes(supabase, { portalUserId, relationshipId = null }) {
+  const { itens } = await listarMinhasOperacoes(supabase, { portalUserId, relationshipId });
+  const notificacoes = derivarNotificacoes(itens);
+  return { notificacoes, total: notificacoes.length };
+}
+
+// Pendências = só o que aguarda ação DO EMBARCADOR (corrigir pedido). Não é
+// a lista de pedidos disfarçada: sem ação dele, a lista vem vazia.
+async function listarPendencias(supabase, { portalUserId, relationshipId = null }) {
+  const { itens } = await listarMinhasOperacoes(supabase, { portalUserId, relationshipId });
+  const pendencias = itens.filter((i) => i.proxima_acao?.tipo === 'REVISAR');
+  return { pendencias, total: pendencias.length };
+}
+
 module.exports = {
+  derivarNotificacoes,
+  listarNotificacoes,
+  listarPendencias,
   EXTERNAL_STATUS,
   ROTULO,
   REQUEST_STATUS_TO_EXTERNAL,

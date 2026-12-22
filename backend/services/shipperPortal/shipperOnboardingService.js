@@ -186,11 +186,13 @@ async function ativarConvite(supabase, { token, senha, nome, auth = null }) {
   const portalUser = Array.isArray(data) ? data[0] : data;
 
   const contexto = await loadPortalContext(supabase, { portalUserId: portalUser.id });
+  const sessionEpoch = await identity.lerEpochSessao(supabase, portalUser.id, { semCache: true });
   return {
     token: emitirTokenPortal({
       portalUserId: portalUser.id,
       shipperOrgId: portalUser.shipper_org_id,
       email: portalUser.email,
+      sessionEpoch,
     }),
     usuario: { id: portalUser.id, nome: portalUser.nome, email: portalUser.email },
     // Se a identidade já existia, a senha informada foi VERIFICADA (não
@@ -226,12 +228,14 @@ async function login(supabase, { email, senha }) {
   const { data: empresas } = await supabase
     .from('empresas').select('id, nome').in('id', contexto.empresaIds);
   const empresaNome = new Map((empresas || []).map((e) => [e.id, e.nome]));
+  const sessionEpoch = await identity.lerEpochSessao(supabase, contexto.portalUser.id, { semCache: true });
 
   return {
     token: emitirTokenPortal({
       portalUserId: contexto.portalUser.id,
       shipperOrgId: contexto.shipperOrgId,
       email: contexto.portalUser.email,
+      sessionEpoch,
     }),
     usuario: {
       id: contexto.portalUser.id,
@@ -270,4 +274,36 @@ async function contextoAtual(supabase, { portalUserId }) {
   };
 }
 
-module.exports = { previewConvite, ativarConvite, login, contextoAtual, mapRpcError };
+// Logout no SERVIDOR: avança a época — este e qualquer outro token do usuário
+// morrem na requisição seguinte (não é só apagar do navegador).
+async function logout(supabase, { portalUserId }) {
+  await identity.avancarEpochSessao(supabase, portalUserId);
+  return { ok: true };
+}
+
+// Renovação deslizante: token válido e não revogado ganha TTL novo. Quem
+// governa a inatividade é o watcher da tela (30 min, igual ao painel); aqui
+// só evitamos a sessão ativa morrer no teto de 8h no meio do trabalho.
+async function renovarSessao(supabase, { portalUserId }) {
+  const contexto = await loadPortalContext(supabase, { portalUserId });
+  const sessionEpoch = await identity.lerEpochSessao(supabase, portalUserId, { semCache: true });
+  return { token: emitirTokenPortal({
+    portalUserId, shipperOrgId: contexto.shipperOrgId,
+    email: contexto.portalUser.email, sessionEpoch,
+  }) };
+}
+
+// Troca de senha logado: revoga as outras sessões e devolve token da época
+// nova para a sessão atual continuar sem novo login.
+async function trocarSenha(supabase, { portalUserId, senhaAtual, senhaNova }) {
+  const contexto = await loadPortalContext(supabase, { portalUserId });
+  const sessionEpoch = await identity.trocarSenhaPortal(supabase, {
+    portalUserId, email: contexto.portalUser.email, senhaAtual, senhaNova,
+  });
+  return { token: emitirTokenPortal({
+    portalUserId, shipperOrgId: contexto.shipperOrgId,
+    email: contexto.portalUser.email, sessionEpoch,
+  }) };
+}
+
+module.exports = { previewConvite, ativarConvite, login, contextoAtual, logout, renovarSessao, trocarSenha, mapRpcError };

@@ -15,6 +15,24 @@ const {
 
 const UNITS = new Set(['kg', 'ton', 'tonelada']);
 
+// Fio pedido → Comercial: quem tem shipper_portal.requests.review na empresa
+// recebe notificação interna (sino do painel). Best-effort: falha de
+// notificação NUNCA derruba o pedido do embarcador.
+function avisarComercial({ empresaId, request, reenvio = false }) {
+  if (!empresaId || !request?.id) return;
+  try {
+    const { criarParaEmpresa } = require('../notificacaoService');
+    Promise.resolve(criarParaEmpresa(empresaId, {
+      tipo: 'embarcador_solicitacao',
+      titulo: reenvio ? 'Pedido do embarcador corrigido' : 'Novo pedido do embarcador',
+      mensagem: `${request.reference_code || 'Pedido'}: ${request.cargo_name || 'carga'} para ${request.destination_name || 'destino'} aguarda análise em Solicitações do Embarcador.`,
+      entidade_tipo: 'shipper_transport_request',
+      entidade_id: request.id,
+      dedupe_key: `embarcador_solicitacao:${request.id}:${reenvio ? `v${request.current_submission_version || ''}` : 'novo'}`,
+    }, { permissao: 'shipper_portal.requests.review' })).catch(() => {});
+  } catch { /* notificação é enriquecimento */ }
+}
+
 function texto(value, field, { obrigatorio = true, max = 200 } = {}) {
   const s = typeof value === 'string' ? value.trim() : '';
   if (!s) {
@@ -267,6 +285,7 @@ async function criarSolicitacao(supabase, { portalUserId, body = {} }) {
   if (error) throw mapRpcError(error);
   const criada = Array.isArray(data) ? data[0] : data;
   await persistirCoordenadas(supabase, criada.id, body, origens);
+  avisarComercial({ empresaId: relationship.empresa_id, request: criada });
   return projetarRequestParaPortal(criada, await carregarOrigens(supabase, criada.id));
 }
 
@@ -339,6 +358,8 @@ async function revisarSolicitacao(supabase, { portalUserId, requestId, body = {}
   if (error) throw mapRpcError(error);
   const revisada = Array.isArray(data) ? data[0] : data;
   await persistirCoordenadas(supabase, requestId, body, origens);
+  const rel = context.relationships.find((r) => r.id === atual.relationship_id);
+  avisarComercial({ empresaId: rel?.empresa_id, request: revisada, reenvio: true });
   return projetarRequestParaPortal(revisada, await carregarOrigens(supabase, requestId));
 }
 

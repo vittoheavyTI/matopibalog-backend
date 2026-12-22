@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Bell, ChevronDown, ClipboardList, FileText, LayoutDashboard, Menu, Truck, X } from 'lucide-react';
 import { usePortalAuth } from './PortalAuthContext';
-import { FOCO, FOCO_CLARO } from './PortalUI';
+import portalApi, { mensagemDeErro } from './portalApi';
+import { CampoSenha, FOCO, FOCO_CLARO } from './PortalUI';
+
+// Inatividade IGUAL ao painel (SessionTimeoutWatcher): 30 min, aviso 2 min
+// antes, atividade durante o aviso não renova sozinha.
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const WARNING_BEFORE_MS = 2 * 60 * 1000;
+const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+
+type Notificacao = { chave: string; titulo: string; mensagem: string; request_id: string; em: string | null; acao: string };
+type Pendencia = { request_id: string; reference_code: string; cargo_name: string; status_rotulo: string };
 
 // Shell do Portal do Embarcador na MESMA estrutura visual do painel interno
 // (decisão de Jordão, 2026-12-22): sidebar verde-sálvia flutuante com
@@ -25,24 +35,121 @@ function iniciais(nome?: string | null) {
 }
 
 export default function PortalLayout() {
-  const { usuario, embarcador, transportadoras, transportadoraAtiva, selecionarTransportadora, sair } = usePortalAuth();
+  const { usuario, embarcador, transportadoras, transportadoraAtiva, selecionarTransportadora, sair, renovarSePreciso, trocarSenha } = usePortalAuth();
   const [menuAberto, setMenuAberto] = useState(false);
   const [contaAberta, setContaAberta] = useState(false);
   const [logo] = useState<string | null>(() => {
     try { return localStorage.getItem('matopibalog_logo') || localStorage.getItem('matopibalog_login_logo'); } catch { return null; }
   });
   const contaRef = useRef<HTMLDivElement>(null);
+  const [painelAberto, setPainelAberto] = useState<'sino' | 'pendencias' | null>(null);
+  const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
+  const [pendencias, setPendencias] = useState<Pendencia[]>([]);
+  const [avisoIdle, setAvisoIdle] = useState(false);
+  const [segundosIdle, setSegundosIdle] = useState(WARNING_BEFORE_MS / 1000);
+  const [trocandoSenha, setTrocandoSenha] = useState(false);
+  const [senhaAtual, setSenhaAtual] = useState('');
+  const [senhaNova, setSenhaNova] = useState('');
+  const [erroSenha, setErroSenha] = useState<string | null>(null);
+  const [okSenha, setOkSenha] = useState(false);
+  const timersRef = useRef<{ aviso?: ReturnType<typeof setTimeout>; sair?: ReturnType<typeof setTimeout>; conta?: ReturnType<typeof setInterval> }>({});
+  const avisoAtivoRef = useRef(false);
+  const ultimaAtividadeRef = useRef(0);
   const navigate = useNavigate();
   const primeiroNome = (usuario?.nome || embarcador?.nome || '').split(/\s+/)[0];
   const dataHoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   useEffect(() => {
-    const fechar = (e: MouseEvent) => { if (!contaRef.current?.contains(e.target as Node)) setContaAberta(false); };
+    const fechar = (e: MouseEvent) => {
+      if (!contaRef.current?.contains(e.target as Node)) setContaAberta(false);
+      if (!(e.target as HTMLElement).closest('[data-portal-painel]')) setPainelAberto(null);
+    };
     document.addEventListener('mousedown', fechar);
     return () => document.removeEventListener('mousedown', fechar);
   }, []);
 
-  function encerrar() { sair(); navigate('/portal/embarcador/entrar', { replace: true }); }
+  const encerrar = useCallback(async () => {
+    await sair();
+    navigate('/portal/embarcador/entrar', { replace: true });
+  }, [sair, navigate]);
+
+  // Sino e Pendências REAIS: eventos/decisões do servidor, escopados pela
+  // transportadora ativa. Recarrega ao trocar de transportadora e a cada
+  // minuto (polling, como o painel).
+  const carregarAlertas = useCallback(async () => {
+    const params = transportadoras.length > 1 && transportadoraAtiva
+      ? { relationship_id: transportadoraAtiva.relationship_id } : undefined;
+    try {
+      const [n, p] = await Promise.all([
+        portalApi.get('/portal/embarcador/notificacoes', { params }),
+        portalApi.get('/portal/embarcador/pendencias', { params }),
+      ]);
+      setNotificacoes(n.data.notificacoes || []);
+      setPendencias(p.data.pendencias || []);
+    } catch { /* 401 volta ao login pelo interceptor; resto mantém o último estado */ }
+  }, [transportadoraAtiva, transportadoras.length]);
+
+  useEffect(() => {
+    void carregarAlertas();
+    const id = setInterval(() => { void carregarAlertas(); }, 60 * 1000);
+    return () => clearInterval(id);
+  }, [carregarAlertas]);
+
+  // "Visto" do sino: sem tabela de notificações, guardamos as chaves vistas
+  // por usuário neste navegador; evento novo = chave nova = não lido.
+  const chaveVistas = `matopibalog_portal_notif_vistas_${usuario?.id || ''}`;
+  const [vistas, setVistas] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(chaveVistas) || '[]'); } catch { return []; }
+  });
+  const naoLidas = notificacoes.filter((n) => !vistas.includes(n.chave)).length;
+  function abrirSino() {
+    setPainelAberto((v) => (v === 'sino' ? null : 'sino'));
+    const todas = notificacoes.map((n) => n.chave);
+    setVistas(todas);
+    try { localStorage.setItem(chaveVistas, JSON.stringify(todas.slice(0, 200))); } catch { /* ignora */ }
+  }
+
+  // Watcher de inatividade + renovação deslizante na atividade.
+  useEffect(() => {
+    const limpar = () => {
+      if (timersRef.current.aviso) clearTimeout(timersRef.current.aviso);
+      if (timersRef.current.sair) clearTimeout(timersRef.current.sair);
+      if (timersRef.current.conta) clearInterval(timersRef.current.conta);
+    };
+    const agendar = () => {
+      avisoAtivoRef.current = false;
+      setAvisoIdle(false);
+      limpar();
+      timersRef.current.aviso = setTimeout(() => {
+        avisoAtivoRef.current = true;
+        setSegundosIdle(WARNING_BEFORE_MS / 1000);
+        setAvisoIdle(true);
+        timersRef.current.conta = setInterval(() => setSegundosIdle((v) => Math.max(0, v - 1)), 1000);
+      }, IDLE_TIMEOUT_MS - WARNING_BEFORE_MS);
+      timersRef.current.sair = setTimeout(() => { void encerrar(); }, IDLE_TIMEOUT_MS);
+    };
+    const aoMexer = () => {
+      if (avisoAtivoRef.current) return;
+      const agora = Date.now();
+      if (agora - ultimaAtividadeRef.current < 1000) return;
+      ultimaAtividadeRef.current = agora;
+      void renovarSePreciso();
+      agendar();
+    };
+    ACTIVITY_EVENTS.forEach((e) => window.addEventListener(e, aoMexer, { passive: true }));
+    agendar();
+    return () => { ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, aoMexer)); limpar(); };
+  }, [encerrar, renovarSePreciso]);
+
+  async function enviarTrocaSenha() {
+    setErroSenha(null); setOkSenha(false);
+    try {
+      await trocarSenha(senhaAtual, senhaNova);
+      setSenhaAtual(''); setSenhaNova(''); setOkSenha(true);
+    } catch (e) {
+      setErroSenha(mensagemDeErro(e, 'Não foi possível trocar a senha.'));
+    }
+  }
 
   // Mesmas classes do Sidebar.tsx do painel: contorno/alto-relevo, hover,
   // ativo com fundo forte + filete dourado e raio do tema vêm de
@@ -111,14 +218,56 @@ export default function PortalLayout() {
             <p className="truncate text-lg font-bold leading-tight">{saudacao()}{primeiroNome ? `, ${primeiroNome}` : ''}</p>
             <p className="truncate text-xs capitalize text-[#5c6a5f]">{dataHoje}</p>
           </div>
-          <NavLink to="/portal/embarcador/pedidos"
-            className={`hidden items-center gap-2 rounded-full bg-[#243128] px-4 py-2 text-sm font-semibold text-white hover:bg-[#334239] sm:flex ${FOCO_CLARO}`}>
-            <ClipboardList size={16} aria-hidden="true" /> Pendências
-          </NavLink>
-          <NavLink to="/portal/embarcador/pedidos" aria-label="Pedidos e pendências"
-            className={`grid h-10 w-10 place-items-center rounded-full hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
-            <Bell size={20} aria-hidden="true" />
-          </NavLink>
+          <div className="relative" data-portal-painel>
+            <button type="button" onClick={() => setPainelAberto((v) => (v === 'pendencias' ? null : 'pendencias'))}
+              aria-expanded={painelAberto === 'pendencias'} aria-haspopup="true"
+              className={`hidden items-center gap-2 rounded-full bg-[#243128] px-4 py-2 text-sm font-semibold text-white hover:bg-[#334239] sm:flex ${FOCO_CLARO}`}>
+              <ClipboardList size={16} aria-hidden="true" /> Pendências
+              {pendencias.length > 0 && (
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#c9a227] px-1 text-[11px] font-bold text-[#243128]">{pendencias.length}</span>
+              )}
+            </button>
+            {painelAberto === 'pendencias' && (
+              <div className="absolute right-0 z-30 mt-2 w-80 max-w-[85vw] rounded-xl border border-[#d8cdb4] bg-[#fffcf4] p-2 shadow-lg">
+                <p className="px-3 py-2 text-sm font-semibold">Aguardando sua ação</p>
+                {pendencias.length === 0
+                  ? <p className="px-3 pb-3 text-sm text-[#5c6a5f]">Nenhuma pendência. Nada aguarda ação sua agora.</p>
+                  : pendencias.map((p) => (
+                    <Link key={p.request_id} to={`/portal/embarcador/pedidos/${p.request_id}?acao=corrigir`}
+                      onClick={() => setPainelAberto(null)}
+                      className={`block rounded-lg px-3 py-2 hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
+                      <span className="block text-sm font-medium">{p.reference_code} · {p.cargo_name}</span>
+                      <span className="block text-xs text-[#5c6a5f]">{p.status_rotulo} — corrigir pedido</span>
+                    </Link>
+                  ))}
+              </div>
+            )}
+          </div>
+          <div className="relative" data-portal-painel>
+            <button type="button" onClick={abrirSino} aria-expanded={painelAberto === 'sino'} aria-haspopup="true"
+              aria-label={naoLidas > 0 ? `Notificações, ${naoLidas} não lidas` : 'Notificações'}
+              className={`relative grid h-10 w-10 place-items-center rounded-full hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
+              <Bell size={20} aria-hidden="true" />
+              {naoLidas > 0 && (
+                <span className="absolute right-0.5 top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-red-700 px-1 text-[11px] font-bold text-white">{naoLidas}</span>
+              )}
+            </button>
+            {painelAberto === 'sino' && (
+              <div className="absolute right-0 z-30 mt-2 w-80 max-w-[85vw] rounded-xl border border-[#d8cdb4] bg-[#fffcf4] p-2 shadow-lg">
+                <p className="px-3 py-2 text-sm font-semibold">Notificações</p>
+                {notificacoes.length === 0
+                  ? <p className="px-3 pb-3 text-sm text-[#5c6a5f]">Nenhuma notificação ainda. Decisões da transportadora aparecem aqui.</p>
+                  : notificacoes.slice(0, 10).map((n) => (
+                    <Link key={n.chave} to={`/portal/embarcador/pedidos/${n.request_id}`}
+                      onClick={() => setPainelAberto(null)}
+                      className={`block rounded-lg px-3 py-2 hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
+                      <span className="block text-sm font-medium">{n.titulo}</span>
+                      <span className="block text-xs text-[#5c6a5f]">{n.mensagem}</span>
+                    </Link>
+                  ))}
+              </div>
+            )}
+          </div>
           <div className="relative" ref={contaRef}>
             <button type="button" onClick={() => setContaAberta((v) => !v)} aria-expanded={contaAberta} aria-haspopup="menu"
               className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
@@ -132,7 +281,11 @@ export default function PortalLayout() {
               <div role="menu" className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-[#d8cdb4] bg-[#fffcf4] p-2 shadow-lg">
                 <p className="truncate px-3 py-2 text-sm font-semibold">{usuario?.nome}</p>
                 <p className="truncate px-3 pb-2 text-xs text-[#5c6a5f]">{usuario?.email}</p>
-                <button type="button" role="menuitem" onClick={encerrar}
+                <button type="button" role="menuitem" onClick={() => { setContaAberta(false); setTrocandoSenha(true); }}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
+                  Trocar senha
+                </button>
+                <button type="button" role="menuitem" onClick={() => { void encerrar(); }}
                   className={`w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>
                   Sair
                 </button>
@@ -144,6 +297,44 @@ export default function PortalLayout() {
           <Outlet />
         </main>
       </div>
+      {avisoIdle && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-label="Sessão prestes a expirar">
+          <div className="w-full max-w-md rounded-2xl bg-[#fffcf4] shadow-2xl">
+            <div className="border-b border-[#e3dac4] px-6 py-5">
+              <h2 className="text-lg font-bold">Sessão prestes a expirar</h2>
+            </div>
+            <p className="px-6 py-5 text-sm text-[#5c6a5f]">
+              Sua sessão expirará em <span className="font-semibold text-[#243128]">{Math.floor(segundosIdle / 60)}:{String(segundosIdle % 60).padStart(2, '0')}</span> por inatividade.
+            </p>
+            <div className="flex flex-col-reverse gap-2 bg-[#f2ead8] px-6 py-4 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => { void encerrar(); }}
+                className={`rounded-lg px-4 py-2 text-sm font-bold text-[#5c6a5f] hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>Sair agora</button>
+              <button type="button" onClick={() => { avisoAtivoRef.current = false; setAvisoIdle(false); ultimaAtividadeRef.current = 0; window.dispatchEvent(new Event('mousemove')); }}
+                className={`rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-bold text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}>Continuar conectado</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {trocandoSenha && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#fffcf4] p-6 shadow-2xl">
+            <h2 className="text-lg font-bold">Trocar senha</h2>
+            <p className="mt-1 text-sm text-[#5c6a5f]">Ao trocar, as outras sessões do portal são encerradas.</p>
+            <div className="mt-4 space-y-4">
+              <CampoSenha id="portal-senha-atual" rotulo="Senha atual" autoComplete="current-password" valor={senhaAtual} aoMudar={setSenhaAtual} />
+              <CampoSenha id="portal-senha-nova" rotulo="Nova senha" autoComplete="new-password" valor={senhaNova} aoMudar={setSenhaNova} />
+            </div>
+            {erroSenha && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{erroSenha}</p>}
+            {okSenha && <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800" role="status">Senha trocada. As outras sessões foram encerradas.</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setTrocandoSenha(false)}
+                className={`rounded-lg px-4 py-2 text-sm font-bold text-[#5c6a5f] hover:bg-[#e9e1cf] ${FOCO_CLARO}`}>Fechar</button>
+              <button type="button" onClick={() => { void enviarTrocaSenha(); }}
+                className={`rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-bold text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}>Trocar senha</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

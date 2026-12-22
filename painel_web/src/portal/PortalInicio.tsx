@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import portalApi, { mensagemDeErro } from './portalApi';
+import { usePortalAuth } from './PortalAuthContext';
 import { Carregando, Cartao, DataCurta, Erro, FOCO_CLARO, Quantidade, Situacao, Vazio } from './PortalUI';
 
 type Operacao = {
@@ -70,6 +71,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
 }
 
 export default function PortalInicio() {
+  const { transportadoraAtiva, transportadoras } = usePortalAuth();
   const [dados, setDados] = useState<Resumo | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -78,14 +80,16 @@ export default function PortalInicio() {
     setCarregando(true);
     setErro(null);
     try {
-      const { data } = await portalApi.get('/portal/embarcador/inicio');
+      const params = transportadoras.length > 1 && transportadoraAtiva
+        ? { relationship_id: transportadoraAtiva.relationship_id } : undefined;
+      const { data } = await portalApi.get('/portal/embarcador/inicio', { params });
       setDados(data);
     } catch (e) {
       setErro(mensagemDeErro(e, 'Não foi possível carregar seus dados agora.'));
     } finally {
       setCarregando(false);
     }
-  }, []);
+  }, [transportadoraAtiva, transportadoras.length]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 

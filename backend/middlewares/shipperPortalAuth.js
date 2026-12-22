@@ -18,13 +18,18 @@ const jwt = require('jsonwebtoken');
 const PORTAL_TOKEN_KIND = 'shipper_portal';
 const PORTAL_TOKEN_TTL_SECONDS = 60 * 60 * 8; // 8h — sessão de portal é curta.
 
-function emitirTokenPortal({ portalUserId, shipperOrgId, email }) {
+function emitirTokenPortal({ portalUserId, shipperOrgId, email, sessionEpoch = 0 }) {
   return jwt.sign(
     {
       token_kind: PORTAL_TOKEN_KIND,
       portal_user_id: portalUserId,
       shipper_org_id: shipperOrgId,
       email,
+      // Época de sessão: logout no servidor e troca de senha avançam a época
+      // (app_metadata do Auth) e todo token de época anterior morre na
+      // requisição seguinte — revogação real sem tabela nova. Token antigo
+      // sem a claim vale como época 0 (compatível até a primeira revogação).
+      session_epoch: Number(sessionEpoch) || 0,
     },
     process.env.JWT_SECRET,
     { expiresIn: PORTAL_TOKEN_TTL_SECONDS },
@@ -59,6 +64,7 @@ function verifyPortalToken(req, res, next) {
     id: decoded.portal_user_id,
     shipper_org_id: decoded.shipper_org_id,
     email: decoded.email || null,
+    session_epoch: Number(decoded.session_epoch) || 0,
   };
   return next();
 }
