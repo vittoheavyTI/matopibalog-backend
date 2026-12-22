@@ -41,17 +41,18 @@ test('schema 140 ausente é reconhecido para 503 nomeado, sem furar a trava', ()
   assert.equal(ehSchemaAprovacaoAusente({ code: '23505', message: 'duplicate key' }), false);
 });
 
-test('card do gestor (chamada): carga, pontos, valor total e quem lançou; cliente é lacuna explícita', () => {
+test('card do gestor (chamada): cliente contratante, carga, pontos, valor total e quem lançou', () => {
   const item = mapearItemAprovacaoChamada({
     id: 'c1', origem: 'Luís Eduardo Magalhães, Bahia', destino: 'Salvador, Bahia',
     carga_descricao: 'Soja', equipamento: 'Graneleiro',
     pontos_coleta: [{ nome: 'Fazenda Boa Vista', endereco: 'Rod. BA-460, km 12', peso_kg: 50000 }],
     peso_total_kg: 50000, caminhoes_necessarios: 1,
     modalidade_valor: 'valor_fixo_caminhao', valor_por_caminhao: 14000, valor_unitario: 14000,
+    cliente_contratante: 'Fazenda Boa Vista',
     observacao_lancamento: 'Coleta só após as 7h',
     aprovacao_solicitada_por: 'comercial-1', created_at: '2026-12-22T01:00:00Z',
   }, { 'comercial-1': 'TESTE Comercial' });
-  assert.equal(item.cliente_contratante, null);
+  assert.equal(item.cliente_contratante, 'Fazenda Boa Vista');
   assert.equal(item.carga_descricao, 'Soja');
   assert.equal(item.pontos_coleta[0].nome, 'Fazenda Boa Vista');
   assert.equal(item.valor_total_estimado, 14000);
@@ -77,4 +78,22 @@ test('card do gestor (frete): rota estimada, comissão e destino exato', () => {
   assert.equal(item.pedagio, 210.5);
   assert.equal(item.comissao_estimada, 1680);
   assert.equal(item.valor_tonelada, 280);
+});
+
+test('cliente contratante: opcional no payload, antigo sem cliente fica null no card', () => {
+  const { payload } = buildFreightInsertPayload({
+    body: { origem: 'LEM', destino: 'Salvador', modalidade_calculo: 'valor_fixo', valor_frete: 14000, cliente_contratante: '  Agro Boa Vista  ' },
+    motoristaId: 'mot-1',
+    motorista: { empresa_id: 'emp-1', placa_veiculo: 'ABC1D23', percentual_comissao: null, paga_comissao: false },
+    empresa: { tipo: 'transportadora' }, unidadeOperacionalId: null,
+  });
+  assert.equal(payload.cliente_contratante, 'Agro Boa Vista');
+  const semCliente = buildFreightInsertPayload({
+    body: { origem: 'LEM', destino: 'Salvador', modalidade_calculo: 'valor_fixo', valor_frete: 14000 },
+    motoristaId: 'mot-1',
+    motorista: { empresa_id: 'emp-1', placa_veiculo: 'ABC1D23', percentual_comissao: null, paga_comissao: false },
+    empresa: { tipo: 'transportadora' }, unidadeOperacionalId: null,
+  });
+  assert.equal('cliente_contratante' in semCliente.payload, false);
+  assert.equal(mapearItemAprovacaoFrete({ id: 'f-antigo', origem: 'LEM', destino: 'Salvador' }).cliente_contratante, null);
 });

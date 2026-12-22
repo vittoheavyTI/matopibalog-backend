@@ -1233,6 +1233,7 @@ async function criarChamada(supabase, {
   destino,
   cargaDescricao = null,
   observacaoLancamento = null,
+  clienteContratante = null,
   pesoTotalKg,
   pontosColeta = null,
   equipamento = null,
@@ -1369,6 +1370,8 @@ async function criarChamada(supabase, {
     carga_descricao: cargaDescricao ? String(cargaDescricao).trim().slice(0, 500) : null,
     ...(observacaoLancamento && String(observacaoLancamento).trim()
       ? { observacao_lancamento: String(observacaoLancamento).trim().slice(0, 1000) } : {}),
+    ...(clienteContratante && String(clienteContratante).trim()
+      ? { cliente_contratante: String(clienteContratante).trim().slice(0, 300) } : {}),
     pontos_coleta: pontos,
     equipamento: equipamentoPedido,
     peso_total_kg: peso,
@@ -1403,15 +1406,27 @@ async function criarChamada(supabase, {
     .insert(linhaChamada)
     .select('*')
     .single();
-  if (chamadaError && linhaChamada.observacao_lancamento
-    && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
-    && /observacao_lancamento/.test(chamadaError.message || '')) {
-    // Migration 142 ainda não aplicada: chamada segue sem a observação.
-    ({ data: chamada, error: chamadaError } = await supabase
-      .from('freight_calls')
-      .insert(semColunas(linhaChamada, ['observacao_lancamento']))
-      .select('*')
-      .single());
+  // Migrations 142/143 ainda não aplicadas: chamada segue sem as colunas
+  // opcionais ausentes (observação/cliente), uma de cada vez se preciso.
+  for (const colunaOpcional of ['cliente_contratante', 'observacao_lancamento']) {
+    if (chamadaError && linhaChamada[colunaOpcional]
+      && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
+      && new RegExp(colunaOpcional).test(chamadaError.message || '')) {
+      let linhaReduzida = semColunas(linhaChamada, [colunaOpcional]);
+      ({ data: chamada, error: chamadaError } = await supabase
+        .from('freight_calls').insert(linhaReduzida).select('*').single());
+      for (const outra of ['cliente_contratante', 'observacao_lancamento']) {
+        if (chamadaError && linhaReduzida[outra]
+          && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
+          && new RegExp(outra).test(chamadaError.message || '')) {
+          linhaReduzida = semColunas(linhaReduzida, [outra]);
+          ({ data: chamada, error: chamadaError } = await supabase
+            .from('freight_calls').insert(linhaReduzida).select('*').single());
+          break;
+        }
+      }
+      break;
+    }
   }
   if (chamadaError && linhaChamada.aprovacao_status && ehSchemaAprovacaoAusente(chamadaError)) {
     const schemaError = new AprovacaoSchemaError();
@@ -1915,6 +1930,8 @@ async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
             ? (capacidadeKg ? Math.min(capacidadeKg, Number(chamada.peso_total_kg)) / 1000 : Number(chamada.peso_total_kg) / 1000)
             : undefined),
         unidade_operacional_id: chamada.unidade_operacional_id || undefined,
+        ...(chamada.cliente_contratante ? { cliente_contratante: chamada.cliente_contratante } : {}),
+        ...(chamada.observacao_lancamento ? { observacao_lancamento: chamada.observacao_lancamento } : {}),
       },
     });
   } catch (error) {

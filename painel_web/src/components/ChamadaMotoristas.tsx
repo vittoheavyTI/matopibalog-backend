@@ -173,7 +173,7 @@ const labelCls = 'mb-1 block text-sm font-semibold text-gray-700';
 export const ChamadaMotoristas: React.FC<{
   // Pré-preenchimento opcional (ex.: tela final do Novo Frete, já com o frete
   // criado). Sem ele, comportamento idêntico ao da Mesa.
-  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string; observacao?: string };
+  iniciais?: { origem?: string; destino?: string; pesoToneladas?: string; valorPorCaminhao?: string; modalidadeValor?: string; observacao?: string; clienteContratante?: string };
   onChamadaCriada?: (resultado?: any) => void;
 }> = ({ iniciais, onChamadaCriada }) => {
   // Empresa da chamada: cliente usa sempre a própria (token). Super-admin
@@ -194,6 +194,8 @@ export const ChamadaMotoristas: React.FC<{
   const [destino, setDestino] = useState(iniciais?.destino || '');
   const [carga, setCarga] = useState('');
   const [observacao, setObservacao] = useState(iniciais?.observacao || '');
+  const [clienteContratante, setClienteContratante] = useState(iniciais?.clienteContratante || '');
+  const [clientesAnteriores, setClientesAnteriores] = useState<string[]>([]);
   const [pesoToneladas, setPesoToneladas] = useState(iniciais?.pesoToneladas || '');
   const [valorPorCaminhao, setValorPorCaminhao] = useState(iniciais?.valorPorCaminhao || '');
   const [modalidadeValor, setModalidadeValor] = useState(iniciais?.modalidadeValor || 'valor_fixo_caminhao');
@@ -268,6 +270,16 @@ export const ChamadaMotoristas: React.FC<{
   }, [empresaId, isSuper]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void carregarChamadas(); }, [carregarChamadas]);
+
+  useEffect(() => {
+    api.get('/fretes', { params: empresaParams }).then(({ data: fretes }) => {
+      const nomes = [...new Set((Array.isArray(fretes) ? fretes : [])
+        .map((x: any) => (typeof x?.cliente_contratante === 'string' ? x.cliente_contratante.trim() : ''))
+        .filter(Boolean))].slice(0, 50);
+      setClientesAnteriores(nomes);
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     api.get('/configuracoes/public')
@@ -478,6 +490,7 @@ export const ChamadaMotoristas: React.FC<{
         destino: destino.trim(),
         ...(carga.trim() ? { carga_descricao: carga.trim() } : {}),
         ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
+        ...(clienteContratante.trim() ? { cliente_contratante: clienteContratante.trim() } : {}),
         peso_total_kg: kg,
         ...(valor != null ? { valor_por_caminhao: valor } : {}),
         validade_minutos: Number.isFinite(validade) && validade > 0 ? validade : 30,
@@ -601,6 +614,18 @@ export const ChamadaMotoristas: React.FC<{
             onChange={(e) => setCarga(e.target.value)}
             placeholder="Ex.: soja a granel" autoComplete="off"
           />
+        </div>
+        <div>
+          <label htmlFor="chamada-cliente" className={labelCls}>Cliente/embarcador contratante (opcional)</label>
+          <input
+            id="chamada-cliente" className={inputCls} value={clienteContratante}
+            onChange={(e) => setClienteContratante(e.target.value)}
+            placeholder="Quem está comprando o serviço — ex.: Fazenda Boa Vista"
+            list="chamada-clientes-anteriores" autoComplete="off"
+          />
+          <datalist id="chamada-clientes-anteriores">
+            {clientesAnteriores.map((nome) => <option key={nome} value={nome} />)}
+          </datalist>
         </div>
         <div>
           <label htmlFor="chamada-observacao" className={labelCls}>Observação para o gestor (opcional)</label>
