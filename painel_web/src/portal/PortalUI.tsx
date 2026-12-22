@@ -12,21 +12,21 @@ import BotaoOlhinho from '../components/BotaoOlhinho';
 // Aqui o anel é branco com um halo escuro por fora, então aparece tanto sobre
 // fundo escuro quanto sobre fundo claro. Aplicado a tudo que recebe foco.
 export const FOCO = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white '
-  + 'focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-800';
+  + 'focus-visible:ring-offset-2 focus-visible:ring-offset-[#4e6253]';
 
 export const FOCO_CLARO = 'focus-visible:outline-none focus-visible:ring-2 '
-  + 'focus-visible:ring-emerald-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white';
+  + 'focus-visible:ring-[#9a6206] focus-visible:ring-offset-2 focus-visible:ring-offset-[#fffcf4]';
 
-export const BOTAO_PRIMARIO = `rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white `
-  + `hover:bg-emerald-800 disabled:opacity-60 ${FOCO_CLARO}`;
+export const BOTAO_PRIMARIO = `rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white `
+  + `hover:bg-[#124a2e] disabled:opacity-60 ${FOCO_CLARO}`;
 
-export const BOTAO_SECUNDARIO = `rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium `
-  + `text-slate-700 hover:bg-slate-50 disabled:opacity-60 ${FOCO_CLARO}`;
+export const BOTAO_SECUNDARIO = `rounded-lg border border-[#cbbfa3] px-4 py-2 text-sm font-medium `
+  + `text-[#334239] hover:bg-[#e9e1cf] disabled:opacity-60 ${FOCO_CLARO}`;
 
 export function Carregando({ rotulo = 'Carregando…' }: { rotulo?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-12 text-slate-600" role="status" aria-live="polite">
-      <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" aria-hidden="true" />
+    <div className="flex items-center justify-center gap-3 py-12 text-[#5c6a5f]" role="status" aria-live="polite">
+      <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#71806f] border-t-transparent" aria-hidden="true" />
       <span className="text-sm">{rotulo}</span>
     </div>
   );
@@ -53,9 +53,9 @@ export function Erro({ mensagem, aoTentarNovamente }: { mensagem: string; aoTent
 // Vazio que explica o que fazer, em vez de só dizer "nenhum registro".
 export function Vazio({ titulo, descricao, acao }: { titulo: string; descricao: string; acao?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-      <p className="text-base font-medium text-slate-800">{titulo}</p>
-      <p className="mx-auto mt-2 max-w-md text-sm text-slate-600">{descricao}</p>
+    <div className="rounded-xl border border-dashed border-[#cbbfa3] bg-[#fffcf4] p-8 text-center">
+      <p className="text-base font-medium text-[#243128]">{titulo}</p>
+      <p className="mx-auto mt-2 max-w-md text-sm text-[#5c6a5f]">{descricao}</p>
       {acao && <div className="mt-4">{acao}</div>}
     </div>
   );
@@ -64,10 +64,10 @@ export function Vazio({ titulo, descricao, acao }: { titulo: string; descricao: 
 // ---------------------------------------------------------------------------
 // Cartao — cor por SEMÂNTICA, não por classe solta (VIS-01)
 // ---------------------------------------------------------------------------
-// A versão anterior trazia `bg-white border-slate-200` na base e aceitava que o
+// A versão anterior trazia `bg-[#fffcf4] border-[#d8cdb4]` na base e aceitava que o
 // chamador passasse `bg-amber-50` por `className`. Duas utilitárias da mesma
 // propriedade com a mesma especificidade: quem vence é a ordem no CSS gerado,
-// não a intenção — e vencia `bg-white`. Todo destaque do portal era renderizado
+// não a intenção — e vencia `bg-[#fffcf4]`. Todo destaque do portal era renderizado
 // branco, silenciosamente.
 //
 // Agora a cor é decidida DENTRO do componente, a partir do tom. Não existe mais
@@ -78,10 +78,10 @@ export function Vazio({ titulo, descricao, acao }: { titulo: string; descricao: 
 export type TomCartao = 'neutro' | 'atencao' | 'erro' | 'sucesso' | 'informacao';
 
 const CARTAO_POR_TOM: Record<TomCartao, string> = {
-  neutro: 'border-slate-200 bg-white',
+  neutro: 'border-[#d8cdb4] bg-[#fffcf4]',
   atencao: 'border-amber-300 bg-amber-50',
   erro: 'border-red-300 bg-red-50',
-  sucesso: 'border-emerald-300 bg-emerald-50',
+  sucesso: 'border-[#a9bda0] bg-[#e4ead9]',
   informacao: 'border-sky-300 bg-sky-50',
 };
 
@@ -112,12 +112,12 @@ type TomSituacao = 'informacao' | 'atencao' | 'sucesso' | 'erro' | 'neutro' | 'e
 const SITUACAO_POR_TOM: Record<TomSituacao, string> = {
   informacao: 'bg-sky-100 text-sky-900 border-sky-200',
   atencao: 'bg-amber-100 text-amber-900 border-amber-200',
-  sucesso: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+  sucesso: 'bg-[#dbe6cf] text-[#175c3a] border-[#c3d2b6]',
   erro: 'bg-red-100 text-red-900 border-red-200',
-  neutro: 'bg-slate-100 text-slate-700 border-slate-200',
+  neutro: 'bg-[#f2ead8] text-[#334239] border-[#d8cdb4]',
   // Encerrado é deliberadamente mais apagado que neutro: "cancelada" não pode
   // ter o mesmo peso visual de algo que ainda está acontecendo.
-  encerrado: 'bg-slate-50 text-slate-500 border-slate-200',
+  encerrado: 'bg-[#e9e1cf] text-[#68766a] border-[#d8cdb4]',
 };
 
 export const TOM_POR_SITUACAO: Record<string, TomSituacao> = {
@@ -181,7 +181,7 @@ export function CampoSenha({
   const [visivel, setVisivel] = useState(false);
   return (
     <div>
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700">{rotulo}</label>
+      <label htmlFor={id} className="block text-sm font-medium text-[#334239]">{rotulo}</label>
       <div className="relative mt-1">
         <input
           id={id}
@@ -191,11 +191,11 @@ export function CampoSenha({
           minLength={minLength}
           value={valor}
           onChange={(e) => aoMudar(e.target.value)}
-          className={`w-full rounded-lg border border-slate-300 py-2 pl-3 pr-12 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600`}
+          className={`w-full rounded-lg border border-[#cbbfa3] py-2 pl-3 pr-12 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]`}
         />
         <BotaoOlhinho visivel={visivel} aoAlternar={() => setVisivel((v) => !v)} />
       </div>
-      {ajuda && <p className="mt-1 text-xs text-slate-500">{ajuda}</p>}
+      {ajuda && <p className="mt-1 text-xs text-[#68766a]">{ajuda}</p>}
     </div>
   );
 }
@@ -222,7 +222,7 @@ export function SeletorArquivo({
   const inputId = id || `arquivo-${gerado}`;
   return (
     <div>
-      <p className="block text-sm font-medium text-slate-700">{rotulo}</p>
+      <p className="block text-sm font-medium text-[#334239]">{rotulo}</p>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         {/* `sr-only` em vez de `hidden`: o input continua alcançável por teclado
             e por leitor de tela, e o <label> age como botão. */}
@@ -236,15 +236,15 @@ export function SeletorArquivo({
         />
         <label
           htmlFor={inputId}
-          className={`inline-flex cursor-pointer items-center rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${desabilitado ? 'pointer-events-none opacity-60' : ''}`}
+          className={`inline-flex cursor-pointer items-center rounded-lg bg-[#175c3a] px-3 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${desabilitado ? 'pointer-events-none opacity-60' : ''}`}
         >
           Escolher arquivo
         </label>
-        <span className="text-sm text-slate-600">
+        <span className="text-sm text-[#5c6a5f]">
           {nomeSelecionado || 'Nenhum arquivo selecionado'}
         </span>
       </div>
-      {ajuda && <p className="mt-1 text-xs text-slate-500">{ajuda}</p>}
+      {ajuda && <p className="mt-1 text-xs text-[#68766a]">{ajuda}</p>}
     </div>
   );
 }
@@ -268,19 +268,19 @@ export function ProgressoEntrega({ entrega, unidade }: { entrega: EntregaProgres
   const faltaAlgo = entrega.restante > 0;
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-slate-500">Entrega</dt>
+      <dt className="text-xs uppercase tracking-wide text-[#68766a]">Entrega</dt>
       <dd className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <p className="text-xs text-slate-500">Carga solicitada</p>
-          <p className="text-sm font-medium text-slate-900"><Quantidade valor={entrega.solicitado} unidade={u} /></p>
+        <div className="rounded-lg bg-[#e9e1cf] px-3 py-2">
+          <p className="text-xs text-[#68766a]">Carga solicitada</p>
+          <p className="text-sm font-medium text-[#243128]"><Quantidade valor={entrega.solicitado} unidade={u} /></p>
         </div>
-        <div className="rounded-lg bg-emerald-50 px-3 py-2">
-          <p className="text-xs text-emerald-800">Já entregue</p>
-          <p className="text-sm font-medium text-emerald-900"><Quantidade valor={entrega.entregue} unidade={u} /></p>
+        <div className="rounded-lg bg-[#e4ead9] px-3 py-2">
+          <p className="text-xs text-[#175c3a]">Já entregue</p>
+          <p className="text-sm font-medium text-[#175c3a]"><Quantidade valor={entrega.entregue} unidade={u} /></p>
         </div>
-        <div className={`rounded-lg px-3 py-2 ${faltaAlgo ? 'bg-amber-50' : 'bg-slate-50'}`}>
-          <p className={`text-xs ${faltaAlgo ? 'text-amber-800' : 'text-slate-500'}`}>Ainda falta</p>
-          <p className={`text-sm font-medium ${faltaAlgo ? 'text-amber-900' : 'text-slate-900'}`}>
+        <div className={`rounded-lg px-3 py-2 ${faltaAlgo ? 'bg-amber-50' : 'bg-[#e9e1cf]'}`}>
+          <p className={`text-xs ${faltaAlgo ? 'text-amber-800' : 'text-[#68766a]'}`}>Ainda falta</p>
+          <p className={`text-sm font-medium ${faltaAlgo ? 'text-amber-900' : 'text-[#243128]'}`}>
             <Quantidade valor={entrega.restante} unidade={u} />
           </p>
         </div>

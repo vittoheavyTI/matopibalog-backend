@@ -80,13 +80,13 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900">{titulo}</h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-600">{explicacao}</p>
+          <h1 className="text-lg font-semibold text-[#243128]">{titulo}</h1>
+          <p className="mt-1 max-w-xl text-sm text-[#5c6a5f]">{explicacao}</p>
         </div>
         {modo === 'pedidos' && (
           <Link
             to="/portal/embarcador/pedidos/novo"
-            className={`rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${FOCO_CLARO}`}
+            className={`rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}
           >
             Pedir um transporte
           </Link>
@@ -99,7 +99,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
           <input
             type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
             placeholder="Buscar por referência, carga ou destino"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+            className="w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]"
           />
         </label>
       )}
@@ -117,7 +117,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
           acao={modo === 'pedidos' && !busca.trim() ? (
             <Link
               to="/portal/embarcador/pedidos/novo"
-              className={`inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${FOCO_CLARO}`}
+              className={`inline-block rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}
             >
               Pedir um transporte
             </Link>
@@ -137,15 +137,15 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
                   <div className="min-w-0 flex-1">
                     <Link
                       to={`/portal/embarcador/pedidos/${op.request_id}`}
-                      className={`rounded text-sm font-medium text-slate-900 hover:underline ${FOCO_CLARO}`}
+                      className={`rounded text-sm font-medium text-[#243128] hover:underline ${FOCO_CLARO}`}
                     >
                       {op.cargo_name} · {op.destination_name}
                     </Link>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-[#68766a]">
                       {op.reference_code} · <Quantidade valor={op.total_quantidade} unidade={op.quantity_unit} />
                     </p>
                     {(op.window_start || op.window_end) && (
-                      <p className="mt-0.5 text-xs text-slate-500">
+                      <p className="mt-0.5 text-xs text-[#68766a]">
                         Período: <DataCurta valor={op.window_start} /> até <DataCurta valor={op.window_end} />
                       </p>
                     )}
@@ -154,10 +154,10 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
                 </div>
 
                 {op.proxima_acao.tipo !== 'NENHUMA' && (
-                  <div className="mt-3 border-t border-slate-100 pt-3">
+                  <div className="mt-3 border-t border-[#e3dac4] pt-3">
                     <Link
                       to={destino}
-                      className={`block w-full rounded-lg bg-emerald-700 px-3 py-2 text-center text-xs font-medium text-white hover:bg-emerald-800 sm:inline-block sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+                      className={`block w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:inline-block sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
                     >
                       {op.proxima_acao.rotulo}
                     </Link>

@@ -89,21 +89,21 @@ export default function PortalAtivarConvite() {
     }
   }
 
-  if (carregando) return <div className="min-h-screen bg-slate-100"><Carregando rotulo="Verificando o convite…" /></div>;
+  if (carregando) return <div className="min-h-screen bg-[#f2ead8]"><Carregando rotulo="Verificando o convite…" /></div>;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-[#f2ead8] px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <h1 className="text-xl font-semibold text-slate-900">Matopiba Log</h1>
-          <p className="mt-1 text-sm text-slate-600">Portal do Embarcador</p>
+          <h1 className="text-xl font-semibold text-[#243128]">Matopiba Log</h1>
+          <p className="mt-1 text-sm text-[#5c6a5f]">Portal do Embarcador</p>
         </div>
 
         {erroLeitura && (
           <div className="space-y-4">
             <Erro mensagem={erroLeitura} aoTentarNovamente={carregar} />
-            <p className="text-center text-xs text-slate-500">
-              Já tem acesso? <Link to="/portal/embarcador/entrar" className="text-emerald-700 underline">Entrar</Link>
+            <p className="text-center text-xs text-[#68766a]">
+              Já tem acesso? <Link to="/portal/embarcador/entrar" className="text-[#175c3a] underline">Entrar</Link>
             </p>
           </div>
         )}
@@ -115,7 +115,7 @@ export default function PortalAtivarConvite() {
                 ? 'Este convite expirou. Peça um novo convite à transportadora.'
                 : 'Este convite não está mais disponível. Peça um novo convite à transportadora.'}
             </p>
-            <Link to="/portal/embarcador/entrar" className="mt-3 inline-block text-sm text-emerald-700 underline">
+            <Link to="/portal/embarcador/entrar" className="mt-3 inline-block text-sm text-[#175c3a] underline">
               Já tenho acesso
             </Link>
           </div>
@@ -130,7 +130,7 @@ export default function PortalAtivarConvite() {
             <button
               type="button"
               onClick={() => navigate('/portal/embarcador', { replace: true })}
-              className={`mt-4 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${FOCO_CLARO}`}
+              className={`mt-4 rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}
             >
               Continuar
             </button>
@@ -138,11 +138,11 @@ export default function PortalAtivarConvite() {
         )}
 
         {preview?.utilizavel && !avisoSenha && (
-          <form onSubmit={enviar} className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          <form onSubmit={enviar} className="rounded-xl border border-[#d8cdb4] bg-[#fffcf4] p-6 shadow-sm">
+            <div className="mb-4 rounded-lg bg-[#e9e1cf] p-3 text-sm text-[#334239]">
               <p><strong>{preview.transportadora || 'A transportadora'}</strong> liberou seu acesso
                 {preview.embarcador ? <> como <strong>{preview.embarcador}</strong></> : null}.</p>
-              <p className="mt-1 text-xs text-slate-500">Acesso para {preview.email}</p>
+              <p className="mt-1 text-xs text-[#68766a]">Acesso para {preview.email}</p>
             </div>
 
             {contaExistente && (
@@ -154,10 +154,10 @@ export default function PortalAtivarConvite() {
 
             <div className="space-y-4">
               <div>
-                <label htmlFor="conv-nome" className="block text-sm font-medium text-slate-700">Seu nome</label>
+                <label htmlFor="conv-nome" className="block text-sm font-medium text-[#334239]">Seu nome</label>
                 <input
                   id="conv-nome" type="text" required value={nome} onChange={(e) => setNome(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                  className="mt-1 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]"
                 />
               </div>
               {/* Alternar visibilidade importa mais aqui do que no login: com
@@ -192,7 +192,7 @@ export default function PortalAtivarConvite() {
 
             <button
               type="submit" disabled={enviando}
-              className={`mt-5 w-full rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60 ${FOCO_CLARO}`}
+              className={`mt-5 w-full rounded-lg bg-[#175c3a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#124a2e] disabled:opacity-60 ${FOCO_CLARO}`}
             >
               {enviando ? 'Ativando…' : 'Ativar meu acesso'}
             </button>

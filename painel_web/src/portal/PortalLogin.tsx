@@ -33,17 +33,17 @@ export default function PortalLogin() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-[#f2ead8] px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <h1 className="text-xl font-semibold text-slate-900">Matopiba Log</h1>
-          <p className="mt-1 text-sm text-slate-600">Portal do Embarcador</p>
+          <h1 className="text-xl font-semibold text-[#243128]">Matopiba Log</h1>
+          <p className="mt-1 text-sm text-[#5c6a5f]">Portal do Embarcador</p>
         </div>
 
-        <form onSubmit={enviar} className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <form onSubmit={enviar} className="rounded-xl border border-[#d8cdb4] bg-[#fffcf4] p-6 shadow-sm">
           <div className="space-y-4">
             <div>
-              <label htmlFor="portal-email" className="block text-sm font-medium text-slate-700">E-mail</label>
+              <label htmlFor="portal-email" className="block text-sm font-medium text-[#334239]">E-mail</label>
               <input
                 id="portal-email"
                 type="email"
@@ -51,7 +51,7 @@ export default function PortalLogin() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                className="mt-1 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]"
               />
             </div>
             <CampoSenha
@@ -70,7 +70,7 @@ export default function PortalLogin() {
           <button
             type="submit"
             disabled={enviando}
-            className={`mt-5 w-full rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60 ${FOCO_CLARO}`}
+            className={`mt-5 w-full rounded-lg bg-[#175c3a] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#124a2e] disabled:opacity-60 ${FOCO_CLARO}`}
           >
             {enviando ? 'Entrando…' : 'Entrar'}
           </button>
@@ -78,10 +78,10 @@ export default function PortalLogin() {
           {/* Não prometemos recuperação de senha aqui: o portal ainda não tem
               esse fluxo próprio, e um link que não funciona é pior que a
               ausência dele. A orientação é honesta sobre o caminho real. */}
-          <p className="mt-4 text-center text-xs text-slate-500">
-            Recebeu um convite? <Link to="/portal/embarcador/convite" className={`rounded text-emerald-700 underline ${FOCO_CLARO}`}>Ative seu acesso</Link>.
+          <p className="mt-4 text-center text-xs text-[#68766a]">
+            Recebeu um convite? <Link to="/portal/embarcador/convite" className={`rounded text-[#175c3a] underline ${FOCO_CLARO}`}>Ative seu acesso</Link>.
           </p>
-          <p className="mt-2 text-center text-xs text-slate-500">
+          <p className="mt-2 text-center text-xs text-[#68766a]">
             Esqueceu a senha? Fale com a transportadora para receber um novo convite.
           </p>
         </form>
