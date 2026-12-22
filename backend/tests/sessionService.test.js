@@ -17,7 +17,7 @@ function fakeSupabase({ rpc = {}, tables = {} } = {}) {
   const consumo = {};
   const mk = (table) => {
     const b = {
-      select() { return b; }, eq() { return b; }, is() { return b; }, lt() { return b; }, order() { return b; }, update() { return b; },
+      select() { return b; }, eq() { return b; }, neq() { return b; }, is() { return b; }, lt() { return b; }, order() { return b; }, update() { return b; },
       maybeSingle() { return next(); },
       then(res, rej) { return next().then(res, rej); },
     };
@@ -365,7 +365,7 @@ test('validarSessaoParaAcesso não aguarda update de atividade pendurado (latên
   const supabase = {
     from(table) {
       const b = {
-        select() { return b; }, eq() { return b; }, is() { return b; }, lt() { return b; },
+        select() { return b; }, eq() { return b; }, neq() { return b; }, is() { return b; }, lt() { return b; },
         update() { updateDisparado = true; return b; },
         maybeSingle() { return Promise.resolve({ data: table === 'auth_sessions' ? sess : user, error: null }); },
         then(res, rej) { return new Promise(() => {}).then(res, rej); },
@@ -399,4 +399,35 @@ test('validarSessaoParaAcesso: erro de domínio NÃO é repetido', async () => {
   const svc = criarSessionService({ supabase, cfg });
   await assert.rejects(() => svc.validarSessaoParaAcesso({ sid: 's', uid: 'u' }), (e) => e instanceof E.SessionRevoked);
   assert.equal(leiturasSessao, 1);
+});
+
+test('revogarOutrasDoUsuario revoga as demais e preserva a sessao atual (termos apos troca de senha)', async () => {
+  const chamadasRpc = [];
+  const supabase = {
+    async rpc(name, args) {
+      chamadasRpc.push({ name, args });
+      if (name === 'revogar_sessao_auth') return { data: [{ revogada: true }], error: null };
+      return { data: null, error: { message: 'rpc nao mockada' } };
+    },
+    from() {
+      const b = {
+        select() { return b; }, eq() { return b; }, is() { return b; },
+        neq(coluna, valor) { b._neq = [coluna, valor]; return b; },
+        then(res, rej) {
+          // A consulta ja exclui a sessao atual via neq('id', sidAtual).
+          assert.deepEqual(b._neq, ['id', 'sess-atual']);
+          return Promise.resolve({ data: [{ id: 'sess-outra-1' }, { id: 'sess-outra-2' }], error: null }).then(res, rej);
+        },
+      };
+      return b;
+    },
+  };
+  const svc = criarSessionService({ supabase, cfg });
+  const r = await svc.revogarOutrasDoUsuario('u-1', 'sess-atual', 'senha_alterada');
+  assert.deepEqual(r, { ok: true, revogadas: 2, preservada: 'sess-atual' });
+  assert.deepEqual(
+    chamadasRpc.map((c) => c.args.p_session_id),
+    ['sess-outra-1', 'sess-outra-2'],
+    'a sessao atual nunca entra na revogacao'
+  );
 });
