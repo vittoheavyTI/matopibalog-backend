@@ -466,4 +466,48 @@ describe('ChamadaMotoristas', () => {
     expect(screen.queryByLabelText('Usar João Silva nesta chamada')).toBeNull();
     expect((screen.getByRole('button', { name: /Chamar motoristas/ }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('capacidade desconhecida não trava: avisa quem resolve e botão no fim da prévia envia', async () => {
+    mockedApi.post.mockImplementation((url: string) => {
+      if (url === '/freight-calls/preview') {
+        return Promise.resolve({
+          data: {
+            peso_total_kg: 50000, caminhoes_necessarios: null,
+            capacidade_disponivel_kg: 0, capacidade_selecionada_kg: 0,
+            suficiente: false, estimativa_sem_capacidade: true,
+            candidatos: [{
+              motorista_id: 'm1', nome: 'Teste Motorista', placa: 'TST1A11',
+              capacidade_kg: null, disponivel: true, em_viagem: false,
+              selecionado_no_calculo: false,
+            }],
+          },
+        });
+      }
+      if (url === '/freight-calls') {
+        return Promise.resolve({
+          data: {
+            id: 'call-aprovacao', origem: 'Luís Eduardo Magalhães', destino: 'Salvador',
+            caminhoes_necessarios: 1, confirmados: 0, status: 'aguardando_aprovacao',
+            aprovacao_status: 'aguardando', ofertas: [],
+          },
+        });
+      }
+      return Promise.reject(new Error(`URL inesperada: ${url}`));
+    });
+    render(<ChamadaMotoristas />);
+    fireEvent.change(screen.getByLabelText('Origem da carga'), { target: { value: 'Luís Eduardo Magalhães' } });
+    fireEvent.change(screen.getByLabelText('Destino da carga'), { target: { value: 'Salvador' } });
+    fireEvent.change(screen.getByLabelText('Peso total (toneladas)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Valor por caminhão (R$)'), { target: { value: '1400000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Calcular caminhões/ }));
+    await waitFor(() => expect(screen.getByText(/Isso NÃO trava o lançamento/)).toBeTruthy());
+    expect(screen.getByText(/Gerente de Frota/)).toBeTruthy();
+    const confirmar = screen.getByRole('button', { name: /Confirmar e chamar/ }) as HTMLButtonElement;
+    expect(confirmar.disabled).toBe(false);
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(screen.getByText(/Aguardando aprovação do gestor/)).toBeTruthy());
+    expect(mockedApi.post).toHaveBeenCalledWith('/freight-calls', expect.objectContaining({
+      peso_total_kg: 50000,
+    }), expect.anything());
+  });
 });
