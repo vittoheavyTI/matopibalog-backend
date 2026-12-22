@@ -57,6 +57,7 @@ const { revogarTrackingSeSemViagemAtiva } = require('../services/auth/trackingRe
 const { publicarStatusFrete } = require('../services/campaign/freightRealtimeSignal');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { carregarExigeAprovacao, decidirAprovacao } = require('../services/freights/aprovacaoGestor');
+const { camposAlteradosPosAprovacao, comissaoForaDaRegra } = require('../services/integridade/integridadeOperacional');
 const { buscarFreteComAcesso } = require('./freteAcesso');
 const {
   finalizarFreteComEnvelope,
@@ -1287,6 +1288,19 @@ exports.corrigirFinanceiro = async (req, res) => {
       return res.status(422).json(respostaErroCorrecaoFinanceira(preparo, frete));
     }
 
+    // Integridade: comissão fora da regra é exceção — exige aprovador.
+    if (!isSuperAdmin && preparo.patch && (preparo.patch.comissao_calculada !== undefined || preparo.patch.comissao_valor !== undefined)) {
+      const ctxCom = await carregarContextoRemuneracao(frete.motorista_id, null).catch(() => ({}));
+      const divCom = comissaoForaDaRegra({ valorFrete: preparo.patch.valor_frete ?? frete.valor_frete,
+        comissaoValor: preparo.patch.comissao_calculada ?? preparo.patch.comissao_valor,
+        percentualRegra: ctxCom.percentual, pagaComissao: ctxCom.paga });
+      if (divCom) {
+        const effCom = await ensureEffective(req).catch(() => null);
+        if (!(effCom?.permissions?.['launch.approve'] === true)) {
+          return res.status(409).json({ message: 'Comissão fora da regra exige aprovação do gestor.', codigo: 'INTEGRIDADE_COMISSAO_EXCECAO', divergencia: divCom.divergencia });
+        }
+      }
+    }
     const actorUserId = await resolverActorUserIdAuditoria(req.user.uid);
     const { data, error } = await supabase.rpc('corrigir_frete_financeiro_legacy', {
       p_frete_id: id,
@@ -1412,6 +1426,15 @@ exports.update = async (req, res) => {
       return res.status(400).json({ message: 'Nenhum campo válido para atualizar.' });
     }
 
+    // Integridade Operacional: alteração sensível após aprovação exige
+    // nova aprovação — quem não aprova não altera direto (prevenção).
+    const alteradosPosAprovacao = camposAlteradosPosAprovacao(checkData, allowedUpdate);
+    if (alteradosPosAprovacao.length > 0 && !isSuperAdmin) {
+      const effInt = await ensureEffective(req).catch(() => null);
+      if (!(effInt?.permissions?.['launch.approve'] === true)) {
+        return res.status(409).json({ message: 'Frete já aprovado pelo gestor: esta alteração exige nova aprovação.', codigo: 'INTEGRIDADE_NOVA_APROVACAO', campos: alteradosPosAprovacao });
+      }
+    }
     // Cálculo por modalidade (merge do que veio no body sobre o já gravado):
     //  - derivada (por_km/por_tonelada/tonelada_km): valor_frete é SEMPRE
     //    derivado pelo cálculo canônico; ignora valor manual. Se ainda não dá

@@ -56,11 +56,14 @@ test('gestor: migration 093 provisiona sem tocar is_super_admin', () => {
   // conversations.* nasceu depois, seedada pela migration 116.
   const sql116 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '116_conversas_whatsapp_fundacao.sql'), 'utf8');
+  const sql147 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '147_integridade_operacional_casos.sql'), 'utf8');
   for (const chave of TEMPLATE_BASELINE_ALLOW[TEMPLATE_KEYS.GESTOR]) {
     const fonte = chave.startsWith('finance.tax.') ? sql096
       : chave.startsWith('shipper_portal.') ? sql097
       : chave === 'audit.view' ? sql106
-      : chave.startsWith('conversations.') ? sql116 : sql;
+      : chave.startsWith('conversations.') ? sql116
+      : chave.startsWith('compliance.') ? sql147 : sql;
     assert.ok(fonte.includes(`'${chave}'`), `migration sem ${chave}`);
   }
 });

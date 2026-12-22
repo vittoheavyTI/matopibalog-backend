@@ -244,6 +244,7 @@ export const Sidebar: React.FC = () => {
       ] : []),
       ...(can('freight.create') ? [
         { to: '/mesa-frete', icon: RouteIcon, label: 'Mesa de Frete' },
+        ...(can('compliance.view') ? [{ to: '/integridade-operacional', icon: ShieldCheck, label: 'Integridade Operacional' }] : []),
       ] : []),
       // Histórico e Relatórios calculam comissão/saldo/faturamento: mesma
       // permissão financeira de Rentabilidade/Acerto (rota e menu iguais).

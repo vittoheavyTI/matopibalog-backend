@@ -173,6 +173,7 @@ app.use('/operation-campaigns', require('./routes/operationCampaigns'));
 app.use('/dispatch', require('./routes/dispatch'));
 app.use('/freight-calls', require('./routes/freightCalls')); // Chamada de frete estilo Uber (migration 129)
 app.use('/fretes', fretesRoutes);
+app.use('/integridade', require('./routes/integridade'));
 app.use('/despesas', despesasRoutes);
 app.use('/abastecimentos', abastecimentosRoutes);
 app.use('/vales', valesRoutes);

@@ -21,6 +21,7 @@ const Rentabilidade = lazyComRecarga(() => import('./pages/Rentabilidade'));
 const AcertoMotoristas = lazyComRecarga(() => import('./pages/AcertoMotoristas').then(m => ({ default: m.AcertoMotoristas })));
 const TorreControle = lazyComRecarga(() => import('./pages/TorreControle').then(m => ({ default: m.TorreControle })));
 const MesaFrete = lazyComRecarga(() => import('./pages/MesaFrete').then(m => ({ default: m.MesaFrete })));
+const IntegridadeOperacional = lazyComRecarga(() => import('./pages/IntegridadeOperacional').then(m => ({ default: m.IntegridadeOperacional })));
 const GerenciamentoViagens = lazyComRecarga(() => import('./pages/GerenciamentoViagens').then(m => ({ default: m.GerenciamentoViagens })));
 const ResumoMotorista = lazyComRecarga(() => import('./pages/ResumoMotorista').then(m => ({ default: m.ResumoMotorista })));
 const Usuarios = lazyComRecarga(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
@@ -125,6 +126,7 @@ const AppRoutes = () => {
             em vez de um "acesso restrito" honesto. Guarda alinhada ao item de menu. */}
         <Route path="relatorios/torre-controle" element={<PermissionRoute permission="reports.operational.view"><TorreControle /></PermissionRoute>} />
         <Route path="mesa-frete" element={<PermissionRoute permission="freight.create"><MesaFrete /></PermissionRoute>} />
+        <Route path="integridade-operacional" element={<PermissionRoute permission="compliance.view"><IntegridadeOperacional /></PermissionRoute>} />
         {/* Rota Inteligente virou etapa da Mesa de Frete; rota antiga redireciona. */}
         <Route path="rota" element={<Navigate to="/mesa-frete" replace />} />
         <Route path="admins" element={<PermissionRoute permission="users.view"><Usuarios /></PermissionRoute>} />
