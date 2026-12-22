@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import api from '../api';
 import { CampoValorReais } from './CampoValorReais';
 import { ChamadaMotoristas } from './ChamadaMotoristas';
@@ -43,8 +42,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [chamadaFinal, setChamadaFinal] = useState(false);
   const [chamadaFeita, setChamadaFeita] = useState(false);
   const [chamadaAguardando, setChamadaAguardando] = useState(false);
-  const [searchParams] = useSearchParams();
-  const solicitacaoId = searchParams.get('solicitacao');
+  const solicitacaoId = new URLSearchParams(window.location.search).get('solicitacao');
   useEffect(() => {
     if (!solicitacaoId) return;
     api.get(`/shipper-inbox/solicitacoes/${solicitacaoId}/lancamento-mesa`).then(({ data }) => {
