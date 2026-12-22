@@ -34,6 +34,7 @@ const CATEGORIES = Object.freeze({
   shipper_portal: 'shipper_portal', // Portal do Embarcador (identidade externa)
   support: 'support', // Tickets/SLA + analista (Lote 7)
   conversations: 'conversations',
+  compliance: 'compliance', // Integridade Operacional
 });
 
 /**
@@ -74,6 +75,8 @@ const PERMISSIONS = Object.freeze([
   // ── DOCUMENTS ──────────────────────────────────────────────────────────────
   { key: 'documents.view', category: CATEGORIES.documents, label: 'Ver documentos', scoped: true },
   { key: 'documents.manage', category: CATEGORIES.documents, label: 'Gerenciar documentos', scoped: true },
+  { key: 'compliance.view', category: CATEGORIES.compliance, label: 'Ver Integridade Operacional', scoped: true },
+  { key: 'compliance.decide', category: CATEGORIES.compliance, label: 'Decidir casos de integridade', scoped: true },
 
   // ── DRIVERS ────────────────────────────────────────────────────────────────
   { key: 'drivers.view', category: CATEGORIES.drivers, label: 'Ver motoristas', scoped: true, legacyMenuKey: 'motoristas' },
@@ -262,7 +265,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.operational.view', 'finance.operational.manage',
     'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
-    'reports.operational.view', 'reports.financial.view', 'audit.view',
+    'reports.operational.view', 'reports.financial.view', 'audit.view', 'compliance.view', 'compliance.decide',
     'estrutura_operacional.gerenciar', 'integracoes_erp.gerenciar', 'acesso_corporativo_sso.gerenciar',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.manage', 'shipper_portal.requests.review', 'shipper_portal.documents.share',
@@ -277,7 +280,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'reports.operational.view', 'reports.financial.view', 'audit.view',
+    'reports.operational.view', 'reports.financial.view', 'audit.view', 'compliance.view', 'compliance.decide',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
     'conversations.view', 'conversations.manage',

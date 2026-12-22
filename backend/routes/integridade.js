@@ -1,0 +1,12 @@
+'use strict';
+const express = require('express');
+const router = express.Router();
+const { verifyToken } = require('../middlewares/auth');
+const { verificarEmpresa } = require('../middlewares/tenant');
+const { requirePermission } = require('../middlewares/requirePermission');
+const { verificarPlano } = require('../middlewares/verificarPlano');
+const controller = require('../controllers/integridadeController');
+router.use(verifyToken, verificarEmpresa, verificarPlano);
+router.get('/casos', requirePermission('compliance.view'), controller.listarCasos);
+router.post('/casos/:casoId/decidir', requirePermission('compliance.decide'), controller.decidirCaso);
+module.exports = router;

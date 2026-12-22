@@ -233,6 +233,9 @@ exports.cancelar = async (req, res) => {
 
   const agora = new Date().toISOString();
   const motivo = textoOpcional(req.body?.motivo || req.body?.reason, 500);
+  // Integridade: cancelar/substituir documento exige justificativa;
+  // a versão anterior permanece preservada (status cancelado).
+  if (!motivo || motivo.length < 5) return res.status(422).json({ message: 'Justificativa obrigatória para cancelar/substituir documento.', codigo: 'INTEGRIDADE_DOCUMENTO_JUSTIFICATIVA' });
   const { data: doc, error } = await supabase
     .from('frete_documentos')
     .update({
