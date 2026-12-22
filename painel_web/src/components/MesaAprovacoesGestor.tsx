@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api';
 
 // Fila de aprovação do gestor: lançamentos do Comercial aguardando decisão
@@ -110,18 +110,33 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
   const [detalheId, setDetalheId] = useState<string | null>(null);
   const [aprovandoId, setAprovandoId] = useState<string | null>(null);
   const [observacaoGestor, setObservacaoGestor] = useState('');
+  const [atualizando, setAtualizando] = useState(false);
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<Date | null>(null);
+  const [erroAtualizacao, setErroAtualizacao] = useState('');
+  const carregandoRef = useRef(false);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (manual = false) => {
+    if (carregandoRef.current) return;
+    carregandoRef.current = true;
     setCarregando(true);
+    if (manual) { setAtualizando(true); setErroAtualizacao(''); }
     try {
       const { data } = await api.get('/fretes/aprovacoes/pendentes');
       setItens(Array.isArray(data?.itens) ? data.itens : []);
       setRecentes(Array.isArray(data?.recentes) ? data.recentes : []);
       setErro('');
+      setErroAtualizacao('');
+      setUltimaAtualizacao(new Date());
     } catch (e: any) {
-      setErro(e?.response?.data?.message || 'Não foi possível carregar os fretes aguardando aprovação.');
+      const mensagem = e?.response?.data?.message
+        || 'Não foi possível atualizar. Os dados exibidos foram mantidos.';
+      // Erro visível junto ao botão, sem apagar fila nem decisões recentes.
+      setErroAtualizacao(mensagem);
+      setErro((atual) => atual || mensagem);
     } finally {
+      carregandoRef.current = false;
       setCarregando(false);
+      setAtualizando(false);
     }
   }, []);
 
@@ -337,15 +352,27 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
         <div className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-gray-800">Suas decisões recentes — acompanhamento</h3>
-            <button type="button" onClick={() => void carregar()}
-              className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
-              Atualizar
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {ultimaAtualizacao && (
+                <span role="status" className="text-xs text-gray-500">
+                  Atualizado às {ultimaAtualizacao.toLocaleTimeString('pt-BR')}
+                </span>
+              )}
+              <button type="button" disabled={atualizando} aria-busy={atualizando}
+                onClick={() => void carregar(true)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 disabled:cursor-wait disabled:opacity-60">
+                <span aria-hidden="true" className={atualizando ? 'inline-block animate-spin' : 'inline-block'}>↻</span>
+                {atualizando ? 'Atualizando…' : 'Atualizar'}
+              </button>
+            </div>
           </div>
           <p className="mb-3 max-w-2xl text-sm text-gray-500">
             Depois de aprovar, acompanhe aqui se o motorista aceitou, quantos
             confirmaram e o estado da chamada/frete.
           </p>
+          {erroAtualizacao && (
+            <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erroAtualizacao}</p>
+          )}
           <ul className="space-y-2">
             {recentes.map((item) => {
               const rotulo = ROTULO_STATUS[item.status_efetivo || '']
