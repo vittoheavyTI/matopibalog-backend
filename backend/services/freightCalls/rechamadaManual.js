@@ -65,12 +65,19 @@ function estadoParaRechamada(chamada = {}, ofertas = [], agora = Date.now()) {
   if (chamada.status === 'sem_motoristas'
     || (chamada.status === 'aberta' && !vencida && ofertas.length > 0 && pendentes === 0
       && recusadas > 0 && confirmados < necessarios)) statusEfetivo = 'sem_motoristas';
-  const encerradaSemPreencher = ['expirada', 'sem_motoristas'].includes(statusEfetivo)
+  // Cancelada sem preencher também re-chama/insere manual (caso real
+  // 2026-12-22: tentativa 2 cancelada após recusa no app ficou sem botões
+  // e o clique na tentativa 1 devolvia a tentativa morta). Recusa do
+  // gestor ('recusada'/aprovação) continua bloqueada: não se contorna o
+  // gestor re-chamando.
+  const encerradaSemPreencher = ['expirada', 'sem_motoristas', 'cancelada'].includes(statusEfetivo)
     && confirmados < necessarios;
   // "Expirada sem resposta": ninguém aceitou o suficiente e a chamada
   // encerrou por prazo ou por recusa de todos — conta para a regra das
-  // duas tentativas da inserção manual.
-  const expiradaSemResposta = encerradaSemPreencher;
+  // duas tentativas da inserção manual. Cancelamento do operador NÃO
+  // conta como expirada para essa regra.
+  const expiradaSemResposta = ['expirada', 'sem_motoristas'].includes(statusEfetivo)
+    && confirmados < necessarios;
   return {
     status_efetivo: statusEfetivo, necessarios, confirmados, pendentes, recusadas,
     vagas_restantes: Math.max(0, necessarios - confirmados),
@@ -106,6 +113,12 @@ function cadeiaTentativas(atualId, porId = {}, agora = Date.now()) {
     id = ligacao.chamada_anterior_id;
   }
   return cadeia;
+}
+
+// Clique em tentativa antiga cuja filha já encerrou sem preencher:
+// avançar a cadeia (criar tentativa nova) em vez de replay da morta.
+function decidirReplayRechamada(estadoFilha = {}) {
+  return estadoFilha.encerrada_sem_preencher ? 'avancar_cadeia' : 'replay';
 }
 
 function contarExpiradasSemResposta(cadeia = []) {
@@ -173,6 +186,7 @@ module.exports = {
   ligacaoDaChamada,
   estadoParaRechamada,
   cadeiaTentativas,
+  decidirReplayRechamada,
   contarExpiradasSemResposta,
   detectarAlteracao,
   decidirRechamada,

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {
   marcadorRechamada, marcadorInsercaoManual,
   parseMarcadorRechamada, parseMarcadorInsercaoManual, ligacaoDaChamada,
-  estadoParaRechamada, cadeiaTentativas, contarExpiradasSemResposta,
+  estadoParaRechamada, cadeiaTentativas, contarExpiradasSemResposta, decidirReplayRechamada,
   detectarAlteracao, decidirRechamada, decidirInsercaoManual,
 } = require('../services/freightCalls/rechamadaManual');
 const {
@@ -150,4 +150,56 @@ test('auditoria visível ao gestor: tentativa e inserção manual nos cards', ()
   });
   assert.equal(itemFrete.insercao_manual.caminho, 'apos_duas_expiradas');
   assert.equal(itemFrete.insercao_manual.tentativas_expiradas_sem_resposta, 2);
+});
+
+test('sequência 2026-12-22: expirada → re-chamada → recusa/cancelada → re-chama de novo', () => {
+  // Tentativa 1 expirou; tentativa 2 foi recusada no app e consta
+  // cancelada. A cancelada TEM que oferecer re-chamada/manual (antes
+  // ficava sem botões e o clique na tentativa 1 devolvia a morta).
+  const c2 = estadoParaRechamada(
+    { status: 'cancelada', caminhoes_necessarios: 1 },
+    [{ status: 'recusada' }, { status: 'cancelada' }], AGORA,
+  );
+  assert.equal(c2.status_efetivo, 'cancelada');
+  assert.equal(c2.pode_rechamar, true);
+  assert.equal(c2.pode_inserir_manual, true);
+  // Cancelamento não conta como expirada para a regra das duas.
+  assert.equal(c2.expirada_sem_resposta, false);
+
+  // Recusa do gestor continua bloqueada: re-chamar não contorna o gestor.
+  const recusadaGestor = estadoParaRechamada(
+    { status: 'recusada', caminhoes_necessarios: 1 }, [], AGORA,
+  );
+  assert.equal(recusadaGestor.pode_rechamar, false);
+  assert.equal(recusadaGestor.pode_inserir_manual, false);
+
+  // Cadeia completa conta só a expirada de verdade.
+  const c1 = chamadaExpirada('c1');
+  const chamada2 = {
+    ...chamadaExpirada('c2'), status: 'cancelada',
+    observacao_lancamento: `${marcadorRechamada({ tentativa: 2, anteriorId: 'c1', resultadoAnterior: 'expirada' })} Re-chamada`,
+  };
+  const cadeia = cadeiaTentativas('c2', {
+    c1: { chamada: c1, ofertas: [{ status: 'expirada' }] },
+    c2: { chamada: chamada2, ofertas: [{ status: 'recusada' }] },
+  }, AGORA);
+  assert.equal(cadeia.length, 2);
+  assert.equal(cadeia[1].pode_rechamar, true);
+  assert.equal(contarExpiradasSemResposta(cadeia), 1);
+});
+
+test('replay de tentativa morta avança a cadeia; filha viva é replay', () => {
+  const morta = estadoParaRechamada(
+    { status: 'cancelada', caminhoes_necessarios: 1 }, [{ status: 'recusada' }], AGORA,
+  );
+  assert.equal(decidirReplayRechamada(morta), 'avancar_cadeia');
+  const viva = estadoParaRechamada(
+    { status: 'aberta', caminhoes_necessarios: 1, expires_at: '2026-12-22T09:00:00Z' },
+    [{ status: 'pendente' }], AGORA,
+  );
+  assert.equal(decidirReplayRechamada(viva), 'replay');
+  const aguardando = estadoParaRechamada(
+    { status: 'aguardando_aprovacao', caminhoes_necessarios: 1 }, [], AGORA,
+  );
+  assert.equal(decidirReplayRechamada(aguardando), 'replay');
 });

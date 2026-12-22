@@ -2189,7 +2189,7 @@ function observacaoSemMarcadores(observacao) {
 // clique duplo devolve a mesma tentativa, nunca duplica.
 async function rechamarChamada(supabase, {
   empresaId, callId, user, validadeMinutos = null, alteracoes = {},
-  exigeAprovacao = false, criadorPodeAprovar = false,
+  exigeAprovacao = false, criadorPodeAprovar = false, _profundidade = 0,
 } = {}) {
   const actorId = user?.uid || user?.id || null;
   if (!actorId) throw new FreightCallError('Ator obrigatório para re-chamar.', { status: 401, code: 'ator_obrigatorio' });
@@ -2202,7 +2202,7 @@ async function rechamarChamada(supabase, {
     throw new FreightCallError(
       estado.status_efetivo === 'aberta' || estado.status_efetivo === 'aguardando_aprovacao'
         ? 'Esta chamada ainda está aberta/aguardando — re-chamar só depois que expirar ou encerrar sem preencher.'
-        : 'Esta chamada não pode ser re-chamada (preenchida, cancelada ou recusada pelo gestor).',
+        : 'Esta chamada não pode ser re-chamada (preenchida ou recusada pelo gestor).',
       { status: 409, code: 'chamada_nao_rechamavel', details: { chamada_status: estado.status_efetivo } },
     );
   }
@@ -2214,6 +2214,19 @@ async function rechamarChamada(supabase, {
   throwDb(erroJa, 'conferir re-chamada existente');
   if (jaRechamada) {
     const ofertasFilha = await buscarOfertasDaChamada(supabase, empresaId, jaRechamada.id);
+    const estadoFilha = rechamadaManual.estadoParaRechamada(jaRechamada, ofertasFilha);
+    // A tentativa seguinte já encerrou sem preencher (expirada/cancelada/
+    // recusada no app): devolver a morta como sucesso foi o defeito de
+    // 2026-12-22 — banner de "re-chamados", nenhuma oferta/push novos e
+    // sem botão cancelar. Avança a cadeia e cria tentativa nova de
+    // verdade, com ofertas e push novos (quem recusou a anterior volta a
+    // ser elegível: recusa vale para aquela chamada, não para sempre).
+    if (rechamadaManual.decidirReplayRechamada(estadoFilha) === 'avancar_cadeia' && _profundidade < 50) {
+      return rechamarChamada(supabase, {
+        empresaId, callId: jaRechamada.id, user, validadeMinutos, alteracoes,
+        exigeAprovacao, criadorPodeAprovar, _profundidade: _profundidade + 1,
+      });
+    }
     return {
       ...resumirChamada(jaRechamada, ofertasFilha), replay: true,
       chamada_anterior_id: callId,
