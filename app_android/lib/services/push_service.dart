@@ -386,8 +386,14 @@ class PushService {
   /// ofertas: se o push não chegou com o app fechado, abrir qualquer tela
   /// ainda apresenta a chamada tocando. Retorna a oferta pendente (para a
   /// UI abrir as ofertas) ou null. Falha de rede não mexe no toque.
-  static Future<Map<String, dynamic>?> verificarOfertaPendente({
-    bool _repeticao = false,
+  static Future<Map<String, dynamic>?> verificarOfertaPendente() =>
+      _verificarOfertaPendente(repeticao: false);
+
+  // Helper privado: parâmetro nomeado não pode começar com '_' em Dart
+  // (private_named_non_field_parameter) — a repetição interna fica aqui,
+  // sem vazar na API pública.
+  static Future<Map<String, dynamic>?> _verificarOfertaPendente({
+    required bool repeticao,
   }) async {
     final geracaoCapturada = _geracaoToque;
     try {
@@ -403,8 +409,8 @@ class PushService {
       // "Sem pendência" de uma busca que começou antes de a re-chamada
       // tocar é resultado velho: não para o toque novo e confere de novo
       // (a oferta nova já deve estar visível na busca seguinte).
-      if (!_repeticao && _geracaoToque != geracaoCapturada) {
-        return verificarOfertaPendente(_repeticao: true);
+      if (!repeticao && _geracaoToque != geracaoCapturada) {
+        return _verificarOfertaPendente(repeticao: true);
       }
       await pararChamada(geracaoEsperada: geracaoCapturada);
       return null;

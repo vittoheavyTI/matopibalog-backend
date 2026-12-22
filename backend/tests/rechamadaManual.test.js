@@ -5,7 +5,7 @@ const {
   marcadorRechamada, marcadorInsercaoManual,
   parseMarcadorRechamada, parseMarcadorInsercaoManual, ligacaoDaChamada,
   estadoParaRechamada, cadeiaTentativas, contarExpiradasSemResposta, decidirReplayRechamada,
-  detectarAlteracao, decidirRechamada, decidirInsercaoManual,
+  detectarAlteracao, decidirRechamada, decidirInsercaoManual, agruparCadeiasChamadas,
 } = require('../services/freightCalls/rechamadaManual');
 const {
   mapearItemAprovacaoChamada, mapearItemAprovacaoFrete,
@@ -202,4 +202,52 @@ test('replay de tentativa morta avança a cadeia; filha viva é replay', () => {
     { status: 'aguardando_aprovacao', caminhoes_necessarios: 1 }, [], AGORA,
   );
   assert.equal(decidirReplayRechamada(aguardando), 'replay');
+});
+
+test('agruparCadeiasChamadas: tentativas separadas viram um card da vigente', () => {
+  const tentativa = (n, status) => ({
+    id: `c${n}`, status, status_efetivo: status, caminhoes_necessarios: 1,
+    confirmados: 0, pendentes: status === 'aberta' ? 2 : 0,
+    recusadas: status === 'cancelada' ? 1 : 0,
+    created_at: `2026-12-22T0${n}:00:00Z`, pode_rechamar: status !== 'aberta',
+    ...(n > 1 ? {
+      observacao_lancamento:
+        `[rechamada tentativa:${n} anterior:c${n - 1} resultado_anterior:${n === 4 ? 'cancelada' : 'expirada'}] Re-chamada`,
+    } : {}),
+  });
+  const cards = agruparCadeiasChamadas([
+    tentativa(4, 'aberta'), tentativa(3, 'cancelada'),
+    tentativa(2, 'expirada'), tentativa(1, 'expirada'),
+  ]);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].id, 'c4');
+  assert.equal(cards[0].status_efetivo, 'aberta');
+  assert.equal(cards[0].total_tentativas, 4);
+  assert.deepEqual(cards[0].historico_tentativas.map((t) => t.tentativa_numero), [1, 2, 3, 4]);
+  assert.equal(cards[0].tentativas_expiradas_sem_resposta, 2);
+  // Ação é a da vigente (aberta), não a das anteriores encerradas.
+  assert.equal(cards[0].pode_rechamar, false);
+  // Reagrupar (defesa do cliente / chamada dupla) não perde a contagem.
+  const reagrupados = agruparCadeiasChamadas(cards);
+  assert.equal(reagrupados.length, 1);
+  assert.equal(reagrupados[0].total_tentativas, 4);
+  assert.equal(reagrupados[0].historico_tentativas.length, 4);
+});
+
+test('agruparCadeiasChamadas: ehChamada protege frete de inserção manual', () => {
+  const cards = agruparCadeiasChamadas([
+    { tipo: 'chamada', id: 'c2', status: 'aberta', status_efetivo: 'aberta',
+      caminhoes_necessarios: 1, confirmados: 0, tentativa_numero: 2,
+      chamada_anterior_id: 'c1', created_at: '2026-12-22T02:00:00Z' },
+    { tipo: 'chamada', id: 'c1', status: 'expirada', status_efetivo: 'expirada',
+      caminhoes_necessarios: 1, confirmados: 0, tentativa_numero: 1,
+      created_at: '2026-12-22T01:00:00Z' },
+    { tipo: 'frete', id: 'f1', status_efetivo: 'ativo', caminhoes_necessarios: 1,
+      confirmados: 1, created_at: '2026-12-22T03:00:00Z' },
+  ], { ehChamada: (item) => item.tipo === 'chamada' });
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].id, 'c2');
+  assert.equal(cards[0].total_tentativas, 2);
+  assert.equal(cards[1].id, 'f1');
+  assert.equal(cards[1].total_tentativas, undefined);
 });
