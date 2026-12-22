@@ -8,7 +8,7 @@ const termsAuthorityService = require('../services/termsAuthorityService');
 const { iniciarTrialV2PorAceiteTermos, usuarioPodeIniciarTrial } = require('../services/trialV2Service');
 const { gerarSenhaTemporaria } = require('../utils/senhaTemporaria');
 const { getAuthRuntime } = require('../services/auth/authRuntime');
-const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
+const { revogarSessoesDoUsuarioSeSec1, revogarOutrasSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
@@ -1001,7 +1001,9 @@ exports.trocarSenha = async (req, res) => {
       console.error('[trocarSenha] Erro ao atualizar usuarios:', dbError.message);
     }
 
-    await revogarSessoesDoUsuarioSeSec1(req.user.uid, 'senha_alterada');
+    // Preserva a sessão atual: revogar todas derrubava o fluxo seguinte
+    // (termos pendentes no app) com 401 disfarçado de erro de conexão.
+    await revogarOutrasSessoesDoUsuarioSeSec1(req.user.uid, req.user.sid || null, 'senha_alterada');
 
     res.status(200).json({ message: 'Senha atualizada com sucesso.' });
   } catch (error) {

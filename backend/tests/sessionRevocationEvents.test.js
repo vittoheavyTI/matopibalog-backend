@@ -54,8 +54,29 @@ test('controllers mantem revogacao SEC-1 em eventos sensiveis de senha/status/ro
   const authController = fs.readFileSync(path.resolve(__dirname, '../controllers/authController.js'), 'utf8');
   const adminController = fs.readFileSync(path.resolve(__dirname, '../controllers/adminController.js'), 'utf8');
 
-  assert.match(authController, /revogarSessoesDoUsuarioSeSec1\(req\.user\.uid,\s*'senha_alterada'\)/);
+  assert.match(authController, /revogarOutrasSessoesDoUsuarioSeSec1\(req\.user\.uid,\s*req\.user\.sid \|\| null,\s*'senha_alterada'\)/);
   for (const motivo of ['senha_resetada', 'usuario_desabilitado', 'role_alterada', 'permissoes_alteradas']) {
     assert.ok(adminController.includes(motivo), `adminController deve cobrir ${motivo}`);
   }
+});
+
+test('revogarOutrasSessoesDoUsuarioSeSec1 preserva a sessao atual na troca de senha', async () => {
+  const chamadas = [];
+  const helper = carregarHelper({
+    cfg: { sessionsEnabled: true },
+    sessionService: {
+      async revogarOutrasDoUsuario(uid, sidAtual, motivo) {
+        chamadas.push({ uid, sidAtual, motivo });
+        return { ok: true, revogadas: 2, preservada: sidAtual };
+      },
+    },
+  });
+  assert.deepEqual(
+    await helper.revogarOutrasSessoesDoUsuarioSeSec1('u-1', 'sess-atual', 'senha_alterada'),
+    { ok: true, revogadas: 2, preservada: 'sess-atual' }
+  );
+  assert.deepEqual(chamadas, [{ uid: 'u-1', sidAtual: 'sess-atual', motivo: 'senha_alterada' }]);
+
+  const desligado = carregarHelper({ cfg: { sessionsEnabled: false }, sessionService: null });
+  assert.deepEqual(await desligado.revogarOutrasSessoesDoUsuarioSeSec1('u-1', 's', 'senha_alterada'), { skipped: true });
 });

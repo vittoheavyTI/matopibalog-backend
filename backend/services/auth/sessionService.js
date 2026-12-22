@@ -356,6 +356,32 @@ function criarSessionService({ supabase, cfg, auditar = async () => {}, authorit
     return { ok: true, revogadas: Number(data || 0) };
   }
 
+  /**
+   * Revoga as OUTRAS sessões do usuário, preservando a sessão atual.
+   * Troca de senha feita pelo próprio usuário autenticado não pode derrubar
+   * a sessão que acabou de trocar: o app segue direto para os termos
+   * pendentes e, com a sessão revogada, o GET /termos/pendentes respondia
+   * 401 e a tela culpava a conexão (incidente 2026-12-22). As demais
+   * sessões continuam revogadas por segurança.
+   */
+  async function revogarOutrasDoUsuario(uid, sidAtual, motivo = 'senha_alterada') {
+    invalidarCacheAutoridade();
+    if (!sidAtual) return revogarTodasDoUsuario(uid, motivo);
+    const { data: ativas, error } = await supabase
+      .from('auth_sessions')
+      .select('id')
+      .eq('usuario_id', uid)
+      .is('revoked_at', null)
+      .neq('id', sidAtual);
+    if (error) throw new E.SessionDependencyUnavailable(error.message);
+    let revogadas = 0;
+    for (const sessao of ativas || []) {
+      const r = await revogarSessao(sessao.id, motivo);
+      if (r.revogou) revogadas += 1;
+    }
+    return { ok: true, revogadas, preservada: sidAtual };
+  }
+
   /** Revoga UMA sessão do PRÓPRIO usuário (impede tenant/usuário alheio). */
   async function revogarUmaDoUsuario(uid, sid, motivo = 'revogacao_usuario') {
     invalidarCacheAutoridade();
@@ -393,7 +419,7 @@ function criarSessionService({ supabase, cfg, auditar = async () => {}, authorit
 
   return {
     criarSessao, rotacionarRefresh, validarSessaoParaAcesso, atualizarAtividadeThrottled,
-    revogarSessao, revogarTodasDoUsuario, revogarUmaDoUsuario, listarSessoesDoUsuario,
+    revogarSessao, revogarTodasDoUsuario, revogarOutrasDoUsuario, revogarUmaDoUsuario, listarSessoesDoUsuario,
     RefreshDelivery,
   };
 }
