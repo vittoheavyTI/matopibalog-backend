@@ -128,6 +128,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   const [showModal, setShowModal] = useState(false);
   const [editingFrete, setEditingFrete] = useState<any | null>(null);
+  const [detalheFrete, setDetalheFrete] = useState<any | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -702,6 +703,8 @@ export const GerenciamentoViagens: React.FC = () => {
       data: frete.data ? format(new Date(frete.data), 'yyyy-MM-dd') : ''
     });
     setShowModal(true);
+    setDetalheFrete(null);
+    api.get(`/fretes/${frete.id}`).then((r: any) => setDetalheFrete(r.data)).catch(() => {});
   };
 
   const montarCamposCorrecaoFinanceira = () => {
@@ -2218,6 +2221,45 @@ export const GerenciamentoViagens: React.FC = () => {
               <button onClick={() => setShowModal(false)} className="p-2 hover:bg-gray-100 rounded-lg transition-colors"><X size={18} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
+              {editingFrete && (() => {
+                const d = detalheFrete || editingFrete;
+                const h = d.historico || {};
+                const moeda = (v: any) => v != null && v !== '' ? Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null;
+                const dataHora = (v: any) => v ? new Date(v).toLocaleString('pt-BR') : null;
+                const linhas: Array<[string, any]> = [
+                  ['Cliente/embarcador', d.cliente_contratante || h.chamada?.cliente_contratante],
+                  ['Carga', d.carga_descricao || h.chamada?.carga_descricao],
+                  ['Origem/coleta', d.origem], ['Destino exato', d.destino],
+                  ['Peso', d.toneladas ? `${d.toneladas} t` : (h.chamada?.peso_total_kg ? `${Number(h.chamada.peso_total_kg) / 1000} t` : null)],
+                  ['Caminhões', h.chamada?.caminhoes_necessarios],
+                  ['Valor total', moeda(d.valor_frete)], ['Valor por tonelada', moeda(d.valor_tonelada)],
+                  ['Motorista', d.motoristas?.usuarios?.nome], ['Placa', d.placa],
+                  ['Status', d.status],
+                  ['Lançado por', h.lancado_por_nome], ['Lançado em', dataHora(d.criado_em)],
+                  ['Observação do Comercial', d.observacao_lancamento || h.chamada?.observacao_lancamento],
+                  ['Aprovação', d.aprovacao_status],
+                  ['Decidido por', h.decidido_por_nome], ['Decidido em', dataHora(d.aprovacao_decidida_em)],
+                  ['Observação do gestor', d.aprovacao_observacao],
+                  ['Motivo da recusa', d.aprovacao_motivo_recusa],
+                  ['Chamada', h.chamada ? `${h.chamada.status} · ${h.chamada.aceitos} aceito(s) · ${h.chamada.aguardando} aguardando · ${h.chamada.recusados} recusado(s)` : null],
+                  ['Validade da chamada', dataHora(h.chamada?.expires_at)],
+                  ['Distância estimada', d.rota_estimativa?.distancia_km ? `${d.rota_estimativa.distancia_km} km` : null],
+                  ['Pedágio estimado', moeda(d.rota_estimativa?.pedagio)],
+                ].filter(([, v]) => v != null && v !== '') as Array<[string, any]>;
+                return (
+                  <section aria-label="Detalhes e histórico do frete" className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+                    <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-600">Detalhes e histórico do frete</h4>
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                      {linhas.map(([rotulo, valor]) => (
+                        <div key={rotulo} className="flex justify-between gap-2">
+                          <dt className="text-gray-500">{rotulo}</dt>
+                          <dd className="text-right font-medium text-gray-800">{String(valor)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                );
+              })()}
               {ehNovoFrete && (
                 <IndicadorEtapasNovoFrete
                   etapas={etapasNovoFrete}

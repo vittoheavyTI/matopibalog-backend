@@ -6,6 +6,7 @@
 // (aguardando -> decidida) impede dois gestores decidindo o mesmo item.
 const supabase = require('../config/supabase');
 const notificacaoService = require('../services/notificacaoService');
+const freteEmailFio = require('../services/fretes/freteEmailFioService');
 const freightCallService = require('../services/freightCalls/freightCallService');
 const {
   ehSchemaAprovacaoAusente, AprovacaoSchemaError,
@@ -23,6 +24,37 @@ function responderErro(res, error) {
   }
   console.error('[aprovacaoFreteController] erro:', error?.message || error);
   return res.status(500).json({ message: 'Erro ao processar a aprovação do frete.' });
+}
+
+async function nomeDoGestor(actorId) {
+  if (!actorId) return null;
+  try {
+    const { data } = await supabase.from('usuarios').select('nome').eq('id', actorId).maybeSingle();
+    return data?.nome || null;
+  } catch { return null; }
+}
+
+// E-mail no fio único do frete/chamada avisando quem lançou da decisão,
+// com o nome do gestor. Best-effort.
+async function emailDecisao({ empresaId, tipo, id, origem, destino, solicitanteId, aprovado, motivo, observacao, gestorNome }) {
+  try {
+    const destinatarios = await freteEmailFio.emailsDeUsuarios(supabase, [solicitanteId]);
+    await freteEmailFio.enviarPassoFrete({
+      supabase, empresaId,
+      entidadeTipo: tipo === 'frete' ? 'frete' : 'chamada_frete', entidadeId: id,
+      origem, destino, passo: aprovado ? 'aprovado' : 'recusado',
+      titulo: aprovado
+        ? `Frete aprovado${gestorNome ? ` por ${gestorNome}` : ' pelo gestor'}.`
+        : `Frete recusado${gestorNome ? ` por ${gestorNome}` : ' pelo gestor'}.`,
+      detalhes: [
+        `Rota: ${origem} → ${destino}`,
+        observacao ? `Observação do gestor: ${observacao}` : null,
+        motivo ? `Motivo da recusa: ${motivo}` : null,
+        aprovado ? 'Próximo passo: chamada ao motorista / frete ativo.' : null,
+      ],
+      destinatarios,
+    });
+  } catch { /* best-effort */ }
 }
 
 // GET /fretes/aprovacoes/pendentes
@@ -177,13 +209,17 @@ exports.decidir = async (req, res) => {
           .eq('id', id).eq('empresa_id', empresaId)
           .then(() => {}, () => {});
       }
+      const gestorNome = await nomeDoGestor(actorId);
       notificacaoService.notificarAprovacaoDecidida({
         empresa_id: empresaId, origem: chamada.origem, destino: chamada.destino,
-        observacao: observacao || null,
+        observacao: observacao || null, gestorNome,
         entidade_tipo: 'chamada_frete', entidade_id: id,
         solicitanteId: chamada.aprovacao_solicitada_por, aprovado: true, actorId,
         unidade_operacional_id: chamada.unidade_operacional_id || null,
       }).catch(() => {});
+      emailDecisao({ empresaId, tipo, id, origem: chamada.origem, destino: chamada.destino,
+        solicitanteId: chamada.aprovacao_solicitada_por, aprovado: true,
+        observacao: observacao || null, gestorNome });
       return res.json({ ok: true, tipo, id, aprovacao_status: 'aprovada', chamada });
     }
 
@@ -218,13 +254,17 @@ exports.decidir = async (req, res) => {
         code: 'aprovacao_ja_decidida',
       });
     }
+    const gestorNome = await nomeDoGestor(actorId);
     notificacaoService.notificarAprovacaoDecidida({
-      empresa_id: empresaId, origem: atualizado.origem, destino: atualizado.destino,
+      empresa_id: empresaId, origem: atualizado.origem, destino: atualizado.destino, gestorNome,
       entidade_tipo: tipo === 'frete' ? 'frete' : 'chamada_frete', entidade_id: id,
       solicitanteId: atualizado.aprovacao_solicitada_por, aprovado, motivo: aprovado ? null : motivo,
       observacao: aprovado ? (observacao || null) : null,
       actorId, unidade_operacional_id: atualizado.unidade_operacional_id || null,
     }).catch(() => {});
+    emailDecisao({ empresaId, tipo, id, origem: atualizado.origem, destino: atualizado.destino,
+      solicitanteId: atualizado.aprovacao_solicitada_por, aprovado,
+      motivo: aprovado ? null : motivo, observacao: aprovado ? (observacao || null) : null, gestorNome });
     if (tipo === 'frete' && aprovado) {
       // Só agora o motorista é notificado do frete.
       notificacaoService.notificarFreteCriado(atualizado, { actorId })

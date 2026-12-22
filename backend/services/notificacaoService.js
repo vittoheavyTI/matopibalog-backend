@@ -366,11 +366,11 @@ async function notificarAprovacaoSolicitada({ empresa_id, origem, destino, entid
 
 // Decisão do gestor: avisa quem lançou (nominal) e os demais aprovadores,
 // menos quem decidiu. Recusa carrega o motivo.
-async function notificarAprovacaoDecidida({ empresa_id, origem, destino, entidade_tipo, entidade_id, solicitanteId = null, aprovado, motivo = null, observacao = null, actorId = null, unidade_operacional_id = null }) {
+async function notificarAprovacaoDecidida({ empresa_id, origem, destino, entidade_tipo, entidade_id, solicitanteId = null, aprovado, motivo = null, observacao = null, actorId = null, gestorNome = null, unidade_operacional_id = null }) {
   const acao = aprovado ? 'aprovado' : 'recusado';
   const mensagem = aprovado
-    ? `Frete de ${origem} para ${destino} aprovado pelo gestor.${observacao ? ` Observação do gestor: ${observacao}` : ''}`
-    : `Frete de ${origem} para ${destino} recusado pelo gestor.${motivo ? ` Motivo: ${motivo}` : ''}`;
+    ? `Frete de ${origem} para ${destino} aprovado${gestorNome ? ` por ${gestorNome}` : ' pelo gestor'}.${observacao ? ` Observação do gestor: ${observacao}` : ''}`
+    : `Frete de ${origem} para ${destino} recusado${gestorNome ? ` por ${gestorNome}` : ' pelo gestor'}.${motivo ? ` Motivo: ${motivo}` : ''}`;
   const tarefas = [criarParaEmpresa(empresa_id, {
     tipo: 'frete_aprovacao_decidida',
     titulo: `Frete ${acao} pelo gestor`,
