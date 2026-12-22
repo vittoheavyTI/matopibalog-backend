@@ -20,6 +20,7 @@ const requests = require('../services/shipperPortal/shipperRequestService');
 const tracking = require('../services/shipperPortal/shipperTrackingService');
 const documentos = require('../services/shipperPortal/shipperDocumentService');
 const { confirmarEstadoPortal } = require('../services/shipperPortal/shipperBoundaryService');
+const identity = require('../services/shipperPortal/shipperIdentityService');
 const buscaLocais = require('../services/mapaVivo/buscaLocais');
 
 const router = express.Router();
@@ -78,7 +79,17 @@ router.use((req, res, next) => {
   confirmarEstadoPortal(supabase, {
     portalUserId: req.portalUser.id,
     shipperOrgId: req.portalUser.shipper_org_id,
-  }).then(() => next(), (err) => {
+  }).then(async () => {
+    // Revogação de sessão: logout no servidor/troca de senha avançam a época;
+    // token de época antiga morre aqui, sem esperar as 8h do JWT.
+    const epochAtual = await identity.lerEpochSessao(supabase, req.portalUser.id);
+    if ((req.portalUser.session_epoch || 0) !== epochAtual) {
+      const err = new Error('Sua sessão foi encerrada. Entre novamente.');
+      err.status = 401; err.code = 'portal_session_revoked';
+      throw err;
+    }
+    return next();
+  }).catch((err) => {
     const status = err?.status || 500;
     if (status >= 500) console.error('[shipperPortal:estado]', err?.code || 'erro', err?.message || err);
     return res.status(status).json({
@@ -93,6 +104,30 @@ router.use((req, res, next) => {
 router.get('/contexto', (req, res) =>
   responder(res, onboarding.contextoAtual(supabase, { portalUserId: req.portalUser.id })));
 
+// Sessão igual ao painel: logout revoga no servidor, renovação deslizante e
+// troca de senha revogando as outras sessões.
+router.post('/logout', (req, res) =>
+  responder(res, onboarding.logout(supabase, { portalUserId: req.portalUser.id })));
+
+router.post('/sessao/renovar', (req, res) =>
+  responder(res, onboarding.renovarSessao(supabase, { portalUserId: req.portalUser.id })));
+
+router.post('/trocar-senha', limiteSensivel, (req, res) =>
+  responder(res, onboarding.trocarSenha(supabase, {
+    portalUserId: req.portalUser.id,
+    senhaAtual: req.body?.senha_atual, senhaNova: req.body?.senha_nova,
+  })));
+
+router.get('/notificacoes', (req, res) =>
+  responder(res, tracking.listarNotificacoes(supabase, {
+    portalUserId: req.portalUser.id, relationshipId: req.query.relationship_id || null,
+  })));
+
+router.get('/pendencias', (req, res) =>
+  responder(res, tracking.listarPendencias(supabase, {
+    portalUserId: req.portalUser.id, relationshipId: req.query.relationship_id || null,
+  })));
+
 router.get('/locais', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (q.length < 3) return res.json({ locais: [], fonte: null });
@@ -101,7 +136,9 @@ router.get('/locais', async (req, res) => {
 });
 
 router.get('/inicio', (req, res) =>
-  responder(res, tracking.resumoInicio(supabase, { portalUserId: req.portalUser.id })));
+  responder(res, tracking.resumoInicio(supabase, {
+    portalUserId: req.portalUser.id, relationshipId: req.query.relationship_id || null,
+  })));
 
 // Solicitações
 router.get('/solicitacoes', (req, res) =>
@@ -133,7 +170,9 @@ router.post('/solicitacoes/:id/cancelar', (req, res) =>
 
 // Acompanhamento
 router.get('/operacoes', (req, res) =>
-  responder(res, tracking.listarMinhasOperacoes(supabase, { portalUserId: req.portalUser.id })));
+  responder(res, tracking.listarMinhasOperacoes(supabase, {
+    portalUserId: req.portalUser.id, relationshipId: req.query.relationship_id || null,
+  })));
 
 router.get('/operacoes/:id', (req, res) =>
   responder(res, tracking.obterMinhaOperacao(supabase, {

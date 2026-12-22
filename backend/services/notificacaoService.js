@@ -29,6 +29,7 @@ const PERMISSAO_POR_TIPO_NOTIFICACAO = Object.freeze({
   torre_alerta: 'reports.operational.view',
   frete_aguardando_aprovacao: 'launch.approve',
   frete_aprovacao_decidida: 'freight.view',
+  embarcador_solicitacao: 'shipper_portal.requests.review',
 });
 
 function permissaoDoEvento(tipo, permissaoExplicita) {

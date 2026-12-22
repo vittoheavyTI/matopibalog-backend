@@ -235,8 +235,76 @@ async function autenticarPorSenha({ email, senha }) {
   return { id: data.user.id, email: data.user.email || alvo };
 }
 
+// ---- Época de sessão (revogação sem migration) ---------------------------
+// A época vive em app_metadata.portal_session_epoch do Supabase Auth — só o
+// service_role escreve app_metadata, o usuário não forja. Logout no servidor
+// e troca de senha avançam a época; o middleware compara com a claim do JWT
+// a cada requisição (cache curto em memória, fail-closed na leitura).
+const epochCache = new Map(); // userId -> { epoch, ate }
+const EPOCH_CACHE_MS = 30 * 1000;
+
+async function lerEpochSessao(supabase, portalUserId, { semCache = false } = {}) {
+  const agora = Date.now();
+  const hit = epochCache.get(portalUserId);
+  if (!semCache && hit && hit.ate > agora) return hit.epoch;
+  const { data, error } = await supabase.auth.admin.getUserById(portalUserId);
+  if (error || !data?.user) {
+    throw new ShipperPortalError('Não foi possível validar sua sessão agora. Tente novamente em instantes.', {
+      status: 503, code: 'portal_session_check_failed',
+    });
+  }
+  const epoch = Number(data.user.app_metadata?.portal_session_epoch) || 0;
+  epochCache.set(portalUserId, { epoch, ate: agora + EPOCH_CACHE_MS });
+  return epoch;
+}
+
+async function avancarEpochSessao(supabase, portalUserId, extras = {}) {
+  const { data, error } = await supabase.auth.admin.getUserById(portalUserId);
+  if (error || !data?.user) {
+    throw new ShipperPortalError('Não foi possível concluir agora. Tente novamente em instantes.', {
+      status: 503, code: 'portal_session_revoke_failed',
+    });
+  }
+  const nova = (Number(data.user.app_metadata?.portal_session_epoch) || 0) + 1;
+  const { error: updError } = await supabase.auth.admin.updateUserById(portalUserId, {
+    ...extras,
+    app_metadata: { ...(data.user.app_metadata || {}), portal_session_epoch: nova },
+  });
+  if (updError) {
+    throw new ShipperPortalError('Não foi possível concluir agora. Tente novamente em instantes.', {
+      status: 503, code: 'portal_session_revoke_failed',
+    });
+  }
+  epochCache.set(portalUserId, { epoch: nova, ate: Date.now() + EPOCH_CACHE_MS });
+  return nova;
+}
+
+// Troca de senha do portal: prova a atual, valida a nova na regra padrão e
+// revoga TODAS as outras sessões (época nova); quem trocou recebe token novo.
+async function trocarSenhaPortal(supabase, { portalUserId, email, senhaAtual, senhaNova }) {
+  if (!senhaAtual || !senhaNova) {
+    throw new ShipperPortalError('Informe a senha atual e a nova senha.', { status: 400, code: 'missing_password' });
+  }
+  if (!senhaValida(senhaNova)) {
+    throw new ShipperPortalError(MENSAGEM_SENHA, { status: 400, code: 'invalid_password' });
+  }
+  if (String(senhaAtual) === String(senhaNova)) {
+    throw new ShipperPortalError('A nova senha precisa ser diferente da atual.', { status: 400, code: 'same_password' });
+  }
+  const { data, error } = await authClient().auth.signInWithPassword({
+    email: normalizarEmail(email), password: String(senhaAtual),
+  });
+  if (error || data?.user?.id !== portalUserId) {
+    throw new ShipperPortalError('Senha atual incorreta.', { status: 401, code: 'current_password_invalid' });
+  }
+  return avancarEpochSessao(supabase, portalUserId, { password: String(senhaNova) });
+}
+
 module.exports = {
   METADATA_PADRAO,
+  lerEpochSessao,
+  avancarEpochSessao,
+  trocarSenhaPortal,
   hashToken,
   gerarTokenConvite,
   normalizarEmail,

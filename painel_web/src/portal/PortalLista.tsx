@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import portalApi, { mensagemDeErro } from './portalApi';
+import { usePortalAuth } from './PortalAuthContext';
 import { Carregando, Cartao, DataCurta, Erro, FOCO_CLARO, Quantidade, Situacao, Vazio } from './PortalUI';
 
 export type OperacaoLista = {
@@ -36,6 +37,7 @@ export type OperacaoLista = {
 // colunas obriga rolagem horizontal no celular e é justamente a "planilha" que o
 // portal não deve ser. Cada item responde: o que é, onde está, e o que fazer.
 export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' }) {
+  const { transportadoraAtiva, transportadoras } = usePortalAuth();
   const [itens, setItens] = useState<OperacaoLista[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -45,14 +47,16 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
     setCarregando(true);
     setErro(null);
     try {
-      const { data } = await portalApi.get('/portal/embarcador/operacoes');
+      const params = transportadoras.length > 1 && transportadoraAtiva
+        ? { relationship_id: transportadoraAtiva.relationship_id } : undefined;
+      const { data } = await portalApi.get('/portal/embarcador/operacoes', { params });
       setItens(data.itens || []);
     } catch (e) {
       setErro(mensagemDeErro(e, 'Não foi possível carregar sua lista agora.'));
     } finally {
       setCarregando(false);
     }
-  }, []);
+  }, [transportadoraAtiva, transportadoras.length]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 

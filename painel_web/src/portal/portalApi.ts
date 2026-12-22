@@ -48,6 +48,34 @@ export function lerTokenPortal(): string | null {
   try { return localStorage.getItem(PORTAL_TOKEN_KEY); } catch { return null; }
 }
 
+// Sessão expirada/revogada em QUALQUER chamada: limpa o token e avisa o
+// contexto, que volta para o login — igual ao painel (auth:unauthorized).
+// Login/convite ficam de fora: 401 ali é credencial, não sessão morta.
+export const EVENTO_SESSAO_EXPIRADA = 'portal:unauthorized';
+portalApi.interceptors.response.use(
+  (resposta) => resposta,
+  (erro) => {
+    const status = erro?.response?.status;
+    const url = String(erro?.config?.url || '');
+    const rotaPublica = url.includes('/portal/embarcador/login') || url.includes('/portal/embarcador/convite');
+    if (status === 401 && !rotaPublica && lerTokenPortal()) {
+      limparTokenPortal();
+      try { window.dispatchEvent(new CustomEvent(EVENTO_SESSAO_EXPIRADA)); } catch { /* ignora */ }
+    }
+    return Promise.reject(erro);
+  },
+);
+
+// Expiração do JWT (ms) para a renovação deslizante; null se ilegível.
+export function expiracaoTokenPortal(): number | null {
+  const token = lerTokenPortal();
+  if (!token) return null;
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch { return null; }
+}
+
 // Mensagem de erro sempre acionável e em português. O backend já devolve texto
 // pronto para o usuário externo; aqui só garantimos que nunca cai um "[object
 // Object]" ou uma exceção crua na tela (§70/§83).

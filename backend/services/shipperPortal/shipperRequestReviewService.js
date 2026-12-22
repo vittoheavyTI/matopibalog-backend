@@ -15,6 +15,24 @@
 //   shipper_request_link_campaign, protegida por índice único.
 
 const orchestrator = require('../campaign/operationOrchestratorService');
+
+// Fio decisão → embarcador por e-mail, quando houver canal configurado
+// (emailService decide; sem canal, retorna não-enviado e nada quebra). O
+// portal continua sendo a fonte: o e-mail só chama para ver lá.
+async function avisarEmbarcadorPorEmail(supabase, request, { assunto, texto }) {
+  try {
+    if (!request?.created_by) return;
+    const { data: usuario } = await supabase.from('shipper_portal_users')
+      .select('email, nome').eq('id', request.created_by).maybeSingle();
+    if (!usuario?.email) return;
+    const { enviarEmail } = require('../emailService');
+    await enviarEmail({
+      para: usuario.email,
+      assunto,
+      texto: `Olá${usuario.nome ? `, ${usuario.nome}` : ''}.\n\n${texto}\n\nAcompanhe pelo Portal do Embarcador do Matopiba Log.`,
+    }, { supabase, empresaId: request.empresa_id || null, usarSmtpSalvo: true });
+  } catch { /* e-mail é enriquecimento, nunca bloqueia a decisão */ }
+}
 const { ShipperPortalError, throwDb } = require('./shipperBoundaryService');
 
 function userId(user) {
@@ -247,6 +265,10 @@ async function aceitarSolicitacao(supabase, { empresaId, requestId, user, operat
       : { code: 'handoff_failed', message: 'A solicitação foi aceita, mas a operação ainda não pôde ser criada. Tente converter novamente.' };
   }
 
+  await avisarEmbarcadorPorEmail(supabase, aceita, {
+    assunto: `Pedido ${aceita.reference_code || ''} aceito`.trim(),
+    texto: `Seu pedido ${aceita.reference_code || ''} foi aceito pela transportadora e já entrou em planejamento.`,
+  });
   return {
     request: projetarParaTransportadora({ ...aceita, campaign_id: campaignId }),
     campaign_id: campaignId,
@@ -287,6 +309,11 @@ async function decidirSemAceite(supabase, { empresaId, requestId, user, novoStat
   });
   if (error) throw mapRpcError(error);
   const decidida = Array.isArray(data) ? data[0] : data;
+  await avisarEmbarcadorPorEmail(supabase, decidida, novoStatus === 'CHANGES_REQUESTED'
+    ? { assunto: `Pedido ${decidida.reference_code || ''}: ajustes solicitados`.trim(),
+        texto: `A transportadora pediu ajustes no seu pedido ${decidida.reference_code || ''}. Motivo: ${razao}. Corrija pelo portal para ele voltar à análise.` }
+    : { assunto: `Pedido ${decidida.reference_code || ''} não atendido`.trim(),
+        texto: `A transportadora não poderá atender seu pedido ${decidida.reference_code || ''}. Motivo: ${razao}.` });
   return projetarParaTransportadora(decidida);
 }
 
