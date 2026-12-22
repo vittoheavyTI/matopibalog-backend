@@ -83,6 +83,9 @@ test('templates: alterar template propaga a quem não tem override; override pro
   // empresa muda template Operador → finance=true
   const operadorFinanceOn = tpl('operador');
   operadorFinanceOn.permissions['finance.operational.view'] = true;
+  // Fora do padrão do Operador: edição do perfil grava liberação explícita
+  // da empresa (origem), sem a qual seed antigo não concede (2026-12-22).
+  operadorFinanceOn.liberadas = { 'finance.operational.view': true };
 
   const A_after = computeEffectivePermissions({ user: { tipo: 'operador' }, template: operadorFinanceOn });
   assert.equal(hasPermission(A_after, 'finance.operational.view'), true); // A sem override segue o template
