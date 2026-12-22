@@ -97,3 +97,58 @@ test('cliente contratante: opcional no payload, antigo sem cliente fica null no 
   assert.equal('cliente_contratante' in semCliente.payload, false);
   assert.equal(mapearItemAprovacaoFrete({ id: 'f-antigo', origem: 'LEM', destino: 'Salvador' }).cliente_contratante, null);
 });
+
+test('acompanhamento pós-aprovação: chamada aberta, aceito com placa/frete e contadores', () => {
+  const { mapearAcompanhamentoChamada } = require('../services/freights/aprovacaoGestor');
+  const item = mapearAcompanhamentoChamada({
+    id: 'c2', origem: 'LEM', destino: 'Salvador', status: 'aberta',
+    aprovacao_status: 'aprovada', aprovacao_decidida_por: 'gestor-1',
+    aprovacao_decidida_em: '2026-12-22T04:18:00Z',
+    caminhoes_necessarios: 1, peso_total_kg: 50000,
+    modalidade_valor: 'valor_fixo_caminhao', valor_por_caminhao: 14000,
+    expires_at: '2026-12-22T05:44:00Z', created_at: '2026-12-22T04:00:00Z',
+  }, [
+    { motorista_id: 'mot-1', status: 'aceita', frete_id: 'f9', responded_at: '2026-12-22T04:20:00Z' },
+    { motorista_id: 'mot-2', status: 'pendente' },
+    { motorista_id: 'mot-3', status: 'recusada' },
+  ], {
+    nomesPorId: { 'gestor-1': 'TESTE Gestor', 'mot-1': 'TESTE Motorista' },
+    placasPorMotorista: { 'mot-1': 'TST1A11' },
+    fretesPorId: { f9: { id: 'f9', status: 'ativo', placa: 'TST1A12' } },
+    agora: new Date('2026-12-22T04:30:00Z').getTime(),
+  });
+  assert.equal(item.status_efetivo, 'aberta');
+  assert.equal(item.confirmados, 1);
+  assert.equal(item.aguardando_resposta, 1);
+  assert.equal(item.recusados, 1);
+  assert.equal(item.aceitos[0].motorista_nome, 'TESTE Motorista');
+  assert.equal(item.aceitos[0].placa, 'TST1A12');
+  assert.equal(item.aceitos[0].frete_status, 'ativo');
+  assert.equal(item.decidida_por_nome, 'TESTE Gestor');
+  assert.equal(item.expires_at, '2026-12-22T05:44:00Z');
+});
+
+test('acompanhamento: expirada e sem motoristas derivados sem inventar aceite', () => {
+  const { mapearAcompanhamentoChamada, mapearAcompanhamentoFrete } = require('../services/freights/aprovacaoGestor');
+  const expirada = mapearAcompanhamentoChamada({
+    id: 'c3', origem: 'LEM', destino: 'Salvador', status: 'aberta',
+    aprovacao_status: 'aprovada', caminhoes_necessarios: 1,
+    expires_at: '2026-12-22T04:44:00Z',
+  }, [{ motorista_id: 'mot-1', status: 'pendente' }],
+  { agora: new Date('2026-12-22T05:00:00Z').getTime() });
+  assert.equal(expirada.status_efetivo, 'expirada');
+  const semMotoristas = mapearAcompanhamentoChamada({
+    id: 'c4', origem: 'LEM', destino: 'Salvador', status: 'aberta',
+    aprovacao_status: 'aprovada', caminhoes_necessarios: 1,
+    expires_at: '2026-12-22T06:44:00Z',
+  }, [{ motorista_id: 'mot-1', status: 'recusada' }],
+  { agora: new Date('2026-12-22T05:00:00Z').getTime() });
+  assert.equal(semMotoristas.status_efetivo, 'sem_motoristas');
+  const frete = mapearAcompanhamentoFrete({
+    id: 'f2', origem: 'LEM', destino: 'Salvador', status: 'ativo',
+    aprovacao_status: 'aprovada', placa: 'TST1A11',
+    motoristas: { placa_veiculo: 'TST1A11', usuarios: { nome: 'TESTE Motorista' } },
+  });
+  assert.equal(frete.status_efetivo, 'ativo');
+  assert.equal(frete.aceitos[0].placa, 'TST1A11');
+});

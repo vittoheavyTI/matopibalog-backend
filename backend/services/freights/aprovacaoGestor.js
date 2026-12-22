@@ -149,3 +149,76 @@ function mapearItemAprovacaoChamada(c = {}, nomesPorId = {}) {
     created_at: c.created_at || null,
   };
 }
+
+// --- Acompanhamento pós-aprovação (etapa Gestor) ---
+// Depois de aprovar, o gestor continua vendo a decisão e o desfecho:
+// chamada aberta aguardando resposta, quantos aceitos/confirmados de
+// quantos caminhões, recusados, expirada/cancelada/sem motoristas,
+// motorista que aceitou (nome/placa), frete materializado e validade.
+function statusEfetivoChamada(c = {}, ofertas = [], agora = Date.now()) {
+  if (c.aprovacao_status === 'recusada') return 'recusada_gestor';
+  const necessarios = numOuNull(c.caminhoes_necessarios) || 1;
+  const confirmados = ofertas.filter((o) => o.status === 'aceita').length;
+  const pendentes = ofertas.filter((o) => o.status === 'pendente').length;
+  const recusadas = ofertas.filter((o) => o.status === 'recusada').length;
+  const vencida = c.expires_at && new Date(c.expires_at).getTime() <= agora;
+  if (c.status === 'aberta' && vencida && confirmados < necessarios) return 'expirada';
+  if (c.status === 'sem_motoristas'
+    || (c.status === 'aberta' && !vencida && ofertas.length > 0 && pendentes === 0
+      && recusadas > 0 && confirmados < necessarios)) return 'sem_motoristas';
+  return c.status || null;
+}
+
+function mapearAcompanhamentoChamada(c = {}, ofertas = [], ctx = {}) {
+  const nomes = ctx.nomesPorId || {};
+  const placas = ctx.placasPorMotorista || {};
+  const fretesPorId = ctx.fretesPorId || {};
+  const base = mapearItemAprovacaoChamada(c, nomes);
+  const aceitas = ofertas.filter((o) => o.status === 'aceita');
+  return {
+    ...base,
+    aprovacao_status: c.aprovacao_status || null,
+    decidida_por_nome: nomes[c.aprovacao_decidida_por] || null,
+    decidida_em: c.aprovacao_decidida_em || null,
+    aprovacao_observacao: textoOuNull(c.aprovacao_observacao),
+    motivo_recusa: textoOuNull(c.aprovacao_motivo_recusa),
+    chamada_status: c.status || null,
+    status_efetivo: statusEfetivoChamada(c, ofertas, ctx.agora),
+    expires_at: c.expires_at || null,
+    confirmados: aceitas.length,
+    aguardando_resposta: ofertas.filter((o) => o.status === 'pendente').length,
+    recusados: ofertas.filter((o) => o.status === 'recusada').length,
+    aceitos: aceitas.map((o) => ({
+      motorista_nome: nomes[o.motorista_id] || null,
+      placa: textoOuNull(fretesPorId[o.frete_id]?.placa) || textoOuNull(placas[o.motorista_id]),
+      frete_id: o.frete_id || null,
+      frete_status: fretesPorId[o.frete_id]?.status || null,
+      respondido_em: o.responded_at || null,
+    })),
+  };
+}
+
+function mapearAcompanhamentoFrete(f = {}, nomesPorId = {}) {
+  const base = mapearItemAprovacaoFrete(f, nomesPorId);
+  return {
+    ...base,
+    aprovacao_status: f.aprovacao_status || null,
+    decidida_por_nome: nomesPorId[f.aprovacao_decidida_por] || null,
+    decidida_em: f.aprovacao_decidida_em || null,
+    aprovacao_observacao: textoOuNull(f.aprovacao_observacao),
+    motivo_recusa: textoOuNull(f.aprovacao_motivo_recusa),
+    frete_status: f.status || null,
+    status_efetivo: f.aprovacao_status === 'recusada' ? 'recusada_gestor' : (f.status || null),
+    confirmados: f.aprovacao_status === 'aprovada' ? 1 : 0,
+    aguardando_resposta: 0,
+    recusados: 0,
+    aceitos: f.aprovacao_status === 'aprovada' ? [{
+      motorista_nome: base.motorista_nome, placa: base.motorista_placa,
+      frete_id: f.id, frete_status: f.status || null, respondido_em: null,
+    }] : [],
+  };
+}
+
+module.exports.mapearAcompanhamentoChamada = mapearAcompanhamentoChamada;
+module.exports.mapearAcompanhamentoFrete = mapearAcompanhamentoFrete;
+module.exports.statusEfetivoChamada = statusEfetivoChamada;
