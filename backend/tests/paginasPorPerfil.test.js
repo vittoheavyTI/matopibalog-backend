@@ -98,13 +98,17 @@ test('migration 106: audit.view p/ admin/gestor/gerentes e drivers.view do finan
     path.join(__dirname, '..', 'migrations', '116_conversas_whatsapp_fundacao.sql'), 'utf8');
   const sql120 = fs.readFileSync(
     path.join(__dirname, '..', 'migrations', '120_hierarquia_suporte_ti.sql'), 'utf8');
+  // compliance.* (Integridade Operacional) seedada pela migration 147.
+  const sql147 = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '147_integridade_operacional_casos.sql'), 'utf8');
   const hierarquia = ['analista_junior_suporte_ti', 'analista_pleno_suporte_ti', 'analista_senior_gerente_suporte_ti'];
   for (const [k, chaves] of Object.entries(TEMPLATE_BASELINE_ALLOW)) {
     for (const chave of chaves) {
       const legadoNovo = k === 'analista_suporte' && ['tickets.view_new', 'support.ranking.view'].includes(chave);
       const fonte = hierarquia.includes(k) ? sql120
         : legadoNovo ? sql120.replaceAll('analista_pleno_suporte_ti', 'analista_suporte')
-          : chave.startsWith('conversations.') ? sql116 : k === 'analista_suporte' ? sql109 : sql;
+          : chave.startsWith('compliance.') ? sql147
+            : chave.startsWith('conversations.') ? sql116 : k === 'analista_suporte' ? sql109 : sql;
       assert.ok(fonte.includes(`('${k}', '${chave}')`) || (k === 'analista_suporte' && chave === 'conversations.support' && fonte.includes("'conversations.support'")), `seed sem ${k}/${chave}`);
     }
   }
