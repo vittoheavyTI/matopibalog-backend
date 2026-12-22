@@ -33,7 +33,7 @@ const { loadEffectivePermissions, carregarEntitlements } = require('./permission
 const { TEMPLATE_META, UI_ENABLED_TEMPLATE_KEYS, TEMPLATE_KEYS, SUPPORT_TEMPLATE_KEYS, SUPPORT_ASSIGNABLE_BY_SENIOR, PERMISSION_BY_KEY, TEMPLATE_BASELINE_ALLOW, LEGACY_TIPO_TO_TEMPLATE, PLATFORM_ONLY_KEYS } = require('./permissionRegistry');
 const {
   GRUPO_POR_PERFIL, carregarContextoMatriz, contextoPublico,
-  perfilPermitidoNaMatriz, mensagemForaDaMatriz, escopoDoPerfil,
+  perfilPermitidoNaMatriz, perfilExternoPermitidoNaMatriz, mensagemForaDaMatriz, escopoDoPerfil,
   validarEscopoAtribuicao,
 } = require('./perfilPlanoEstrutura');
 
@@ -41,7 +41,9 @@ const {
 // aparecem como opção ao montar a equipe: motorista tem fluxo próprio (exige linha
 // em `motoristas`), e embarcador é identidade externa do Portal, que nem sequer
 // vive em `usuarios`.
-const NAO_ATRIBUIVEIS_NA_EQUIPE = new Set([TEMPLATE_KEYS.MOTORISTA, TEMPLATE_KEYS.EMBARCADOR]);
+// Embarcador passou a ser atribuível na criação de usuários como perfil
+// EXTERNO: não cria conta interna; provisiona organização+convite do Portal.
+const NAO_ATRIBUIVEIS_NA_EQUIPE = new Set([TEMPLATE_KEYS.MOTORISTA]);
 
 // TEAM-FUNC-02 — POR QUE O ENTITLEMENT ENTRA AQUI.
 //
@@ -203,7 +205,12 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
     // Matriz plano/estrutura: perfil de equipe fora do plano não é oferecido
     // nem ao super-admin (capacidade é da empresa-alvo). Suporte é plataforma,
     // não equipe do cliente, e segue a regra própria abaixo.
-    if (!SUPPORT_TEMPLATE_KEYS.includes(t.stable_key)
+    const ehEmbarcador = t.stable_key === TEMPLATE_KEYS.EMBARCADOR;
+    if (ehEmbarcador) {
+      if (!perfilExternoPermitidoNaMatriz(contexto, t)) continue;
+      // Só quem gerencia o portal (ou super-admin) convida embarcador.
+      if (!isSuperAdmin && efetivoDoAtor?.['shipper_portal.manage'] !== true) continue;
+    } else if (!SUPPORT_TEMPLATE_KEYS.includes(t.stable_key)
       && !perfilPermitidoNaMatriz(contexto, t)) continue;
 
     const permissoes = await permissoesDoTemplate(supabase, t.id);
@@ -229,9 +236,10 @@ async function listarPerfisAtribuiveis(supabase, { actor, empresaId }) {
       descricao: t.descricao || meta.descricao || null,
       // O resumo descreve o que a pessoa VAI conseguir fazer nesta empresa —
       // prometer uma capacidade não contratada seria mentir na tela.
-      resumo: resumirCapacidades(isSuperAdmin ? permissoes : efetivasDoPerfil),
+      resumo: ehEmbarcador ? ['Portal do Embarcador: solicita e acompanha os próprios transportes'] : resumirCapacidades(isSuperAdmin ? permissoes : efetivasDoPerfil),
       editavel: t.editable !== false,
       grupo: GRUPO_POR_PERFIL[t.stable_key] || 'Personalizados',
+      externo: ehEmbarcador,
       escopo: escopoDoPerfil(contexto, t.stable_key),
     });
   }
@@ -265,13 +273,17 @@ async function autorizarAtribuicao(supabase, { actor, empresaId, templateId, esc
   }
 
   if (NAO_ATRIBUIVEIS_NA_EQUIPE.has(template.stable_key)) {
-    return {
-      ok: false,
-      status: 400,
-      message: template.stable_key === TEMPLATE_KEYS.MOTORISTA
-        ? 'Motoristas são cadastrados pela tela de Motoristas.'
-        : 'Este perfil não pode ser atribuído a um usuário interno.',
-    };
+    return { ok: false, status: 400, message: 'Motoristas são cadastrados pela tela de Motoristas.' };
+  }
+  if (template.stable_key === TEMPLATE_KEYS.EMBARCADOR) {
+    if (usuarioId) return { ok: false, status: 400, message: 'Embarcador é perfil externo: crie um novo usuário com esse perfil para enviar o convite do Portal.' };
+    const contextoExterno = await carregarContextoMatriz(supabase, empresaId);
+    if (!perfilExternoPermitidoNaMatriz(contextoExterno, template)) return { ok: false, status: 403, message: mensagemForaDaMatriz(contextoExterno) };
+    if (actor?.is_super_admin !== true) {
+      const efetivo = (await loadEffectivePermissions(supabase, actor))?.permissions || {};
+      if (efetivo['shipper_portal.manage'] !== true) return { ok: false, status: 403, message: 'Convidar embarcador exige permissão para gerenciar o Portal do Embarcador.' };
+    }
+    return { ok: true, template, contexto: contextoExterno, membership: null, escopo_rotulo: 'Portal do Embarcador (externo)', externo: true };
   }
 
   // Matriz plano/estrutura + vínculo de escopo, reconferidos na gravação.

@@ -259,6 +259,10 @@ export function SolicitacoesEmbarcador() {
           className={`${botao} bg-emerald-700 text-white hover:bg-emerald-800`}>
           {agindo === s.id ? 'Processando…' : 'Aceitar e criar operação'}
         </button>
+        <a href={`/mesa-frete?solicitacao=${s.id}`}
+          className={`${botao} inline-flex items-center border border-emerald-700 text-emerald-800 hover:bg-emerald-50`}>
+          Lançar na Mesa
+        </a>
         <button type="button" disabled={agindo === s.id}
           onClick={() => { setMotivoAberto({ id: s.id, tipo: 'ajustes' }); setMotivo(''); }}
           className={`${botao} border border-amber-600 text-amber-700 hover:bg-amber-50`}>

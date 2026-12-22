@@ -42,6 +42,20 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [chamadaFinal, setChamadaFinal] = useState(false);
   const [chamadaFeita, setChamadaFeita] = useState(false);
   const [chamadaAguardando, setChamadaAguardando] = useState(false);
+  const solicitacaoId = new URLSearchParams(window.location.search).get('solicitacao');
+  useEffect(() => {
+    if (!solicitacaoId) return;
+    api.get(`/shipper-inbox/solicitacoes/${solicitacaoId}/lancamento-mesa`).then(({ data }) => {
+      setAberto(true);
+      if (data.origem) setOrigem(data.origem);
+      if (data.destino) setDestino(data.destino);
+      if (data.cliente_contratante) setClienteContratante(data.cliente_contratante);
+      if (data.observacao_lancamento) setObservacao(data.observacao_lancamento);
+      if (data.data) setData(data.data);
+      if (data.peso_toneladas) { setToneladas(String(data.peso_toneladas)); setModalidade('por_tonelada'); }
+      setOk('Solicitação do embarcador pré-preenchida. Confira valor e lance; a aprovação do gestor segue a regra da empresa.');
+    }).catch(() => setErro('Não foi possível pré-preencher a partir da solicitação do embarcador.'));
+  }, [solicitacaoId]);
 
   useEffect(() => {
     if (estimativa?.ok) {

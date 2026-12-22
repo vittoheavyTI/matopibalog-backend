@@ -116,6 +116,11 @@ router.get('/solicitacoes/:id/historico', exigirPermissoes(REVIEW), (req, res) =
     empresaId: req.empresa_id, requestId: req.params.id,
   })));
 
+router.get('/solicitacoes/:id/lancamento-mesa', exigirPermissoes(REVIEW), (req, res) =>
+  responder(res, review.lancamentoMesa(supabase, {
+    empresaId: req.empresa_id, requestId: req.params.id,
+  })));
+
 // Aceitar: review + campaign.create (§40). O escopo operacional é resolvido
 // porque o objetivo criado nasce dentro dele.
 router.post('/solicitacoes/:id/aceitar', exigirPermissoes(REVIEW, CAMPAIGN_CREATE), resolverEscopo, (req, res) =>

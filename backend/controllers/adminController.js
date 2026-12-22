@@ -1240,6 +1240,31 @@ exports.createUsuario = async (req, res) => {
     return res.status(500).json({ message: 'Não foi possível validar o perfil de acesso.' });
   }
 
+  // EMBARCADOR (perfil externo): não cria conta interna nem senha. Provisiona
+  // organização + relacionamento + convite do Portal; ele define a própria
+  // senha ao ativar. Sem Mesa/Frota/Torre/Financeiro — baseline interno vazio.
+  if (perfilEscolhido?.stable_key === 'embarcador') {
+    try {
+      const mgmt = require('../services/shipperPortal/shipperManagementService');
+      const cad = await mgmt.cadastrarEmbarcador(supabase, {
+        empresaId: req.empresa_id, user: req.user, body: { nome },
+      });
+      const conv = await mgmt.convidarContato(supabase, {
+        empresaId: req.empresa_id, user: req.user,
+        body: { relationship_id: cad.relationship_id, email, nome },
+      });
+      return res.status(201).json({
+        ok: true, externo: true, perfil: 'embarcador',
+        message: 'Embarcador criado. Envie o link de convite para ele ativar o acesso ao Portal e definir a própria senha.',
+        relationship_id: cad.relationship_id, shipper_org_id: cad.shipper_org_id,
+        convite: conv.convite,
+        convite_link: `/portal/embarcador/convite?token=${encodeURIComponent(conv.token)}`,
+      });
+    } catch (e) {
+      return res.status(e?.status || 500).json({ message: e?.message || 'Não foi possível criar o embarcador.' });
+    }
+  }
+
   // IDEMPOTÊNCIA (§25/§90). Sem isto, um duplo clique ou um retry de rede criava
   // duas identidades no Auth; a segunda falhava por e-mail duplicado, mas só
   // depois de já ter havido escrita. Antes de qualquer criação, um e-mail que já
