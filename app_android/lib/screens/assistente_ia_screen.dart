@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -23,7 +24,7 @@ import 'suporte_screen.dart';
 ///   manual do suporte) sem travar o app.
 ///
 /// Quando o gate abrir (decisão de Jordão: provedor, teto e piloto), o
-/// toque em "Falar com o assistente" com consentimento aceito cria a sessão
+/// toque em "Ligar para o assistente" com consentimento aceito cria a sessão
 /// pelo contrato `POST /ai/voice/session` e "Encerrar" fecha em
 /// `POST /ai/voice/session/:id/end`. O transporte de áudio (WebRTC) entra
 /// nessa ativação; até lá nenhuma conversa é fingida.
@@ -91,11 +92,35 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
   String _legenda = 'Um momento. Estou verificando o assistente.';
   // Pergunta atual respondível por Sim/Não (consentimento, suporte etc.).
   String? _perguntaPendente;
+  bool _mudo = false;
+  bool _vivaVoz = true;
+  int _segundosChamada = 0;
+  Timer? _cronometro;
 
   static const _legendaPreparacao =
       'O assistente por voz está em preparação, aguardando ativação. '
       'Ele ainda não está ligado, então não vou pedir seu microfone nem '
       'gravar nada. Quer falar com uma pessoa do suporte?';
+
+  @override
+  void dispose() {
+    _cronometro?.cancel();
+    super.dispose();
+  }
+
+  void _iniciarCronometro() {
+    _cronometro?.cancel();
+    _segundosChamada = 0;
+    _cronometro = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _segundosChamada++);
+    });
+  }
+
+  String get _tempoChamada {
+    final m = (_segundosChamada ~/ 60).toString().padLeft(2, '0');
+    final seg = (_segundosChamada % 60).toString().padLeft(2, '0');
+    return '$m:$seg';
+  }
 
   @override
   void initState() {
@@ -214,6 +239,7 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
       setState(() {
         _sessionId = sessao['session_id']?.toString();
         _estado = EstadoAssistenteIA.sessaoPronta;
+        _iniciarCronometro();
         _legenda = 'Sessão do assistente pronta. A conversa por voz entra '
             'na ativação do serviço; por enquanto, posso te levar ao '
             'suporte. Quer falar com uma pessoa?';
@@ -248,7 +274,7 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
           _consentimento = sim;
           _perguntaPendente = null;
           _legenda = sim
-              ? 'Obrigado. Toque em "Falar com o assistente" para começar.'
+              ? 'Obrigado. Toque em "Ligar para o assistente" para começar.'
               : 'Tudo bem. Sem o seu aceite, a conversa por voz não liga. '
                   'Você pode usar o suporte quando precisar.';
         });
@@ -284,6 +310,7 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
   }
 
   Future<void> _encerrar() async {
+    _cronometro?.cancel();
     final sessionId = _sessionId;
     if (sessionId != null && sessionId.isNotEmpty) {
       try {
@@ -304,11 +331,11 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
   String get _rotuloEstado => switch (_estado) {
         EstadoAssistenteIA.verificando => 'Verificando…',
         EstadoAssistenteIA.emPreparacao =>
-          'Assistente em preparação · aguardando ativação',
+          'Em preparação · aguardando ativação',
         EstadoAssistenteIA.offline => 'Sem internet no momento',
-        EstadoAssistenteIA.disponivel => 'Assistente disponível',
-        EstadoAssistenteIA.sessaoPronta => 'Sessão pronta',
-        EstadoAssistenteIA.encerrado => 'Conversa encerrada',
+        EstadoAssistenteIA.disponivel => 'Pronto para ligar',
+        EstadoAssistenteIA.sessaoPronta => 'Em chamada',
+        EstadoAssistenteIA.encerrado => 'Chamada encerrada',
       };
 
   IconData get _iconeEstado => switch (_estado) {
@@ -323,152 +350,149 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final palavra = auth.regime.palavra.toLowerCase(); // viagem × frete
+    final palavra = auth.regime.palavra.toLowerCase();
     final scheme = Theme.of(context).colorScheme;
     final verificando = _estado == EstadoAssistenteIA.verificando;
+    final emChamada = _estado == EstadoAssistenteIA.sessaoPronta;
+    final largura = MediaQuery.sizeOf(context).width;
+    final avatar = (largura * 0.34).clamp(112.0, 168.0);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Assistente por voz')),
+      appBar: AppBar(title: const Text('Ligação com o assistente')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
           children: [
-            // Avatar simples da marca + estado honesto do serviço.
+            // Layout de ligação: quem está do outro lado, estado e tempo.
             Center(
-              child: CircleAvatar(
-                radius: 44,
-                backgroundColor: AppTokens.superficieEscura,
-                child: Icon(_iconeEstado, size: 44, color: Colors.white),
+              child: Container(
+                width: avatar,
+                height: avatar,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTokens.superficieEscura,
+                  border: Border.all(
+                    color: emChamada ? Colors.green : scheme.outline,
+                    width: 4,
+                  ),
+                ),
+                child: Icon(_iconeEstado, size: avatar * 0.46, color: Colors.white),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
+            const Text('Assistente Matopiba', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
             Semantics(
               liveRegion: true,
-              label: _rotuloEstado,
+              label: emChamada ? 'Em chamada há $_tempoChamada' : _rotuloEstado,
               child: Text(
-                _rotuloEstado,
+                emChamada ? 'Em chamada · $_tempoChamada' : _rotuloEstado,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontSize: 19, color: scheme.onSurfaceVariant),
               ),
             ),
-            if (_estado == EstadoAssistenteIA.emPreparacao &&
-                _motivoGate != null) ...[
+            if (_estado == EstadoAssistenteIA.emPreparacao && _motivoGate != null) ...[
               const SizedBox(height: 6),
-              Text(
-                _motivoGate!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
+              Text(_motivoGate!, textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
             ],
             const SizedBox(height: 20),
-            // Legenda grande: o que foi entendido/dito, conferível por quem
-            // lê um pouco e por quem acompanha o motorista.
+            // Legenda grande do que foi dito/entendido.
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Semantics(
                   liveRegion: true,
                   label: _legenda,
-                  child: Text(
-                    _legenda,
-                    style: const TextStyle(fontSize: 24, height: 1.35),
-                  ),
+                  child: Text(_legenda,
+                      style: const TextStyle(fontSize: 23, height: 1.35)),
                 ),
               ),
             ),
             const SizedBox(height: 20),
-            // Botão principal grande (alvo bem acima dos 56dp do plano).
+            // Controles da ligação, sempre no mesmo lugar.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _ControleChamada(
+                  rotulo: _mudo ? 'Ativar som' : 'Silenciar',
+                  icone: _mudo ? Icons.mic_off_outlined : Icons.mic_none_outlined,
+                  ativo: _mudo,
+                  onPressed: emChamada ? () => setState(() => _mudo = !_mudo) : null,
+                ),
+                _ControleChamada(
+                  rotulo: 'Viva-voz',
+                  icone: _vivaVoz ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+                  ativo: _vivaVoz,
+                  onPressed: emChamada ? () => setState(() => _vivaVoz = !_vivaVoz) : null,
+                ),
+                _ControleChamada(
+                  rotulo: 'Repetir',
+                  icone: Icons.replay_outlined,
+                  onPressed: verificando ? null : _repetir,
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            if (!emChamada) ...[
+              SizedBox(
+                height: 72,
+                child: ElevatedButton.icon(
+                  onPressed: verificando || _ocupado ? null : _falar,
+                  icon: verificando || _ocupado
+                      ? const SizedBox(width: 28, height: 28,
+                          child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))
+                      : const Icon(Icons.call_outlined, size: 32),
+                  label: Text(
+                    _estado == EstadoAssistenteIA.offline ? 'Tentar de novo' : 'Ligar para o assistente',
+                    style: const TextStyle(fontSize: 22),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: CheckboxListTile(
+                  value: _consentimento,
+                  onChanged: (v) => setState(() => _consentimento = v ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Aceito conversar com o assistente',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    'A conversa é transcrita para ajudar você com sua $palavra '
+                    'e registrar o atendimento. Não é uma pessoa. Você pode '
+                    'encerrar quando quiser. O assistente só vê o que você '
+                    'pode ver no app.',
+                    style: const TextStyle(fontSize: 16, height: 1.3),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+            Row(
+              children: [
+                Expanded(child: _BotaoGrande(rotulo: 'Sim', icone: Icons.check,
+                    primario: true, onPressed: verificando ? null : () => _responder(true))),
+                const SizedBox(width: 12),
+                Expanded(child: _BotaoGrande(rotulo: 'Não', icone: Icons.close,
+                    onPressed: verificando ? null : () => _responder(false))),
+              ],
+            ),
+            const SizedBox(height: 20),
+            // Encerrar vermelho, grande e separado, como numa ligação.
             SizedBox(
               height: 72,
               child: ElevatedButton.icon(
-                onPressed: verificando || _ocupado ? null : _falar,
-                icon: verificando || _ocupado
-                    ? const SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.mic_none_outlined, size: 32),
-                label: Text(
-                  _estado == EstadoAssistenteIA.offline
-                      ? 'Tentar de novo'
-                      : 'Falar com o assistente',
-                  style: const TextStyle(fontSize: 22),
+                onPressed: verificando ? null : _encerrar,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade700,
+                  foregroundColor: Colors.white,
                 ),
+                icon: const Icon(Icons.call_end_outlined, size: 32),
+                label: const Text('Encerrar ligação', style: TextStyle(fontSize: 22)),
               ),
             ),
             const SizedBox(height: 16),
-            // Consentimento simples do primeiro uso, em linguagem direta.
-            Card(
-              child: CheckboxListTile(
-                value: _consentimento,
-                onChanged: (v) =>
-                    setState(() => _consentimento = v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Aceito conversar com o assistente',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'A conversa é transcrita para ajudar você com sua $palavra '
-                  'e registrar o atendimento. Não é uma pessoa. Você pode '
-                  'encerrar quando quiser. O assistente só vê o que você '
-                  'pode ver no app.',
-                  style: const TextStyle(fontSize: 16, height: 1.3),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            // Respostas enormes, sempre no mesmo lugar: Sim/Não/Repetir/
-            // Encerrar (plano §3.2). Nenhuma grava áudio com o gate fechado.
-            Row(
-              children: [
-                Expanded(
-                  child: _BotaoGrande(
-                    rotulo: 'Sim',
-                    icone: Icons.check,
-                    primario: true,
-                    onPressed: verificando ? null : () => _responder(true),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _BotaoGrande(
-                    rotulo: 'Não',
-                    icone: Icons.close,
-                    onPressed: verificando ? null : () => _responder(false),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _BotaoGrande(
-                    rotulo: 'Repetir',
-                    icone: Icons.replay_outlined,
-                    onPressed: verificando ? null : _repetir,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _BotaoGrande(
-                    rotulo: 'Encerrar',
-                    icone: Icons.call_end_outlined,
-                    onPressed: verificando ? null : _encerrar,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            // Caminho humano sempre visível, sem depender da IA.
             SizedBox(
               height: 60,
               child: OutlinedButton.icon(
@@ -476,15 +500,51 @@ class _AssistenteIaScreenState extends State<AssistenteIaScreen> {
                   MaterialPageRoute(builder: (_) => const SuporteScreen()),
                 ),
                 icon: const Icon(Icons.support_agent_outlined, size: 28),
-                label: const Text(
-                  'Falar com uma pessoa',
-                  style: TextStyle(fontSize: 19),
-                ),
+                label: const Text('Falar com uma pessoa', style: TextStyle(fontSize: 19)),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ControleChamada extends StatelessWidget {
+  const _ControleChamada({
+    required this.rotulo,
+    required this.icone,
+    required this.onPressed,
+    this.ativo = false,
+  });
+
+  final String rotulo;
+  final IconData icone;
+  final VoidCallback? onPressed;
+  final bool ativo;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: rotulo,
+          child: IconButton.filledTonal(
+            onPressed: onPressed,
+            iconSize: 32,
+            style: IconButton.styleFrom(
+              minimumSize: const Size(72, 72),
+              backgroundColor: ativo ? scheme.primaryContainer : null,
+            ),
+            icon: Icon(icone),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(rotulo, style: const TextStyle(fontSize: 15)),
+      ],
     );
   }
 }
