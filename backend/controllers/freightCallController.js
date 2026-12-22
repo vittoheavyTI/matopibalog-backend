@@ -108,6 +108,49 @@ const criar = async (req, res) => {
   }
 };
 
+async function contextoAprovacao(req) {
+  const exigeAprovacao = await carregarExigeAprovacao(supabase, req.empresa_id);
+  let criadorPodeAprovar = req.user?.is_super_admin === true;
+  if (exigeAprovacao && !criadorPodeAprovar) {
+    const eff = await ensureEffective(req).catch(() => null);
+    criadorPodeAprovar = eff?.permissions?.['launch.approve'] === true;
+  }
+  return { exigeAprovacao, criadorPodeAprovar };
+}
+
+// POST /freight-calls/:id/rechamar — chamar novamente a encerrada sem preencher
+const rechamar = async (req, res) => {
+  try {
+    const { exigeAprovacao, criadorPodeAprovar } = await contextoAprovacao(req);
+    const chamada = await freightCallService.rechamarChamada(supabase, {
+      empresaId: req.empresa_id, callId: req.params.id, user: req.user,
+      validadeMinutos: req.body?.validade_minutos ?? null,
+      alteracoes: req.body?.alteracoes || {},
+      exigeAprovacao, criadorPodeAprovar,
+    });
+    return res.status(chamada.replay ? 200 : 201).json(chamada);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
+// POST /freight-calls/:id/insercao-manual — motorista manual auditado
+const insercaoManual = async (req, res) => {
+  try {
+    const { exigeAprovacao, criadorPodeAprovar } = await contextoAprovacao(req);
+    const resultado = await freightCallService.proporInsercaoManual(supabase, {
+      empresaId: req.empresa_id, callId: req.params.id, user: req.user,
+      motoristaId: req.body?.motorista_id || null,
+      motivo: req.body?.motivo || null,
+      clientRequestId: req.body?.client_request_id || null,
+      exigeAprovacao, criadorPodeAprovar,
+    });
+    return res.status(resultado.replay ? 200 : 201).json(resultado);
+  } catch (error) {
+    return responderErro(res, error);
+  }
+};
+
 // GET /freight-calls?status=aberta
 const listar = async (req, res) => {
   try {
@@ -216,6 +259,8 @@ module.exports = {
   criar,
   listar,
   cancelar,
+  rechamar,
+  insercaoManual,
   minhasOfertas,
   aceitarOferta,
   recusarOferta,

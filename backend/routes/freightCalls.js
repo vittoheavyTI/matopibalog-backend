@@ -23,6 +23,8 @@ const {
   createFreightCallSchema,
   declineFreightCallOfferSchema,
   disponibilidadeSchema,
+  rechamarFreightCallSchema,
+  insercaoManualSchema,
 } = require('../schemas/freightCalls');
 const controller = require('../controllers/freightCallController');
 
@@ -52,6 +54,8 @@ router.post('/preview', requirePermission('freight.create'), validate(previewFre
 router.post('/', requirePermission('freight.create'), validate(createFreightCallSchema), controller.criar);
 router.get('/', requirePermission('freight.create'), controller.listar);
 router.post('/:id/cancel', requirePermission('freight.create'), controller.cancelar);
+router.post('/:id/rechamar', requirePermission('freight.create'), validate(rechamarFreightCallSchema), controller.rechamar);
+router.post('/:id/insercao-manual', requirePermission('freight.create'), validate(insercaoManualSchema), controller.insercaoManual);
 
 // Motorista (identidade do token; rotas literais antes de /:id/cancel não
 // colidem porque os métodos/segmentos são distintos, mas a ordem mantém a

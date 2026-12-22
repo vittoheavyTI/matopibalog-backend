@@ -42,6 +42,23 @@ describe('MesaAprovacoesGestor — botão Atualizar', () => {
     expect((screen.getByRole('button', { name: /Atualizar/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('auditoria: re-chamada e inserção manual aparecem no acompanhamento', async () => {
+    getMock.mockResolvedValueOnce({ data: { itens: [], recentes: [
+      { ...recente('expirada'), tentativa_numero: 2, resultado_anterior: 'expirada' },
+      { tipo: 'frete', id: 'f1', origem: 'Luís Eduardo Magalhães, Bahia',
+        destino: 'Salvador, Bahia', aprovacao_status: 'aprovada',
+        decidida_por_nome: 'TESTE Gestor da Empresa', decidida_em: '2026-12-22T06:00:00Z',
+        status_efetivo: 'ativo', caminhoes_necessarios: 1, confirmados: 1,
+        aguardando_resposta: 0, recusados: 0, aceitos: [],
+        insercao_manual: { caminho: 'apos_duas_expiradas', motivo: 'Confirmado por telefone',
+          tentativas_expiradas_sem_resposta: 2 } },
+    ] } });
+    render(<MesaAprovacoesGestor />);
+    await waitFor(() => expect(screen.getByText(/Re-chamada — tentativa 2/)).toBeTruthy());
+    expect(screen.getByText(/Inserção manual de motorista após duas chamadas expiradas/)).toBeTruthy();
+    expect(screen.getByText(/Confirmado por telefone/)).toBeTruthy();
+  });
+
   it('erro na atualização é visível e mantém os dados exibidos', async () => {
     getMock
       .mockResolvedValueOnce({ data: { itens: [], recentes: [recente('expirada')] } })

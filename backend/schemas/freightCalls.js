@@ -113,6 +113,8 @@ const createFreightCallSchema = z.object({
   origem: z.string().min(2, 'Origem é obrigatória.').max(300),
   destino: z.string().min(2, 'Destino é obrigatório.').max(300),
   carga_descricao: vazioComoIndefinido(z.string().max(500).optional()),
+  observacao_lancamento: vazioComoIndefinido(z.string().max(1000).optional()),
+  cliente_contratante: vazioComoIndefinido(z.string().max(300).optional()),
   peso_total_kg: pesoTotalSchema.optional(),
   pontos_coleta: pontosColetaSchema,
   equipamento: equipamentoSchema,
@@ -140,6 +142,31 @@ const createFreightCallSchema = z.object({
       .optional()
   ),
 }).superRefine(exigirPesoOuPontos);
+
+// Re-chamada: validade nova opcional e alterações materiais opcionais
+// (valor/rota/peso). Sem alteração, reaproveita tudo da chamada encerrada.
+const rechamarFreightCallSchema = z.object({
+  validade_minutos: vazioComoIndefinido(
+    z.coerce.number().int('Validade deve ser em minutos inteiros.')
+      .min(1, 'Validade mínima de 1 minuto.')
+      .max(1440, 'Validade máxima de 1440 minutos (24h).')
+      .optional()
+  ),
+  alteracoes: z.object({
+    origem: vazioComoIndefinido(z.string().trim().min(2).max(300).optional()),
+    destino: vazioComoIndefinido(z.string().trim().min(2).max(300).optional()),
+    peso_total_kg: pesoTotalSchema.optional(),
+    valor_unitario: vazioComoIndefinido(z.coerce.number().nonnegative().optional()),
+    valor_por_caminhao: vazioComoIndefinido(z.coerce.number().nonnegative().optional()),
+  }).optional().default({}),
+}).optional().default({});
+
+// Inserção manual anti-fraude: motorista + motivo obrigatório (auditoria).
+const insercaoManualSchema = z.object({
+  motorista_id: z.string().uuid('Motorista inválido.'),
+  motivo: z.string().trim().min(5, 'Informe o motivo da inserção manual (obrigatório para auditoria).').max(500),
+  client_request_id: vazioComoIndefinido(z.string().uuid('Identificador da requisição inválido.').optional()),
+});
 
 const declineFreightCallOfferSchema = z.object({
   reason: vazioComoIndefinido(z.string().max(500).optional()),
@@ -174,6 +201,8 @@ const disponibilidadeSchema = z.object({
 module.exports = {
   previewFreightCallSchema,
   createFreightCallSchema,
+  rechamarFreightCallSchema,
+  insercaoManualSchema,
   declineFreightCallOfferSchema,
   disponibilidadeSchema,
 };

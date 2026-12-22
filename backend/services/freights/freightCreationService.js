@@ -166,7 +166,7 @@ function buildFreightInsertPayload({
     payload.aprovacao_status = aprovacao.status;
     payload.aprovacao_solicitada_por = aprovacao.solicitadaPor || null;
     if (aprovacao.status === 'aprovada') {
-      payload.aprovacao_decidida_por = aprovacao.solicitadaPor || null;
+      payload.aprovacao_decidida_por = aprovacao.decididaPor || aprovacao.solicitadaPor || null;
       payload.aprovacao_decidida_em = new Date().toISOString();
     }
   }
@@ -178,6 +178,12 @@ function buildFreightInsertPayload({
   // o serviço. Vazio não entra; lançamento rápido nunca trava por ele.
   if (typeof body.cliente_contratante === 'string' && body.cliente_contratante.trim()) {
     payload.cliente_contratante = body.cliente_contratante.trim().slice(0, 300);
+  }
+  // Inserção manual auditada (migration 145): quem propôs, motivo, caminho
+  // e tentativas anteriores. Sem a coluna, o marcador na observação
+  // carrega o registro e a gravação reduz abaixo.
+  if (body.insercao_manual && typeof body.insercao_manual === 'object') {
+    payload.insercao_manual = body.insercao_manual;
   }
   const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
   if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
@@ -318,7 +324,7 @@ async function createFreight(supabase, {
     .single();
   // Migrations 142/143 ainda não aplicadas: lançamento segue sem a coluna
   // ausente (observação/cliente), removendo uma de cada vez se preciso.
-  for (const colunaOpcional of ['cliente_contratante', 'observacao_lancamento']) {
+  for (const colunaOpcional of ['cliente_contratante', 'observacao_lancamento', 'insercao_manual']) {
     if (error && payload[colunaOpcional] && (error.code === 'PGRST204' || error.code === '42703')
         && new RegExp(colunaOpcional).test(error.message || '')) {
       const { [colunaOpcional]: _omitida, ...semColuna } = payload;
@@ -326,7 +332,7 @@ async function createFreight(supabase, {
       if (!error) break;
       // A segunda tentativa pode esbarrar na outra coluna: segue o laço
       // removendo também ela do payload já reduzido.
-      for (const outra of ['cliente_contratante', 'observacao_lancamento']) {
+      for (const outra of ['cliente_contratante', 'observacao_lancamento', 'insercao_manual']) {
         if (error && semColuna[outra] && (error.code === 'PGRST204' || error.code === '42703')
             && new RegExp(outra).test(error.message || '')) {
           const { [outra]: _omitida2, ...semAmbas } = semColuna;

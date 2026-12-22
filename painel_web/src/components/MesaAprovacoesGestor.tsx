@@ -59,6 +59,12 @@ type Item = {
   recusados?: number;
   aceitos?: Array<{ motorista_nome?: string | null; placa?: string | null;
     frete_id?: string | null; frete_status?: string | null }>;
+  tentativa_numero?: number | null;
+  resultado_anterior?: string | null;
+  insercao_manual?: {
+    caminho?: string | null; motivo?: string | null;
+    tentativas_expiradas_sem_resposta?: number | null;
+  } | null;
 };
 
 const ROTULO_STATUS: Record<string, string> = {
@@ -407,6 +413,23 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                           {a.frete_status ? ` · ${ROTULO_STATUS[a.frete_status] || a.frete_status}` : ''}
                         </p>
                       ))}
+                      {Number(item.tentativa_numero) > 1 && (
+                        <p className="mt-1 text-xs font-medium text-amber-800">
+                          Re-chamada — tentativa {item.tentativa_numero}
+                          {item.resultado_anterior ? ` (anterior: ${item.resultado_anterior})` : ''}
+                        </p>
+                      )}
+                      {item.insercao_manual && (
+                        <p className="mt-1 text-xs font-medium text-amber-800">
+                          Inserção manual de motorista
+                          {item.insercao_manual.caminho === 'apos_duas_expiradas'
+                            ? ' após duas chamadas expiradas sem resposta (sem nova aprovação, com ciência)'
+                            : item.insercao_manual.caminho === 'imediato_com_gestor'
+                              ? ' aguardando/decidida pelo gestor'
+                              : ''}
+                          {item.insercao_manual.motivo ? ` · Motivo: ${item.insercao_manual.motivo}` : ''}
+                        </p>
+                      )}
                       {item.aprovacao_observacao && (
                         <p className="mt-1 text-xs text-gray-500">Sua observação: {item.aprovacao_observacao}</p>
                       )}

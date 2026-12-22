@@ -42,6 +42,7 @@ const notificacaoService = require('../notificacaoService');
 const freteEmailFio = require('../fretes/freteEmailFioService');
 const { createFreight } = require('../freights/freightCreationService');
 const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('../freights/aprovacaoGestor');
+const rechamadaManual = require('./rechamadaManual');
 
 // SSE best-effort (mesmo bus do dispatchRealtimeSignal); ausência do módulo
 // nunca impede a chamada — polling/refresh do cliente cobrem.
@@ -1059,8 +1060,17 @@ function resumirChamada(chamada, ofertas, nomesPorMotorista = null) {
       .filter((o) => o.status === 'aceita')
       .reduce((total, o) => total + pesoDasFracoes(o.fracoes), 0))
     : null;
+  const ligacao = rechamadaManual.ligacaoDaChamada(chamada);
+  const estado = rechamadaManual.estadoParaRechamada(chamada, ofertas);
   return {
     ...chamada,
+    tentativa_numero: ligacao.tentativa_numero,
+    chamada_anterior_id: ligacao.chamada_anterior_id,
+    resultado_anterior: ligacao.resultado_anterior,
+    rechamada_por: ligacao.rechamada_por,
+    pode_rechamar: estado.pode_rechamar,
+    pode_inserir_manual: estado.pode_inserir_manual,
+    vagas_restantes: estado.vagas_restantes,
     pontos_coleta: pontos,
     equipamento: chamada.equipamento ?? null,
     peso_total_kg: chamada.peso_total_kg === null ? null : Number(chamada.peso_total_kg),
@@ -1256,6 +1266,12 @@ async function criarChamada(supabase, {
   unidadeOperacionalId = null,
   aprovacaoStatus = 'nao_exigida',
   aprovacaoSolicitadaPor = null,
+  aprovacaoDecididaPor = null,
+  aprovacaoDecididaEm = null,
+  tentativaNumero = null,
+  chamadaAnteriorId = null,
+  rechamadaPor = null,
+  resultadoAnterior = null,
 } = {}) {
   const origemTexto = textoObrigatorio(origem, 'origem', 'Origem');
   const destinoTexto = textoObrigatorio(destino, 'destino', 'Destino');
@@ -1394,39 +1410,40 @@ async function criarChamada(supabase, {
       aprovacao_distancia_maxima_km: distanciaMaximaKm ?? null,
       aprovacao_motoristas_excluidos_ids: Array.isArray(motoristasExcluidosIds) ? motoristasExcluidosIds : [],
       ...(aprovacaoStatus === 'aprovada' ? {
-        aprovacao_decidida_por: aprovacaoSolicitadaPor || createdBy,
-        aprovacao_decidida_em: new Date().toISOString(),
+        aprovacao_decidida_por: aprovacaoDecididaPor || aprovacaoSolicitadaPor || createdBy,
+        aprovacao_decidida_em: aprovacaoDecididaEm || new Date().toISOString(),
       } : {}),
     } : {}),
     expires_at: expiresAt,
     client_request_id: clientRequestId || null,
     created_by: createdBy,
+    // Ligação da re-chamada (migration 145; sem ela, o marcador na
+    // observação carrega o mesmo registro e a gravação reduz abaixo).
+    ...(tentativaNumero ? { tentativa_numero: tentativaNumero } : {}),
+    ...(chamadaAnteriorId ? { chamada_anterior_id: chamadaAnteriorId } : {}),
+    ...(rechamadaPor ? { rechamada_por: rechamadaPor } : {}),
+    ...(resultadoAnterior ? { resultado_anterior: resultadoAnterior } : {}),
   };
   let { data: chamada, error: chamadaError } = await supabase
     .from('freight_calls')
     .insert(linhaChamada)
     .select('*')
     .single();
-  // Migrations 142/143 ainda não aplicadas: chamada segue sem as colunas
-  // opcionais ausentes (observação/cliente), uma de cada vez se preciso.
-  for (const colunaOpcional of ['cliente_contratante', 'observacao_lancamento']) {
-    if (chamadaError && linhaChamada[colunaOpcional]
-      && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
-      && new RegExp(colunaOpcional).test(chamadaError.message || '')) {
-      let linhaReduzida = semColunas(linhaChamada, [colunaOpcional]);
-      ({ data: chamada, error: chamadaError } = await supabase
-        .from('freight_calls').insert(linhaReduzida).select('*').single());
-      for (const outra of ['cliente_contratante', 'observacao_lancamento']) {
-        if (chamadaError && linhaReduzida[outra]
+  // Migrations 142/143/145 ainda não aplicadas: chamada segue sem as
+  // colunas opcionais ausentes (observação/cliente/ligação da re-chamada),
+  // removendo uma de cada vez conforme o erro nomeia a coluna.
+  {
+    let linhaAtual = linhaChamada;
+    for (let tentativaColuna = 0; tentativaColuna < 8 && chamadaError; tentativaColuna += 1) {
+      const colunaAusente = ['cliente_contratante', 'observacao_lancamento',
+        'tentativa_numero', 'chamada_anterior_id', 'rechamada_por', 'resultado_anterior']
+        .find((coluna) => linhaAtual[coluna] !== undefined
           && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
-          && new RegExp(outra).test(chamadaError.message || '')) {
-          linhaReduzida = semColunas(linhaReduzida, [outra]);
-          ({ data: chamada, error: chamadaError } = await supabase
-            .from('freight_calls').insert(linhaReduzida).select('*').single());
-          break;
-        }
-      }
-      break;
+          && new RegExp(coluna).test(chamadaError.message || ''));
+      if (!colunaAusente) break;
+      linhaAtual = semColunas(linhaAtual, [colunaAusente]);
+      ({ data: chamada, error: chamadaError } = await supabase
+        .from('freight_calls').insert(linhaAtual).select('*').single());
     }
   }
   if (chamadaError && linhaChamada.aprovacao_status && ehSchemaAprovacaoAusente(chamadaError)) {
@@ -1701,9 +1718,18 @@ async function listarChamadas(supabase, { empresaId, status = null, limit = 100 
       for (const u of usuarios || []) if (u.nome) nomesPorMotorista.set(u.id, u.nome);
     }
   }
-  return chamadas.map((chamada) => resumirChamada(
-    chamada, ofertasPorChamada.get(chamada.id) || [], nomesPorMotorista,
-  ));
+  const porId = Object.fromEntries(chamadas.map((c) => [c.id, {
+    chamada: c, ofertas: ofertasPorChamada.get(c.id) || [],
+  }]));
+  return chamadas.map((chamada) => {
+    const cadeia = rechamadaManual.cadeiaTentativas(chamada.id, porId);
+    const expiradasSemResposta = rechamadaManual.contarExpiradasSemResposta(cadeia);
+    return {
+      ...resumirChamada(chamada, ofertasPorChamada.get(chamada.id) || [], nomesPorMotorista),
+      tentativas_expiradas_sem_resposta: expiradasSemResposta,
+      historico_tentativas: cadeia,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2118,6 +2144,383 @@ async function recusarOferta(supabase, { empresaId, offerId, motoristaId, reason
 }
 
 // ---------------------------------------------------------------------------
+// Re-chamada e inserção manual anti-fraude (decisão do Jordão 2026-12-22)
+// ---------------------------------------------------------------------------
+
+async function nomeUsuario(supabase, id) {
+  if (!id) return null;
+  try {
+    const { data } = await supabase.from('usuarios').select('nome').eq('id', id).maybeSingle();
+    return data?.nome || null;
+  } catch { return null; }
+}
+
+// Cadeia completa de tentativas buscando os anteriores um a um (a listagem
+// pode não conter todos): atual + ancestrais pela ligação da 145/marcador.
+async function buscarCadeiaTentativas(supabase, empresaId, chamadaAtual) {
+  const porId = {};
+  let atual = chamadaAtual;
+  for (let i = 0; i < 50 && atual; i += 1) {
+    porId[atual.id] = {
+      chamada: atual,
+      ofertas: await buscarOfertasDaChamada(supabase, empresaId, atual.id),
+    };
+    const anteriorId = rechamadaManual.ligacaoDaChamada(atual).chamada_anterior_id;
+    if (!anteriorId || porId[anteriorId]) break;
+    atual = await buscarChamada(supabase, empresaId, anteriorId);
+  }
+  return rechamadaManual.cadeiaTentativas(chamadaAtual.id, porId);
+}
+
+function observacaoSemMarcadores(observacao) {
+  return String(observacao || '')
+    .replace(/\[rechamada tentativa:\d+ anterior:[\w-]+ resultado_anterior:[\w-]+\]\s*/g, '')
+    .replace(/\[insercao-manual chamada:[\w-]+ tentativas_expiradas:\d+ caminho:[\w-]+\]\s*/g, '')
+    .trim();
+}
+
+// "Chamar novamente": reaproveita rota/carga/peso/valor/cliente/observação
+// da chamada encerrada sem preencher, recalcula candidatos pelas regras
+// vigentes (capacidade/disponibilidade/descanso — sem desmarcar ninguém)
+// e registra tentativa nº, quem re-chamou e o resultado anterior. Dados
+// inalterados já aprovados não voltam ao gestor; alterar valor/rota/peso
+// volta para aprovação quando a empresa a exige. Idempotente: uma única
+// re-chamada por chamada encerrada (client_request_id determinístico) —
+// clique duplo devolve a mesma tentativa, nunca duplica.
+async function rechamarChamada(supabase, {
+  empresaId, callId, user, validadeMinutos = null, alteracoes = {},
+  exigeAprovacao = false, criadorPodeAprovar = false,
+} = {}) {
+  const actorId = user?.uid || user?.id || null;
+  if (!actorId) throw new FreightCallError('Ator obrigatório para re-chamar.', { status: 401, code: 'ator_obrigatorio' });
+  await expirarChamadasVencidas(supabase, empresaId, [callId]);
+  const original = await buscarChamada(supabase, empresaId, callId);
+  if (!original) throw new FreightCallError('Chamada não encontrada.', { status: 404, code: 'chamada_nao_encontrada' });
+  const ofertas = await buscarOfertasDaChamada(supabase, empresaId, callId);
+  const estado = rechamadaManual.estadoParaRechamada(original, ofertas);
+  if (!estado.pode_rechamar) {
+    throw new FreightCallError(
+      estado.status_efetivo === 'aberta' || estado.status_efetivo === 'aguardando_aprovacao'
+        ? 'Esta chamada ainda está aberta/aguardando — re-chamar só depois que expirar ou encerrar sem preencher.'
+        : 'Esta chamada não pode ser re-chamada (preenchida, cancelada ou recusada pelo gestor).',
+      { status: 409, code: 'chamada_nao_rechamavel', details: { chamada_status: estado.status_efetivo } },
+    );
+  }
+  // Clique duplo / repetição: a tentativa seguinte desta chamada já existe.
+  const clientRequestId = deterministicUuid(`rechamada-de:${callId}`);
+  const { data: jaRechamada, error: erroJa } = await supabase
+    .from('freight_calls').select('*')
+    .eq('empresa_id', empresaId).eq('client_request_id', clientRequestId).maybeSingle();
+  throwDb(erroJa, 'conferir re-chamada existente');
+  if (jaRechamada) {
+    const ofertasFilha = await buscarOfertasDaChamada(supabase, empresaId, jaRechamada.id);
+    return {
+      ...resumirChamada(jaRechamada, ofertasFilha), replay: true,
+      chamada_anterior_id: callId,
+      aviso: 'Esta chamada já foi re-chamada; a tentativa seguinte é a exibida.',
+    };
+  }
+
+  const { alterou, campos_alterados: camposAlterados } = rechamadaManual.detectarAlteracao(original, alteracoes || {});
+  const decisao = rechamadaManual.decidirRechamada({
+    exige: exigeAprovacao, criadorPodeAprovar, alterou,
+    aprovacaoAnterior: original.aprovacao_status || null,
+  });
+  const ligacao = rechamadaManual.ligacaoDaChamada(original);
+  const tentativa = ligacao.tentativa_numero + 1;
+  const resultadoAnterior = estado.status_efetivo;
+  const marcador = rechamadaManual.marcadorRechamada({
+    tentativa, anteriorId: callId, resultadoAnterior,
+  });
+  const observacaoOriginal = observacaoSemMarcadores(original.observacao_lancamento);
+  const observacao = `${marcador} Re-chamada (tentativa ${tentativa}) por solicitação do operador; `
+    + `tentativa anterior ${resultadoAnterior} com ${estado.confirmados}/${estado.necessarios} confirmados.`
+    + (decisao.motivo === 'dados_inalterados_ja_aprovados'
+      ? ' Dados inalterados: aprovação anterior reaproveitada, sem nova aprovação do gestor.' : '')
+    + (observacaoOriginal ? ` ${observacaoOriginal}` : '');
+
+  // Vagas restantes: peso proporcional quando parte já confirmou. Com
+  // multi-coleta e confirmação parcial, os pontos já atribuídos não se
+  // repetem — re-chama o peso restante sem pontos (registrado acima).
+  const pesoOriginal = Number(original.peso_total_kg) || 0;
+  const pesoAlterado = alteracoes?.peso_total_kg !== null && alteracoes?.peso_total_kg !== undefined
+    ? Number(alteracoes.peso_total_kg) : null;
+  const pesoNovo = pesoAlterado !== null && Number.isFinite(pesoAlterado) && pesoAlterado > 0
+    ? pesoAlterado
+    : (estado.confirmados > 0
+      ? Math.round((pesoOriginal * estado.vagas_restantes / estado.necessarios) * 100) / 100
+      : pesoOriginal);
+  const pontos = estado.confirmados === 0 && Array.isArray(original.pontos_coleta) && original.pontos_coleta.length
+    ? original.pontos_coleta : null;
+
+  const nova = await criarChamada(supabase, {
+    empresaId, user,
+    origem: alteracoes?.origem || original.origem,
+    destino: alteracoes?.destino || original.destino,
+    cargaDescricao: original.carga_descricao || null,
+    observacaoLancamento: observacao.slice(0, 1000),
+    clienteContratante: original.cliente_contratante || null,
+    pesoTotalKg: pontos ? null : pesoNovo,
+    pontosColeta: pontos,
+    equipamento: original.equipamento || null,
+    exigirEquipamento: original.aprovacao_exigir_equipamento === true,
+    valorPorCaminhao: alteracoes?.valor_por_caminhao ?? original.valor_por_caminhao ?? null,
+    modalidadeValor: original.modalidade_valor || 'valor_fixo_caminhao',
+    valorUnitario: alteracoes?.valor_unitario ?? alteracoes?.valor_por_caminhao
+      ?? original.valor_unitario ?? original.valor_por_caminhao ?? null,
+    escopoMotoristas: original.escopo_motoristas || 'frota_propria',
+    origemLatitude: original.origem_latitude ?? null,
+    origemLongitude: original.origem_longitude ?? null,
+    validadeMinutos: validadeMinutos ?? original.aprovacao_validade_minutos ?? VALIDADE_PADRAO_MINUTOS,
+    clientRequestId,
+    incluirEmViagem: original.aprovacao_incluir_em_viagem === true,
+    capacidadeMinimaKg: original.aprovacao_capacidade_minima_kg ?? null,
+    distanciaMaximaKm: original.aprovacao_distancia_maxima_km ?? null,
+    // Sem exclusão manual herdada: elegibilidade é das regras do sistema.
+    motoristasExcluidosIds: null,
+    unidadeOperacionalId: original.unidade_operacional_id || null,
+    aprovacaoStatus: decisao.aprovacao_status,
+    aprovacaoSolicitadaPor: decisao.aprovacao_status === 'aguardando'
+      ? actorId : (original.aprovacao_solicitada_por || original.created_by || actorId),
+    aprovacaoDecididaPor: decisao.motivo === 'dados_inalterados_ja_aprovados'
+      ? (original.aprovacao_decidida_por || null) : null,
+    aprovacaoDecididaEm: decisao.motivo === 'dados_inalterados_ja_aprovados'
+      ? (original.aprovacao_decidida_em || null) : null,
+    tentativaNumero: tentativa,
+    chamadaAnteriorId: callId,
+    rechamadaPor: actorId,
+    resultadoAnterior,
+  });
+
+  // Ciência de quem lançou/gestor + fio de e-mail da chamada original.
+  const actorNome = await nomeUsuario(supabase, actorId);
+  try {
+    await notificacaoService.criarParaEmpresa(empresaId, {
+      tipo: 'freight_call_rechamada',
+      titulo: decisao.exige_nova_aprovacao
+        ? 'Re-chamada aguardando aprovação do gestor'
+        : `Motoristas re-chamados (tentativa ${tentativa})`,
+      mensagem: `${actorNome || 'Operador'} re-chamou os motoristas de ${original.origem} para ${original.destino} `
+        + `(tentativa ${tentativa}; anterior ${resultadoAnterior} com ${estado.confirmados}/${estado.necessarios} confirmados`
+        + `${alterou ? `; dados alterados: ${camposAlterados.join(', ')}` : '; dados inalterados'}).`,
+      entidade_id: nova.id, entidade_tipo: 'freight_call',
+      dedupe_key: `freight_call_rechamada:${nova.id}`,
+    }, {
+      permissao: decisao.exige_nova_aprovacao ? 'launch.approve' : 'freight.create',
+      excluir_usuario_id: actorId,
+      unidade_operacional_id: original.unidade_operacional_id || null,
+    });
+  } catch { /* best-effort */ }
+  freteEmailFio.emailsDeUsuarios(supabase, [original.aprovacao_solicitada_por, original.created_by, actorId])
+    .then((destinatarios) => freteEmailFio.enviarPassoFrete({
+      supabase, empresaId, entidadeTipo: 'chamada_frete', entidadeId: callId,
+      origem: original.origem, destino: original.destino, passo: 'rechamada',
+      titulo: `Motoristas re-chamados (tentativa ${tentativa}).`,
+      detalhes: [
+        `Rota: ${original.origem} → ${original.destino}`,
+        `Tentativa anterior: ${resultadoAnterior} (${estado.confirmados}/${estado.necessarios} confirmados).`,
+        alterou ? `Dados alterados: ${camposAlterados.join(', ')} — volta para aprovação do gestor.`
+          : 'Dados inalterados.',
+        actorNome ? `Re-chamado por: ${actorNome}.` : null,
+      ],
+      destinatarios,
+    })).catch(() => {});
+
+  return {
+    ...nova, replay: nova.replay === true,
+    tentativa_numero: tentativa, chamada_anterior_id: callId,
+    resultado_anterior: resultadoAnterior,
+    exige_nova_aprovacao: decisao.exige_nova_aprovacao,
+    campos_alterados: camposAlterados,
+  };
+}
+
+// Inserção manual de motorista (anti-fraude): motivo obrigatório sempre.
+// De imediato, com aprovação ligada e sem poder aprovar, nasce frete
+// 'pendente' aguardando o gestor (fila de aprovação existente: aprovar
+// ativa e notifica o motorista; recusar exige motivo e avisa quem
+// propôs). Após duas chamadas expiradas sem resposta, insere direto com
+// auditoria e ciência ao gestor. Idempotente por chamada: já havendo
+// inserção manual pendente/ativa para ela, devolve a existente.
+async function proporInsercaoManual(supabase, {
+  empresaId, callId, user, motoristaId, motivo, clientRequestId = null,
+  exigeAprovacao = false, criadorPodeAprovar = false,
+} = {}) {
+  const actorId = user?.uid || user?.id || null;
+  if (!actorId) throw new FreightCallError('Ator obrigatório para inserir motorista.', { status: 401, code: 'ator_obrigatorio' });
+  const motivoTexto = typeof motivo === 'string' ? motivo.trim() : '';
+  if (motivoTexto.length < 5) {
+    throw new FreightCallError('Informe o motivo da inserção manual do motorista (obrigatório para auditoria).', {
+      status: 422, code: 'motivo_insercao_manual_obrigatorio',
+    });
+  }
+  if (!motoristaId) {
+    throw new FreightCallError('Selecione o motorista a inserir manualmente.', { status: 422, code: 'motorista_obrigatorio' });
+  }
+  await expirarChamadasVencidas(supabase, empresaId, [callId]);
+  const chamada = await buscarChamada(supabase, empresaId, callId);
+  if (!chamada) throw new FreightCallError('Chamada não encontrada.', { status: 404, code: 'chamada_nao_encontrada' });
+  const ofertas = await buscarOfertasDaChamada(supabase, empresaId, callId);
+  const estado = rechamadaManual.estadoParaRechamada(chamada, ofertas);
+  if (!estado.pode_inserir_manual) {
+    throw new FreightCallError(
+      'Inserção manual só em chamada expirada/encerrada sem preencher as vagas.',
+      { status: 409, code: 'chamada_nao_permite_manual', details: { chamada_status: estado.status_efetivo } },
+    );
+  }
+  if (ofertas.some((o) => o.motorista_id === motoristaId && o.status === 'aceita')) {
+    throw new FreightCallError('Este motorista já confirmou esta chamada.', { status: 409, code: 'motorista_ja_confirmado' });
+  }
+  // Motorista da própria empresa, aprovado (externo não entra manual:
+  // inserção manual é exceção auditada da frota, não atalho de seleção).
+  const { data: motorista, error: motoristaError } = await supabase
+    .from('motoristas').select('id, empresa_id, status_cadastro, placa_veiculo')
+    .eq('id', motoristaId).maybeSingle();
+  throwDb(motoristaError, 'conferir o motorista da inserção manual');
+  if (!motorista || motorista.empresa_id !== empresaId) {
+    throw new FreightCallError('Motorista não pertence a esta empresa.', { status: 422, code: 'motorista_outra_empresa' });
+  }
+  if (motorista.status_cadastro !== 'aprovado') {
+    throw new FreightCallError('Motorista não aprovado para receber frete.', { status: 422, code: 'motorista_nao_aprovado' });
+  }
+  const { data: emViagem, error: viagemError } = await supabase
+    .from('fretes').select('id').eq('empresa_id', empresaId)
+    .eq('motorista_id', motoristaId).eq('status', 'ativo').limit(1);
+  throwDb(viagemError, 'conferir viagem ativa do motorista');
+  if (emViagem?.length) {
+    throw new FreightCallError('Motorista já está em viagem ativa e não pode ser inserido agora.', {
+      status: 409, code: 'motorista_em_viagem',
+    });
+  }
+  // Idempotência por chamada (clique duplo / repetição): inserção manual
+  // pendente ou ativa já registrada para esta chamada é devolvida.
+  const { data: existentes, error: existentesError } = await supabase
+    .from('fretes').select('*').eq('empresa_id', empresaId)
+    .ilike('observacao_lancamento', `%[insercao-manual chamada:${callId} %`)
+    .in('status', ['pendente', 'ativo']).limit(5);
+  if (!existentesError && existentes?.length) {
+    const existente = existentes[0];
+    const marcadorExistente = rechamadaManual.parseMarcadorInsercaoManual(existente.observacao_lancamento);
+    return {
+      frete: existente, replay: true,
+      caminho: marcadorExistente?.caminho || null,
+      exige_gestor: existente.aprovacao_status === 'aguardando',
+      tentativas_expiradas_sem_resposta: marcadorExistente?.tentativas_expiradas ?? null,
+      aviso: 'Já existe inserção manual registrada para esta chamada.',
+    };
+  }
+
+  const cadeia = await buscarCadeiaTentativas(supabase, empresaId, chamada);
+  const tentativasExpiradas = rechamadaManual.contarExpiradasSemResposta(cadeia);
+  const decisao = rechamadaManual.decidirInsercaoManual({
+    exige: exigeAprovacao, criadorPodeAprovar,
+    tentativasExpiradasSemResposta: tentativasExpiradas,
+  });
+  const marcador = rechamadaManual.marcadorInsercaoManual({
+    chamadaId: callId, tentativasExpiradas, caminho: decisao.caminho,
+  });
+  const observacaoOriginal = observacaoSemMarcadores(chamada.observacao_lancamento);
+  const observacao = `${marcador} Inserção manual de motorista. Motivo: ${motivoTexto.slice(0, 500)} `
+    + `Tentativas expiradas sem resposta: ${tentativasExpiradas}. `
+    + (decisao.exige_gestor
+      ? 'Aguardando aprovação do gestor antes de notificar o motorista.'
+      : decisao.caminho === 'apos_duas_expiradas'
+        ? 'Sem nova aprovação do gestor (duas chamadas expiradas sem resposta), com ciência ao gestor.'
+        : 'Registro de auditoria da inserção manual.')
+    + (observacaoOriginal ? ` ${observacaoOriginal}` : '');
+
+  // Um caminhão manual: peso/valor por vaga da chamada.
+  const pesoPorVagaKg = (Number(chamada.peso_total_kg) || 0) / estado.necessarios;
+  const porTonelada = chamada.modalidade_valor === 'valor_por_tonelada';
+  const resultado = await createFreight(supabase, {
+    user: { ...user, role: 'admin' },
+    motoristaId,
+    empresaIdOverride: empresaId,
+    resolveOperationalUnit: async () => chamada.unidade_operacional_id || null,
+    clientRequestId: clientRequestId || null,
+    authorizeReplay: async ({ existing }) => existing.empresa_id === empresaId,
+    aprovacao: decisao.aprovacao_status === 'nao_exigida' ? null : {
+      status: decisao.aprovacao_status,
+      solicitadaPor: actorId,
+      decididaPor: decisao.aprovacao_status === 'aprovada' ? actorId : null,
+    },
+    body: {
+      origem: chamada.origem, destino: chamada.destino,
+      modalidade_calculo: porTonelada ? 'por_tonelada' : 'valor_fixo',
+      valor_tonelada: porTonelada ? Number(chamada.valor_unitario || 0) : undefined,
+      valor_frete: porTonelada
+        ? Number(chamada.valor_unitario || 0) * (pesoPorVagaKg / 1000)
+        : Number(chamada.valor_por_caminhao ?? chamada.valor_unitario ?? 0),
+      toneladas: pesoPorVagaKg > 0 ? Number((pesoPorVagaKg / 1000).toFixed(5)) : undefined,
+      unidade_operacional_id: chamada.unidade_operacional_id || undefined,
+      observacao_lancamento: observacao.slice(0, 1000),
+      ...(chamada.cliente_contratante ? { cliente_contratante: chamada.cliente_contratante } : {}),
+      insercao_manual: {
+        chamada_id: callId, caminho: decisao.caminho, motivo: motivoTexto.slice(0, 500),
+        proposto_por: actorId, tentativas_expiradas_sem_resposta: tentativasExpiradas,
+        historico_tentativas: cadeia.map((t) => ({
+          tentativa_numero: t.tentativa_numero, status_efetivo: t.status_efetivo,
+          confirmados: t.confirmados, necessarios: t.necessarios,
+          created_at: t.created_at, expires_at: t.expires_at,
+        })),
+      },
+    },
+  });
+  const frete = resultado.data;
+  const [actorNome, motoristaNome] = await Promise.all([
+    nomeUsuario(supabase, actorId), nomeUsuario(supabase, motoristaId),
+  ]);
+
+  if (decisao.exige_gestor) {
+    notificacaoService.notificarAprovacaoSolicitada({
+      empresa_id: empresaId, origem: chamada.origem, destino: chamada.destino,
+      entidade_tipo: 'frete', entidade_id: frete.id, actorId,
+      unidade_operacional_id: chamada.unidade_operacional_id || null,
+    }).catch(() => {});
+  } else {
+    // Frete ativo: motorista notificado; gestor recebe ciência (sem o autor).
+    notificacaoService.notificarFreteCriado(frete, { actorId }).catch(() => {});
+    try {
+      await notificacaoService.criarParaEmpresa(empresaId, {
+        tipo: 'insercao_manual_motorista',
+        titulo: 'Motorista inserido manualmente (ciência)',
+        mensagem: `${actorNome || 'Operador'} inseriu manualmente ${motoristaNome || 'um motorista'} `
+          + `no frete de ${chamada.origem} para ${chamada.destino}. Motivo: ${motivoTexto.slice(0, 300)} `
+          + `Tentativas expiradas sem resposta: ${tentativasExpiradas}.`,
+        entidade_id: frete.id, entidade_tipo: 'frete',
+        dedupe_key: `insercao_manual:${frete.id}`,
+      }, {
+        permissao: 'launch.approve', excluir_usuario_id: actorId,
+        unidade_operacional_id: chamada.unidade_operacional_id || null,
+      });
+    } catch { /* best-effort */ }
+  }
+  freteEmailFio.emailsDeUsuarios(supabase, [actorId, chamada.aprovacao_solicitada_por, chamada.created_by])
+    .then((destinatarios) => freteEmailFio.enviarPassoFrete({
+      supabase, empresaId, entidadeTipo: 'chamada_frete', entidadeId: callId,
+      origem: chamada.origem, destino: chamada.destino, passo: 'insercao_manual',
+      titulo: decisao.exige_gestor
+        ? 'Inserção manual de motorista aguardando aprovação do gestor.'
+        : 'Motorista inserido manualmente no frete.',
+      detalhes: [
+        `Rota: ${chamada.origem} → ${chamada.destino}`,
+        motoristaNome ? `Motorista: ${motoristaNome}.` : null,
+        `Motivo: ${motivoTexto.slice(0, 500)}`,
+        `Tentativas expiradas sem resposta: ${tentativasExpiradas}.`,
+        actorNome ? `Proposto por: ${actorNome}.` : null,
+      ],
+      destinatarios,
+    })).catch(() => {});
+
+  return {
+    frete, replay: resultado.replay === true,
+    caminho: decisao.caminho, exige_gestor: decisao.exige_gestor,
+    tentativas_expiradas_sem_resposta: tentativasExpiradas,
+    historico_tentativas: cadeia,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Disponibilidade do próprio motorista (compatibilidade com o app antigo)
 // ---------------------------------------------------------------------------
 //
@@ -2268,6 +2671,8 @@ module.exports = {
   despacharChamadaAprovada,
   listarChamadas,
   cancelarChamada,
+  rechamarChamada,
+  proporInsercaoManual,
   minhasOfertas,
   aceitarOferta,
   recusarOferta,

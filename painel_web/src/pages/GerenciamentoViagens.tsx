@@ -2243,6 +2243,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   ['Motivo da recusa', d.aprovacao_motivo_recusa],
                   ['Chamada', h.chamada ? `${h.chamada.status} · ${h.chamada.aceitos} aceito(s) · ${h.chamada.aguardando} aguardando · ${h.chamada.recusados} recusado(s)` : null],
                   ['Validade da chamada', dataHora(h.chamada?.expires_at)],
+                  ['Inserção manual', h.insercao_manual ? `${h.insercao_manual.caminho === 'apos_duas_expiradas' ? 'Após duas chamadas expiradas sem resposta (ciência ao gestor)' : h.insercao_manual.caminho === 'imediato_com_gestor' ? 'Imediata, com aprovação do gestor' : h.insercao_manual.caminho || 'Registrada'}${h.insercao_manual.motivo ? ` · Motivo: ${h.insercao_manual.motivo}` : ''}${h.insercao_manual.tentativas_expiradas_sem_resposta != null ? ` · Tentativas expiradas: ${h.insercao_manual.tentativas_expiradas_sem_resposta}` : ''}` : null],
                   ['Distância estimada', d.rota_estimativa?.distancia_km ? `${d.rota_estimativa.distancia_km} km` : null],
                   ['Pedágio estimado', moeda(d.rota_estimativa?.pedagio)],
                 ].filter(([, v]) => v != null && v !== '') as Array<[string, any]>;
