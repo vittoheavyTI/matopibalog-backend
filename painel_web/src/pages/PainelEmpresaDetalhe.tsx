@@ -1,3 +1,5 @@
+import InputSenha from '../components/InputSenha';
+import { senhaValida } from '../utils/senha';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -290,7 +292,7 @@ export const PainelEmpresaDetalhe: React.FC = () => {
 
   async function resetarSenhaAdmin() {
     if (agindo) return;
-    if (!novaSenha || novaSenha.length < 6) { setToast({ message: 'A nova senha precisa de pelo menos 6 caracteres.', tipo: 'erro' }); return; }
+    if (!novaSenha || !senhaValida(novaSenha)) { setToast({ message: 'A nova senha precisa de pelo menos 8 caracteres, com letras e números.', tipo: 'erro' }); return; }
     if (!admins || admins.length === 0) { setToast({ message: 'Nenhum admin encontrado para esta empresa.', tipo: 'erro' }); return; }
     setAgindo(true);
     try {
@@ -970,14 +972,14 @@ export const PainelEmpresaDetalhe: React.FC = () => {
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="p-6 space-y-4">
               <h3 className="text-xl font-bold text-gray-800">Resetar senha do administrador</h3>
-              <p className="text-sm text-gray-500">Nova senha para o administrador de <strong>{empresa.nome}</strong> (mínimo 6 caracteres). Avise a pessoa por um canal seguro.</p>
+              <p className="text-sm text-gray-500">Nova senha para o administrador de <strong>{empresa.nome}</strong> (mínimo 8 caracteres, com letras e números). Avise a pessoa por um canal seguro.</p>
               <CampoParametro label="Nova senha">
-                <input type="password" autoComplete="new-password" value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} className={classeCampoParametro} />
+                <InputSenha autoComplete="new-password" value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} className={classeCampoParametro} />
               </CampoParametro>
             </div>
             <div className="p-4 bg-gray-50 border-t flex justify-end gap-3">
               <button onClick={() => setModal(null)} className="min-h-11 px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg text-sm font-medium">Cancelar</button>
-              <button onClick={resetarSenhaAdmin} disabled={agindo || novaSenha.length < 6} className="flex min-h-11 items-center px-5 py-2 bg-amber-600 text-white rounded-lg font-medium text-sm hover:bg-amber-700 disabled:opacity-50">
+              <button onClick={resetarSenhaAdmin} disabled={agindo || !senhaValida(novaSenha)} className="flex min-h-11 items-center px-5 py-2 bg-amber-600 text-white rounded-lg font-medium text-sm hover:bg-amber-700 disabled:opacity-50">
                 <KeyRound size={16} className="mr-1.5" /> Resetar senha
               </button>
             </div>
@@ -1197,7 +1199,7 @@ export const PainelEmpresaDetalhe: React.FC = () => {
                       {podeAssinarMatopiba && (
                         <div className="space-y-3">
                           <div className="grid sm:grid-cols-[1fr_auto] gap-2">
-                            <input type="password" value={matopibaSenha} onChange={(e) => setMatopibaSenha(e.target.value)} placeholder="Senha atual" className={classeCampoParametro} />
+                            <InputSenha value={matopibaSenha} onChange={(e) => setMatopibaSenha(e.target.value)} placeholder="Senha atual" className={classeCampoParametro} />
                             <button type="button" onClick={solicitarCodigoMatopiba} disabled={contratacaoEnviando || !matopibaSenha.trim()} className={classeBotaoRotina}>Enviar código</button>
                           </div>
                           {matopibaDesafio && (

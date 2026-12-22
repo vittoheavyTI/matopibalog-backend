@@ -1,3 +1,4 @@
+import { senhaValida } from '../utils/senha';
 import React, { useState, useEffect } from 'react';
 import { Shield, CheckCircle, XCircle, FileWarning, KeyRound } from 'lucide-react';
 import api from '../api';
@@ -61,8 +62,8 @@ export const PainelMotoristas: React.FC = () => {
   }
 
   async function resetSenha(id: string, nome: string) {
-    const nova = prompt(`Nova senha para ${nome} (mín. 6 caracteres):`);
-    if (!nova || nova.length < 6) return;
+    const nova = prompt(`Nova senha para ${nome} (mín. 8 caracteres, com letras e números, com letras e números):`);
+    if (!nova || !senhaValida(nova)) return;
     try {
       await api.post(`/admin/usuarios/${id}/reset-senha`, { nova_senha: nova });
       setFeedback({ kind: 'sucesso', texto: `Senha de ${nome} resetada com sucesso.` });

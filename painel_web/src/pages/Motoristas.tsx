@@ -5,6 +5,7 @@ import { ModalFormulario, SecaoFormulario, Campo, CLASSE_INPUT, CLASSE_BOTAO_PRI
 import { CampoCepEndereco } from '../components/CampoCepEndereco';
 import { ChaveLigaDesliga } from '../components/ChaveLigaDesliga';
 import api from '../api';
+import BotaoOlhinho from '../components/BotaoOlhinho';
 import { mensagemErro } from '../utils/mensagemErro';
 import { maskPhone, maskCPF } from '../utils/masks';
 import { CampoBusca } from '../components/CampoBusca';
@@ -535,24 +536,17 @@ export const Motoristas: React.FC = () => {
               placeholder="email@exemplo.com"
             />
           </Campo>
-          <Campo id="mot-senha" rotulo="Senha inicial" obrigatorio ajuda="Mínimo de 6 caracteres.">
+          <Campo id="mot-senha" rotulo="Senha inicial" obrigatorio ajuda="Mínimo de 8 caracteres, com letras e números.">
             <div className="relative">
               <input
                 id="mot-senha"
                 type={showSenhaMotorista ? 'text' : 'password'}
                 autoComplete="new-password"
-                className={`${CLASSE_INPUT} pr-24`}
+                className={`${CLASSE_INPUT} pr-12`}
                 value={newMot.senha}
                 onChange={e => setNewMot({ ...newMot, senha: e.target.value })}
               />
-              <button
-                type="button"
-                onClick={() => setShowSenhaMotorista(!showSenhaMotorista)}
-                aria-pressed={showSenhaMotorista}
-                className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-blue-600 hover:underline"
-              >
-                {showSenhaMotorista ? 'Ocultar senha' : 'Mostrar senha'}
-              </button>
+              <BotaoOlhinho visivel={showSenhaMotorista} aoAlternar={() => setShowSenhaMotorista(!showSenhaMotorista)} />
             </div>
           </Campo>
         </div>

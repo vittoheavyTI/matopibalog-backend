@@ -1,6 +1,8 @@
+import { senhaValida } from '../utils/senha';
 import React, { useMemo, useState } from 'react';
 import { Upload, X, FileSpreadsheet, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import api from '../api';
+import InputSenha from './InputSenha';
 import { mensagemErro } from '../utils/mensagemErro';
 
 const DOC_LABELS: Record<string,string> = { cnh:'CNH', rg_cpf:'RG/CPF', comprovante_residencia:'Comprovante de residência', toxicologico:'Exame toxicológico', mopp:'MOPP', rntrc:'RNTRC/ANTT', foto:'Foto', dados_bancarios:'Dados bancários/Pix' };
@@ -61,7 +63,7 @@ export const ImportarMotoristasModal: React.FC<{ aberto:boolean; aoFechar:()=>vo
   const confirmar=async()=>{
     const escolhidas=linhas.filter(x=>selecionadas.has(x.linha));
     if(!escolhidas.length){setErro('Selecione pelo menos um motorista.');return;}
-    if(senha.length<6){setErro('Defina a senha inicial do lote com pelo menos 6 caracteres.');return;}
+    if(!senhaValida(senha)){setErro('Defina a senha inicial do lote com pelo menos 8 caracteres, com letras e números.');return;}
     setCarregando(true);setErro('');
     try{const r=await api.post('/admin/motoristas/importacao/confirmar',{lote_key:loteKey,arquivo_nome:arquivo?.name,arquivo_hash:previa?.arquivo_hash,linhas:escolhidas,opcoes:{senha_inicial:senha,paga_comissao:pagaComissao,percentual_comissao:Number(percentual.replace(',','.')),pode_finalizar_viagem:podeFinalizar,documentos}});
       setResultado(r.data);aoConcluir();
@@ -94,7 +96,7 @@ export const ImportarMotoristasModal: React.FC<{ aberto:boolean; aoFechar:()=>vo
           </section>
           <section><h4 className="font-bold mb-2">2. Escolhas para todo o lote</h4>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <label className="text-xs font-bold text-gray-600">Senha inicial do lote<input type="password" className="mt-1 w-full min-h-[44px] border rounded-xl px-3" value={senha} onChange={e=>setSenha(e.target.value)} placeholder="Troca no 1º acesso"/></label>
+              <label className="text-xs font-bold text-gray-600">Senha inicial do lote<InputSenha className="mt-1 w-full min-h-[44px] border rounded-xl px-3" value={senha} onChange={e=>setSenha(e.target.value)} placeholder="Troca no 1º acesso"/></label>
               <label className="flex items-center gap-2 min-h-[44px]"><input type="checkbox" checked={pagaComissao} onChange={e=>setPagaComissao(e.target.checked)}/> Paga comissão</label>
               <label className="text-xs font-bold text-gray-600">Comissão padrão (%)<input className="mt-1 w-full min-h-[44px] border rounded-xl px-3" value={percentual} onChange={e=>setPercentual(e.target.value)} disabled={!pagaComissao}/></label>
               <label className="flex items-center gap-2 min-h-[44px]"><input type="checkbox" checked={podeFinalizar} onChange={e=>setPodeFinalizar(e.target.checked)}/> Pode finalizar pelo app</label>

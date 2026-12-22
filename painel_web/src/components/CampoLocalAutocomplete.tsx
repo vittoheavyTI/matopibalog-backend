@@ -35,7 +35,8 @@ export const CampoLocalAutocomplete: React.FC<{
   aoEscolher?: (local: LocalSugerido) => void;
   ajuda?: string | null;
   disabled?: boolean;
-}> = ({ id, rotulo, valor, placeholder, inputCls, labelCls, aoDigitar, aoEscolher, ajuda, disabled }) => {
+  buscar?: (q: string) => Promise<LocalSugerido[]>;
+}> = ({ id, rotulo, valor, placeholder, inputCls, labelCls, aoDigitar, aoEscolher, ajuda, disabled, buscar }) => {
   const [sugestoes, setSugestoes] = useState<LocalSugerido[]>([]);
   const [aberto, setAberto] = useState(false);
   const [buscando, setBuscando] = useState(false);
@@ -60,7 +61,7 @@ export const CampoLocalAutocomplete: React.FC<{
     const timer = window.setTimeout(() => {
       const requisicao = ++requisicaoRef.current;
       setBuscando(true);
-      api.get('/estradas/locais', { params: { q } })
+      (buscar ? buscar(q).then((locais) => ({ data: { locais } })) : api.get('/estradas/locais', { params: { q } }))
         .then(({ data }) => {
           if (requisicao !== requisicaoRef.current) return;
           const locais = (Array.isArray(data?.locais) ? data.locais : [])

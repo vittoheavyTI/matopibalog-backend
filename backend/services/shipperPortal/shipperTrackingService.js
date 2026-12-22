@@ -224,10 +224,10 @@ async function carregarOperacoes(supabase, requests) {
   const freteIds = [...new Set((vinculos || []).map((v) => v.frete_id).filter(Boolean))];
   const freightsById = new Map();
   if (freteIds.length) {
-    // Projeção MÍNIMA de frete. Nada financeiro, nada de motorista (§98/§99).
+    // Projeção mínima: status + motorista/placa confirmados (acompanhamento do embarcador). Nada financeiro.
     const { data: fretes, error: freteError } = await supabase
       .from('fretes')
-      .select('id, status, created_at, updated_at')
+      .select('id, status, motorista_nome, placa_veiculo, created_at, updated_at')
       .in('id', freteIds);
     throwDb(freteError, 'Não foi possível carregar suas operações.');
     for (const f of fretes || []) freightsById.set(f.id, f);
@@ -285,6 +285,10 @@ async function carregarComprovantesCompartilhados(supabase, { shipperOrgId, requ
 
 // Lista de operações do embarcador (§52). Uma linha por solicitação aceita —
 // que é a unidade que ele reconhece, não a Campanha nem o Frete.
+function transportesDe(freights) {
+  return (freights || []).filter((f) => f.motorista_nome || f.placa_veiculo)
+    .map((f) => ({ motorista: f.motorista_nome || null, placa: f.placa_veiculo || null, status: f.status }));
+}
 async function listarMinhasOperacoes(supabase, { portalUserId }) {
   const context = await loadPortalContext(supabase, { portalUserId });
   const { data, error } = await scopeRequestsQuery(
@@ -340,6 +344,7 @@ async function listarMinhasOperacoes(supabase, { portalUserId }) {
       // que continua em Pedidos como "Pedido aceito" em vez de aparecer como um
       // transporte que ninguém consegue acompanhar.
       tem_operacao: Boolean(campaign),
+      transportes: transportesDe(freights),
       proxima_acao: derivarProximaAcao(statusExterno, { requestId: r.id }),
       atualizado_em: r.updated_at,
     };
@@ -415,6 +420,7 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
       restante: quantidade.remaining,
       concluida: quantidade.remaining <= 0 && quantidade.completed > 0,
     } : null,
+    transportes: transportesDe(freights),
     proxima_acao: derivarProximaAcao(statusExterno, { requestId: request.id }),
     linha_do_tempo: montarLinhaDoTempo({
       request, campaign, freights, comprovanteEm, quantidade,

@@ -364,7 +364,7 @@ async function lancamentoMesa(supabase, { empresaId, requestId }) {
     solicitacao_id: reqRow.id, reference_code: reqRow.reference_code, status: reqRow.status,
     cliente_contratante: cliente, carga: reqRow.cargo_name,
     origem: reqRow.origins?.[0]?.nome || '', pontos_coleta: reqRow.origins || [],
-    destino: reqRow.destination_name, peso_toneladas: peso || null,
+    destino: reqRow.destination_name, destino_latitude: reqRow.destination_latitude ?? null, destino_longitude: reqRow.destination_longitude ?? null, peso_toneladas: peso || null,
     data: reqRow.window_start ? String(reqRow.window_start).slice(0, 10) : null,
     observacao_lancamento: [reqRow.notes, `Solicitação do embarcador ${reqRow.reference_code || ''}`.trim()]
       .filter(Boolean).join(' — '),

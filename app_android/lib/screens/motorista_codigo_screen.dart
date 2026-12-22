@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/email_formatter.dart';
 import '../services/api_service.dart';
 import 'confirmacao_otp_screen.dart';
+import '../utils/senha.dart';
 
 /// Entrada do motorista vinculado pelo código da empresa.
 /// A empresa cadastra o motorista antes e envia o código (MATO-XXXXXX);
@@ -58,8 +59,8 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
   }
 
   Future<void> _concluir() async {
-    if (_senhaCtrl.text.length < 6) {
-      setState(() => _erro = 'A senha deve ter pelo menos 6 caracteres.');
+    if (!senhaValida(_senhaCtrl.text)) {
+      setState(() => _erro = 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.');
       return;
     }
     if (_senhaCtrl.text != _confirmarCtrl.text) {
@@ -174,7 +175,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
               TextField(
                 controller: _senhaCtrl,
                 obscureText: !_showPass,
-                decoration: _decoracao('Defina sua senha', 'Pelo menos 6 caracteres', suffixIcon: _olhinho(_showPass, () => setState(() => _showPass = !_showPass))),
+                decoration: _decoracao('Defina sua senha', 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.', suffixIcon: _olhinho(_showPass, () => setState(() => _showPass = !_showPass))),
               ),
               const SizedBox(height: 12),
               TextField(

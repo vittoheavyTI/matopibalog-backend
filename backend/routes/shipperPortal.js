@@ -20,6 +20,7 @@ const requests = require('../services/shipperPortal/shipperRequestService');
 const tracking = require('../services/shipperPortal/shipperTrackingService');
 const documentos = require('../services/shipperPortal/shipperDocumentService');
 const { confirmarEstadoPortal } = require('../services/shipperPortal/shipperBoundaryService');
+const buscaLocais = require('../services/mapaVivo/buscaLocais');
 
 const router = express.Router();
 
@@ -91,6 +92,13 @@ router.use((req, res, next) => {
 
 router.get('/contexto', (req, res) =>
   responder(res, onboarding.contextoAtual(supabase, { portalUserId: req.portalUser.id })));
+
+router.get('/locais', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 3) return res.json({ locais: [], fonte: null });
+  try { return res.json(await buscaLocais.buscarLocais(q)); }
+  catch { return res.json({ locais: [], fonte: null, indisponivel: true }); }
+});
 
 router.get('/inicio', (req, res) =>
   responder(res, tracking.resumoInicio(supabase, { portalUserId: req.portalUser.id })));

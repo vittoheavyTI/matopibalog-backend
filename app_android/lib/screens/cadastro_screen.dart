@@ -7,6 +7,7 @@ import '../utils/mascaras.dart';
 import 'selecao_plano_screen.dart';
 import 'boas_vindas_screen.dart';
 import 'confirmacao_otp_screen.dart';
+import '../utils/senha.dart';
 
 /// Tipo de cadastro escolhido na tela anterior (EscolhaCadastroScreen).
 /// Dirige a visibilidade dos campos e as regras de validação/payload.
@@ -177,7 +178,7 @@ class _CadastroScreenState extends State<CadastroScreen> {
 
   String? _validateSenha(String? v) {
     if (v == null || v.isEmpty) return 'Senha é obrigatória';
-    if (v.length < 6) return 'Senha deve ter pelo menos 6 caracteres';
+    if (!senhaValida(v)) return 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.';
     return null;
   }
 

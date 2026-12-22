@@ -164,7 +164,7 @@ const trocarPerfil = (controller, scope, alvo, extra = {}) => {
 const resetarSenha = (controller, scope, alvo, extra = {}) => {
   const res = resMock();
   return controller.resetSenhaUsuario(reqBase(scope, {
-    params: { id: alvo }, body: { nova_senha: 'senha-de-teste' }, ...extra,
+    params: { id: alvo }, body: { nova_senha: 'senha12345' }, ...extra,
   }), res).then(() => res);
 };
 

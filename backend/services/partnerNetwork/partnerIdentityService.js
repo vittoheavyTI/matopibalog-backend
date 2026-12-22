@@ -47,7 +47,7 @@ function traduzirErro(err) {
       'Senha incorreta para a conta já existente com este e-mail. Informe a senha atual dessa conta.',
     auth_identity_mismatch:
       'Não foi possível confirmar sua conta. Tente novamente ou peça um novo convite à transportadora.',
-    weak_password: `Escolha uma senha com pelo menos ${SENHA_MINIMA} caracteres.`,
+    weak_password: 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.',
     invalid_email: 'Informe um e-mail válido.',
     invalid_credentials: 'E-mail ou senha inválidos.',
     missing_credentials: 'Informe e-mail e senha.',

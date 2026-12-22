@@ -1,4 +1,5 @@
 const supabase = require('../config/supabase');
+const { senhaValida } = require('../utils/senha');
 const { createClient } = require('@supabase/supabase-js');
 const jwt = require('jsonwebtoken');
 const { criarEmpresaCompleta } = require('../services/empresaService');
@@ -978,8 +979,8 @@ exports.trocarSenha = async (req, res) => {
   noStoreAuth(res);
   const { nova_senha } = req.body;
 
-  if (!nova_senha || typeof nova_senha !== 'string' || nova_senha.length < 6) {
-    return res.status(400).json({ message: 'A nova senha deve ter pelo menos 6 caracteres.' });
+  if (!nova_senha || typeof nova_senha !== 'string' || !senhaValida(nova_senha)) {
+    return res.status(400).json({ message: 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.' });
   }
 
   try {
@@ -1126,7 +1127,7 @@ exports.registerEmpresa = async (req, res) => {
       const mensagem = authMsg.includes('already') || authMsg.includes('registered')
         ? 'Este e-mail já está cadastrado. Faça login ou recupere sua senha.'
         : authMsg.includes('password')
-          ? 'Senha inválida. Use uma senha mais forte, com pelo menos 6 caracteres.'
+          ? 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'
           : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
       return res.status(400).json({ message: mensagem });
     }

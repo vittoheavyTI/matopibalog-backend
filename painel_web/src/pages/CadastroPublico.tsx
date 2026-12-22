@@ -1,3 +1,4 @@
+import { senhaValida } from '../utils/senha';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Truck, User, Building2, Mail, Lock, Phone, Eye, EyeOff, ArrowLeft, Tag, Check } from 'lucide-react';
@@ -191,7 +192,7 @@ export const CadastroPublico: React.FC = () => {
   // submit final e apenas antecipa o feedback ao avançar.
   function validarAdministrador(): boolean {
     if (form.senha !== form.confirmarSenha) { setError('Senhas não conferem.'); return false; }
-    if (form.senha.length < 6) { setError('Senha deve ter no mínimo 6 caracteres.'); return false; }
+    if (!senhaValida(form.senha)) { setError('Senha deve ter no mínimo 8 caracteres, com letras e números.'); return false; }
     setError('');
     return true;
   }
@@ -205,8 +206,8 @@ export const CadastroPublico: React.FC = () => {
       setError('Senhas não conferem.');
       return;
     }
-    if (form.senha.length < 6) {
-      setError('Senha deve ter no mínimo 6 caracteres.');
+    if (!senhaValida(form.senha)) {
+      setError('Senha deve ter no mínimo 8 caracteres, com letras e números.');
       return;
     }
 

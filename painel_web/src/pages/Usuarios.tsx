@@ -1,3 +1,4 @@
+import { senhaValida } from '../utils/senha';
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { UserPlus, Shield, Phone, MapPin, Camera, X, Check, Trash2, AlertTriangle, Key, Copy, KeyRound, Eye, EyeOff, Edit3 } from 'lucide-react';
@@ -425,8 +426,8 @@ export const Usuarios: React.FC = () => {
 
   const handleResetSenha = async () => {
     if (!resetUserId) return;
-    if (!novaSenha || novaSenha.length < 6) {
-      alert('Senha deve ter pelo menos 6 caracteres.');
+    if (!novaSenha || !senhaValida(novaSenha)) {
+      alert('Senha deve ter pelo menos 8 caracteres, com letras e números.');
       return;
     }
     try {
@@ -1110,7 +1111,7 @@ export const Usuarios: React.FC = () => {
               <button onClick={() => { setResetUserId(null); setNovaSenha(''); setResetMessage(''); setMostrarSenhaReset(false); }} className="p-2 hover:bg-gray-200 rounded-full"><X size={20} /></button>
             </div>
             <div className="p-6 space-y-4">
-              <p className="text-sm text-gray-600">Informe a nova senha para o usuário selecionado. A senha deve ter ao menos 6 caracteres.</p>
+              <p className="text-sm text-gray-600">Informe a nova senha para o usuário selecionado. A senha deve ter ao menos 8 caracteres, com letras e números.</p>
               <div className="relative">
                 <input
                   type={mostrarSenhaReset ? 'text' : 'password'}
@@ -1118,7 +1119,7 @@ export const Usuarios: React.FC = () => {
                   autoComplete="new-password"
                   value={novaSenha}
                   onChange={e => setNovaSenha(e.target.value)}
-                  placeholder="Nova senha (mín. 6 caracteres)"
+                  placeholder="Nova senha (mín. 8 caracteres, com letras e números, com letras e números)"
                   className="w-full border rounded px-3 py-2 pr-10"
                 />
                 <button

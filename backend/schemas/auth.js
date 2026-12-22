@@ -10,7 +10,7 @@ const planoIdSchema = z.string().regex(
 
 const loginSchema = z.object({
   email: z.string().email('E-mail inválido.'),
-  senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.'),
+  senha: z.string().min(1, 'Informe a senha.'),
   client_type: z.enum(['web', 'android', 'ios', 'api']).optional(),
   device_id: z.string().max(255).nullable().optional(),
   device_label: z.string().max(120).nullable().optional(),
@@ -19,7 +19,7 @@ const loginSchema = z.object({
 const registerSchema = z.object({
   nome: z.string().min(2, 'Nome deve ter pelo menos 2 caracteres.').max(100),
   email: z.string().email('E-mail inválido.'),
-  senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
+  senha: z.string().min(8, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').regex(/^(?=.*[A-Za-zÀ-ÿ])(?=.*\d).+$/, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').max(100),
   // O register público SEMPRE cria motorista (convite) ou autônomo (sem
   // convite); 'proprietario'/'admin' eram aceitos e silenciosamente
   // ignorados. Agora são rejeitados na validação em vez de fingir efeito.
@@ -56,13 +56,13 @@ const confirmarOtpSchema = z.object({
 });
 
 const resetSenhaSchema = z.object({
-  nova_senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.'),
+  nova_senha: z.string().min(8, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').regex(/^(?=.*[A-Za-zÀ-ÿ])(?=.*\d).+$/, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'),
 });
 
 const registerEmpresaSchema = z.object({
   nome: z.string().min(2, 'Nome do responsável obrigatório.').max(100),
   email: z.string().email('E-mail inválido.'),
-  senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
+  senha: z.string().min(8, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').regex(/^(?=.*[A-Za-zÀ-ÿ])(?=.*\d).+$/, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').max(100),
   empresa: z.string().min(2, 'Nome da empresa obrigatório.').max(150),
   cnpj: z.string().max(20).optional(),
   telefone: z.string().max(20).optional(),
@@ -82,7 +82,7 @@ const reivindicarMotoristaSchema = z.object({
   codigo_convite: z.string().min(4, 'Informe o código da empresa.').max(20),
   email: emailNormalizadoSchema,
   cpf: z.string().min(11, 'Informe o CPF.').max(20),
-  senha: z.string().min(6, 'Senha deve ter pelo menos 6 caracteres.').max(100),
+  senha: z.string().min(8, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').regex(/^(?=.*[A-Za-zÀ-ÿ])(?=.*\d).+$/, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').max(100),
 });
 
 module.exports = { loginSchema, registerSchema, esqueceuSenhaSchema, confirmarOtpSchema, resetSenhaSchema, registerEmpresaSchema, validarCodigoMotoristaSchema, reivindicarMotoristaSchema };

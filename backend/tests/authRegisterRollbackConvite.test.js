@@ -95,7 +95,7 @@ async function registrar(body, cenario) {
 }
 
 const AUTONOMO = {
-  nome: 'Autonomo Teste', email: 'auto@example.com', senha: '123456',
+  nome: 'Autonomo Teste', email: 'auto@example.com', senha: 'abc12345',
   documento_billing: '123.456.789-09',
 };
 const deletouEmpresaNova = (chamadas) =>
@@ -134,7 +134,7 @@ test('autônomo: sucesso NÃO apaga a empresa', async () => {
 
 test('convite: código sozinho não cria motorista, mesmo com empresa ativa', async () => {
   const { res, chamadas } = await registrar(
-    { nome: 'Motorista', email: 'm@example.com', senha: '123456', codigo_convite: 'MATO-ABC123', cpf: '12345678909' },
+    { nome: 'Motorista', email: 'm@example.com', senha: 'abc12345', codigo_convite: 'MATO-ABC123', cpf: '12345678909' },
     { empresasConvite: [{ id: 'emp-1', nome: 'Empresa', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora' }] },
   );
   assert.equal(res.statusCode, 403);

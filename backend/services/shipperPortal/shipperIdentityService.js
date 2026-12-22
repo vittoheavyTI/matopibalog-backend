@@ -22,6 +22,7 @@
 // MESMO convite. Nenhum estado fica irrecuperável, e nada precisa ser desfeito.
 
 const { createClient } = require('@supabase/supabase-js');
+const { senhaValida, MENSAGEM_SENHA } = require('../../utils/senha');
 const crypto = require('crypto');
 const { ShipperPortalError } = require('./shipperBoundaryService');
 
@@ -165,8 +166,20 @@ async function resolverOuCriarIdentidade(supabase, {
     return { id: existente.id, jaExistia: true, senhaDefinidaAgora: false };
   }
 
-  if (!senha || String(senha).length < 8) {
-    throw new ShipperPortalError('Escolha uma senha com pelo menos 8 caracteres.', {
+  if (!senha || !senhaValida(senha)) {
+    // A regra nova vale para senha DEFINIDA agora. Se a conta passou a existir
+    // entre a primeira busca e esta validação (corrida), a senha informada é a
+    // senha ATUAL dessa conta — mesmo antiga/fora da regra nova, ela só precisa
+    // provar posse, igual ao caminho de conta existente acima. Sem conta, aí
+    // sim é senha nova fraca e barra antes de criar qualquer coisa.
+    if (senha) {
+      const agora = await localizarIdentidadePorEmail(supabase, alvo);
+      if (agora) {
+        await provarControleDaIdentidade({ alvo, senha, identidadeEsperada: agora.id, auth });
+        return { id: agora.id, jaExistia: true, senhaDefinidaAgora: false };
+      }
+    }
+    throw new ShipperPortalError(MENSAGEM_SENHA, {
       status: 400, code: 'weak_password',
     });
   }

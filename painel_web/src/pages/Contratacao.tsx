@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Clock, Download, FileCheck2, FileText, KeyRound, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react';
 import api from '../api';
+import InputSenha from '../components/InputSenha';
 
 type Contrato = {
   id: string;
@@ -265,8 +266,7 @@ export const Contratacao: React.FC = () => {
               <div className="grid sm:grid-cols-[1fr_auto] gap-2">
                 <div className="relative">
                   <KeyRound size={16} className="absolute left-3 top-3 text-gray-400" />
-                  <input
-                    type="password"
+                  <InputSenha
                     value={senha}
                     onChange={(e) => setSenha(e.target.value)}
                     placeholder="Senha atual"
