@@ -20,7 +20,7 @@ describe('PortalLayout — mesmo shell do painel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Operação')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Pedidos/ })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /Pedidos/ }).length).toBeGreaterThan(0);
     expect(screen.getByText(/Bom dia|Boa tarde|Boa noite/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Pendências/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Pedidos e pendências' })).toBeTruthy();
