@@ -114,8 +114,8 @@ describe('Frota operacional', () => {
 
     render(<Frota />);
 
-    expect(await screen.findByText('Cadastre o primeiro ativo', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText('Depois monte uma composição para transformar a base da Fleet Foundation em operação diária.')).toBeInTheDocument();
+    expect(await screen.findByText('Nenhum ativo cadastrado ainda', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/Peça ao Gestor ou ao Gerente de Frota/)).toBeInTheDocument();
     expect(screen.queryByText('Cadastrar ativo')).not.toBeInTheDocument();
   });
   test('botao Comecar pela frota rola ate o cadastro e foca o identificador', async () => {
