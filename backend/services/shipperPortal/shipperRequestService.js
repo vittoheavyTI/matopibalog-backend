@@ -20,6 +20,9 @@ const UNITS = new Set(['kg', 'ton', 'tonelada']);
 // notificação NUNCA derruba o pedido do embarcador.
 function avisarComercial({ empresaId, request, reenvio = false }) {
   if (!empresaId || !request?.id) return;
+  // Sem env do Supabase (testes unitários), o require do notificacaoService
+  // derrubaria o processo via config/supabase — notificação nunca pode isso.
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return;
   try {
     const { criarParaEmpresa } = require('../notificacaoService');
     Promise.resolve(criarParaEmpresa(empresaId, {
