@@ -67,6 +67,24 @@ module.exports = {
 const numOuNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const textoOuNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
+// Ligação de re-chamada/inserção manual: colunas da migration 145 ou
+// marcador na observação (antes dela) — auditoria visível ao gestor.
+function ligacaoAuditoria(registro = {}) {
+  const obs = String(registro.observacao_lancamento || '');
+  const rech = /\[rechamada tentativa:(\d+) anterior:([\w-]+) resultado_anterior:([\w-]+)\]/.exec(obs);
+  const manual = /\[insercao-manual chamada:([\w-]+) tentativas_expiradas:(\d+) caminho:([\w-]+)\]/.exec(obs);
+  return {
+    tentativa_numero: numOuNull(registro.tentativa_numero) || (rech ? Number(rech[1]) : 1),
+    chamada_anterior_id: textoOuNull(registro.chamada_anterior_id) || (rech ? rech[2] : null),
+    resultado_anterior: textoOuNull(registro.resultado_anterior) || (rech ? rech[3] : null),
+    insercao_manual: registro.insercao_manual && typeof registro.insercao_manual === 'object'
+      ? registro.insercao_manual
+      : (manual ? {
+        chamada_id: manual[1], tentativas_expiradas_sem_resposta: Number(manual[2]), caminho: manual[3],
+      } : null),
+  };
+}
+
 function mapearItemAprovacaoFrete(f = {}, nomesPorId = {}) {
   const rota = f.rota_estimativa && typeof f.rota_estimativa === 'object' ? f.rota_estimativa : null;
   const toneladas = numOuNull(f.toneladas);
@@ -102,6 +120,7 @@ function mapearItemAprovacaoFrete(f = {}, nomesPorId = {}) {
     solicitada_por: f.aprovacao_solicitada_por || null,
     solicitada_por_nome: nomesPorId[f.aprovacao_solicitada_por] || null,
     created_at: f.criado_em || null,
+    ...ligacaoAuditoria(f),
   };
 }
 
@@ -147,6 +166,7 @@ function mapearItemAprovacaoChamada(c = {}, nomesPorId = {}) {
     solicitada_por: c.aprovacao_solicitada_por || c.created_by || null,
     solicitada_por_nome: nomesPorId[c.aprovacao_solicitada_por] || nomesPorId[c.created_by] || null,
     created_at: c.created_at || null,
+    ...ligacaoAuditoria(c),
   };
 }
 

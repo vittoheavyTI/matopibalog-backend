@@ -611,10 +611,22 @@ exports.getById = async (req, res) => {
             aguardando: (ofertas || []).filter((o) => ['pendente', 'pending', 'enviada'].includes(o.status)).length };
         }
       }
+      // Auditoria de re-chamada/inserção manual: colunas da 145 ou
+      // marcador na observação (antes dela).
+      const obsFrete = String(data.observacao_lancamento || '');
+      const marcadorManual = /\[insercao-manual chamada:([\w-]+) tentativas_expiradas:(\d+) caminho:([\w-]+)\]/.exec(obsFrete);
+      const insercaoManual = data.insercao_manual && typeof data.insercao_manual === 'object'
+        ? data.insercao_manual
+        : (marcadorManual ? {
+          chamada_id: marcadorManual[1],
+          tentativas_expiradas_sem_resposta: Number(marcadorManual[2]),
+          caminho: marcadorManual[3],
+        } : null);
       payload.historico = {
         lancado_por_nome: nomes[data.aprovacao_solicitada_por] || null,
         decidido_por_nome: nomes[data.aprovacao_decidida_por] || null,
         chamada,
+        insercao_manual: insercaoManual,
       };
     } catch { payload.historico = null; }
     res.status(200).json(payload);

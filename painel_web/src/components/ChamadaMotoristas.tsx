@@ -106,6 +106,14 @@ type Chamada = {
   pontos_coleta?: Array<{ nome?: string | null }> | number | null;
   equipamento?: string | null;
   exigir_equipamento?: boolean | null;
+  tentativa_numero?: number | null;
+  tentativas_expiradas_sem_resposta?: number | null;
+  pode_rechamar?: boolean | null;
+  pode_inserir_manual?: boolean | null;
+  historico_tentativas?: Array<{
+    tentativa_numero: number; status_efetivo: string | null;
+    confirmados: number; necessarios: number;
+  }> | null;
 };
 
 const STATUS_ENCERRADOS = new Set([
@@ -233,6 +241,13 @@ export const ChamadaMotoristas: React.FC<{
   const [carregandoChamadas, setCarregandoChamadas] = useState(true);
   const [erroChamadas, setErroChamadas] = useState('');
   const [cancelandoId, setCancelandoId] = useState<string | null>(null);
+  const [rechamandoId, setRechamandoId] = useState<string | null>(null);
+  const [sucessoChamadas, setSucessoChamadas] = useState('');
+  const [manualAbertaId, setManualAbertaId] = useState<string | null>(null);
+  const [manualMotoristaId, setManualMotoristaId] = useState('');
+  const [manualMotivo, setManualMotivo] = useState('');
+  const [manualEnviando, setManualEnviando] = useState(false);
+  const [motoristasManual, setMotoristasManual] = useState<Array<{ id: string; nome: string; placa: string | null }>>([]);
 
   // Idempotência: o mesmo id é reusado se a criação falhar e o operador
   // tentar de novo; só é trocado após uma chamada criada com sucesso.
@@ -539,6 +554,80 @@ export const ChamadaMotoristas: React.FC<{
       setErroChamadas(mensagemErro(e, 'Não foi possível cancelar esta chamada.'));
     } finally {
       setCancelandoId(null);
+    }
+  };
+
+  // Re-chamada: mesmos dados, candidatos recalculados pelas regras do
+  // sistema. Sem alteração, não volta ao gestor; o backend registra
+  // tentativa, autor e resultado anterior (anti-fraude).
+  const rechamar = async (chamada: Chamada) => {
+    setRechamandoId(chamada.id);
+    setErroChamadas('');
+    setSucessoChamadas('');
+    try {
+      const { data } = await api.post(`/freight-calls/${chamada.id}/rechamar`, {}, { params: empresaParams });
+      setSucessoChamadas(data?.exige_nova_aprovacao || data?.aprovacao_status === 'aguardando'
+        ? `Re-chamada (tentativa ${data?.tentativa_numero ?? ''}) enviada para aprovação do gestor — os motoristas só serão chamados depois que ele aprovar.`
+        : `Motoristas re-chamados (tentativa ${data?.tentativa_numero ?? ''}): ${data?.origem || chamada.origem} → ${data?.destino || chamada.destino}. Aguardando resposta no app.`);
+      await carregarChamadas();
+    } catch (e: any) {
+      setErroChamadas(mensagemErro(e, 'Não foi possível chamar os motoristas novamente.'));
+    } finally {
+      setRechamandoId(null);
+    }
+  };
+
+  const abrirManual = async (chamada: Chamada) => {
+    setManualAbertaId(chamada.id);
+    setManualMotoristaId('');
+    setManualMotivo('');
+    setErroChamadas('');
+    // Motoristas da empresa para a inserção manual; se a lista falhar,
+    // usa quem já recebeu esta chamada (nomes vêm nas ofertas).
+    try {
+      const { data } = await api.get('/admin/motoristas', { params: empresaParams });
+      const lista = (Array.isArray(data) ? data : [])
+        .map((m: any) => ({
+          id: m.id,
+          nome: m.usuarios?.nome || m.nome || 'Motorista',
+          placa: m.placa_veiculo || m.placa || null,
+        }))
+        .filter((m: any) => m.id);
+      if (lista.length) { setMotoristasManual(lista); return; }
+      throw new Error('lista vazia');
+    } catch {
+      const dasOfertas = (Array.isArray(chamada.ofertas) ? chamada.ofertas : [])
+        .map((o) => ({ id: o.motorista_id, nome: o.motorista_nome || 'Motorista', placa: null }));
+      setMotoristasManual([...new Map(dasOfertas.map((m) => [m.id, m])).values()]);
+    }
+  };
+
+  const enviarManual = async (chamada: Chamada) => {
+    if (!manualMotoristaId) { setErroChamadas('Selecione o motorista a inserir manualmente.'); return; }
+    if (manualMotivo.trim().length < 5) {
+      setErroChamadas('Informe o motivo da inserção manual (obrigatório para auditoria).');
+      return;
+    }
+    setManualEnviando(true);
+    setErroChamadas('');
+    setSucessoChamadas('');
+    try {
+      const { data } = await api.post(`/freight-calls/${chamada.id}/insercao-manual`, {
+        motorista_id: manualMotoristaId,
+        motivo: manualMotivo.trim(),
+        client_request_id: newClientRequestId(),
+      }, { params: empresaParams });
+      setSucessoChamadas(data?.exige_gestor
+        ? 'Inserção manual registrada e enviada para aprovação do gestor — o motorista só é notificado depois que ele aprovar.'
+        : data?.caminho === 'apos_duas_expiradas'
+          ? 'Motorista inserido manualmente após duas chamadas expiradas sem resposta. Registro de auditoria gravado e gestor avisado para ciência.'
+          : 'Motorista inserido manualmente e notificado. Registro de auditoria gravado.');
+      setManualAbertaId(null);
+      await carregarChamadas();
+    } catch (e: any) {
+      setErroChamadas(mensagemErro(e, 'Não foi possível inserir o motorista manualmente.'));
+    } finally {
+      setManualEnviando(false);
     }
   };
 
@@ -1138,6 +1227,12 @@ export const ChamadaMotoristas: React.FC<{
           </button>
         </div>
 
+        {sucessoChamadas && (
+          <div className="mb-3 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800" role="status">
+            <CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{sucessoChamadas}</span>
+          </div>
+        )}
         {erroChamadas && (
           <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700" role="alert">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -1171,6 +1266,11 @@ export const ChamadaMotoristas: React.FC<{
                       {rotuloStatus(statusEfetivo)}
                     </span>
                     <span className="text-xs text-gray-500">Válida até {fmtValidade(chamada.expires_at)}</span>
+                    {Number(chamada.tentativa_numero) > 1 && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                        Tentativa {chamada.tentativa_numero}
+                      </span>
+                    )}
                   </div>
                   {((Array.isArray(chamada.pontos_coleta) ? chamada.pontos_coleta.length : Number(chamada.pontos_coleta) || 0) > 0) || chamada.equipamento ? (
                     <p className="mt-2 text-sm text-gray-600">
@@ -1211,6 +1311,84 @@ export const ChamadaMotoristas: React.FC<{
                   >
                     <div className="h-full rounded-full bg-green-700" style={{ width: `${pct}%` }} />
                   </div>
+                  {Array.isArray(chamada.historico_tentativas) && chamada.historico_tentativas.length > 1 && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Histórico: {chamada.historico_tentativas.map((t) =>
+                        `tentativa ${t.tentativa_numero} ${rotuloStatus(t.status_efetivo).toLowerCase()} (${t.confirmados}/${t.necessarios})`).join(' · ')}
+                    </p>
+                  )}
+                  {(chamada.pode_rechamar || chamada.pode_inserir_manual) && (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        {chamada.pode_rechamar && (
+                          <button
+                            type="button" onClick={() => void rechamar(chamada)}
+                            disabled={rechamandoId === chamada.id}
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                          >
+                            <Megaphone size={15} aria-hidden="true" />
+                            {rechamandoId === chamada.id ? 'Chamando…' : 'Chamar novamente'}
+                          </button>
+                        )}
+                        {chamada.pode_inserir_manual && manualAbertaId !== chamada.id && (
+                          <button
+                            type="button" onClick={() => void abrirManual(chamada)}
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#ddd6c6] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#f5efdd]"
+                          >
+                            <Truck size={15} aria-hidden="true" />
+                            Inserir motorista manualmente
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500">
+                        Chamar novamente reaproveita os mesmos dados e recalcula os motoristas pelas regras do sistema.
+                        Inserção manual exige motivo e fica registrada: de imediato pode exigir aprovação do gestor;
+                        após duas chamadas expiradas sem resposta ({Number(chamada.tentativas_expiradas_sem_resposta) || 0} até aqui),
+                        insere direto com auditoria e ciência ao gestor.
+                      </p>
+                      {manualAbertaId === chamada.id && (
+                        <div className="grid gap-2 rounded-xl border border-[#ddd6c6] bg-[#fffcf4] p-3">
+                          <label className={labelCls} htmlFor={`manual-motorista-${chamada.id}`}>Motorista</label>
+                          <select
+                            id={`manual-motorista-${chamada.id}`}
+                            value={manualMotoristaId}
+                            onChange={(e) => setManualMotoristaId(e.target.value)}
+                            className={inputCls}
+                          >
+                            <option value="">Selecione o motorista…</option>
+                            {motoristasManual.map((m) => (
+                              <option key={m.id} value={m.id}>{m.nome}{m.placa ? ` · ${m.placa}` : ''}</option>
+                            ))}
+                          </select>
+                          <label className={labelCls} htmlFor={`manual-motivo-${chamada.id}`}>Motivo da inserção manual (obrigatório)</label>
+                          <textarea
+                            id={`manual-motivo-${chamada.id}`}
+                            value={manualMotivo}
+                            onChange={(e) => setManualMotivo(e.target.value)}
+                            rows={2}
+                            placeholder="Ex.: motorista já está na fazenda e confirmou por telefone"
+                            className={inputCls}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button" onClick={() => void enviarManual(chamada)}
+                              disabled={manualEnviando}
+                              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                            >
+                              {manualEnviando ? 'Registrando…' : 'Confirmar inserção manual'}
+                            </button>
+                            <button
+                              type="button" onClick={() => setManualAbertaId(null)}
+                              disabled={manualEnviando}
+                              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#ddd6c6] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#f5efdd] disabled:opacity-50"
+                            >
+                              Voltar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {chamadaAberta(statusEfetivo) && (
                     <button
                       type="button" onClick={() => void cancelar(chamada)}
