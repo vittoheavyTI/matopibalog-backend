@@ -7,7 +7,10 @@
 const supabase = require('../config/supabase');
 const notificacaoService = require('../services/notificacaoService');
 const freightCallService = require('../services/freightCalls/freightCallService');
-const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('../services/freights/aprovacaoGestor');
+const {
+  ehSchemaAprovacaoAusente, AprovacaoSchemaError,
+  mapearItemAprovacaoFrete, mapearItemAprovacaoChamada,
+} = require('../services/freights/aprovacaoGestor');
 
 function responderErro(res, error) {
   if (error && typeof error.status === 'number' && error.code) {
@@ -22,36 +25,49 @@ function responderErro(res, error) {
 }
 
 // GET /fretes/aprovacoes/pendentes
+// Card do gestor com tudo que já está persistido (carga, pontos de coleta,
+// equipamento, rota estimada, valores derivados, quem lançou). Coluna
+// ainda não migrada não derruba a fila: cai para a seleção básica.
+const SELECT_FRETE_RICO = 'id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, valor_km, valor_tonelada_km, quem_recebeu, placa, rota_estimativa, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(placa_veiculo, percentual_comissao, paga_comissao, usuarios(nome))';
+const SELECT_FRETE_BASICO = 'id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(usuarios(nome))';
+const SELECT_CHAMADA_RICO = 'id, empresa_id, origem, destino, carga_descricao, pontos_coleta, equipamento, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, escopo_motoristas, expires_at, created_by, status, aprovacao_status, aprovacao_solicitada_por, aprovacao_validade_minutos, aprovacao_exigir_equipamento, aprovacao_incluir_em_viagem, aprovacao_capacidade_minima_kg, aprovacao_distancia_maxima_km, unidade_operacional_id, created_at';
+const SELECT_CHAMADA_BASICO = 'id, empresa_id, origem, destino, carga_descricao, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, created_at';
+
+async function consultarPendentes(tabela, selectRico, selectBasico, empresaId, ordem) {
+  const montar = (select) => supabase.from(tabela).select(select)
+    .eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
+    .order(ordem, { ascending: false }).limit(100);
+  const rico = await montar(selectRico);
+  if (!rico.error) return rico;
+  if (rico.error.code === 'PGRST204' || rico.error.code === '42703') {
+    return montar(selectBasico);
+  }
+  return rico;
+}
+
 exports.listarPendentes = async (req, res) => {
   try {
     const empresaId = req.empresa_id;
     const [fretesRes, chamadasRes] = await Promise.all([
-      supabase.from('fretes')
-        .select('id, empresa_id, motorista_id, origem, destino, valor_frete, modalidade_calculo, toneladas, valor_tonelada, data, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, criado_em, motoristas(usuarios(nome))')
-        .eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
-        .order('criado_em', { ascending: false }).limit(100),
-      supabase.from('freight_calls')
-        .select('id, empresa_id, origem, destino, carga_descricao, peso_total_kg, valor_por_caminhao, modalidade_valor, valor_unitario, caminhoes_necessarios, status, aprovacao_status, aprovacao_solicitada_por, unidade_operacional_id, created_at')
-        .eq('empresa_id', empresaId).eq('aprovacao_status', 'aguardando')
-        .order('created_at', { ascending: false }).limit(100),
+      consultarPendentes('fretes', SELECT_FRETE_RICO, SELECT_FRETE_BASICO, empresaId, 'criado_em'),
+      consultarPendentes('freight_calls', SELECT_CHAMADA_RICO, SELECT_CHAMADA_BASICO, empresaId, 'created_at'),
     ]);
     if (fretesRes.error) throw fretesRes.error;
     if (chamadasRes.error) throw chamadasRes.error;
+    // Nome de quem lançou (best-effort: sem nome, o card só omite).
+    const ids = [...new Set([
+      ...(fretesRes.data || []).map((f) => f.aprovacao_solicitada_por),
+      ...(chamadasRes.data || []).flatMap((c) => [c.aprovacao_solicitada_por, c.created_by]),
+    ].filter(Boolean))];
+    let nomesPorId = {};
+    if (ids.length) {
+      const { data: usuarios } = await supabase.from('usuarios')
+        .select('id, nome').in('id', ids).limit(200);
+      nomesPorId = Object.fromEntries((usuarios || []).map((u) => [u.id, u.nome]));
+    }
     const itens = [
-      ...(fretesRes.data || []).map((f) => ({
-        tipo: 'frete', id: f.id, origem: f.origem, destino: f.destino,
-        valor_frete: f.valor_frete, modalidade_calculo: f.modalidade_calculo,
-        toneladas: f.toneladas, data: f.data,
-        motorista_nome: f.motoristas?.usuarios?.nome || null,
-        solicitada_por: f.aprovacao_solicitada_por, created_at: f.criado_em,
-      })),
-      ...(chamadasRes.data || []).map((c) => ({
-        tipo: 'chamada', id: c.id, origem: c.origem, destino: c.destino,
-        carga_descricao: c.carga_descricao, peso_total_kg: c.peso_total_kg,
-        valor_por_caminhao: c.valor_por_caminhao, modalidade_valor: c.modalidade_valor,
-        valor_unitario: c.valor_unitario, caminhoes_necessarios: c.caminhoes_necessarios,
-        solicitada_por: c.aprovacao_solicitada_por, created_at: c.created_at,
-      })),
+      ...(fretesRes.data || []).map((f) => mapearItemAprovacaoFrete(f, nomesPorId)),
+      ...(chamadasRes.data || []).map((c) => mapearItemAprovacaoChamada(c, nomesPorId)),
     ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     return res.json({ itens });
   } catch (error) {
