@@ -171,6 +171,9 @@ function buildFreightInsertPayload({
     }
   }
   if (typeof body.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.data)) payload.data = body.data;
+  if (typeof body.observacao_lancamento === 'string' && body.observacao_lancamento.trim()) {
+    payload.observacao_lancamento = body.observacao_lancamento.trim().slice(0, 1000);
+  }
   const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
   if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
 
@@ -308,6 +311,11 @@ async function createFreight(supabase, {
     .insert(payload)
     .select()
     .single();
+  if (error && payload.observacao_lancamento && (error.code === 'PGRST204' || error.code === '42703') && /observacao_lancamento/.test(error.message || '')) {
+    // Migration 142 ainda não aplicada: lançamento segue sem a observação.
+    const { observacao_lancamento: _obs, ...semObservacao } = payload;
+    ({ data, error } = await supabase.from('fretes').insert(semObservacao).select().single());
+  }
   if (error && payload.rota_estimativa && (error.code === 'PGRST204' || error.code === '42703' || /rota_estimativa/.test(error.message || ''))) {
     const { rota_estimativa: _omitida, ...semEstimativa } = payload;
     ({ data, error } = await supabase.from('fretes').insert(semEstimativa).select().single());

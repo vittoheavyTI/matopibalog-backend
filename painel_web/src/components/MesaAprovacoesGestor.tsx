@@ -10,20 +10,64 @@ type Item = {
   id: string;
   origem: string;
   destino: string;
+  cliente_contratante?: string | null;
+  origem_detalhada?: string | null;
+  destino_exato?: string | null;
+  pontos_coleta?: Array<{ nome?: string | null; endereco?: string | null; peso_kg?: number | null }>;
+  carga_descricao?: string | null;
+  observacao_lancamento?: string | null;
+  equipamento?: string | null;
   valor_frete?: number | null;
+  valor_total_estimado?: number | null;
   toneladas?: number | null;
   peso_total_kg?: number | null;
   valor_por_caminhao?: number | null;
   valor_unitario?: number | null;
+  valor_tonelada?: number | null;
   modalidade_valor?: string | null;
+  modalidade_calculo?: string | null;
   caminhoes_necessarios?: number | null;
+  distancia_km?: number | null;
+  duracao_minutos?: number | null;
+  pedagio?: number | null;
+  custo_rota_estimado?: number | null;
+  data?: string | null;
+  escopo_motoristas?: string | null;
+  validade_minutos?: number | null;
+  exigir_equipamento?: boolean;
+  incluir_em_viagem?: boolean;
+  capacidade_minima_kg?: number | null;
+  distancia_maxima_km?: number | null;
   motorista_nome?: string | null;
+  motorista_placa?: string | null;
+  comissao_percentual?: number | null;
+  comissao_estimada?: number | null;
+  quem_recebeu?: string | null;
+  solicitada_por_nome?: string | null;
   created_at?: string;
 };
 
 const reais = (v: any) => v === null || v === undefined
   ? null
   : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+const num = (v: any, casas = 0) => v === null || v === undefined
+  ? null
+  : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+
+const dataHora = (v?: string | null) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null
+    : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+
+const duracao = (min?: number | null) => {
+  if (min === null || min === undefined) return null;
+  const h = Math.floor(Number(min) / 60);
+  const m = Math.round(Number(min) % 60);
+  return h > 0 ? `${h}h${String(m).padStart(2, '0')}min` : `${m}min`;
+};
 
 export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = true }) => {
   const [itens, setItens] = useState<Item[]>([]);
@@ -33,6 +77,9 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
   const [recusandoId, setRecusandoId] = useState<string | null>(null);
   const [motivo, setMotivo] = useState('');
   const [decidindoId, setDecidindoId] = useState<string | null>(null);
+  const [detalheId, setDetalheId] = useState<string | null>(null);
+  const [aprovandoId, setAprovandoId] = useState<string | null>(null);
+  const [observacaoGestor, setObservacaoGestor] = useState('');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -60,9 +107,13 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
       await api.post(`/fretes/aprovacoes/${item.tipo}/${item.id}/decidir`, {
         decisao,
         ...(decisao === 'recusar' ? { motivo: motivo.trim() } : {}),
+        ...(decisao === 'aprovar' && observacaoGestor.trim()
+          ? { observacao: observacaoGestor.trim() } : {}),
       });
       setRecusandoId(null);
       setMotivo('');
+      setAprovandoId(null);
+      setObservacaoGestor('');
       setAviso(decisao === 'aprovar'
         ? 'Frete aprovado. O motorista foi notificado ou a chamada foi disparada.'
         : 'Frete recusado. Quem lançou foi notificado com o motivo.');
@@ -91,28 +142,88 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
       )}
       <ul className="space-y-2">
         {itens.map((item) => {
-          const valor = item.tipo === 'frete'
-            ? reais(item.valor_frete)
-            : reais(item.modalidade_valor === 'valor_por_tonelada' ? item.valor_unitario : item.valor_por_caminhao);
-          const peso = item.tipo === 'chamada' && item.peso_total_kg
-            ? `${(Number(item.peso_total_kg) / 1000).toLocaleString('pt-BR')} t · ${item.caminhoes_necessarios || 1} caminhão(ões)`
-            : item.toneladas ? `${Number(item.toneladas).toLocaleString('pt-BR')} t` : null;
+          const valorTotal = reais(item.valor_total_estimado ?? item.valor_frete);
+          const pesoT = item.peso_total_kg
+            ? Number(item.peso_total_kg) / 1000
+            : (item.toneladas ? Number(item.toneladas) : null);
+          const detalhes: Array<[string, string]> = [];
+          const add = (rotulo: string, valor: string | null | undefined) => {
+            if (valor) detalhes.push([rotulo, valor]);
+          };
+          add('Cliente/embarcador', item.cliente_contratante || 'Não informado no lançamento');
+          add('Origem (coleta)', item.origem_detalhada || item.origem);
+          (item.pontos_coleta || []).forEach((ponto, i) => {
+            add(`Ponto de coleta ${i + 1}`,
+              [ponto.nome, ponto.endereco, ponto.peso_kg ? `${num(Number(ponto.peso_kg) / 1000, 1)} t` : null]
+                .filter(Boolean).join(' · ') || null);
+          });
+          add('Destino exato (entrega)', item.destino_exato || item.destino);
+          add('Carga', item.carga_descricao);
+          add('Observação do Comercial', item.observacao_lancamento);
+          add('Equipamento pedido', item.equipamento
+            ? `${item.equipamento}${item.exigir_equipamento ? ' (obrigatório)' : ''}` : null);
+          add('Peso total', pesoT !== null ? `${num(pesoT, pesoT % 1 ? 1 : 0)} t` : null);
+          add('Caminhões necessários', item.caminhoes_necessarios
+            ? String(item.caminhoes_necessarios) : null);
+          add('Valor total', valorTotal);
+          add('Valor por tonelada', item.valor_tonelada ? `${reais(item.valor_tonelada)}/t` : null);
+          add('Valor por caminhão', item.valor_por_caminhao ? reais(item.valor_por_caminhao) : null);
+          add('Distância estimada', item.distancia_km ? `${num(item.distancia_km)} km` : null);
+          add('Tempo estimado', duracao(item.duracao_minutos));
+          add('Pedágio estimado', item.pedagio ? reais(item.pedagio) : null);
+          add('Custo de rota estimado', item.custo_rota_estimado ? reais(item.custo_rota_estimado) : null);
+          add('Data do frete', item.data
+            ? new Date(`${item.data}T12:00:00`).toLocaleDateString('pt-BR') : null);
+          add('Motorista', item.tipo === 'frete'
+            ? [item.motorista_nome || 'Escolhido no lançamento', item.motorista_placa]
+              .filter(Boolean).join(' · ')
+            : 'Sem motorista escolhido: chamada após aprovação');
+          add('Comissão estimada', item.comissao_estimada
+            ? `${reais(item.comissao_estimada)}${item.comissao_percentual ? ` (${num(item.comissao_percentual, 1)}%)` : ''}`
+            : null);
+          add('Quem recebe', item.quem_recebeu);
+          add('Escopo da chamada', item.escopo_motoristas === 'frota_propria'
+            ? 'Frota própria'
+            : item.escopo_motoristas ? 'Frota própria e autônomos' : null);
+          add('Validade da chamada', item.validade_minutos ? `${item.validade_minutos} min após aprovar` : null);
+          add('Capacidade mínima', item.capacidade_minima_kg
+            ? `${num(Number(item.capacidade_minima_kg) / 1000, 1)} t` : null);
+          add('Distância máxima do motorista', item.distancia_maxima_km
+            ? `${num(item.distancia_maxima_km)} km` : null);
+          add('Lançado por', item.solicitada_por_nome);
+          add('Lançado em', dataHora(item.created_at));
+          const aberto = detalheId === item.id;
           return (
             <li key={`${item.tipo}-${item.id}`} className="rounded-2xl border border-gray-100 bg-white p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-gray-800">{item.origem} → {item.destino}</p>
                   <p className="mt-0.5 text-xs text-gray-500">
+                    {item.cliente_contratante
+                      ? `Cliente: ${item.cliente_contratante} · `
+                      : 'Cliente não informado no lançamento · '}
+                    {item.carga_descricao ? `${item.carga_descricao} · ` : ''}
+                    {pesoT !== null ? `${num(pesoT, pesoT % 1 ? 1 : 0)} t · ` : ''}
+                    {item.caminhoes_necessarios ? `${item.caminhoes_necessarios} caminhão(ões) · ` : ''}
+                    {valorTotal ? `${valorTotal}` : ''}
+                    {item.valor_tonelada ? ` (${reais(item.valor_tonelada)}/t)` : ''}
+                  </p>
+                  <p className="mt-0.5 text-xs text-gray-500">
                     {item.tipo === 'frete'
-                      ? `Motorista: ${item.motorista_nome || 'escolhido no lançamento'}`
+                      ? `Motorista: ${item.motorista_nome || 'escolhido no lançamento'}${item.motorista_placa ? ` · ${item.motorista_placa}` : ''}`
                       : 'Sem motorista escolhido: chamada após aprovação'}
-                    {peso ? ` · ${peso}` : ''}
-                    {valor ? ` · ${valor}${item.tipo === 'chamada' && item.modalidade_valor === 'valor_por_tonelada' ? '/t' : ''}` : ''}
+                    {item.solicitada_por_nome ? ` · Lançado por ${item.solicitada_por_nome}` : ''}
+                    {dataHora(item.created_at) ? ` em ${dataHora(item.created_at)}` : ''}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button type="button" aria-expanded={aberto}
+                    onClick={() => setDetalheId(aberto ? null : item.id)}
+                    className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
+                    {aberto ? 'Ocultar detalhes' : 'Ver detalhes'}
+                  </button>
                   <button type="button" disabled={decidindoId === item.id}
-                    onClick={() => void decidir(item, 'aprovar')}
+                    onClick={() => { setAprovandoId(aprovandoId === item.id ? null : item.id); setObservacaoGestor(''); }}
                     className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
                     Aprovar
                   </button>
@@ -123,6 +234,43 @@ export const MesaAprovacoesGestor: React.FC<{ ativa?: boolean }> = ({ ativa = tr
                   </button>
                 </div>
               </div>
+              {aberto && (
+                <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 rounded-xl bg-gray-50 p-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {detalhes.map(([rotulo, valor]) => (
+                    <div key={rotulo} className="min-w-0">
+                      <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">{rotulo}</dt>
+                      <dd className="break-words text-sm text-gray-800">{valor}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {item.observacao_lancamento && (
+                <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
+                  <span className="font-semibold">Observação do Comercial: </span>
+                  {item.observacao_lancamento}
+                </p>
+              )}
+              {aprovandoId === item.id && (
+                <div className="mt-3 rounded-xl border border-green-100 bg-green-50 p-3">
+                  <label className="block text-xs font-semibold text-green-800" htmlFor={`observacao-gestor-${item.id}`}>
+                    Observação ao aprovar (opcional, vai para quem lançou)
+                  </label>
+                  <textarea id={`observacao-gestor-${item.id}`} value={observacaoGestor}
+                    onChange={(e) => setObservacaoGestor(e.target.value)} rows={2}
+                    className="mt-1 w-full rounded-lg border border-green-200 bg-white p-2 text-sm" />
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" disabled={decidindoId === item.id}
+                      onClick={() => void decidir(item, 'aprovar')}
+                      className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                      Confirmar aprovação
+                    </button>
+                    <button type="button" onClick={() => setAprovandoId(null)}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
+                      Voltar
+                    </button>
+                  </div>
+                </div>
+              )}
               {recusandoId === item.id && (
                 <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3">
                   <label className="block text-xs font-semibold text-red-800" htmlFor={`motivo-recusa-${item.id}`}>
