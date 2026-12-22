@@ -52,7 +52,7 @@ export const PosCriacaoFrete: React.FC<{
   freteId?: string;
   podeChamar: boolean;
   podeFiscal: boolean;
-  iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string; modalidadeValor?: string; clienteContratante?: string };
+  iniciaisChamada: { origem: string; destino: string; pesoToneladas: string; valorPorCaminhao: string; modalidadeValor?: string; clienteContratante?: string; observacao?: string; carga?: string; equipamento?: string };
   onChamadaCriada?: () => void;
 }> = ({ freteId, podeChamar, podeFiscal, iniciaisChamada, onChamadaCriada }) => {
   const [aba, setAba] = useState<'chamar' | 'fiscal'>(podeChamar ? 'chamar' : 'fiscal');
