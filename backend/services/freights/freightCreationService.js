@@ -174,6 +174,11 @@ function buildFreightInsertPayload({
   if (typeof body.observacao_lancamento === 'string' && body.observacao_lancamento.trim()) {
     payload.observacao_lancamento = body.observacao_lancamento.trim().slice(0, 1000);
   }
+  // Cliente/embarcador contratante (opcional, migration 143): quem compra
+  // o serviço. Vazio não entra; lançamento rápido nunca trava por ele.
+  if (typeof body.cliente_contratante === 'string' && body.cliente_contratante.trim()) {
+    payload.cliente_contratante = body.cliente_contratante.trim().slice(0, 300);
+  }
   const rotaEstimativa = sanitizarRotaEstimativa(body.rota_estimativa);
   if (rotaEstimativa) payload.rota_estimativa = rotaEstimativa;
 
@@ -311,10 +316,26 @@ async function createFreight(supabase, {
     .insert(payload)
     .select()
     .single();
-  if (error && payload.observacao_lancamento && (error.code === 'PGRST204' || error.code === '42703') && /observacao_lancamento/.test(error.message || '')) {
-    // Migration 142 ainda não aplicada: lançamento segue sem a observação.
-    const { observacao_lancamento: _obs, ...semObservacao } = payload;
-    ({ data, error } = await supabase.from('fretes').insert(semObservacao).select().single());
+  // Migrations 142/143 ainda não aplicadas: lançamento segue sem a coluna
+  // ausente (observação/cliente), removendo uma de cada vez se preciso.
+  for (const colunaOpcional of ['cliente_contratante', 'observacao_lancamento']) {
+    if (error && payload[colunaOpcional] && (error.code === 'PGRST204' || error.code === '42703')
+        && new RegExp(colunaOpcional).test(error.message || '')) {
+      const { [colunaOpcional]: _omitida, ...semColuna } = payload;
+      ({ data, error } = await supabase.from('fretes').insert(semColuna).select().single());
+      if (!error) break;
+      // A segunda tentativa pode esbarrar na outra coluna: segue o laço
+      // removendo também ela do payload já reduzido.
+      for (const outra of ['cliente_contratante', 'observacao_lancamento']) {
+        if (error && semColuna[outra] && (error.code === 'PGRST204' || error.code === '42703')
+            && new RegExp(outra).test(error.message || '')) {
+          const { [outra]: _omitida2, ...semAmbas } = semColuna;
+          ({ data, error } = await supabase.from('fretes').insert(semAmbas).select().single());
+          break;
+        }
+      }
+      break;
+    }
   }
   if (error && payload.rota_estimativa && (error.code === 'PGRST204' || error.code === '42703' || /rota_estimativa/.test(error.message || ''))) {
     const { rota_estimativa: _omitida, ...semEstimativa } = payload;

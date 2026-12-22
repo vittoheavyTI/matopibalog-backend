@@ -1339,10 +1339,16 @@ exports.update = async (req, res) => {
 
     // Extrair APENAS campos permitidos (previne mass assignment)
     // data com alias (dataFrete) para não colidir com o const { data } do Supabase abaixo
-    const { origem, destino, km_inicial, km_final, valor_frete, status, quem_recebeu, data: dataFrete, modalidade_calculo, toneladas, valor_tonelada_km, valor_km, valor_tonelada } = req.body;
+    const { origem, destino, cliente_contratante, km_inicial, km_final, valor_frete, status, quem_recebeu, data: dataFrete, modalidade_calculo, toneladas, valor_tonelada_km, valor_km, valor_tonelada } = req.body;
     const allowedUpdate = {};
     if (origem !== undefined) allowedUpdate.origem = origem;
     if (destino !== undefined) allowedUpdate.destino = destino;
+    // Cliente/embarcador contratante (opcional, migration 143): texto livre,
+    // vazio limpa. Sem a coluna, o update cai para sem ele (abaixo).
+    if (cliente_contratante !== undefined) {
+      allowedUpdate.cliente_contratante = typeof cliente_contratante === 'string' && cliente_contratante.trim()
+        ? cliente_contratante.trim().slice(0, 300) : null;
+    }
     if (km_inicial !== undefined) allowedUpdate.km_inicial = Number(km_inicial);
     if (km_final !== undefined) allowedUpdate.km_final = Number(km_final);
     if (valor_frete !== undefined) allowedUpdate.valor_frete = parseFloat(valor_frete);
@@ -1478,12 +1484,25 @@ exports.update = async (req, res) => {
       );
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('fretes')
       .update(allowedUpdate)
       .eq('id', id)
       .select()
       .single();
+    if (error && 'cliente_contratante' in allowedUpdate
+        && (error.code === 'PGRST204' || error.code === '42703')
+        && /cliente_contratante/.test(error.message || '')) {
+      // Migration 143 ainda não aplicada: edição segue sem o cliente.
+      const { cliente_contratante: _omitido, ...semCliente } = allowedUpdate;
+      if (Object.keys(semCliente).length === 0) {
+        return res.status(503).json({
+          message: 'O cliente contratante ainda não pode ser salvo: a migration 143 ainda não foi aplicada.',
+          code: 'cliente_contratante_schema_missing',
+        });
+      }
+      ({ data, error } = await supabase.from('fretes').update(semCliente).eq('id', id).select().single());
+    }
 
     if (error) throw error;
     // Escrita também redige para o motorista (interno mantém o contrato).

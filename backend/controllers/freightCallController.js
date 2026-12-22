@@ -84,6 +84,7 @@ const criar = async (req, res) => {
       destino: req.body.destino,
       cargaDescricao: req.body.carga_descricao || null,
       observacaoLancamento: req.body.observacao_lancamento || null,
+      clienteContratante: req.body.cliente_contratante || null,
       pesoTotalKg: req.body.peso_total_kg,
       pontosColeta: req.body.pontos_coleta || null,
       equipamento: req.body.equipamento || null,

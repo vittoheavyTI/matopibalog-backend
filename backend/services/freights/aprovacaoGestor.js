@@ -61,10 +61,9 @@ module.exports = {
 };
 
 // --- Card da fila do gestor: tudo que já está persistido, sem inventar ---
-// Cliente/embarcador contratante NÃO é persistido no lançamento hoje
-// (nem fretes nem freight_calls têm coluna de cliente/tomador): o card
-// mostra origem/pontos de coleta detalhados e destino exato, e a lacuna
-// fica explícita em cliente_contratante: null.
+// Cliente/embarcador contratante (migration 143): informado opcionalmente
+// no lançamento (Mesa/Novo Frete/chamada). Ausente ou lançamento antigo:
+// cliente_contratante null e o card mostra a lacuna — nunca inventado.
 const numOuNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const textoOuNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
@@ -76,7 +75,7 @@ function mapearItemAprovacaoFrete(f = {}, nomesPorId = {}) {
   const pagaComissao = f.motoristas?.paga_comissao === true && pct !== null && pct > 0;
   return {
     tipo: 'frete', id: f.id, origem: f.origem, destino: f.destino,
-    cliente_contratante: null,
+    cliente_contratante: textoOuNull(f.cliente_contratante),
     origem_detalhada: textoOuNull(rota?.resolved_origin) || textoOuNull(rota?.origin) || f.origem,
     destino_exato: textoOuNull(rota?.resolved_destination) || textoOuNull(rota?.destination) || f.destino,
     pontos_coleta: [],
@@ -119,7 +118,7 @@ function mapearItemAprovacaoChamada(c = {}, nomesPorId = {}) {
   const pontos = Array.isArray(c.pontos_coleta) ? c.pontos_coleta : [];
   return {
     tipo: 'chamada', id: c.id, origem: c.origem, destino: c.destino,
-    cliente_contratante: null,
+    cliente_contratante: textoOuNull(c.cliente_contratante),
     origem_detalhada: c.origem,
     destino_exato: c.destino,
     pontos_coleta: pontos.map((p) => ({

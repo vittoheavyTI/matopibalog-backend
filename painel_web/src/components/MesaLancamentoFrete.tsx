@@ -29,6 +29,8 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [origem, setOrigem] = useState('');
   const [destino, setDestino] = useState('');
   const [observacao, setObservacao] = useState('');
+  const [clienteContratante, setClienteContratante] = useState('');
+  const [clientesAnteriores, setClientesAnteriores] = useState<string[]>([]);
   const [modalidade, setModalidade] = useState<'valor_fixo' | 'por_tonelada'>('valor_fixo');
   const [valorFrete, setValorFrete] = useState('');
   const [toneladas, setToneladas] = useState('');
@@ -51,6 +53,16 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const abrir = async () => {
     setAberto(true);
     setErro(''); setOk(''); setChamadaFinal(false); setChamadaFeita(false); setChamadaAguardando(false);
+    if (!clientesAnteriores.length) {
+      // Sugestões de clientes/embarcadores de lançamentos anteriores
+      // (texto livre; sem cadastro separado para não travar o lançamento).
+      api.get('/fretes').then(({ data: fretes }) => {
+        const nomes = [...new Set((Array.isArray(fretes) ? fretes : [])
+          .map((x: any) => (typeof x?.cliente_contratante === 'string' ? x.cliente_contratante.trim() : ''))
+          .filter(Boolean))].slice(0, 50);
+        setClientesAnteriores(nomes);
+      }).catch(() => {});
+    }
     if (!motoristas.length) {
       try {
         const { data: lista } = await api.get('/admin/motoristas');
@@ -89,6 +101,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
       client_request_id: novoRequestId(),
       ...(estimativa?.ok ? { rota_estimativa: estimativa } : {}),
       ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
+      ...(clienteContratante.trim() ? { cliente_contratante: clienteContratante.trim() } : {}),
     };
     if (modalidade === 'por_tonelada') {
       payload.toneladas = Number(toneladas);
@@ -144,6 +157,15 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             </label>
             <label className="text-xs font-semibold text-gray-600">Destino
               <input aria-label="Destino" value={destino} onChange={(e) => setDestino(e.target.value)} className={campo} />
+            </label>
+            <label className="text-xs font-semibold text-gray-600 sm:col-span-2">Cliente/embarcador contratante (opcional)
+              <input aria-label="Cliente/embarcador contratante" value={clienteContratante}
+                onChange={(e) => setClienteContratante(e.target.value)} className={campo}
+                list="mesa-clientes-anteriores" autoComplete="off"
+                placeholder="Quem está comprando o serviço — ex.: Fazenda Boa Vista" />
+              <datalist id="mesa-clientes-anteriores">
+                {clientesAnteriores.map((nome) => <option key={nome} value={nome} />)}
+              </datalist>
             </label>
             <label className="text-xs font-semibold text-gray-600 sm:col-span-2">Observação para o gestor (opcional)
               <textarea aria-label="Observação para o gestor" value={observacao}
@@ -206,6 +228,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                     valorPorCaminhao: modalidade === 'por_tonelada' ? valorTonelada : valorFrete,
                     modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
                     observacao: observacao.trim(),
+                    clienteContratante: clienteContratante.trim(),
                   }}
                   onChamadaCriada={(resultado: any) => { setChamadaFeita(true); setChamadaAguardando(resultado?.aprovacao_status === 'aguardando'); }}
                 />

@@ -287,6 +287,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   const [formData, setFormData] = useState({
     motorista_id: '',
+    cliente_contratante: '',
     origem: '',
     destino: '',
     modalidade_calculo: 'valor_fixo',
@@ -642,6 +643,7 @@ export const GerenciamentoViagens: React.FC = () => {
     setRotaEstimativa(estimativa?.ok ? estimativa : null);
     setFormData({
       motorista_id: motId || '',
+      cliente_contratante: '',
       origem: estimativa?.origin || '',
       destino: estimativa?.destination || '',
       modalidade_calculo: 'valor_fixo',
@@ -685,6 +687,7 @@ export const GerenciamentoViagens: React.FC = () => {
     setTipoDocumentoNovoFrete('cte');
     setFormData({
       motorista_id: frete.motorista_id,
+      cliente_contratante: frete.cliente_contratante || '',
       origem: frete.origem,
       destino: frete.destino,
       modalidade_calculo: frete.modalidade_calculo || 'valor_fixo',
@@ -801,6 +804,7 @@ export const GerenciamentoViagens: React.FC = () => {
     try {
       setIsSubmitting(true);
       const payload: any = {
+        ...(formData.cliente_contratante?.trim() ? { cliente_contratante: formData.cliente_contratante.trim() } : {}),
         origem: formData.origem,
         destino: formData.destino,
         modalidade_calculo: formData.modalidade_calculo,
@@ -849,6 +853,7 @@ export const GerenciamentoViagens: React.FC = () => {
         if ((formData.motorista_id || '') !== (editingFrete.motorista_id || '')) payloadOperacional.motorista_id = formData.motorista_id;
         if ((formData.origem || '') !== (editingFrete.origem || '')) payloadOperacional.origem = payload.origem;
         if ((formData.destino || '') !== (editingFrete.destino || '')) payloadOperacional.destino = payload.destino;
+        if ((formData.cliente_contratante?.trim() || '') !== (editingFrete.cliente_contratante || '')) payloadOperacional.cliente_contratante = formData.cliente_contratante?.trim() || null;
         if ((payload.quem_recebeu || '') !== (editingFrete.quem_recebeu || '')) payloadOperacional.quem_recebeu = payload.quem_recebeu;
         if ((payload.status || '') !== (editingFrete.status || '')) payloadOperacional.status = payload.status;
         if ((payload.data || '') !== (editingFrete.data ? format(new Date(editingFrete.data), 'yyyy-MM-dd') : '')) payloadOperacional.data = payload.data;
@@ -1476,7 +1481,7 @@ export const GerenciamentoViagens: React.FC = () => {
 
   const filtered = fretes.filter(f => {
     if (filterMot !== 'todos') return f.motoristaUid === filterMot || f.motorista_id === filterMot;
-    const matchSearch = correspondeBusca(searchTerm, [f.origem, f.destino, f.motoristas?.usuarios?.nome, f.motoristaNome, f.placa]);
+    const matchSearch = correspondeBusca(searchTerm, [f.origem, f.destino, f.cliente_contratante, f.motoristas?.usuarios?.nome, f.motoristaNome, f.placa]);
     if (filterStatus === 'todos') {
       return matchSearch && (isFreteDoMesAtual(f) || isFreteAtivoOuPendente(f));
     }
@@ -1598,6 +1603,9 @@ export const GerenciamentoViagens: React.FC = () => {
                         <MapPin size={14} className="mr-1 text-red-500 flex-shrink-0" />
                         <span className="truncate max-w-[150px]">{frete.destino}</span>
                       </div>
+                      {frete.cliente_contratante && (
+                        <span className="mt-0.5 block truncate text-xs text-gray-500">Cliente: {frete.cliente_contratante}</span>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <span className="text-sm font-bold text-gray-800 flex items-center">
@@ -2232,6 +2240,7 @@ export const GerenciamentoViagens: React.FC = () => {
                     pesoToneladas: formData.toneladas || '',
                     valorPorCaminhao: formData.modalidade_calculo === 'por_tonelada' ? String(formData.valor_tonelada || '') : formData.modalidade_calculo === 'valor_fixo' ? String(formData.valor_frete || '') : '',
                     modalidadeValor: formData.modalidade_calculo === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
+                    clienteContratante: formData.cliente_contratante || '',
                   }}
                 />
               )}
@@ -2297,6 +2306,17 @@ export const GerenciamentoViagens: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 {rotaEstimativa && !editingFrete && (<div className="col-span-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">Estimativa da Mesa de Frete: <b>{rotaEstimativa.distance_km ?? '—'} km</b>{rotaEstimativa.duration_minutes ? <> · {Math.floor(rotaEstimativa.duration_minutes/60)}h {rotaEstimativa.duration_minutes%60}min</> : null}{rotaEstimativa.cost?.estimated_route_cost != null ? <> · custo estimado <b>{Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b>{rotaEstimativa.cost.partial ? ' (parcial)' : ''}</> : null} · fonte {rotaEstimativa.provider || rotaEstimativa.route_source}. Será salva junto ao frete.</div>)}
                 <CampoLocalAutocomplete id="frete-origem" rotulo="Origem *" valor={formData.origem} placeholder="Cidade, povoado, sítio ou fazenda" inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" labelCls="block text-xs font-bold text-gray-600 uppercase mb-1" ajuda={null} aoDigitar={(t) => setFormData({...formData, origem: t})} />
+                <div className="col-span-2">
+                  <label className="block text-xs font-bold text-gray-600 uppercase mb-1" htmlFor="frete-cliente">Cliente/embarcador contratante (opcional)</label>
+                  <input id="frete-cliente" type="text" list="frete-clientes-anteriores" autoComplete="off"
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    placeholder="Quem está comprando o serviço — ex.: Fazenda Boa Vista"
+                    value={formData.cliente_contratante || ''}
+                    onChange={e => setFormData({...formData, cliente_contratante: e.target.value})} />
+                  <datalist id="frete-clientes-anteriores">
+                    {[...new Set((fretes || []).map((x: any) => (typeof x?.cliente_contratante === 'string' ? x.cliente_contratante.trim() : '')).filter(Boolean))].slice(0, 50).map((nome: string) => <option key={nome} value={nome} />)}
+                  </datalist>
+                </div>
                 <CampoLocalAutocomplete id="frete-destino" rotulo="Destino *" valor={formData.destino} placeholder="Cidade, povoado, sítio ou fazenda" inputCls="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500" labelCls="block text-xs font-bold text-gray-600 uppercase mb-1" ajuda={null} aoDigitar={(t) => setFormData({...formData, destino: t})} />
               </div>
               {!editingFrete && (
@@ -2534,6 +2554,7 @@ export const GerenciamentoViagens: React.FC = () => {
                   {[
                     { etapa: 0, titulo: 'Motorista e rota', linhas: [
                       ['Motorista', motoristaSelecionadoLabel || 'A definir na chamada final'],
+                      ['Cliente/embarcador', formData.cliente_contratante?.trim() || 'Não informado'],
                       ['Origem', formData.origem || '—'],
                       ['Destino', formData.destino || '—'],
                       ...(rotaEstimativa ? [['Estimativa', `${rotaEstimativa.distance_km ?? '—'} km${rotaEstimativa.cost?.estimated_route_cost != null ? ` · ${Number(rotaEstimativa.cost.estimated_route_cost).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : ''}`]] : []),
