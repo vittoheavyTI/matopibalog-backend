@@ -510,4 +510,36 @@ describe('ChamadaMotoristas', () => {
       peso_total_kg: 50000,
     }), expect.anything());
   });
+
+  it('cadeia de re-chamadas é um card só: vigente, histórico e ações dela', async () => {
+    const tentativa = (n: number, status: string) => ({
+      id: `c${n}`, origem: 'Luís Eduardo Magalhães, Bahia', destino: 'Salvador, Bahia',
+      caminhoes_necessarios: 1, confirmados: 0,
+      pendentes: status === 'aberta' ? 2 : 0, recusadas: status === 'cancelada' ? 1 : 0,
+      status, status_efetivo: status,
+      expires_at: new Date(Date.now() + 3600000).toISOString(),
+      created_at: `2026-12-22T0${n}:00:00Z`,
+      pode_rechamar: status !== 'aberta', pode_inserir_manual: status !== 'aberta',
+      ofertas: [],
+      ...(n > 1 ? {
+        observacao_lancamento:
+          `[rechamada tentativa:${n} anterior:c${n - 1} resultado_anterior:${n === 4 ? 'cancelada' : 'expirada'}] Re-chamada`,
+      } : {}),
+    });
+    // API devolvendo cada tentativa separada (defeito original).
+    mockedApi.get.mockImplementation((url: string) => (url === '/freight-calls'
+      ? Promise.resolve({ data: { itens: [
+        tentativa(4, 'aberta'), tentativa(3, 'cancelada'),
+        tentativa(2, 'expirada'), tentativa(1, 'expirada'),
+      ] } })
+      : Promise.resolve({ data: [] })));
+    render(<ChamadaMotoristas />);
+    await waitFor(() => expect(screen.getByText('Tentativa 4 de 4')).toBeTruthy());
+    expect(screen.getAllByText('Luís Eduardo Magalhães, Bahia → Salvador, Bahia')).toHaveLength(1);
+    expect(screen.getByText(/Histórico das tentativas: tentativa 1 expirada \(0\/1\) · tentativa 2 expirada \(0\/1\) · tentativa 3 cancelada \(0\/1, 1 recusaram\) · tentativa 4 aberta \(0\/1\)/)).toBeTruthy();
+    // Ações só da vigente aberta: cancelar sim, re-chamar/manual não.
+    expect(screen.getAllByRole('button', { name: /Cancelar chamada/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Chamar novamente/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Inserir motorista manualmente/ })).toBeNull();
+  });
 });

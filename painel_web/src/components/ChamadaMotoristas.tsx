@@ -6,6 +6,8 @@ import { empresaMesaExisteNaLista, empresaMesaInicial, persistirEmpresaMesa } fr
 import { ehLinkCurtoMaps, extrairCoordenadas, formatarCoordenadas } from '../utils/localizacaoColada';
 import { MAPA_MESA_PADRAO, normalizarMapaMesa } from '../utils/mapaMesa';
 import type { MapaMesaConfig } from '../utils/mapaMesa';
+import { agruparCadeiasChamadas } from '../utils/cadeiaChamadas';
+import type { TentativaHistorico } from '../utils/cadeiaChamadas';
 import { CampoValorReais } from './CampoValorReais';
 import { CampoLocalAutocomplete } from './CampoLocalAutocomplete';
 import { MapaVivoEstradas } from './MapaVivoEstradas';
@@ -107,13 +109,18 @@ type Chamada = {
   equipamento?: string | null;
   exigir_equipamento?: boolean | null;
   tentativa_numero?: number | null;
+  chamada_anterior_id?: string | null;
+  observacao_lancamento?: string | null;
+  created_at?: string | null;
+  // Um card por cadeia: id/estado/ações são os da tentativa vigente;
+  // anteriores vivem no histórico e na contagem do mesmo card.
+  cadeia_id?: string | null;
+  vigente_id?: string | null;
+  total_tentativas?: number | null;
   tentativas_expiradas_sem_resposta?: number | null;
   pode_rechamar?: boolean | null;
   pode_inserir_manual?: boolean | null;
-  historico_tentativas?: Array<{
-    tentativa_numero: number; status_efetivo: string | null;
-    confirmados: number; necessarios: number;
-  }> | null;
+  historico_tentativas?: TentativaHistorico[] | null;
 };
 
 const STATUS_ENCERRADOS = new Set([
@@ -272,7 +279,9 @@ export const ChamadaMotoristas: React.FC<{
     try {
       const { data } = await api.get('/freight-calls', { params: empresaParams });
       const itens = Array.isArray(data?.itens) ? data.itens : Array.isArray(data) ? data : [];
-      setChamadas(itens);
+      // Backend já devolve um card por cadeia; agrupar aqui também é
+      // defesa contra tentativas separadas (ações só na vigente).
+      setChamadas(agruparCadeiasChamadas(itens) as Chamada[]);
       setErroChamadas('');
     } catch (e: any) {
       // Polling silencioso não apaga a lista nem pisca erro transitório.
@@ -1259,7 +1268,7 @@ export const ChamadaMotoristas: React.FC<{
                 ?? ofertas.filter((o) => o.status === 'pendente').length) || 0;
               const pct = necessarios > 0 ? Math.min(100, Math.round((confirmados / necessarios) * 100)) : 0;
               return (
-                <li key={chamada.id} className="rounded-2xl border border-[#ddd6c6] bg-white p-4">
+                <li key={chamada.cadeia_id || chamada.id} className="rounded-2xl border border-[#ddd6c6] bg-white p-4">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <p className="font-semibold text-gray-800">
                       {chamada.origem || '—'} → {chamada.destino || '—'}
@@ -1268,9 +1277,9 @@ export const ChamadaMotoristas: React.FC<{
                       {rotuloStatus(statusEfetivo)}
                     </span>
                     <span className="text-xs text-gray-500">Válida até {fmtValidade(chamada.expires_at)}</span>
-                    {Number(chamada.tentativa_numero) > 1 && (
+                    {Number(chamada.total_tentativas) > 1 && (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                        Tentativa {chamada.tentativa_numero}
+                        Tentativa {Number(chamada.tentativa_numero) || chamada.total_tentativas} de {chamada.total_tentativas}
                       </span>
                     )}
                   </div>
@@ -1313,10 +1322,14 @@ export const ChamadaMotoristas: React.FC<{
                   >
                     <div className="h-full rounded-full bg-green-700" style={{ width: `${pct}%` }} />
                   </div>
-                  {Array.isArray(chamada.historico_tentativas) && chamada.historico_tentativas.length > 1 && (
+                  {Number(chamada.total_tentativas) > 1
+                    && Array.isArray(chamada.historico_tentativas)
+                    && chamada.historico_tentativas.length > 0 && (
                     <p className="mt-1 text-xs text-gray-500">
-                      Histórico: {chamada.historico_tentativas.map((t) =>
-                        `tentativa ${t.tentativa_numero} ${rotuloStatus(t.status_efetivo).toLowerCase()} (${t.confirmados}/${t.necessarios})`).join(' · ')}
+                      Histórico das tentativas: {chamada.historico_tentativas.map((t) =>
+                        `tentativa ${t.tentativa_numero} ${rotuloStatus(t.status_efetivo).toLowerCase()} (${t.confirmados}/${t.necessarios}${Number(t.recusadas) > 0 ? `, ${t.recusadas} recusaram` : ''})`).join(' · ')}
+                      {chamada.historico_tentativas.length < Number(chamada.total_tentativas)
+                        ? ' · tentativas anteriores fora da lista recente' : ''}
                     </p>
                   )}
                   {(chamada.pode_rechamar || chamada.pode_inserir_manual) && (

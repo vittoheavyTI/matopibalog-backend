@@ -11,7 +11,7 @@ const freightCallService = require('../services/freightCalls/freightCallService'
 const {
   ehSchemaAprovacaoAusente, AprovacaoSchemaError,
   mapearItemAprovacaoFrete, mapearItemAprovacaoChamada,
-  mapearAcompanhamentoFrete, mapearAcompanhamentoChamada,
+  mapearAcompanhamentoFrete, mapearAcompanhamentoChamada, agruparAcompanhamentoRecentes,
 } = require('../services/freights/aprovacaoGestor');
 
 function responderErro(res, error) {
@@ -86,17 +86,20 @@ async function consultarPendentes(tabela, selectRico, selectBasico, empresaId, o
 // frete materializado. Best-effort: falha aqui não derruba a fila.
 async function carregarRecentes(empresaId, nomesBase) {
   try {
-    const montar = (tabela, select) => supabase.from(tabela).select(select)
+    // Chamadas buscam janela maior: as tentativas de uma cadeia são
+    // agrupadas num card só abaixo, então 20 linhas poderiam virar
+    // poucos cards e esconder decisões de outras operações.
+    const montar = (tabela, select, limite = 20) => supabase.from(tabela).select(select)
       .eq('empresa_id', empresaId).in('aprovacao_status', ['aprovada', 'recusada'])
-      .order('aprovacao_decidida_em', { ascending: false }).limit(20);
+      .order('aprovacao_decidida_em', { ascending: false }).limit(limite);
     let [fretesRes, chamadasRes] = await Promise.all([
-      montar('fretes', SELECT_FRETE_RECENTE), montar('freight_calls', SELECT_CHAMADA_RECENTE),
+      montar('fretes', SELECT_FRETE_RECENTE), montar('freight_calls', SELECT_CHAMADA_RECENTE, 60),
     ]);
     if (fretesRes.error?.code === 'PGRST204' || fretesRes.error?.code === '42703'
       || chamadasRes.error?.code === 'PGRST204' || chamadasRes.error?.code === '42703') {
       const semObs = (sel) => sel.replace(', aprovacao_observacao', '');
       [fretesRes, chamadasRes] = await Promise.all([
-        montar('fretes', semObs(SELECT_FRETE_RECENTE)), montar('freight_calls', semObs(SELECT_CHAMADA_RECENTE)),
+        montar('fretes', semObs(SELECT_FRETE_RECENTE)), montar('freight_calls', semObs(SELECT_CHAMADA_RECENTE), 60),
       ]);
     }
     if (fretesRes.error || chamadasRes.error) return [];
@@ -106,7 +109,7 @@ async function carregarRecentes(empresaId, nomesBase) {
     if (chamadas.length) {
       const { data } = await supabase.from('freight_call_offers')
         .select('id, call_id, motorista_id, status, frete_id, responded_at')
-        .eq('empresa_id', empresaId).in('call_id', chamadas.map((c) => c.id)).limit(500);
+        .eq('empresa_id', empresaId).in('call_id', chamadas.map((c) => c.id)).limit(1000);
       ofertas = data || [];
     }
     const motoristaIds = [...new Set(ofertas.map((o) => o.motorista_id).filter(Boolean))];
@@ -138,11 +141,13 @@ async function carregarRecentes(empresaId, nomesBase) {
       if (!ofertasPorChamada.has(o.call_id)) ofertasPorChamada.set(o.call_id, []);
       ofertasPorChamada.get(o.call_id).push(o);
     }
-    return [
+    // Um card por cadeia: vigente com estado/aceitos dela e histórico
+    // das tentativas anteriores dentro do mesmo card.
+    return agruparAcompanhamentoRecentes([
       ...fretes.map((f) => mapearAcompanhamentoFrete(f, nomesPorId)),
       ...chamadas.map((c) => mapearAcompanhamentoChamada(
         c, ofertasPorChamada.get(c.id) || [], { nomesPorId, placasPorMotorista, fretesPorId })),
-    ].sort((a, b) => String(b.decidida_em || '').localeCompare(String(a.decidida_em || '')))
+    ]).sort((a, b) => String(b.decidida_em || '').localeCompare(String(a.decidida_em || '')))
       .slice(0, 20);
   } catch (_) {
     return [];

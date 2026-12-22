@@ -6,6 +6,8 @@
 // gestor aprova/recusa e só então motorista é notificado/chamado. Quem já
 // pode aprovar (gestor/administrador lançando) fecha direto com registro —
 // empresa de uma pessoa não trava esperando a si mesma.
+const rechamadaManual = require('../freightCalls/rechamadaManual');
+
 const CHAVE_CONFIG = 'exige_aprovacao_gestor_frete';
 
 function exigeAprovacaoGestor(configEmpresa) {
@@ -239,6 +241,22 @@ function mapearAcompanhamentoFrete(f = {}, nomesPorId = {}) {
   };
 }
 
+// Acompanhamento do gestor: um card por cadeia de re-chamadas. Cada
+// tentativa aprovada é uma linha em freight_calls e aparecia como
+// decisão recente própria (tentativas 2, 3, 4 da mesma operação).
+// Agrupa só itens tipo 'chamada' — frete (inclusive inserção manual
+// originada de uma chamada) continua card próprio, nunca absorvido.
+// O card resultante é o da tentativa vigente (estado/contadores/aceitos
+// dela), com as anteriores em historico_tentativas/total_tentativas.
+// A fila de pendentes NÃO passa por aqui: cada aguardando precisa da
+// decisão do gestor individualmente.
+function agruparAcompanhamentoRecentes(itens = []) {
+  return rechamadaManual.agruparCadeiasChamadas(itens, {
+    ehChamada: (item) => item?.tipo === 'chamada',
+  });
+}
+
+module.exports.agruparAcompanhamentoRecentes = agruparAcompanhamentoRecentes;
 module.exports.mapearAcompanhamentoChamada = mapearAcompanhamentoChamada;
 module.exports.mapearAcompanhamentoFrete = mapearAcompanhamentoFrete;
 module.exports.statusEfetivoChamada = statusEfetivoChamada;
