@@ -1,4 +1,5 @@
 const supabase = require('../config/supabase');
+const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const crypto = require('crypto');
 const planoLimiteService = require('../services/planoLimiteService');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
@@ -405,8 +406,8 @@ exports.createMotorista = async (req, res) => {
   if (!nome || !email || !senha) {
     return res.status(400).json({ message: 'Nome, e-mail e senha são obrigatórios.' });
   }
-  if (senha.length < 6) {
-    return res.status(400).json({ message: 'A senha deve ter no mínimo 6 caracteres.' });
+  if (!senhaValida(senha)) {
+    return res.status(400).json({ message: MENSAGEM_SENHA });
   }
   const cpfDigitos = cpf ? String(cpf).replace(/\D/g, '') : '';
   if (cpfDigitos && cpfDigitos.length !== 11) {
@@ -1176,8 +1177,8 @@ exports.createUsuario = async (req, res) => {
   if (!email || !nome) {
     return res.status(400).json({ message: 'Nome e e-mail são obrigatórios.' });
   }
-  if (senha && senha.length < 6) {
-    return res.status(400).json({ message: 'A senha deve ter no mínimo 6 caracteres.' });
+  if (senha && !senhaValida(senha)) {
+    return res.status(400).json({ message: MENSAGEM_SENHA });
   }
   // Defense-in-depth: este fluxo genérico cria apenas usuários administrativos. Motorista
   // exige linha correspondente em `motoristas` (placa, comissão, etc.), criada só pelo fluxo
@@ -1424,8 +1425,8 @@ exports.resetSenhaUsuario = async (req, res) => {
   const { nova_senha } = req.body;
   console.log(`[adminController:resetSenhaUsuario] Resetando senha do usuário ${id}...`);
 
-  if (!nova_senha || typeof nova_senha !== 'string' || nova_senha.length < 6) {
-    return res.status(400).json({ message: 'Senha deve ter pelo menos 6 caracteres.' });
+  if (!nova_senha || typeof nova_senha !== 'string' || !senhaValida(nova_senha)) {
+    return res.status(400).json({ message: MENSAGEM_SENHA });
   }
 
   try {

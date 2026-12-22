@@ -36,6 +36,10 @@ function numero(value, field) {
   return n;
 }
 
+function coordenada(value, min, max) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
 function unidade(value) {
   const u = String(value || 'ton').trim().toLowerCase();
   if (!UNITS.has(u)) {
@@ -82,6 +86,8 @@ function normalizarOrigens(input, unidadeSolicitacao = 'ton') {
       quantidade: numero(o?.quantidade ?? o?.target_quantity, `o local ${nome}`),
       quantity_unit: canonica,
       ordem: idx,
+      latitude: coordenada(o?.latitude, -90, 90),
+      longitude: coordenada(o?.longitude, -180, 180),
     };
   });
 }
@@ -119,7 +125,7 @@ function projetarRequestParaPortal(row, origens = []) {
     window_start: row.window_start,
     window_end: row.window_end,
     notes: row.notes,
-    origins: origens.map((o) => ({ nome: o.nome, quantidade: Number(o.quantidade), quantity_unit: o.quantity_unit })),
+    origins: origens.map((o) => ({ nome: o.nome, quantidade: Number(o.quantidade), quantity_unit: o.quantity_unit, latitude: o.latitude ?? null, longitude: o.longitude ?? null })),
     total_quantidade: origens.reduce((s, o) => s + Number(o.quantidade || 0), 0),
     created_at: row.created_at,
     submitted_at: row.submitted_at,
@@ -137,7 +143,7 @@ function projetarRequestParaPortal(row, origens = []) {
 async function carregarOrigens(supabase, requestId) {
   const { data, error } = await supabase
     .from('shipper_transport_request_origins')
-    .select('nome, quantidade, quantity_unit, ordem')
+    .select('*')
     .eq('request_id', requestId)
     .order('ordem', { ascending: true });
   throwDb(error, 'Não foi possível carregar os locais de coleta.');
@@ -157,7 +163,7 @@ async function listarMinhasSolicitacoes(supabase, { portalUserId }) {
   if (!rows.length) return { itens: [] };
   const { data: origens, error: origensError } = await supabase
     .from('shipper_transport_request_origins')
-    .select('request_id, nome, quantidade, quantity_unit, ordem')
+    .select('*')
     .in('request_id', rows.map((r) => r.id));
   throwDb(origensError, 'Não foi possível carregar os locais de coleta.');
   const porRequest = new Map();
@@ -259,7 +265,24 @@ async function criarSolicitacao(supabase, { portalUserId, body = {} }) {
   });
   if (error) throw mapRpcError(error);
   const criada = Array.isArray(data) ? data[0] : data;
+  await persistirCoordenadas(supabase, criada.id, body, origens);
   return projetarRequestParaPortal(criada, await carregarOrigens(supabase, criada.id));
+}
+
+async function persistirCoordenadas(supabase, requestId, body, origens) {
+  // Migration 148: tolerante até aplicar — coordenada é enriquecimento, nunca bloqueia o pedido.
+  try {
+    await supabase.from('shipper_transport_requests').update({
+      destination_latitude: coordenada(body.destination_latitude, -90, 90),
+      destination_longitude: coordenada(body.destination_longitude, -180, 180),
+    }).eq('id', requestId);
+    for (const o of origens) {
+      if (o.latitude == null || o.longitude == null) continue;
+      await supabase.from('shipper_transport_request_origins')
+        .update({ latitude: o.latitude, longitude: o.longitude })
+        .eq('request_id', requestId).eq('nome', o.nome);
+    }
+  } catch { /* sem migration ainda */ }
 }
 
 // Cancelamento pelo embarcador só ANTES da decisão (§41) — e, depois do owner
@@ -314,6 +337,7 @@ async function revisarSolicitacao(supabase, { portalUserId, requestId, body = {}
   });
   if (error) throw mapRpcError(error);
   const revisada = Array.isArray(data) ? data[0] : data;
+  await persistirCoordenadas(supabase, requestId, body, origens);
   return projetarRequestParaPortal(revisada, await carregarOrigens(supabase, requestId));
 }
 

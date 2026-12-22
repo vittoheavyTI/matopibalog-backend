@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import BotaoOlhinho from '../components/BotaoOlhinho';
 
 // Componentes compartilhados do portal. Existem para que TODA tela tenha os três
 // estados obrigatórios (§83) sem cada página reinventá-los: carregando, erro
@@ -190,16 +191,9 @@ export function CampoSenha({
           minLength={minLength}
           value={valor}
           onChange={(e) => aoMudar(e.target.value)}
-          className={`w-full rounded-lg border border-slate-300 py-2 pl-3 pr-24 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600`}
+          className={`w-full rounded-lg border border-slate-300 py-2 pl-3 pr-12 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600`}
         />
-        <button
-          type="button"
-          onClick={() => setVisivel((v) => !v)}
-          aria-pressed={visivel}
-          className={`absolute inset-y-0 right-0 px-3 text-xs font-medium text-emerald-700 hover:underline ${FOCO_CLARO}`}
-        >
-          {visivel ? 'Ocultar senha' : 'Mostrar senha'}
-        </button>
+        <BotaoOlhinho visivel={visivel} aoAlternar={() => setVisivel((v) => !v)} />
       </div>
       {ajuda && <p className="mt-1 text-xs text-slate-500">{ajuda}</p>}
     </div>

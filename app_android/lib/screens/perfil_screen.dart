@@ -8,6 +8,7 @@ import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/app_logger.dart';
 import '../utils/mascaras.dart';
+import '../utils/senha.dart';
 
 class PerfilScreen extends StatefulWidget {
   const PerfilScreen({super.key});
@@ -443,9 +444,9 @@ class _AlterarSenhaPageState extends State<_AlterarSenhaPage> {
     final nova    = _novaSenhaCtrl.text;
     final confirma = _confirmaCtrl.text;
 
-    if (nova.length < 6) {
+    if (!senhaValida(nova)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('A senha deve ter pelo menos 6 caracteres.')),
+        const SnackBar(content: Text('Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.')),
       );
       return;
     }

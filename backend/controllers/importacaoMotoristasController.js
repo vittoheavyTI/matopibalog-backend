@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('crypto');
+const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const supabase=require('../config/supabase');
 const planoLimiteService=require('../services/planoLimiteService');
 const notificacaoService=require('../services/notificacaoService');
@@ -33,7 +34,7 @@ exports.confirmar=async(req,res)=>{
  const loteKey=String(req.body?.lote_key||'');const opcoes=req.body?.opcoes||{};
  const linhasEntrada=Array.isArray(req.body?.linhas)?req.body.linhas:[];
  if(!loteKey||loteKey.length>100)return res.status(400).json({message:'Chave do lote inválida.'});
- if(!opcoes.senha_inicial||String(opcoes.senha_inicial).length<6)return res.status(400).json({message:'Defina uma senha inicial com pelo menos 6 caracteres para o lote.'});
+ if(!opcoes.senha_inicial||!senhaValida(opcoes.senha_inicial))return res.status(400).json({message:MENSAGEM_SENHA});
  if(!linhasEntrada.length||linhasEntrada.length>500)return res.status(400).json({message:'Selecione de 1 a 500 motoristas.'});
  const {data:anterior}=await supabase.from('importacao_motoristas_lotes').select('resultado').eq('empresa_id',req.empresa_id).eq('lote_key',loteKey).maybeSingle();
  if(anterior?.resultado)return res.json({...anterior.resultado,idempotente:true});

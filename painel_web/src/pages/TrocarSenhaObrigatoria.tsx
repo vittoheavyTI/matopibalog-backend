@@ -1,3 +1,4 @@
+import { senhaValida } from '../utils/senha';
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -26,8 +27,8 @@ export const TrocarSenhaObrigatoria: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      setError('A nova senha deve ter pelo menos 6 caracteres.');
+    if (!senhaValida(password)) {
+      setError('A nova senha deve ter pelo menos 8 caracteres, com letras e números.');
       return;
     }
     if (password !== confirmPassword) {
@@ -91,7 +92,7 @@ export const TrocarSenhaObrigatoria: React.FC = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
                 style={{ width: '100%', height: '48px', padding: '12px 48px 12px 16px', fontSize: '14px', borderRadius: '10px', border: `2px solid ${config.inputBorderColor}`, backgroundColor: config.inputBgColor, outline: 'none', boxSizing: 'border-box' }}
               />
               <button
@@ -115,7 +116,7 @@ export const TrocarSenhaObrigatoria: React.FC = () => {
               onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               style={{ width: '100%', height: '48px', padding: '12px 16px', fontSize: '14px', borderRadius: '10px', border: `2px solid ${config.inputBorderColor}`, backgroundColor: config.inputBgColor, outline: 'none', boxSizing: 'border-box' }}
             />
           </div>

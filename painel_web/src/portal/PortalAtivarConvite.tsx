@@ -1,3 +1,4 @@
+import { senhaValida } from '../utils/senha';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import portalApi, { mensagemDeErro } from './portalApi';
@@ -64,7 +65,7 @@ export default function PortalAtivarConvite() {
     if (!contaExistente) {
       // Conta nova: a pessoa está escolhendo a senha agora.
       if (senha !== confirmacao) { setErro('As senhas não conferem.'); return; }
-      if (senha.length < 8) { setErro('Escolha uma senha com pelo menos 8 caracteres.'); return; }
+      if (!senhaValida(senha)) { setErro('Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'); return; }
     } else if (!senha) {
       setErro('Informe a senha da sua conta para ativar o acesso.');
       return;
@@ -171,7 +172,7 @@ export default function PortalAtivarConvite() {
                 aoMudar={setSenha}
                 ajuda={contaExistente
                   ? 'Continue usando a senha que você já tem. Ela não será alterada.'
-                  : 'Pelo menos 8 caracteres.'}
+                  : 'Pelo menos 8 caracteres, com letras e números.'}
               />
               {/* Confirmação só faz sentido quando a senha está sendo criada.
                   Para conta existente, pedir "repita a senha" sugeriria que ela

@@ -1,4 +1,5 @@
 const { normalizarCodigoConvite } = require('../utils/codigoConvite');
+const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const { cpfValido } = require('../utils/documento');
 const { enviarConfirmacaoSupabase } = require('./motoristaCadastroEmailService');
 
@@ -61,8 +62,8 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
   if (!cpfValido(cpfDigitos)) {
     return erro(400, 'Informe um CPF válido.');
   }
-  if (!senha || String(senha).length < 6) {
-    return erro(400, 'A senha deve ter pelo menos 6 caracteres.');
+  if (!senha || !senhaValida(senha)) {
+    return erro(400, MENSAGEM_SENHA);
   }
 
   const empresa = await buscarEmpresaPorCodigo(supabase, codigo_convite);

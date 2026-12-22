@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Routes, Route, Navigate, Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import InputSenha from '../components/InputSenha';
 import { Package, Clock, ArrowLeft, Check, X, Send } from 'lucide-react';
 
 // Área do parceiro (E3.6A) — superfície EXTERNA, mobile-first.
@@ -171,14 +172,13 @@ function Ativar() {
       <label htmlFor="senha" className="mt-3 block text-xs font-bold uppercase text-gray-600">
         Senha
       </label>
-      <input
+      <InputSenha
         id="senha"
-        type="password"
         autoComplete="new-password"
         className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
         value={senha}
         onChange={(e) => setSenha(e.target.value)}
-        placeholder="Mínimo de 8 caracteres"
+        placeholder="Mínimo de 8 caracteres, com letras e números"
       />
       {/* Se o e-mail já tiver conta no Matopiba Log, a senha pedida é a DELA — a
           senha existente é verificada, nunca redefinida. */}
@@ -321,9 +321,8 @@ function Entrar() {
       />
 
       <label htmlFor="senha-login" className="mt-3 block text-xs font-bold uppercase text-gray-600">Senha</label>
-      <input
+      <InputSenha
         id="senha-login"
-        type="password"
         autoComplete="current-password"
         className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
         value={senha}

@@ -22,6 +22,7 @@
 // MESMO convite. Nenhum estado fica irrecuperável, e nada precisa ser desfeito.
 
 const { createClient } = require('@supabase/supabase-js');
+const { senhaValida, MENSAGEM_SENHA } = require('../../utils/senha');
 const crypto = require('crypto');
 const { ShipperPortalError } = require('./shipperBoundaryService');
 
@@ -165,8 +166,8 @@ async function resolverOuCriarIdentidade(supabase, {
     return { id: existente.id, jaExistia: true, senhaDefinidaAgora: false };
   }
 
-  if (!senha || String(senha).length < 8) {
-    throw new ShipperPortalError('Escolha uma senha com pelo menos 8 caracteres.', {
+  if (!senha || !senhaValida(senha)) {
+    throw new ShipperPortalError(MENSAGEM_SENHA, {
       status: 400, code: 'weak_password',
     });
   }

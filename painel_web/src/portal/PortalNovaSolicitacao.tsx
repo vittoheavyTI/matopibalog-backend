@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import portalApi, { mensagemDeErro } from './portalApi';
 import { usePortalAuth } from './PortalAuthContext';
 import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, Cartao, FOCO_CLARO, Quantidade } from './PortalUI';
+import { CampoLocalAutocomplete, type LocalSugerido } from '../components/CampoLocalAutocomplete';
 
 // Data 'aaaa-mm-dd' é dia civil: parsear como local para não exibir o dia anterior em UTC-3.
 const formatarDataLocal = (iso: string) => {
@@ -10,7 +11,7 @@ const formatarDataLocal = (iso: string) => {
   return new Date(ano, (mes || 1) - 1, dia || 1).toLocaleDateString('pt-BR');
 };
 
-type Origem = { nome: string; quantidade: string };
+type Origem = { nome: string; quantidade: string; latitude?: number | null; longitude?: number | null };
 
 // Pedido de transporte. O teste de produto (§142) é: o embarcador está
 // DECLARANDO uma necessidade ou preenchendo o modelo de dados da transportadora?
@@ -30,6 +31,7 @@ export default function PortalNovaSolicitacao() {
   const [etapa, setEtapa] = useState<'dados' | 'conferir'>('dados');
   const [cargo, setCargo] = useState('');
   const [destino, setDestino] = useState('');
+  const [destinoCoords, setDestinoCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [unidade, setUnidade] = useState<'ton' | 'kg'>('ton');
   const [origens, setOrigens] = useState<Origem[]>([{ nome: '', quantidade: '' }]);
   const [inicio, setInicio] = useState('');
@@ -51,8 +53,12 @@ export default function PortalNovaSolicitacao() {
   );
 
   function atualizarOrigem(indice: number, campo: keyof Origem, valor: string) {
-    setOrigens((atual) => atual.map((o, i) => (i === indice ? { ...o, [campo]: valor } : o)));
+    setOrigens((atual) => atual.map((o, i) => (i === indice ? { ...o, [campo]: valor, ...(campo === 'nome' ? { latitude: null, longitude: null } : {}) } : o)));
   }
+  const buscarLocaisPortal = async (q: string): Promise<LocalSugerido[]> => {
+    const { data } = await portalApi.get('/portal/embarcador/locais', { params: { q } });
+    return Array.isArray(data?.locais) ? data.locais : [];
+  };
 
   function validar(): string | null {
     if (!cargo.trim()) return 'Informe o que será transportado.';
@@ -85,10 +91,12 @@ export default function PortalNovaSolicitacao() {
         relationship_id: transportadoraAtiva?.relationship_id,
         cargo_name: cargo.trim(),
         destination_name: destino.trim(),
+        destination_latitude: destinoCoords?.latitude ?? null,
+        destination_longitude: destinoCoords?.longitude ?? null,
         quantity_unit: unidade,
         origins: origens
           .filter((o) => o.nome.trim())
-          .map((o) => ({ nome: o.nome.trim(), quantidade: Number(String(o.quantidade).replace(',', '.')) })),
+          .map((o) => ({ nome: o.nome.trim(), quantidade: Number(String(o.quantidade).replace(',', '.')), latitude: o.latitude ?? null, longitude: o.longitude ?? null })),
         window_start: inicio || null,
         window_end: fim || null,
         notes: observacoes.trim() || null,
@@ -196,11 +204,11 @@ export default function PortalNovaSolicitacao() {
             <input id="cargo" className={campo} value={cargo} onChange={(e) => setCargo(e.target.value)}
               placeholder="Ex.: Soja em grãos" required />
           </div>
-          <div>
-            <label htmlFor="destino" className="block text-sm font-medium text-slate-700">Para onde vai?</label>
-            <input id="destino" className={campo} value={destino} onChange={(e) => setDestino(e.target.value)}
-              placeholder="Ex.: Porto de Itaqui" required />
-          </div>
+          <CampoLocalAutocomplete id="destino" rotulo="Para onde vai?" valor={destino} placeholder="Ex.: Porto de Itaqui"
+            inputCls={campo} labelCls="block text-sm font-medium text-slate-700" buscar={buscarLocaisPortal}
+            ajuda="Digite o nome e escolha na lista do mapa, ou escreva livremente."
+            aoDigitar={(t) => { setDestino(t); setDestinoCoords(null); }}
+            aoEscolher={(l) => { setDestino(l.rotulo); setDestinoCoords({ latitude: l.latitude, longitude: l.longitude }); }} />
         </div>
       </Cartao>
 
@@ -226,12 +234,11 @@ export default function PortalNovaSolicitacao() {
           {origens.map((o, i) => (
             <div key={i} className="flex flex-wrap items-end gap-3">
               <div className="min-w-[12rem] flex-1">
-                <label htmlFor={`origem-${i}`} className="block text-xs text-slate-600">Local de coleta {i + 1}</label>
-                <input
-                  id={`origem-${i}`} className={campo} value={o.nome}
-                  onChange={(e) => atualizarOrigem(i, 'nome', e.target.value)}
-                  placeholder="Ex.: Fazenda Boa Vista"
-                />
+                <CampoLocalAutocomplete id={`origem-${i}`} rotulo={`Local de coleta ${i + 1}`} valor={o.nome}
+                  placeholder="Ex.: Fazenda Boa Vista" inputCls={campo} labelCls="block text-xs text-slate-600"
+                  buscar={buscarLocaisPortal} ajuda="Digite e escolha na lista do mapa, ou escreva livremente."
+                  aoDigitar={(t) => atualizarOrigem(i, 'nome', t)}
+                  aoEscolher={(l) => setOrigens((atual) => atual.map((x, idx) => idx === i ? { ...x, nome: l.rotulo, latitude: l.latitude, longitude: l.longitude } : x))} />
               </div>
               <div className="w-32">
                 <label htmlFor={`qtd-${i}`} className="block text-xs text-slate-600">Quantidade</label>
