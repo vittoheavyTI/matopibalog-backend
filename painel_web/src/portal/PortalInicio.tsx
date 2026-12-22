@@ -34,7 +34,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
     : `/portal/embarcador/pedidos/${op.request_id}`;
 
   return (
-    <li className="border-b border-slate-100 py-3 last:border-0">
+    <li className="border-b border-[#e3dac4] py-3 last:border-0">
       {/* No celular, texto e ações NÃO disputam a mesma faixa (VIS-04). Antes,
           o grupo selo+botão não cedia largura e o título era espremido até uma
           palavra por linha — "Algodão / em / pluma / . / Armazém / de / Luís".
@@ -43,11 +43,11 @@ function LinhaOperacao({ op }: { op: Operacao }) {
         <div className="min-w-0 sm:flex-1">
           <Link
             to={destino}
-            className={`rounded text-sm font-medium text-slate-900 hover:underline ${FOCO_CLARO}`}
+            className={`rounded text-sm font-medium text-[#243128] hover:underline ${FOCO_CLARO}`}
           >
             {op.cargo_name} · {op.destination_name}
           </Link>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-[#68766a]">
             {op.reference_code} · <Quantidade valor={op.total_quantidade} unidade={op.quantity_unit} />
             {op.atualizado_em && <> · atualizado em <DataCurta valor={op.atualizado_em} /></>}
           </p>
@@ -58,7 +58,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
           {op.proxima_acao.tipo !== 'NENHUMA' && (
             <Link
               to={destino}
-              className={`w-full rounded-lg bg-emerald-700 px-3 py-2 text-center text-xs font-medium text-white hover:bg-emerald-800 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+              className={`w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
             >
               {op.proxima_acao.rotulo}
             </Link>
@@ -102,10 +102,10 @@ export default function PortalInicio() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-slate-900">Início</h1>
+        <h1 className="text-lg font-semibold text-[#243128]">Início</h1>
         <Link
           to="/portal/embarcador/pedidos/novo"
-          className={`rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${FOCO_CLARO}`}
+          className={`rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}
         >
           Pedir um transporte
         </Link>
@@ -121,10 +121,10 @@ export default function PortalInicio() {
             { rotulo: 'Total de pedidos', valor: dados.contadores.total, href: '/portal/embarcador/pedidos', destaque: false },
           ].map((c) => {
             const conteudo = (<>
-              <span className="block text-2xl font-bold tabular-nums text-slate-900">{c.valor}</span>
-              <span className="mt-1 block text-xs font-medium text-slate-500">{c.rotulo}</span>
+              <span className="block text-2xl font-bold tabular-nums text-[#243128]">{c.valor}</span>
+              <span className="mt-1 block text-xs font-medium text-[#68766a]">{c.rotulo}</span>
             </>);
-            const classe = `rounded-2xl border p-4 ${c.destaque && c.valor > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-white'}`;
+            const classe = `rounded-2xl border p-4 ${c.destaque && c.valor > 0 ? 'border-amber-200 bg-amber-50' : 'border-[#e3dac4] bg-[#fffcf4]'}`;
             // Contador zerado: a seção de destino nem renderiza; card sem link morto.
             return c.valor > 0 ? (
               <a key={c.rotulo} href={c.href} className={`${classe} ${FOCO_CLARO}`}>{conteudo}</a>
@@ -142,7 +142,7 @@ export default function PortalInicio() {
           acao={(
             <Link
               to="/portal/embarcador/pedidos/novo"
-              className={`inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 ${FOCO_CLARO}`}
+              className={`inline-block rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] ${FOCO_CLARO}`}
             >
               Pedir um transporte
             </Link>
@@ -164,7 +164,7 @@ export default function PortalInicio() {
 
       {dados.comprovantes_disponiveis.length > 0 && (
         <><span id="portal-comprovantes" /><Cartao tom="sucesso">
-          <h2 className="text-sm font-semibold text-emerald-900">Comprovantes disponíveis</h2>
+          <h2 className="text-sm font-semibold text-[#175c3a]">Comprovantes disponíveis</h2>
           <ul className="mt-2">
             {dados.comprovantes_disponiveis.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
@@ -173,7 +173,7 @@ export default function PortalInicio() {
 
       {dados.em_andamento.length > 0 && (
         <><span id="portal-andamento" /><Cartao tom={temEntregaParcial ? 'atencao' : 'neutro'}>
-          <h2 className={`text-sm font-semibold ${temEntregaParcial ? 'text-amber-900' : 'text-slate-900'}`}>
+          <h2 className={`text-sm font-semibold ${temEntregaParcial ? 'text-amber-900' : 'text-[#243128]'}`}>
             Em andamento
           </h2>
           {temEntregaParcial && (
@@ -190,7 +190,7 @@ export default function PortalInicio() {
       {!semNada && dados.precisam_atencao.length === 0 && dados.em_andamento.length === 0
         && dados.comprovantes_disponiveis.length === 0 && (
         <Cartao>
-          <p className="text-sm text-slate-600">No momento, nenhuma ação é necessária.</p>
+          <p className="text-sm text-[#5c6a5f]">No momento, nenhuma ação é necessária.</p>
         </Cartao>
       )}
     </div>

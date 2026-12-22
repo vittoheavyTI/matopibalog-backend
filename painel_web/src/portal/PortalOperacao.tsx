@@ -174,14 +174,14 @@ export default function PortalOperacao() {
       <div>
         <Link
           to="/portal/embarcador/pedidos"
-          className={`rounded text-xs text-emerald-700 hover:underline ${FOCO_CLARO}`}
+          className={`rounded text-xs text-[#175c3a] hover:underline ${FOCO_CLARO}`}
         >
           ← Voltar
         </Link>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold text-slate-900">{detalhe.cargo_name} · {detalhe.destination_name}</h1>
-            <p className="mt-0.5 text-xs text-slate-500">Referência {detalhe.reference_code}</p>
+            <h1 className="text-lg font-semibold text-[#243128]">{detalhe.cargo_name} · {detalhe.destination_name}</h1>
+            <p className="mt-0.5 text-xs text-[#68766a]">Referência {detalhe.reference_code}</p>
           </div>
           <Situacao codigo={detalhe.status_externo} rotulo={detalhe.status_rotulo} />
         </div>
@@ -193,15 +193,15 @@ export default function PortalOperacao() {
         <Cartao tom="sucesso">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-emerald-900" role="status">Pedido enviado com sucesso.</h2>
-              <p className="mt-1 text-sm text-emerald-900">
+              <h2 className="text-sm font-semibold text-[#175c3a]" role="status">Pedido enviado com sucesso.</h2>
+              <p className="mt-1 text-sm text-[#175c3a]">
                 A transportadora vai analisar sua solicitação. Você acompanha a resposta por aqui.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setRecemEnviado(false)}
-              className={`rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 ${FOCO_CLARO}`}
+              className={`rounded-lg border border-[#a9bda0] px-3 py-1.5 text-xs font-medium text-[#175c3a] hover:bg-[#dbe6cf] ${FOCO_CLARO}`}
             >
               Entendi
             </button>
@@ -222,7 +222,7 @@ export default function PortalOperacao() {
           {precisaCorrigir && (
             <button
               type="button" onClick={() => setCorrigindo(true)}
-              className={`mt-3 w-full rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 sm:w-auto ${FOCO_CLARO}`}
+              className={`mt-3 w-full rounded-lg bg-[#175c3a] px-4 py-2 text-sm font-medium text-white hover:bg-[#124a2e] sm:w-auto ${FOCO_CLARO}`}
             >
               Corrigir pedido
             </button>
@@ -231,7 +231,7 @@ export default function PortalOperacao() {
       )}
 
       <Cartao tom={entregaParcial ? 'atencao' : 'neutro'}>
-        <h2 className={`text-sm font-semibold ${entregaParcial ? 'text-amber-900' : 'text-slate-900'}`}>Resumo</h2>
+        <h2 className={`text-sm font-semibold ${entregaParcial ? 'text-amber-900' : 'text-[#243128]'}`}>Resumo</h2>
         {entregaParcial && (
           <p className="mt-1 text-xs text-amber-800">
             Parte da carga já foi entregue e o restante continua programado.
@@ -245,43 +245,43 @@ export default function PortalOperacao() {
             <ProgressoEntrega entrega={detalhe.entrega} unidade={detalhe.quantity_unit} />
           )}
           <div>
-            <dt className="text-xs uppercase tracking-wide text-slate-500">Locais de coleta</dt>
+            <dt className="text-xs uppercase tracking-wide text-[#68766a]">Locais de coleta</dt>
             <dd>
               <ul className="mt-1 space-y-1">
                 {detalhe.origens.map((o) => (
-                  <li key={o.nome} className="flex justify-between gap-4 text-slate-800">
+                  <li key={o.nome} className="flex justify-between gap-4 text-[#243128]">
                     <span>{o.nome}</span>
                     <Quantidade valor={o.quantidade} unidade={detalhe.quantity_unit} />
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 border-t border-slate-100 pt-2 font-medium text-slate-900">
+              <p className="mt-2 border-t border-[#e3dac4] pt-2 font-medium text-[#243128]">
                 Total: <Quantidade valor={detalhe.total_quantidade} unidade={detalhe.quantity_unit} />
               </p>
             </dd>
           </div>
           {(detalhe.window_start || detalhe.window_end) && (
             <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Período desejado</dt>
-              <dd className="text-slate-800">
+              <dt className="text-xs uppercase tracking-wide text-[#68766a]">Período desejado</dt>
+              <dd className="text-[#243128]">
                 <DataCurta valor={detalhe.window_start} /> até <DataCurta valor={detalhe.window_end} />
               </dd>
             </div>
           )}
           {detalhe.notes && (
             <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Observações</dt>
-              <dd className="whitespace-pre-line text-slate-800">{detalhe.notes}</dd>
+              <dt className="text-xs uppercase tracking-wide text-[#68766a]">Observações</dt>
+              <dd className="whitespace-pre-line text-[#243128]">{detalhe.notes}</dd>
             </div>
           )}
         </dl>
 
         {detalhe.revisoes > 0 && (
-          <div className="mt-4 border-t border-slate-100 pt-3">
+          <div className="mt-4 border-t border-[#e3dac4] pt-3">
             <button
               type="button"
               onClick={() => (historico ? setHistorico(null) : void carregarHistorico())}
-              className={`rounded text-xs text-emerald-700 hover:underline ${FOCO_CLARO}`}
+              className={`rounded text-xs text-[#175c3a] hover:underline ${FOCO_CLARO}`}
             >
               {historico ? 'Ocultar histórico de envios' : `Ver histórico de envios (${detalhe.revisoes + 1})`}
             </button>
@@ -296,12 +296,12 @@ export default function PortalOperacao() {
                   const mudancas = diferencasEntreEnvios(anterior, v);
                   const ehAtual = v.versao === detalhe.versao_atual;
                   return (
-                    <li key={v.versao} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                    <li key={v.versao} className="rounded-lg bg-[#e9e1cf] p-3 text-xs text-[#334239]">
                       <div className="flex flex-wrap justify-between gap-2">
                         <span className="font-medium">
                           Envio {v.versao}
                           {ehAtual && (
-                            <span className="ml-2 rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-900">
+                            <span className="ml-2 rounded-full border border-[#c3d2b6] bg-[#dbe6cf] px-2 py-0.5 text-[11px] font-medium text-[#175c3a]">
                               Envio atual
                             </span>
                           )}
@@ -317,15 +317,15 @@ export default function PortalOperacao() {
                           Antes o embarcador recebia dois totais soltos e tinha
                           que comparar de cabeça o que ele próprio mudou. */}
                       {mudancas.length > 0 && (
-                        <div className="mt-2 rounded border border-slate-200 bg-white p-2">
-                          <p className="font-medium text-slate-800">O que mudou neste envio</p>
+                        <div className="mt-2 rounded border border-[#d8cdb4] bg-[#fffcf4] p-2">
+                          <p className="font-medium text-[#243128]">O que mudou neste envio</p>
                           <ul className="mt-1 list-disc space-y-0.5 pl-4">
                             {mudancas.map((m) => <li key={m}>{m}</li>)}
                           </ul>
                         </div>
                       )}
                       {anterior && mudancas.length === 0 && (
-                        <p className="mt-2 text-slate-600">Reenviado sem alterar os dados da carga.</p>
+                        <p className="mt-2 text-[#5c6a5f]">Reenviado sem alterar os dados da carga.</p>
                       )}
 
                       {v.decisao === 'CHANGES_REQUESTED' && v.motivo && (
@@ -334,7 +334,7 @@ export default function PortalOperacao() {
                       {v.decisao === 'REJECTED' && v.motivo && (
                         <p className="mt-2 text-red-800">Não atendido: {v.motivo}</p>
                       )}
-                      {v.decisao === 'ACCEPTED' && <p className="mt-2 text-emerald-800">Aceito pela transportadora.</p>}
+                      {v.decisao === 'ACCEPTED' && <p className="mt-2 text-[#175c3a]">Aceito pela transportadora.</p>}
                     </li>
                   );
                 })}
@@ -346,14 +346,14 @@ export default function PortalOperacao() {
 
       {detalhe.linha_do_tempo.length > 0 && (
         <Cartao>
-          <h2 className="text-sm font-semibold text-slate-900">Andamento</h2>
+          <h2 className="text-sm font-semibold text-[#243128]">Andamento</h2>
           <ol className="mt-3 space-y-3">
             {detalhe.linha_do_tempo.map((m) => (
               <li key={`${m.chave}-${m.em}`} className="flex gap-3">
-                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-hidden="true" />
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#175c3a]" aria-hidden="true" />
                 <div>
-                  <p className="text-sm text-slate-800">{m.rotulo}</p>
-                  <p className="text-xs text-slate-500"><DataCurta valor={m.em} /></p>
+                  <p className="text-sm text-[#243128]">{m.rotulo}</p>
+                  <p className="text-xs text-[#68766a]"><DataCurta valor={m.em} /></p>
                 </div>
               </li>
             ))}
@@ -363,14 +363,14 @@ export default function PortalOperacao() {
 
       {listaDocs.comprovantes.length > 0 && (
         <Cartao tom="sucesso">
-          <h2 className="text-sm font-semibold text-emerald-900">Comprovante de entrega</h2>
-          <ul className="mt-2 divide-y divide-emerald-100">
+          <h2 className="text-sm font-semibold text-[#175c3a]">Comprovante de entrega</h2>
+          <ul className="mt-2 divide-y divide-[#dbe6cf]">
             {listaDocs.comprovantes.map((d) => (
               <li key={d.id} className="py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
-                <span className="text-sm text-slate-800">{d.nome}</span>
+                <span className="text-sm text-[#243128]">{d.nome}</span>
                 <button
                   type="button" onClick={() => abrir(d.id, 'COMPARTILHADO', d.nome, d.mime_type)} disabled={abrindo === d.id}
-                  className={`mt-2 w-full rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+                  className={`mt-2 w-full rounded-lg bg-[#175c3a] px-3 py-2 text-xs font-medium text-white hover:bg-[#124a2e] disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
                 >
                   {abrindo === d.id ? 'Abrindo…' : 'Ver comprovante'}
                 </button>
@@ -381,18 +381,18 @@ export default function PortalOperacao() {
       )}
 
       <Cartao>
-        <h2 className="text-sm font-semibold text-slate-900">Documentos</h2>
+        <h2 className="text-sm font-semibold text-[#243128]">Documentos</h2>
 
         {listaDocs.da_transportadora.length > 0 && (
           <div className="mt-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Enviados pela transportadora</p>
-            <ul className="mt-1 divide-y divide-slate-100">
+            <p className="text-xs uppercase tracking-wide text-[#68766a]">Enviados pela transportadora</p>
+            <ul className="mt-1 divide-y divide-[#e3dac4]">
               {listaDocs.da_transportadora.map((d) => (
                 <li key={d.id} className="py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
-                  <span className="text-sm text-slate-800">{d.nome}</span>
+                  <span className="text-sm text-[#243128]">{d.nome}</span>
                   <button
                     type="button" onClick={() => abrir(d.id, 'COMPARTILHADO', d.nome, d.mime_type)} disabled={abrindo === d.id}
-                    className={`mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+                    className={`mt-2 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-xs text-[#334239] hover:bg-[#e9e1cf] disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
                   >
                     {abrindo === d.id ? 'Abrindo…' : 'Ver'}
                   </button>
@@ -403,19 +403,19 @@ export default function PortalOperacao() {
         )}
 
         <div className="mt-3">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Enviados por você</p>
+          <p className="text-xs uppercase tracking-wide text-[#68766a]">Enviados por você</p>
           {listaDocs.enviados_por_mim.length === 0 ? (
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-[#5c6a5f]">
               Você ainda não enviou documentos para este pedido.
             </p>
           ) : (
-            <ul className="mt-1 divide-y divide-slate-100">
+            <ul className="mt-1 divide-y divide-[#e3dac4]">
               {listaDocs.enviados_por_mim.map((d) => (
                 <li key={d.id} className="py-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
-                  <span className="text-sm text-slate-800">{d.nome}</span>
+                  <span className="text-sm text-[#243128]">{d.nome}</span>
                   <button
                     type="button" onClick={() => abrir(d.id, 'MEU', d.nome, d.mime_type)} disabled={abrindo === d.id}
-                    className={`mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+                    className={`mt-2 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-xs text-[#334239] hover:bg-[#e9e1cf] disabled:opacity-60 sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
                   >
                     {abrindo === d.id ? 'Abrindo…' : 'Ver'}
                   </button>
@@ -425,7 +425,7 @@ export default function PortalOperacao() {
           )}
         </div>
 
-        <div className="mt-4 border-t border-slate-100 pt-3">
+        <div className="mt-4 border-t border-[#e3dac4] pt-3">
           <SeletorArquivo
             id="novo-doc"
             rotulo="Enviar um documento"
@@ -435,7 +435,7 @@ export default function PortalOperacao() {
             nomeSelecionado={arquivoSelecionado}
             aoSelecionar={(f) => void enviarArquivo(f)}
           />
-          {enviandoArquivo && <p className="mt-2 text-xs text-slate-600" role="status">Enviando…</p>}
+          {enviandoArquivo && <p className="mt-2 text-xs text-[#5c6a5f]" role="status">Enviando…</p>}
         </div>
 
         {erroArquivo && (

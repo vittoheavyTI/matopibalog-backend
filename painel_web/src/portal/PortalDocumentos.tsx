@@ -87,8 +87,8 @@ export default function PortalDocumentos() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">Documentos</h1>
-        <p className="mt-1 max-w-xl text-sm text-slate-600">
+        <h1 className="text-lg font-semibold text-[#243128]">Documentos</h1>
+        <p className="mt-1 max-w-xl text-sm text-[#5c6a5f]">
           Os arquivos de todos os seus pedidos: comprovantes de entrega, documentos que a
           transportadora disponibilizou e os que você enviou.
         </p>
@@ -107,20 +107,20 @@ export default function PortalDocumentos() {
 
       {grupos.map(([origem, docs]) => (
         <Cartao key={origem} tom={origem === 'COMPROVANTE' ? 'sucesso' : 'neutro'}>
-          <h2 className={`text-sm font-semibold ${origem === 'COMPROVANTE' ? 'text-emerald-900' : 'text-slate-900'}`}>
+          <h2 className={`text-sm font-semibold ${origem === 'COMPROVANTE' ? 'text-[#175c3a]' : 'text-[#243128]'}`}>
             {ROTULO_ORIGEM[origem]}
           </h2>
-          <ul className="mt-2 divide-y divide-slate-100">
+          <ul className="mt-2 divide-y divide-[#e3dac4]">
             {docs.map((d) => (
               <li key={d.id} className="py-3 sm:flex sm:items-center sm:justify-between sm:gap-3">
                 <div className="min-w-0 sm:flex-1">
-                  <p className="text-sm text-slate-800">{d.nome}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
+                  <p className="text-sm text-[#243128]">{d.nome}</p>
+                  <p className="mt-0.5 text-xs text-[#68766a]">
                     {d.pedido_referencia && (
                       <>
                         <Link
                           to={`/portal/embarcador/pedidos/${d.request_id}`}
-                          className={`rounded text-emerald-700 hover:underline ${FOCO_CLARO}`}
+                          className={`rounded text-[#175c3a] hover:underline ${FOCO_CLARO}`}
                         >
                           {d.pedido_referencia}
                         </Link>
@@ -137,8 +137,8 @@ export default function PortalDocumentos() {
                   disabled={abrindo === d.id}
                   className={`mt-2 w-full rounded-lg px-3 py-2 text-center text-xs font-medium sm:mt-0 sm:w-auto sm:py-1.5 ${FOCO_CLARO} ${
                     origem === 'COMPROVANTE'
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'border border-slate-300 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#175c3a] text-white hover:bg-[#124a2e]'
+                      : 'border border-[#cbbfa3] text-[#334239] hover:bg-[#e9e1cf]'
                   } disabled:opacity-60`}
                 >
                   {abrindo === d.id ? 'Abrindo…' : 'Ver'}

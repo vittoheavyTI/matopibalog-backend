@@ -111,25 +111,25 @@ export default function PortalNovaSolicitacao() {
     }
   }
 
-  const campo = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600';
+  const campo = 'mt-1 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]';
 
   if (etapa === 'conferir') {
     return (
       <div className="space-y-5">
-        <h1 className="text-lg font-semibold text-slate-900">Confira antes de enviar</h1>
+        <h1 className="text-lg font-semibold text-[#243128]">Confira antes de enviar</h1>
         <Cartao>
           <dl className="space-y-3 text-sm">
             <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">O que será transportado</dt>
-              <dd className="text-slate-900">{cargo}</dd>
+              <dt className="text-xs uppercase tracking-wide text-[#68766a]">O que será transportado</dt>
+              <dd className="text-[#243128]">{cargo}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Destino</dt>
-              <dd className="text-slate-900">{destino}</dd>
+              <dt className="text-xs uppercase tracking-wide text-[#68766a]">Destino</dt>
+              <dd className="text-[#243128]">{destino}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Locais de coleta</dt>
-              <dd className="text-slate-900">
+              <dt className="text-xs uppercase tracking-wide text-[#68766a]">Locais de coleta</dt>
+              <dd className="text-[#243128]">
                 <ul className="mt-1 space-y-1">
                   {origens.filter((o) => o.nome.trim()).map((o) => (
                     <li key={o.nome} className="flex justify-between gap-4">
@@ -138,15 +138,15 @@ export default function PortalNovaSolicitacao() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 border-t border-slate-100 pt-2 text-sm font-medium">
+                <p className="mt-2 border-t border-[#e3dac4] pt-2 text-sm font-medium">
                   Total: <Quantidade valor={total} unidade={unidade} />
                 </p>
               </dd>
             </div>
             {(inicio || fim) && (
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Período desejado</dt>
-                <dd className="text-slate-900">
+                <dt className="text-xs uppercase tracking-wide text-[#68766a]">Período desejado</dt>
+                <dd className="text-[#243128]">
                   {inicio ? formatarDataLocal(inicio) : 'a combinar'}
                   {' até '}
                   {fim ? formatarDataLocal(fim) : 'a combinar'}
@@ -155,14 +155,14 @@ export default function PortalNovaSolicitacao() {
             )}
             {observacoes.trim() && (
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Observações</dt>
-                <dd className="whitespace-pre-line text-slate-900">{observacoes}</dd>
+                <dt className="text-xs uppercase tracking-wide text-[#68766a]">Observações</dt>
+                <dd className="whitespace-pre-line text-[#243128]">{observacoes}</dd>
               </div>
             )}
             {transportadoras.length > 1 && transportadoraAtiva && (
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Transportadora</dt>
-                <dd className="text-slate-900">{transportadoraAtiva.nome}</dd>
+                <dt className="text-xs uppercase tracking-wide text-[#68766a]">Transportadora</dt>
+                <dd className="text-[#243128]">{transportadoraAtiva.nome}</dd>
               </div>
             )}
           </dl>
@@ -191,8 +191,8 @@ export default function PortalNovaSolicitacao() {
   return (
     <form onSubmit={irParaConferencia} className="space-y-5">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">Pedir um transporte</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <h1 className="text-lg font-semibold text-[#243128]">Pedir um transporte</h1>
+        <p className="mt-1 text-sm text-[#5c6a5f]">
           Descreva o que você precisa mover. A transportadora cuida do resto.
         </p>
       </div>
@@ -200,12 +200,12 @@ export default function PortalNovaSolicitacao() {
       <Cartao>
         <div className="space-y-4">
           <div>
-            <label htmlFor="cargo" className="block text-sm font-medium text-slate-700">O que será transportado?</label>
+            <label htmlFor="cargo" className="block text-sm font-medium text-[#334239]">O que será transportado?</label>
             <input id="cargo" className={campo} value={cargo} onChange={(e) => setCargo(e.target.value)}
               placeholder="Ex.: Soja em grãos" required />
           </div>
           <CampoLocalAutocomplete id="destino" rotulo="Para onde vai?" valor={destino} placeholder="Ex.: Porto de Itaqui"
-            inputCls={campo} labelCls="block text-sm font-medium text-slate-700" buscar={buscarLocaisPortal}
+            inputCls={campo} labelCls="block text-sm font-medium text-[#334239]" buscar={buscarLocaisPortal}
             ajuda="Digite o nome e escolha na lista do mapa, ou escreva livremente."
             aoDigitar={(t) => { setDestino(t); setDestinoCoords(null); }}
             aoEscolher={(l) => { setDestino(l.rotulo); setDestinoCoords({ latitude: l.latitude, longitude: l.longitude }); }} />
@@ -214,13 +214,13 @@ export default function PortalNovaSolicitacao() {
 
       <Cartao>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-900">De onde sai?</h2>
+          <h2 className="text-sm font-semibold text-[#243128]">De onde sai?</h2>
           {/* A unidade é da SOLICITAÇÃO inteira, não de cada local. Misturar kg e
               toneladas produziria um total sem significado. */}
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <label className="flex items-center gap-2 text-xs text-[#5c6a5f]">
             Unidade
             <select
-              className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
+              className="rounded-lg border border-[#cbbfa3] px-2 py-1 text-sm"
               value={unidade} onChange={(e) => setUnidade(e.target.value as 'ton' | 'kg')}
               aria-label="Unidade das quantidades"
             >
@@ -235,13 +235,13 @@ export default function PortalNovaSolicitacao() {
             <div key={i} className="flex flex-wrap items-end gap-3">
               <div className="min-w-[12rem] flex-1">
                 <CampoLocalAutocomplete id={`origem-${i}`} rotulo={`Local de coleta ${i + 1}`} valor={o.nome}
-                  placeholder="Ex.: Fazenda Boa Vista" inputCls={campo} labelCls="block text-xs text-slate-600"
+                  placeholder="Ex.: Fazenda Boa Vista" inputCls={campo} labelCls="block text-xs text-[#5c6a5f]"
                   buscar={buscarLocaisPortal} ajuda="Digite e escolha na lista do mapa, ou escreva livremente."
                   aoDigitar={(t) => atualizarOrigem(i, 'nome', t)}
                   aoEscolher={(l) => setOrigens((atual) => atual.map((x, idx) => idx === i ? { ...x, nome: l.rotulo, latitude: l.latitude, longitude: l.longitude } : x))} />
               </div>
               <div className="w-32">
-                <label htmlFor={`qtd-${i}`} className="block text-xs text-slate-600">Quantidade</label>
+                <label htmlFor={`qtd-${i}`} className="block text-xs text-[#5c6a5f]">Quantidade</label>
                 <input
                   id={`qtd-${i}`} className={campo} value={o.quantidade} inputMode="decimal"
                   onChange={(e) => atualizarOrigem(i, 'quantidade', e.target.value)} placeholder="0"
@@ -251,7 +251,7 @@ export default function PortalNovaSolicitacao() {
                 <button
                   type="button"
                   onClick={() => setOrigens((atual) => atual.filter((_, idx) => idx !== i))}
-                  className={`rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 ${FOCO_CLARO}`}
+                  className={`rounded-lg border border-[#cbbfa3] px-3 py-2 text-xs text-[#5c6a5f] hover:bg-[#e9e1cf] ${FOCO_CLARO}`}
                   aria-label={`Remover local de coleta ${i + 1}`}
                 >
                   Remover
@@ -265,30 +265,30 @@ export default function PortalNovaSolicitacao() {
           <button
             type="button"
             onClick={() => setOrigens((atual) => [...atual, { nome: '', quantidade: '' }])}
-            className={`rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 ${FOCO_CLARO}`}
+            className={`rounded-lg border border-[#175c3a] px-3 py-1.5 text-xs font-medium text-[#175c3a] hover:bg-[#e4ead9] ${FOCO_CLARO}`}
           >
             Adicionar outro local
           </button>
           {/* Total DERIVADO, nunca digitado. */}
-          <p className="text-sm text-slate-700">Total: <Quantidade valor={total} unidade={unidade} /></p>
+          <p className="text-sm text-[#334239]">Total: <Quantidade valor={total} unidade={unidade} /></p>
         </div>
       </Cartao>
 
       <Cartao>
-        <h2 className="text-sm font-semibold text-slate-900">Quando você precisa? <span className="font-normal text-slate-500">(opcional)</span></h2>
+        <h2 className="text-sm font-semibold text-[#243128]">Quando você precisa? <span className="font-normal text-[#68766a]">(opcional)</span></h2>
         <div className="mt-3 flex flex-wrap gap-3">
           <div>
-            <label htmlFor="inicio" className="block text-xs text-slate-600">A partir de</label>
+            <label htmlFor="inicio" className="block text-xs text-[#5c6a5f]">A partir de</label>
             <input id="inicio" type="date" className={campo} value={inicio} onChange={(e) => setInicio(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="fim" className="block text-xs text-slate-600">Até</label>
+            <label htmlFor="fim" className="block text-xs text-[#5c6a5f]">Até</label>
             <input id="fim" type="date" className={campo} value={fim} onChange={(e) => setFim(e.target.value)} />
           </div>
         </div>
         <div className="mt-4">
-          <label htmlFor="obs" className="block text-sm font-medium text-slate-700">
-            Algo que a transportadora precisa saber? <span className="font-normal text-slate-500">(opcional)</span>
+          <label htmlFor="obs" className="block text-sm font-medium text-[#334239]">
+            Algo que a transportadora precisa saber? <span className="font-normal text-[#68766a]">(opcional)</span>
           </label>
           <textarea
             id="obs" rows={3} className={campo} value={observacoes}

@@ -104,13 +104,13 @@ export default function PortalCorrigirSolicitacao({
     }
   }
 
-  const campo = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600';
+  const campo = 'mt-1 w-full rounded-lg border border-[#cbbfa3] px-3 py-2 text-sm focus:border-[#71806f] focus:outline-none focus:ring-1 focus:ring-[#9a6206]';
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">Corrigir pedido</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <h1 className="text-lg font-semibold text-[#243128]">Corrigir pedido</h1>
+        <p className="mt-1 text-sm text-[#5c6a5f]">
           Ajuste o que for necessário e envie novamente. Seus envios anteriores ficam registrados.
         </p>
       </div>
@@ -125,11 +125,11 @@ export default function PortalCorrigirSolicitacao({
       <Cartao>
         <div className="space-y-4">
           <div>
-            <label htmlFor="c-cargo" className="block text-sm font-medium text-slate-700">O que será transportado?</label>
+            <label htmlFor="c-cargo" className="block text-sm font-medium text-[#334239]">O que será transportado?</label>
             <input id="c-cargo" className={campo} value={cargo} onChange={(e) => setCargo(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="c-destino" className="block text-sm font-medium text-slate-700">Para onde vai?</label>
+            <label htmlFor="c-destino" className="block text-sm font-medium text-[#334239]">Para onde vai?</label>
             <input id="c-destino" className={campo} value={destino} onChange={(e) => setDestino(e.target.value)} />
           </div>
         </div>
@@ -137,11 +137,11 @@ export default function PortalCorrigirSolicitacao({
 
       <Cartao>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-900">De onde sai?</h2>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <h2 className="text-sm font-semibold text-[#243128]">De onde sai?</h2>
+          <label className="flex items-center gap-2 text-xs text-[#5c6a5f]">
             Unidade
             <select
-              className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
+              className="rounded-lg border border-[#cbbfa3] px-2 py-1 text-sm"
               value={unidade} onChange={(e) => setUnidade(e.target.value as 'ton' | 'kg')}
               aria-label="Unidade das quantidades"
             >
@@ -155,12 +155,12 @@ export default function PortalCorrigirSolicitacao({
           {origens.map((o, i) => (
             <div key={i} className="flex flex-wrap items-end gap-3">
               <div className="min-w-[12rem] flex-1">
-                <label htmlFor={`c-origem-${i}`} className="block text-xs text-slate-600">Local de coleta {i + 1}</label>
+                <label htmlFor={`c-origem-${i}`} className="block text-xs text-[#5c6a5f]">Local de coleta {i + 1}</label>
                 <input id={`c-origem-${i}`} className={campo} value={o.nome}
                   onChange={(e) => atualizarOrigem(i, 'nome', e.target.value)} />
               </div>
               <div className="w-32">
-                <label htmlFor={`c-qtd-${i}`} className="block text-xs text-slate-600">Quantidade</label>
+                <label htmlFor={`c-qtd-${i}`} className="block text-xs text-[#5c6a5f]">Quantidade</label>
                 <input id={`c-qtd-${i}`} className={campo} value={o.quantidade} inputMode="decimal"
                   onChange={(e) => atualizarOrigem(i, 'quantidade', e.target.value)} />
               </div>
@@ -168,7 +168,7 @@ export default function PortalCorrigirSolicitacao({
                 <button
                   type="button"
                   onClick={() => setOrigens((atual) => atual.filter((_, idx) => idx !== i))}
-                  className={`rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 ${FOCO_CLARO}`}
+                  className={`rounded-lg border border-[#cbbfa3] px-3 py-2 text-xs text-[#5c6a5f] hover:bg-[#e9e1cf] ${FOCO_CLARO}`}
                   aria-label={`Remover local de coleta ${i + 1}`}
                 >
                   Remover
@@ -182,29 +182,29 @@ export default function PortalCorrigirSolicitacao({
           <button
             type="button"
             onClick={() => setOrigens((atual) => [...atual, { nome: '', quantidade: '' }])}
-            className={`rounded-lg border border-emerald-700 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 ${FOCO_CLARO}`}
+            className={`rounded-lg border border-[#175c3a] px-3 py-1.5 text-xs font-medium text-[#175c3a] hover:bg-[#e4ead9] ${FOCO_CLARO}`}
           >
             Adicionar outro local
           </button>
-          <p className="text-sm text-slate-700">Total: <Quantidade valor={total} unidade={unidade} /></p>
+          <p className="text-sm text-[#334239]">Total: <Quantidade valor={total} unidade={unidade} /></p>
         </div>
       </Cartao>
 
       <Cartao>
-        <h2 className="text-sm font-semibold text-slate-900">Quando você precisa? <span className="font-normal text-slate-500">(opcional)</span></h2>
+        <h2 className="text-sm font-semibold text-[#243128]">Quando você precisa? <span className="font-normal text-[#68766a]">(opcional)</span></h2>
         <div className="mt-3 flex flex-wrap gap-3">
           <div>
-            <label htmlFor="c-inicio" className="block text-xs text-slate-600">A partir de</label>
+            <label htmlFor="c-inicio" className="block text-xs text-[#5c6a5f]">A partir de</label>
             <input id="c-inicio" type="date" className={campo} value={inicio} onChange={(e) => setInicio(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="c-fim" className="block text-xs text-slate-600">Até</label>
+            <label htmlFor="c-fim" className="block text-xs text-[#5c6a5f]">Até</label>
             <input id="c-fim" type="date" className={campo} value={fim} onChange={(e) => setFim(e.target.value)} />
           </div>
         </div>
         <div className="mt-4">
-          <label htmlFor="c-obs" className="block text-sm font-medium text-slate-700">
-            Observações <span className="font-normal text-slate-500">(opcional)</span>
+          <label htmlFor="c-obs" className="block text-sm font-medium text-[#334239]">
+            Observações <span className="font-normal text-[#68766a]">(opcional)</span>
           </label>
           <textarea id="c-obs" rows={3} className={campo} value={observacoes}
             onChange={(e) => setObservacoes(e.target.value)} />
