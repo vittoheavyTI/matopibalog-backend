@@ -277,27 +277,22 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
-    'finance.operational.view',
     'reports.operational.view', 'reports.financial.view', 'audit.view',
     'partner_network.view', 'partner_network.manage', 'partner_network.share', 'partner_network.respond',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
     'conversations.view', 'conversations.manage',
   ),
   [TEMPLATE_KEYS.OPERADOR]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage',
     'launch.view', 'launch.create',
-    'documents.view', 'documents.manage',
-    'drivers.view',
+    'documents.view', 'drivers.view',
     'campaign.view', 'campaign.create', 'campaign.plan',
     'reports.operational.view',
   ),
   [TEMPLATE_KEYS.GERENTE_FROTA]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage', 'freight.finish',
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
-    'documents.view', 'documents.manage',
-    'drivers.view', 'drivers.manage',
+    'documents.view', 'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view', 'audit.view',
@@ -307,11 +302,9 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.GERENTE_FILIAL]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage', 'freight.finish',
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
-    'documents.view', 'documents.manage',
-    'drivers.view', 'drivers.manage',
+    'documents.view', 'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view', 'audit.view',
@@ -319,11 +312,9 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.GERENTE_REGIONAL]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage', 'freight.finish',
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
-    'documents.view', 'documents.manage',
-    'drivers.view', 'drivers.manage',
+    'documents.view', 'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view', 'audit.view',
@@ -331,11 +322,9 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.GERENTE_NACIONAL]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage', 'freight.finish',
     'launch.view', 'launch.create', 'launch.approve', 'launch.reject', 'launch.cancel',
-    'documents.view', 'documents.manage',
-    'drivers.view', 'drivers.manage',
+    'documents.view', 'drivers.view', 'drivers.manage',
     'fleet.view', 'fleet.manage', 'fleet.delete', 'pendencias.sla.manage',
     'campaign.view', 'campaign.create', 'campaign.plan', 'campaign.approve', 'campaign.manage', 'campaign.dispatch',
     'reports.operational.view', 'audit.view',
@@ -343,7 +332,6 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
   [TEMPLATE_KEYS.FINANCEIRO]: _A(
-    'company.settings.view',
     'freight.view',
     'launch.view',
     'documents.view',
@@ -353,7 +341,7 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
     'finance.operational.view', 'finance.operational.manage',
     'finance.tax.view', 'finance.tax.manage',
     'finance.saas.view',
-    'reports.operational.view', 'reports.financial.view',
+    'reports.financial.view',
   ),
   // Embarcador é identidade externa (Portal), não equipe interna: baseline
   // interno VAZIO. freight.view aqui vazava o Gerenciamento de Fretes
@@ -363,13 +351,10 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
   // se o template no banco/override antigo conceder alguma chave.
   [TEMPLATE_KEYS.EMBARCADOR]: _A(),
   [TEMPLATE_KEYS.COMERCIAL]: _A(
-    'company.settings.view',
     'freight.view', 'freight.create', 'freight.manage',
-    'documents.view', 'documents.manage',
-    'drivers.view',
+    'documents.view', 'drivers.view',
     'fleet.view',
     'campaign.view', 'campaign.create', 'campaign.plan',
-    'reports.operational.view',
     'partner_network.view',
     'shipper_portal.requests.review', 'shipper_portal.documents.share',
   ),
@@ -378,27 +363,23 @@ const TEMPLATE_BASELINE_ALLOW = Object.freeze({
   [TEMPLATE_KEYS.ANALISTA_SUPORTE]: _A(
     'tickets.view_all', 'tickets.view_new', 'tickets.assign', 'tickets.pause_sla',
     'support.ranking.view', 'support.impersonate_audited', 'conversations.support',
-    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
-    'reports.operational.view', 'audit.view',
+    
   ),
   [TEMPLATE_KEYS.ANALISTA_JUNIOR_SUPORTE_TI]: _A(
     'tickets.view_all', 'tickets.pause_sla', 'conversations.support',
-    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
-    'reports.operational.view',
+    
   ),
   [TEMPLATE_KEYS.ANALISTA_PLENO_SUPORTE_TI]: _A(
     'tickets.view_all', 'tickets.view_new', 'tickets.assign', 'tickets.pause_sla',
     'support.ranking.view', 'support.impersonate_audited', 'conversations.support',
-    'company.settings.view', 'freight.view', 'documents.view', 'drivers.view',
-    'reports.operational.view', 'audit.view',
+    
   ),
   [TEMPLATE_KEYS.ANALISTA_SENIOR_GERENTE_SUPORTE_TI]: _A(
     'tickets.view_all', 'tickets.view_new', 'tickets.view_team', 'tickets.assign', 'tickets.pause_sla',
     'support.ranking.view', 'support.feedback.validate', 'support.team.manage',
     'support.impersonate_audited', 'conversations.support',
-    'company.settings.view', 'users.view',
-    'freight.view', 'documents.view', 'drivers.view',
-    'reports.operational.view', 'audit.view',
+    'users.view',
+    
   ),
   [TEMPLATE_KEYS.MOTORISTA]: _A(
     // Motorista: acesso ao próprio contexto (app). freight.create=false por default;
