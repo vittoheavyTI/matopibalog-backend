@@ -44,10 +44,12 @@ export default function PortalLayout() {
 
   function encerrar() { sair(); navigate('/portal/embarcador/entrar', { replace: true }); }
 
+  // Mesmas classes do Sidebar.tsx do painel: contorno/alto-relevo, hover,
+  // ativo com fundo forte + filete dourado e raio do tema vêm de
+  // .sidebar-link-matopiba / .sidebar-link-ativo-matopiba (index.css),
+  // incluindo o alto-relevo opcional do tema (data-sidebar-alto-relevo).
   const classeItem = ({ isActive }: { isActive: boolean }) =>
-    `flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${FOCO} ${
-      isActive ? 'bg-[#3d5043] font-semibold text-white shadow-[inset_3px_0_0_#c9a227]' : 'text-[#f3efe2] hover:bg-[#5d7263]'
-    }`;
+    `sidebar-link-matopiba flex min-h-11 items-center gap-3 px-3 py-2 text-sm font-medium outline-none transition-[background-color,color,transform] duration-200 focus-visible:ring-2 focus-visible:ring-green-600/60 motion-reduce:transition-none ${isActive ? 'sidebar-link-ativo-matopiba' : ''}`;
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -57,11 +59,11 @@ export default function PortalLayout() {
           : <span aria-label="Matopiba Log" className="grid h-14 w-20 place-items-center rounded-lg bg-[#8fae4c] text-2xl font-extrabold tracking-tight text-[#124a2e]">ML</span>}
       </div>
       <nav aria-label="Navegação do portal" className="flex-1 overflow-y-auto px-3.5 py-2.5">
-        <p className="select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-[#d8dcc8]">Operação</p>
+        <p className="sidebar-titulo-matopiba select-none px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--tema-sidebar-titulo-texto, #d8dcc8)', background: 'var(--tema-sidebar-titulo-fundo, transparent)', borderRadius: 'var(--tema-sidebar-raio, 6px)' }}>Operação</p>
         <ul className="space-y-1">
           {ITENS.map(({ para, rotulo, fim, Icone }) => (
             <li key={para}>
-              <NavLink to={para} end={fim} className={classeItem} onClick={() => setMenuAberto(false)}>
+              <NavLink to={para} end={fim} className={classeItem} style={{ borderRadius: 'var(--tema-sidebar-raio, 6px)' }} onClick={() => setMenuAberto(false)}>
                 <Icone size={20} strokeWidth={1.8} aria-hidden="true" className="flex-shrink-0" />
                 <span className="flex-1">{rotulo}</span>
               </NavLink>
@@ -88,12 +90,12 @@ export default function PortalLayout() {
 
   return (
     <div className="min-h-screen bg-[#e9e1cf] text-[#243128] md:flex">
-      <aside className="sticky top-0 hidden h-[calc(100dvh-20px)] w-[232px] shrink-0 overflow-hidden rounded-xl border border-white/40 bg-[#4e6253] shadow-lg md:m-2.5 md:block">
+      <aside className="sidebar-matopiba sticky top-0 hidden h-[calc(100dvh-20px)] w-[232px] shrink-0 overflow-hidden rounded-xl border border-[var(--tema-sidebar-borda,#71806f)] bg-[var(--tema-sidebar-fundo,#4e6253)] shadow-lg md:m-2.5 md:block">
         {sidebar}
       </aside>
       {menuAberto && (
         <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setMenuAberto(false)}>
-          <aside className="m-2.5 h-[calc(100dvh-20px)] w-[232px] overflow-hidden rounded-xl bg-[#4e6253] shadow-lg" onClick={(e) => e.stopPropagation()}>
+          <aside className="sidebar-matopiba m-2.5 h-[calc(100dvh-20px)] w-[232px] overflow-hidden rounded-xl border border-[var(--tema-sidebar-borda,#71806f)] bg-[var(--tema-sidebar-fundo,#4e6253)] shadow-lg" onClick={(e) => e.stopPropagation()}>
             {sidebar}
           </aside>
         </div>
