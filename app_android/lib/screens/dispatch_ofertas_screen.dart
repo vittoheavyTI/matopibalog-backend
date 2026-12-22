@@ -279,7 +279,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     const SizedBox(height: 12),
                     Text(
                       'Nenhuma oferta de viagem por enquanto.',
-                      style: TextStyle(color: Colors.grey.shade900),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                     ),
                   ],
                 ),
@@ -320,7 +320,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
       style: TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.bold,
-        color: Colors.grey.shade900,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     ),
   );
@@ -351,7 +351,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
               children: [
                 Icon(
                   Icons.local_shipping_outlined,
-                  color: pendente ? const Color(0xFF1B5E20) : Colors.grey,
+                  color: pendente ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -359,7 +359,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     origem != null && destino != null
                         ? '$origem → $destino'
                         : 'Viagem de escoamento',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.black),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface),
                   ),
                 ),
                 _statusChip(status),
@@ -373,7 +373,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     if (cargaNome != null) cargaNome,
                     if (quantidade != null) '${quantidade.toString()} $unidade',
                   ].join(' · '),
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
             if (pendente && expiraEm != null)
@@ -381,7 +381,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Válida até ${DateFormat('dd/MM HH:mm').format(expiraEm.toLocal())}',
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
             if (pendente) ...[
@@ -484,7 +484,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
-              color: Colors.black87,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 2),
@@ -492,14 +492,14 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             Text(
               '${ponto['sequencia'] ?? ''}. ${ponto['nome'] ?? 'Ponto de coleta'}'
               '${ponto['peso_kg'] != null ? ' — ${_fmtToneladas(ponto['peso_kg'])}' : ''}',
-              style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
+              style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface),
             ),
             if ((ponto['endereco']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 16),
                 child: Text(
                   ponto['endereco'].toString(),
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
           ],
@@ -537,14 +537,14 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
             Text(
               '${fracao['sequencia'] ?? ''}. ${fracao['ponto_nome'] ?? 'Ponto de coleta'}'
               ' — ${_fmtToneladas(fracao['peso_kg'])}',
-              style: TextStyle(fontSize: 16, color: Colors.black87),
+              style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface),
             ),
             if ((fracao['endereco']?.toString() ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(left: 16),
                 child: Text(
                   fracao['endereco'].toString(),
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
           ],
@@ -591,7 +591,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
               children: [
                 Icon(
                   Icons.campaign_outlined,
-                  color: pendente ? const Color(0xFF1B5E20) : Colors.grey,
+                  color: pendente ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -599,7 +599,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     origem != null && destino != null
                         ? '$origem → $destino'
                         : 'Chamada de frete',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.black),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface),
                   ),
                 ),
                 _statusChip(status),
@@ -634,7 +634,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                   if (chamada['mostrar_valor'] == true && chamada['modalidade_valor'] == 'valor_por_tonelada' && chamada['valor_unitario'] != null)
                     '${_fmtReais(chamada['valor_unitario'])} por tonelada',
                 ].join(' · '),
-                style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
+                style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface),
               ),
             ),
             if (necessarios != null)
@@ -642,7 +642,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Vagas: ${confirmados ?? 0} de $necessarios caminhões confirmados',
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
             if (chamada['capacidade_kg'] != null)
@@ -650,7 +650,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Capacidade do seu caminhão: ${_fmtToneladas(chamada['capacidade_kg'])}',
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
             if (equipamento != null && equipamento.isNotEmpty)
@@ -665,7 +665,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                     fontWeight: exigirEquipamento
                         ? FontWeight.bold
                         : FontWeight.normal,
-                    color: Colors.grey.shade900,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ),
@@ -679,7 +679,7 @@ class _DispatchOfertasScreenState extends State<DispatchOfertasScreen> {
                 child: Text(
                   '${_contagemValidade(expiraEm)} '
                   '(até ${DateFormat('dd/MM HH:mm').format(expiraEm.toLocal())})',
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade900),
+                  style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurface),
                 ),
               ),
             if (pendente) ...[

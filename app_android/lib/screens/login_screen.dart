@@ -178,9 +178,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: Colors.blue.shade50,
+                                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
                                     borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.blue.shade100),
+                                    border: Border.all(color: Theme.of(context).colorScheme.outline),
                                   ),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,7 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           Expanded(
                                             child: Text(
                                               'Confirme seu e-mail antes de entrar com o código de 6 números.',
-                                              style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
+                                              style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                                             ),
                                           ),
                                         ],

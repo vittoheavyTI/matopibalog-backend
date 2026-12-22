@@ -154,7 +154,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
             children: [
               Icon(Icons.cloud_off, size: 64, color: Colors.grey.shade400),
               const SizedBox(height: 16),
-              Text(_error, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 16)),
+              Text(_error, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 16)),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: _fetchFretes,
@@ -177,7 +177,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
             Text(
               'Nada encontrado para\n${_meses[_mesSelecionado - 1]} de $_anoSelecionado.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 16),
             ),
           ],
         ),
@@ -227,7 +227,7 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.local_shipping_outlined, color: Color(0xFF1B5E20), size: 20),
+                  Icon(Icons.local_shipping_outlined, color: Theme.of(context).colorScheme.primary, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

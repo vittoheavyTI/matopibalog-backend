@@ -128,7 +128,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   border: Border.all(color: Colors.red.shade200),
                   borderRadius: BorderRadius.circular(8),
                 ),

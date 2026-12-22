@@ -86,8 +86,12 @@ ThemeData buildAppTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme(
     brightness: brightness,
-    primary: AppTokens.primario,
-    onPrimary: Colors.white,
+    primary: isDark ? const Color(0xFF8FD0A8) : AppTokens.primario,
+    onPrimary: isDark ? AppTokens.texto : Colors.white,
+    onSurfaceVariant: isDark ? const Color(0xFFC8D8CC) : AppTokens.textoSecundario,
+    surfaceContainerHighest: isDark ? const Color(0xFF2A382E) : AppTokens.campo,
+    errorContainer: isDark ? const Color(0xFF4A2A28) : const Color(0xFFF9DEDC),
+    onErrorContainer: isDark ? const Color(0xFFF2B8B5) : AppTokens.erro,
     secondary: AppTokens.link,
     onSecondary: Colors.white,
     error: isDark ? AppTokens.erroEscuro : AppTokens.erro,

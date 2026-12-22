@@ -93,7 +93,7 @@ class _TrocarSenhaScreenState extends State<TrocarSenhaScreen> {
             const SizedBox(height: 8),
             Text(
               'Seu acesso foi criado pelo administrador. Defina uma senha pessoal para continuar.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey.shade600),
+              style: theme.textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 32),

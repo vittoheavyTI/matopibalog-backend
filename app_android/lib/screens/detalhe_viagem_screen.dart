@@ -347,7 +347,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
 
   Widget _secaoRastreamento() {
     return Card(
-      color: Colors.amber.shade50,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: ValueListenableBuilder<LocationTrackingSnapshot>(
@@ -377,7 +377,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                 ),
                 Text(
                   tracking.message,
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
                 ),
                 if (_rastreamentoMensagem.isNotEmpty)
                   Padding(
@@ -1303,7 +1303,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
     IconData statusIcone;
     if (status == 'validado') {
       statusTexto = 'Validada';
-      statusCor = const Color(0xFF1B5E20);
+      statusCor = Theme.of(context).colorScheme.primary;
       statusIcone = Icons.verified_outlined;
     } else if (status == 'rejeitado') {
       statusTexto = 'Rejeitada';
@@ -1327,8 +1327,8 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
           children: [
             Row(
               children: [
-                const Icon(Icons.assignment_turned_in_outlined,
-                    color: Color(0xFF1B5E20)),
+                Icon(Icons.assignment_turned_in_outlined,
+                    color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text('Comprovante de entrega',
@@ -1352,7 +1352,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text('Entrega ainda não comprovada.',
                     style:
-                        TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+                        TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
               )
             else ...[
               if ((epod['recebido_por']?.toString() ?? '').isNotEmpty)
@@ -1376,7 +1376,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
               Text('Arquivos enviados (${_evidenciasEpod.length})',
                   style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade600,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600)),
               ..._evidenciasEpod.map((e) {
                 final m = e as Map<String, dynamic>;
@@ -1389,7 +1389,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                         ? 'Rejeitada'
                         : 'Pendente';
                 final stCor = st == 'aprovada'
-                    ? const Color(0xFF1B5E20)
+                    ? Theme.of(context).colorScheme.primary
                     : st == 'rejeitada'
                         ? Colors.red.shade700
                         : Colors.orange.shade800;
@@ -1418,8 +1418,8 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                           height: 18,
                           width: 18,
                           child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.ios_share,
-                          color: Color(0xFF1B5E20), size: 20),
+                      : Icon(Icons.ios_share,
+                          color: Theme.of(context).colorScheme.primary, size: 20),
                   onTap: _abrindoEvidId != null
                       ? null
                       : () => _abrirEvidenciaEpod(m),
@@ -1460,7 +1460,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                         : status == 'rejeitado'
                             ? 'Comprovação rejeitada. Envie um novo arquivo.'
                             : 'Novos arquivos são anexados a esta comprovação. O administrador valida cada um no painel.',
-                style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11),
               ),
             ),
           ],
@@ -1499,15 +1499,15 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
           children: [
             Row(
               children: [
-                const Icon(Icons.folder_open_outlined,
-                    color: Color(0xFF1B5E20)),
+                Icon(Icons.folder_open_outlined,
+                    color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 const Text('Documentos',
                     style:
                         TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                 const Spacer(),
                 Text('${_documentos.length}',
-                    style: TextStyle(color: Colors.grey.shade600)),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ],
             ),
             const Divider(),
@@ -1516,7 +1516,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text('Nenhum documento anexado.',
                     style:
-                        TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+                        TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
               )
             else
               ..._documentos.map((d) {
@@ -1535,8 +1535,8 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                           height: 18,
                           width: 18,
                           child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.ios_share,
-                          color: Color(0xFF1B5E20), size: 20),
+                      : Icon(Icons.ios_share,
+                          color: Theme.of(context).colorScheme.primary, size: 20),
                   // Um download por vez: desabilita o toque enquanto outro abre.
                   onTap: _abrindoDocId != null
                       ? null
@@ -1561,7 +1561,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                   'PDF, XML ou imagem. Toque no documento para abrir ou compartilhar.',
-                  style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
             ),
           ],
         ),
@@ -1669,13 +1669,13 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                             child: Row(
                               children: [
                                 Icon(Icons.lock_outline,
-                                    color: Colors.grey.shade500, size: 14),
+                                    color: Theme.of(context).colorScheme.onSurfaceVariant, size: 14),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     'Finalização pelo app não autorizada. Contate o administrador.',
                                     style: TextStyle(
-                                        color: Colors.grey.shade600,
+                                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                                         fontSize: 13),
                                   ),
                                 ),
@@ -1706,8 +1706,8 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
           children: [
             Row(
               children: [
-                const Icon(Icons.local_shipping_outlined,
-                    color: Color(0xFF1B5E20)),
+                Icon(Icons.local_shipping_outlined,
+                    color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 const Text('Dados do Frete',
                     style:
@@ -1800,7 +1800,7 @@ class _DetalheViagemScreenState extends State<DetalheViagemScreen>
                       'Obs: $obs',
                       style: TextStyle(
                           fontSize: 13,
-                          color: Colors.grey.shade600,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                           fontStyle: FontStyle.italic),
                     ),
                   ),

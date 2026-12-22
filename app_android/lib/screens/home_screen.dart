@@ -125,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (!precisaAcao) return const SizedBox.shrink();
         final cor = Colors.amber.shade800;
         return Card(
-          color: Colors.amber.shade50,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -141,7 +141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       const SizedBox(height: 4),
                       Text(
                         tracking.message,
-                        style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
                       ),
                     ],
                   ),
@@ -266,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   if (finance.planoBloqueado)
                     Card(
-                      color: Colors.red.shade50,
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -330,7 +330,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       padding: const EdgeInsets.all(12),
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
-                        color: Colors.orange.shade50,
+                        color: Theme.of(context).colorScheme.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: Colors.orange.shade200),
                       ),
@@ -404,7 +404,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             const SizedBox(height: 8),
                             Text(
                               'Sem ${finance.regime.palavraPlural.toLowerCase()} ativos ou do mês atual.',
-                              style: TextStyle(color: Colors.grey.shade600),
+                              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                               textAlign: TextAlign.center,
                             ),
                           ],
@@ -420,9 +420,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           children: [
                             Icon(Icons.local_shipping_outlined, size: 48, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
-                            Text('Nenhum ${finance.regime.palavra.toLowerCase()} ainda.', style: TextStyle(color: Colors.grey.shade600)),
+                            Text('Nenhum ${finance.regime.palavra.toLowerCase()} ainda.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                             const SizedBox(height: 4),
-                            Text('Use o botão Novo da barra para lançar.', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+                            Text('Use o botão Novo da barra para lançar.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
                           ],
                         ),
                       ),
@@ -535,7 +535,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   '${status == 'rejeitado' ? 'Motivo' : 'Obs'}: $obs',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                  style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, fontStyle: FontStyle.italic),
                 ),
               ),
           ],
@@ -579,7 +579,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         onTap: () => _navegarERefresh(DetalheViagemScreen(frete: frete)),
-        leading: const Icon(Icons.local_shipping_outlined, color: Color(0xFF1B5E20)),
+        leading: Icon(Icons.local_shipping_outlined, color: Theme.of(context).colorScheme.primary),
         title: Text('${frete['origem'] ?? '-'} → ${frete['destino'] ?? '-'}'),
         subtitle: Text(data),
         trailing: Column(
