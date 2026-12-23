@@ -106,6 +106,19 @@ async function buscarDocumentoPorChave(supabase, { requestId, portalUserId, clie
   return data || null;
 }
 
+// Reconciliação por ID após timeout/erro de transporte da RPC. Uma resposta
+// perdida não prova rollback: a transação pode ter gravado a linha antes da
+// conexão cair. A consulta é somente leitura e não presume ausência em caso
+// de falha.
+async function buscarDocumentoPorId(supabase, documentoId) {
+  const { data, error } = await supabase
+    .from('shipper_request_documents')
+    .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes, conteudo_sha256')
+    .eq('id', documentoId).maybeSingle();
+  throwDb(error, 'Não foi possível reconciliar o envio do documento.');
+  return data || null;
+}
+
 // Replay só é idempotente se for o MESMO payload (P0-4). Mesma chave com
 // outro arquivo/dados é conflito 409 — devolver o documento antigo como
 // sucesso faria o arquivo novo sumir sem erro nenhum. Documento cancelado
@@ -220,15 +233,66 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
     throw new ShipperPortalError('Não foi possível registrar o documento enviado. Tente novamente.', { status: 502, code: 'document_rpc_unavailable' });
   }
   if (typeof supabase.rpc === 'function') {
-    const rpc = await supabase.rpc('shipper_register_request_document', {
-      p_id: docId, p_request_id: requestId, p_empresa_id: request.empresa_id,
-      p_shipper_org_id: request.shipper_org_id, p_nome_documento: payload.nome,
-      p_descricao: payload.descricao, p_storage_path: storagePath,
-      p_mime_type: payload.mimeType, p_tamanho_bytes: payload.tamanhoBytes,
-      p_conteudo_sha256: payload.conteudoSha256, p_enviado_por: portalUserId,
-      p_client_request_id: payload.clientRequestId,
-    });
-    if (!rpc.error && rpc.data) {
+    let rpc;
+    try {
+      rpc = await supabase.rpc('shipper_register_request_document', {
+        p_id: docId, p_request_id: requestId, p_empresa_id: request.empresa_id,
+        p_shipper_org_id: request.shipper_org_id, p_nome_documento: payload.nome,
+        p_descricao: payload.descricao, p_storage_path: storagePath,
+        p_mime_type: payload.mimeType, p_tamanho_bytes: payload.tamanhoBytes,
+        p_conteudo_sha256: payload.conteudoSha256, p_enviado_por: portalUserId,
+        p_client_request_id: payload.clientRequestId,
+      });
+    } catch (e) {
+      // Promise rejeitada também é resultado ambíguo: não assumir rollback.
+      rpc = { data: null, error: { code: 'RPC_OUTCOME_UNKNOWN', message: e?.message || String(e) } };
+    }
+
+    const erroDeFuncaoAusente = rpc?.error && ['PGRST202', '42883'].includes(rpc.error.code);
+    const respostaAmbigua = !erroDeFuncaoAusente && (rpc?.error || !rpc?.data);
+    if (respostaAmbigua) {
+      let confirmado = null;
+      let falhaConsulta = null;
+      try {
+        confirmado = await buscarDocumentoPorId(supabase, docId);
+      } catch (e) {
+        falhaConsulta = e;
+      }
+      if (confirmado) {
+        const replay = conferirReplay(confirmado, payload);
+        if (replay) return replay; // a linha aponta para ESTE upload: preservar.
+      }
+      // A mesma chave pode ter sido concluída por outra instância enquanto
+      // esta chamada perdia a resposta. Só removemos nosso upload quando há
+      // prova de que existe um registro vencedor distinto.
+      if (clientRequestId && !falhaConsulta) {
+        try {
+          const vencedor = await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
+          if (vencedor) {
+            await removerUploadOrfao(supabase, storagePath, requestId, 'rpc_reconciliada_com_vencedor');
+            const replay = conferirReplay(vencedor, payload);
+            if (replay) return replay;
+          }
+        } catch (e) {
+          if (e instanceof ShipperPortalError && e.code === 'idempotency_conflict') throw e;
+          falhaConsulta = e;
+        }
+      }
+      console.error('[shipperPortal:documento:rpc] resultado ambíguo; upload preservado para reconciliação', {
+        request_id: requestId, documento_id: docId, storage_path: storagePath,
+        rpc_code: rpc?.error?.code || 'empty_response',
+        erro_consulta: falhaConsulta?.message || null,
+      });
+      throw new ShipperPortalError('Não foi possível confirmar o registro do documento. O arquivo foi preservado para verificação; tente novamente mais tarde.', {
+        status: 502, code: 'document_rpc_outcome_unknown',
+      });
+    }
+
+    if (erroDeFuncaoAusente) {
+      if (rpcObrigatoria()) {
+        insertError = rpc.error; // fail-closed; função não foi executada.
+      }
+    } else {
       const r = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
       if (r?.outcome === 'limit') {
         await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
@@ -242,10 +306,17 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
         const replay = conferirReplay(vencedor, payload);
         if (replay) return replay;
       }
-      if (r?.outcome !== 'inserted' || !r.documento) insertError = { code: 'document_rpc_invalid_outcome', message: `outcome inesperado: ${r?.outcome}` };
-      else inserido = r.documento;
-    } else if (rpcObrigatoria() || (rpc.error && !['PGRST202', '42883'].includes(rpc.error.code))) {
-      insertError = rpc.error || { code: 'document_rpc_empty_response', message: 'RPC sem dados' };
+      if (r?.outcome !== 'inserted' || !r.documento) {
+        // A RPC respondeu, mas sem contrato reconhecido. Não apagar o objeto:
+        // pode haver commit cuja resposta veio incompleta/incompatível.
+        console.error('[shipperPortal:documento:rpc] outcome inválido; upload preservado', {
+          request_id: requestId, documento_id: docId, outcome: r?.outcome || null,
+        });
+        throw new ShipperPortalError('Não foi possível confirmar o registro do documento. O arquivo foi preservado para verificação.', {
+          status: 502, code: 'document_rpc_outcome_unknown',
+        });
+      }
+      inserido = r.documento;
     }
   }
   if (!inserido && !insertError) {
