@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api';
 import { SolicitacaoEmbarcadorDetalhe } from './SolicitacaoEmbarcadorDetalhe';
+import { useAuth } from '../contexts/AuthContext';
 
 // Caixa de entrada de solicitações do Portal do Embarcador — lado da
 // TRANSPORTADORA.
@@ -65,6 +66,13 @@ function data(valor: string | null) {
 }
 
 export function SolicitacoesEmbarcador() {
+  const { user } = useAuth();
+  // Aceitar cria operação de escoamento e exige campaign.create EFETIVO
+  // (permissão + entitlement do plano). Sem ele, o botão só gerava o erro
+  // falso "Portal não habilitado" (2026-12-23): o caminho do Gestor/Comercial
+  // é lançar na Mesa, que vira a ação principal.
+  const podeCriarOperacao = user?.is_super_admin === true
+    || user?.effective_permissions?.['campaign.create'] === true;
   const [caixa, setCaixa] = useState<Caixa | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -255,12 +263,16 @@ export function SolicitacoesEmbarcador() {
   function acoesDeDecisao(s: Solicitacao) {
     return (
       <>
-        <button type="button" disabled={agindo === s.id} onClick={() => aceitar(s)}
-          className={`${botao} bg-emerald-700 text-white hover:bg-emerald-800`}>
-          {agindo === s.id ? 'Processando…' : 'Aceitar e criar operação'}
-        </button>
+        {podeCriarOperacao && (
+          <button type="button" disabled={agindo === s.id} onClick={() => aceitar(s)}
+            className={`${botao} bg-emerald-700 text-white hover:bg-emerald-800`}>
+            {agindo === s.id ? 'Processando…' : 'Aceitar e criar operação'}
+          </button>
+        )}
         <a href={`/mesa-frete?solicitacao=${s.id}`}
-          className={`${botao} inline-flex items-center border border-emerald-700 text-emerald-800 hover:bg-emerald-50`}>
+          className={podeCriarOperacao
+            ? `${botao} inline-flex items-center border border-emerald-700 text-emerald-800 hover:bg-emerald-50`
+            : `${botao} inline-flex items-center bg-emerald-700 text-white hover:bg-emerald-800`}>
           Lançar na Mesa
         </a>
         <button type="button" disabled={agindo === s.id}
@@ -345,12 +357,12 @@ export function SolicitacoesEmbarcador() {
             titulo="Aceitas sem operação criada"
             descricao="O aceite foi registrado, mas a operação ainda não foi criada. O embarcador continua vendo a solicitação como aceita."
             itens={caixa.grupos.conversao_pendente}
-            acoes={(s) => (
+            acoes={podeCriarOperacao ? (s) => (
               <button type="button" disabled={agindo === s.id} onClick={() => reconverter(s)}
                 className={`${botao} bg-emerald-700 text-white hover:bg-emerald-800`}>
                 {agindo === s.id ? 'Criando…' : 'Criar operação'}
               </button>
-            )}
+            ) : undefined}
           />
           <Grupo
             titulo="Aguardando o embarcador"

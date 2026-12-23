@@ -27,6 +27,7 @@ const {
 const review = require('../services/shipperPortal/shipperRequestReviewService');
 const management = require('../services/shipperPortal/shipperManagementService');
 const documentos = require('../services/shipperPortal/shipperDocumentService');
+const { mensagemNegacaoInbox } = require('../services/shipperPortal/shipperInboxNegacao');
 
 const router = express.Router();
 
@@ -78,9 +79,7 @@ function exigirPermissoes(...chaves) {
       const source = eff?.source?.[faltando[0]] || 'default_deny';
       const entitlementDenied = source === 'entitlement_denied';
       return res.status(403).json({
-        message: entitlementDenied
-          ? 'O Portal do Embarcador não está habilitado para esta empresa.'
-          : 'Permissão insuficiente para esta ação no Portal do Embarcador.',
+        message: mensagemNegacaoInbox(faltando[0], source),
         permission: faltando[0],
         denial: entitlementDenied ? 'entitlement_denied' : 'permission_denied',
       });
