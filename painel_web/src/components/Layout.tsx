@@ -241,14 +241,14 @@ export const Layout: React.FC = () => {
                 <div className="my-1 border-t" style={{ borderColor: 'var(--tema-borda, #ddd6c6)' }} />
                 <button
                   type="button" role="menuitem"
-                  onClick={() => { setIsDropdownOpen(false); navigate('/configuracoes?aba=perfil'); }}
+                  onClick={() => { setIsDropdownOpen(false); navigate('/minha-conta'); }}
                   className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors"
                   style={{ color: 'var(--tema-texto, #1c2b22)' }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--tema-sidebar-hover, #f4f8f4)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                 >
                   <UserCog size={17} aria-hidden="true" />
-                  <span>Editar perfil</span>
+                  <span>Minha conta</span>
                 </button>
                 <button
                   type="button" role="menuitem"

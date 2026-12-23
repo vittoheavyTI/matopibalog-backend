@@ -56,6 +56,9 @@ const confirmarOtpSchema = z.object({
 });
 
 const resetSenhaSchema = z.object({
+  // Troca voluntária (Minha conta) prova a atual; troca obrigatória de
+  // senha temporária não envia e segue como antes.
+  senha_atual: z.string().min(1).max(100).optional(),
   nova_senha: z.string().min(8, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.').regex(/^(?=.*[A-Za-zÀ-ÿ])(?=.*\d).+$/, 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'),
 });
 
