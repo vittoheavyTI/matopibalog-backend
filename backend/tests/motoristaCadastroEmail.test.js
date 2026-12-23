@@ -12,7 +12,8 @@ test('e-mail de cadastro traz dados, código, instruções e validação', () =>
   });
   assert.match(email.texto, /MATO-ABC123/);
   assert.match(email.texto, /Tenho código da empresa/);
-  assert.match(email.texto, /código de validação do e-mail é: 123456/);
+  assert.match(email.texto, /informe o código de validação do e-mail: 123456/);
+  assert.doesNotMatch(email.texto, /link de validação/);
   assert.doesNotMatch(email.texto, /outro e-mail|http/);
   assert.match(email.texto, /código sozinho não libera/);
   assert.match(email.texto, /\*\*\*\.\*\*\*\.247-25/);

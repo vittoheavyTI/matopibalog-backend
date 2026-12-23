@@ -1093,7 +1093,7 @@ exports.reenviarConfirmacao = async (req, res) => {
   monitorarAuth({ tipo: 'reenvio_confirmacao', email, clientType: clientTypeAuth(req), detalhe: 'Pediu reenvio do e-mail de confirmação.', req });
   await enviarConfirmacaoEmail(email);
   return res.status(200).json({
-    message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo código de confirmação.',
+    message: 'Se houver um cadastro pendente para este e-mail, enviamos um novo link de confirmação.',
   });
 };
 
