@@ -41,7 +41,9 @@ function fake({ existente = null, rpcOutcome = null } = {}) {
         descricao: args.p_descricao, tamanho_bytes: args.p_tamanho_bytes,
         conteudo_sha256: args.p_conteudo_sha256,
         created_at: '2026-01-01T00:00:00Z', status: 'ativo', mime_type: args.p_mime_type };
+      if (rpcOutcome === 'throw-before-commit') throw new Error('socket timeout before commit');
       tabelas.shipper_request_documents.push(linha);
+      if (rpcOutcome === 'throw-after-commit') throw new Error('socket timeout after commit');
       return { data: { outcome: 'inserted', documento: linha }, error: null }; },
     storage: { from: () => ({
       upload: async (p) => { uploads.push(p); return { error: null }; },
@@ -119,6 +121,23 @@ test('P1-2 fallback RPC fail-closed: PGRST202/outcome desconhecido não insere d
     assert.equal(sb.removidos.length,1);
   }
 });
+test('P1-2 RPC confirma commit apesar de resposta perdida: preserva arquivo e retorna replay', async () => {
+  const sb = fake({ rpcOutcome: 'throw-after-commit' });
+  const r = await enviar(sb, Buffer.from('commit-confirmado'));
+  assert.equal(r.id, sb.tabelas.shipper_request_documents[0].id);
+  assert.equal(r.idempotent, true);
+  assert.equal(sb.removidos.length, 0);
+});
+
+test('P1-2 RPC sem commit confirmado: preserva upload em vez de apagar sob dúvida', async () => {
+  const sb = fake({ rpcOutcome: 'throw-before-commit' });
+  await assert.rejects(enviar(sb, Buffer.from('resultado-incerto')),
+    (e) => e.status === 502 && e.code === 'document_rpc_outcome_unknown');
+  assert.equal(sb.tabelas.shipper_request_documents.length, 0);
+  assert.equal(sb.uploads.length, 1);
+  assert.equal(sb.removidos.length, 0);
+});
+
 test('P1-2 fallback direto só com legacy explícito pré-149', async () => {
   process.env.SHIPPER_PORTAL_DOCUMENT_RPC_MODE='legacy';
   try { const sb=fake(); sb.rpc=async()=>({data:null,error:{code:'PGRST202'}});
