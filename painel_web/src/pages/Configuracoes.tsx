@@ -967,7 +967,7 @@ export const Configuracoes: React.FC = () => {
               Código de convite para motoristas
             </label>
             <p className="text-xs text-gray-500 mb-3 ml-1">
-              Cadastre o motorista antes (individual ou em lote). Ele recebe por e-mail os dados, este código e o link de validação; o código sozinho não libera o acesso.
+              Cadastre o motorista antes (individual ou em lote). Ele recebe em um único e-mail os dados, este código da empresa e o código de validação de 6 números; o código sozinho não libera o acesso.
             </p>
             <div className="flex items-center gap-3">
               <div className="flex-1 bg-gray-50 border-2 border-gray-100 rounded-xl px-4 py-3 font-mono text-lg font-bold tracking-widest text-gray-800 select-all">
