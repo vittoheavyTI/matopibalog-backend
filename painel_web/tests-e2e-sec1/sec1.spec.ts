@@ -593,7 +593,9 @@ test('SEC-1 browser same-site: cookie web, refresh, duas abas, logout, CSRF, COR
     // encerrar a sessão. A colisão com o MESMO refresh é provada de
     // forma determinística no passo seguinte, com cookie explícito.
     const statuses = refreshes.map((r) => r.status).sort();
-    expect([[200, 200], [200, 409]]).toContainEqual(statuses);
+    // Com Web Locks, só uma aba renova e a outra reaproveita o token
+    // publicado: [200] também é timing correto, sem encerrar a sessão.
+    expect([[200], [200, 200], [200, 409]]).toContainEqual(statuses);
     if (statuses.includes(409)) {
       expect(refreshes.some((r) => r.body?.error === 'RefreshAlreadyRotated')).toBe(true);
     }

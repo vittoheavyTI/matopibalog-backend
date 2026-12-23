@@ -366,7 +366,9 @@ function criarSessionService({ supabase, cfg, auditar = async () => {}, authorit
    */
   async function revogarOutrasDoUsuario(uid, sidAtual, motivo = 'senha_alterada') {
     invalidarCacheAutoridade();
-    if (!sidAtual) return revogarTodasDoUsuario(uid, motivo);
+    // Sem sid identificável, preservar a sessão atual vale mais que revogar
+    // às cegas: revogar todas derrubava quem acabou de trocar a senha.
+    if (!sidAtual) return { ok: true, revogadas: 0, preservada: null, skipped: true };
     const { data: ativas, error } = await supabase
       .from('auth_sessions')
       .select('id')

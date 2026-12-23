@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 // Caixa de entrada da transportadora. O que estes testes protegem: que aceitar
 // seja UM clique sem redigitação, que o motivo seja obrigatório porque vai para
@@ -179,5 +179,23 @@ describe('coerência entitlement/permissão (regressão 2026-12-23)', () => {
     expect(screen.queryByRole('button', { name: /aceitar e criar operação/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /lançar na mesa/i })).toBeInTheDocument();
     expect(screen.queryByText(/não está habilitado/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Lançar na Mesa sem derrubar a sessão (regressão 2026-12-23)', () => {
+  it('navega pela SPA, sem recarregar a página/revalidar a sessão', async () => {
+    auth.user = { effective_permissions: { 'shipper_portal.requests.review': true } };
+    get.mockResolvedValue({ data: caixa({ novas_solicitacoes: [solicitacao()] }) });
+    function Sonda() { const l = useLocation(); return <p>{l.pathname + l.search}</p>; }
+    render(
+      <MemoryRouter initialEntries={['/solicitacoes-embarcadores']}>
+        <Routes>
+          <Route path="/solicitacoes-embarcadores" element={<SolicitacoesEmbarcador />} />
+          <Route path="/mesa-frete" element={<Sonda />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    clicar(await screen.findByRole('link', { name: /lançar na mesa/i }));
+    expect(await screen.findByText('/mesa-frete?solicitacao=req-1')).toBeInTheDocument();
   });
 });
