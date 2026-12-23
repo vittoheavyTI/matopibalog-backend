@@ -35,7 +35,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
     : `/portal/embarcador/pedidos/${op.request_id}`;
 
   return (
-    <li className="border-b border-[#e3dac4] py-3 last:border-0">
+    <li className="relative rounded-xl border border-[#e3dac4] bg-[#fffcf4]/70 p-4 transition hover:border-[#b9a87f] hover:shadow-sm">
       {/* No celular, texto e ações NÃO disputam a mesma faixa (VIS-04). Antes,
           o grupo selo+botão não cedia largura e o título era espremido até uma
           palavra por linha — "Algodão / em / pluma / . / Armazém / de / Luís".
@@ -44,7 +44,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
         <div className="min-w-0 sm:flex-1">
           <Link
             to={destino}
-            className={`rounded text-sm font-medium text-[#243128] hover:underline ${FOCO_CLARO}`}
+            className={`rounded text-sm font-medium text-[#243128] after:absolute after:inset-0 after:rounded-xl hover:underline ${FOCO_CLARO}`}
           >
             {op.cargo_name} · {op.destination_name}
           </Link>
@@ -59,7 +59,7 @@ function LinhaOperacao({ op }: { op: Operacao }) {
           {op.proxima_acao.tipo !== 'NENHUMA' && (
             <Link
               to={destino}
-              className={`w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+              className={`relative z-10 w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
             >
               {op.proxima_acao.rotulo}
             </Link>
@@ -193,7 +193,7 @@ export default function PortalInicio() {
           <p className="mt-1 text-xs text-amber-800">
             A transportadora pediu ajustes nestes pedidos. Depois de corrigir, eles voltam para análise.
           </p>
-          <ul className="mt-2">
+          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
             {dados.precisam_atencao.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>
@@ -202,7 +202,7 @@ export default function PortalInicio() {
       {dados.comprovantes_disponiveis.length > 0 && (
         <><span id="portal-comprovantes" /><Cartao tom="sucesso">
           <h2 className="text-sm font-semibold text-[#175c3a]">Comprovantes disponíveis</h2>
-          <ul className="mt-2">
+          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
             {dados.comprovantes_disponiveis.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>
@@ -218,7 +218,7 @@ export default function PortalInicio() {
               Um transporte teve entrega parcial: parte da carga ainda está a caminho.
             </p>
           )}
-          <ul className="mt-2">
+          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
             {dados.em_andamento.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>

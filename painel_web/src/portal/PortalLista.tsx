@@ -129,19 +129,19 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
         />
       )}
 
-      <ul className="space-y-3">
+      <ul className="grid items-start gap-3 xl:grid-cols-2">
         {filtrados.map((op) => {
           const destino = op.proxima_acao.tipo === 'REVISAR'
             ? `/portal/embarcador/pedidos/${op.request_id}?acao=corrigir`
             : `/portal/embarcador/pedidos/${op.request_id}`;
           return (
-            <li key={op.request_id}>
-              <Cartao tom={op.status_externo === 'PARCIALMENTE_ENTREGUE' ? 'atencao' : 'neutro'}>
+            <li key={op.request_id} className="relative">
+              <Cartao tom={op.status_externo === 'PARCIALMENTE_ENTREGUE' ? 'atencao' : 'neutro'} className="transition hover:border-[#b9a87f] hover:shadow-md">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <Link
                       to={`/portal/embarcador/pedidos/${op.request_id}`}
-                      className={`rounded text-sm font-medium text-[#243128] hover:underline ${FOCO_CLARO}`}
+                      className={`rounded text-sm font-medium text-[#243128] after:absolute after:inset-0 after:rounded-xl hover:underline ${FOCO_CLARO}`}
                     >
                       {op.cargo_name} · {op.destination_name}
                     </Link>
@@ -161,7 +161,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
                   <div className="mt-3 border-t border-[#e3dac4] pt-3">
                     <Link
                       to={destino}
-                      className={`block w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:inline-block sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
+                      className={`relative z-10 block w-full rounded-lg bg-[#175c3a] px-3 py-2 text-center text-xs font-medium text-white hover:bg-[#124a2e] sm:inline-block sm:w-auto sm:py-1.5 ${FOCO_CLARO}`}
                     >
                       {op.proxima_acao.rotulo}
                     </Link>

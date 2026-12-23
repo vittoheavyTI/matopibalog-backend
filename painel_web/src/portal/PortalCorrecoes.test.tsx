@@ -150,6 +150,35 @@ describe('VIS-10 · Pedidos e Transportes não duplicam o mesmo item', () => {
   });
 });
 
+describe('Card do pedido inteiro clicável e largura organizada', () => {
+  it('Pedidos/Transportes: link cobre o card (stretched) e lista vira grade em tela larga', async () => {
+    get.mockImplementation((url: string) => url.includes('/contexto')
+      ? Promise.resolve({ data: CONTEXTO })
+      : Promise.resolve({ data: { itens: [operacaoParcial({ tem_operacao: false })] } }));
+    const { container } = comProvider(<PortalLista modo="pedidos" />);
+    const titulo = await screen.findByRole('link', { name: /Soja · Porto de Itaqui/ });
+    // after:inset-0 estica a área clicável por todo o card, não só no nome.
+    expect(titulo.className).toContain('after:absolute');
+    expect(titulo.className).toContain('after:inset-0');
+    expect(titulo.closest('li')?.className).toContain('relative');
+    // Grade de 2 colunas em xl: card deixa de ocupar a largura inteira.
+    expect(container.querySelector('ul')?.className).toContain('xl:grid-cols-2');
+    // Status continua visível (sem regressão).
+    expect(screen.getByText(/Entrega parcial/)).toBeInTheDocument();
+  });
+
+  it('Início: operação em andamento também é card inteiro clicável em grade', async () => {
+    get.mockImplementation((url: string) => url.includes('/contexto')
+      ? Promise.resolve({ data: CONTEXTO })
+      : Promise.resolve({ data: { precisam_atencao: [], em_andamento: [operacaoParcial()], comprovantes_disponiveis: [], contadores: { precisam_atencao: 0, em_andamento: 1, comprovantes_disponiveis: 0, total: 1 } } }));
+    comProvider(<PortalInicio />);
+    const titulo = await screen.findByRole('link', { name: /Soja · Porto de Itaqui/ });
+    expect(titulo.className).toContain('after:inset-0');
+    expect(titulo.closest('li')?.className).toContain('relative');
+    expect(titulo.closest('ul')?.className).toContain('xl:grid-cols-2');
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 describe('Detalhe do pedido', () => {
