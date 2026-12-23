@@ -252,8 +252,11 @@ test('P0-3 conclusão única: quantidade zerada com frete aberto não conclui st
   const semFinal = [{ id: 'f2', status: 'em_viagem', created_at: '2026-12-23T09:30:00Z' }];
   assert.equal(tracking.derivarStatusExterno(
     { request: req, campaign, freights: semFinal, quantidade }), 'EM_TRANSPORTE');
-  assert.ok(!tracking.montarLinhaDoTempo({ request: req, campaign, freights: semFinal, quantidade })
-    .some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  const marcosSemFinal = tracking.montarLinhaDoTempo(
+    { request: req, campaign, freights: semFinal, quantidade });
+  assert.ok(marcosSemFinal.some((m) => m.chave === 'EM_TRANSPORTE'));
+  assert.ok(!marcosSemFinal.some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  assert.ok(!marcosSemFinal.some((m) => m.chave === 'ENTREGA_PARCIAL'));
   // mesa: finalizado + em_viagem, quantidade zerada
   const mesa = { chamadas: [{ id: 'c1', status: 'preenchida' }], fretes: [
     { id: 'f1', status: 'finalizado', criado_em: '2026-12-23T09:00:00Z' },
@@ -285,12 +288,17 @@ test('P0-3 Mesa finalizada + frete aberto em freights não conclui (status × ti
     assert.ok(!marcos.some((m) => m.chave === 'ENTREGA_CONCLUIDA'), aberto);
     assert.ok(marcos.some((m) => m.chave === 'ENTREGA_PARCIAL'), aberto);
   }
-  // mesmo frete nos dois conjuntos com status divergente: vale o aberto
+  // mesmo frete nos dois conjuntos com status divergente (Mesa f1 finalizado
+  // × Campanha f1 em_viagem): vale o aberto — EM_TRANSPORTE, e a timeline
+  // reconciliada não pode contar o duplicado finalizado como entrega.
   const divergente = [{ id: 'f1', status: 'em_viagem', created_at: '2026-12-23T09:30:00Z' }];
   assert.equal(tracking.derivarStatusExterno(
     { request: req, mesa, freights: divergente, quantidade }), 'EM_TRANSPORTE');
-  assert.ok(!tracking.montarLinhaDoTempo({ request: req, mesa, freights: divergente, quantidade })
-    .some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  const marcosDivergente = tracking.montarLinhaDoTempo(
+    { request: req, mesa, freights: divergente, quantidade });
+  assert.ok(marcosDivergente.some((m) => m.chave === 'EM_TRANSPORTE'));
+  assert.ok(!marcosDivergente.some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  assert.ok(!marcosDivergente.some((m) => m.chave === 'ENTREGA_PARCIAL'));
   // conclusão comprovada pelos dois conjuntos não fica escondida:
   // Mesa só com chamada preenchida + freights finalizado + saldo zero
   const mesaSemFrete = { chamadas: [{ id: 'c1', status: 'preenchida' }], fretes: [] };

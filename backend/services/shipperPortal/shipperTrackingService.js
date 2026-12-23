@@ -175,19 +175,25 @@ function mesaTemResidual(mesa) {
 // medição — quantidade conclusiva com saldo zero. Quantidade conclusiva NÃO
 // conclui com caminhão ainda rodando, e a Mesa finalizada NÃO conclui com
 // frete operacional aberto em freights.
-function entregaCompleta({ quantidade = null, mesa = null, freights = [] } = {}) {
-  const todos = [...(freights || []), ...(mesa?.fretes || [])];
-  // Mesmo frete nos dois conjuntos com status divergente: vale o pior
-  // (não-finalizado), nunca o finalizado otimista.
+// Reconciliação ÚNICA dos conjuntos de fretes (Campanha + Mesa): mesmo ID
+// com status divergente vale o pior (não-finalizado), nunca o finalizado
+// otimista. Status, conclusão e linha do tempo usam esta mesma lista —
+// senão a timeline contaria o registro finalizado duplicado e afirmaria
+// ENTREGA_PARCIAL de um frete que, reconciliado, ainda está em viagem.
+function fretesReconciliados(todos) {
   const porId = new Map();
-  todos.forEach((f, i) => {
+  (todos || []).forEach((f, i) => {
     const chave = f.id || `idx-${i}`;
     const atual = porId.get(chave);
     if (!atual || freightStatusToBucket(atual.status) === EXECUTION_BUCKET.COMPLETED) {
       porId.set(chave, f);
     }
   });
-  const unicos = [...porId.values()];
+  return [...porId.values()];
+}
+
+function entregaCompleta({ quantidade = null, mesa = null, freights = [] } = {}) {
+  const unicos = fretesReconciliados([...(freights || []), ...(mesa?.fretes || [])]);
   if (!unicos.length) return false;
   if (!unicos.every((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.COMPLETED)) return false;
   if (mesa && mesaTemResidual(mesa)) return false;
@@ -351,8 +357,12 @@ function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = 
     push('OPERACAO_PLANEJADA', 'Operação planejada', campaign.approved_at || campaign.updated_at);
   }
 
-  const emExecucao = freights.filter((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.IN_EXECUTION);
-  const concluidos = freights.filter((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.COMPLETED);
+  // Evidência de entrega sobre a lista RECONCILIADA (mesma deduplicação da
+  // regra de conclusão): ENTREGA_PARCIAL só com frete efetivamente concluído
+  // após reconciliar Mesa × Campanha pelo ID.
+  const reconciliados = fretesReconciliados(freights);
+  const emExecucao = reconciliados.filter((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.IN_EXECUTION);
+  const concluidos = reconciliados.filter((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.COMPLETED);
   if (emExecucao.length) {
     const inicio = emExecucao.map((f) => f.created_at).filter(Boolean).sort()[0];
     push('EM_TRANSPORTE', 'Em transporte', inicio);
