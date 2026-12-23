@@ -30,6 +30,19 @@ describe('Minha conta (próprio usuário, sem permissão extra)', () => {
     expect(await screen.findByText(/Senha atualizada/)).toBeInTheDocument();
   });
 
+  test('troca de senha traz conta logada como username e campos vazios', async () => {
+    render(<MinhaConta />);
+    const conta = await screen.findByLabelText('Conta');
+    expect(conta).toHaveValue('comercial@teste.local');
+    expect(conta).toHaveAttribute('autocomplete', 'username');
+    expect(conta).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Senha atual')).toHaveValue('');
+    expect(screen.getByLabelText('Senha atual')).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.getByLabelText('Nova senha')).toHaveValue('');
+    expect(screen.getByLabelText('Nova senha')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText('Confirmar nova senha')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
   test('rota /minha-conta não usa PermissionRoute e avatar aponta para ela', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     expect(app).toContain('path="minha-conta" element={<MinhaConta />}');

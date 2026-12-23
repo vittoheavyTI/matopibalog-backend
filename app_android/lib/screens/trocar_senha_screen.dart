@@ -107,6 +107,7 @@ class _TrocarSenhaScreenState extends State<TrocarSenhaScreen> {
                   children: [
                     TextField(
                       controller: _novaSenhaCtrl,
+                      autofillHints: const [AutofillHints.newPassword],
                       obscureText: !_showNova,
                       decoration: InputDecoration(
                         labelText: 'Nova senha',
@@ -121,6 +122,7 @@ class _TrocarSenhaScreenState extends State<TrocarSenhaScreen> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _confirmaCtrl,
+                      autofillHints: const [AutofillHints.newPassword],
                       obscureText: !_showConfirma,
                       decoration: InputDecoration(
                         labelText: 'Confirmar nova senha',

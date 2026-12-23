@@ -320,10 +320,11 @@ export default function PortalLayout() {
           <div className="w-full max-w-md rounded-2xl bg-[#fffcf4] p-6 shadow-2xl">
             <h2 className="text-lg font-bold">Trocar senha</h2>
             <p className="mt-1 text-sm text-[#5c6a5f]">Ao trocar, as outras sessões do portal são encerradas.</p>
-            <div className="mt-4 space-y-4">
+            <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); void enviarTrocaSenha(); }}>
+              <div><label className="block text-xs font-bold uppercase text-[#5c6a5f]" htmlFor="portal-usuario">Conta</label><input id="portal-usuario" name="username" type="email" autoComplete="username" readOnly value={usuario?.email || ''} className="mt-1 w-full rounded-lg border border-[#d8cdb4] bg-white px-3 py-2 text-sm" /></div>
               <CampoSenha id="portal-senha-atual" rotulo="Senha atual" autoComplete="current-password" valor={senhaAtual} aoMudar={setSenhaAtual} />
               <CampoSenha id="portal-senha-nova" rotulo="Nova senha" autoComplete="new-password" valor={senhaNova} aoMudar={setSenhaNova} />
-            </div>
+            </form>
             {erroSenha && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{erroSenha}</p>}
             {okSenha && <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800" role="status">Senha trocada. As outras sessões foram encerradas.</p>}
             <div className="mt-5 flex justify-end gap-2">
