@@ -101,8 +101,6 @@ export default function PortalInicio() {
   // Entrega parcial vive dentro de "Em andamento" (§18) — parte da carga ainda
   // está a caminho. Quando há uma, o bloco inteiro ganha tom de atenção, para
   // não passar como acompanhamento rotineiro.
-  const recentes = [...new Map([...dados.precisam_atencao, ...dados.em_andamento, ...dados.comprovantes_disponiveis].map((o) => [o.request_id, o])).values()]
-    .sort((a, b) => String(b.atualizado_em || '').localeCompare(String(a.atualizado_em || ''))).slice(0, 5);
   const temEntregaParcial = dados.em_andamento.some((o) => o.status_externo === 'PARCIALMENTE_ENTREGUE');
 
   return (
@@ -173,12 +171,6 @@ export default function PortalInicio() {
         ))}
       </nav>
 
-      {recentes.length > 0 && (
-        <Cartao>
-          <h2 className="text-sm font-semibold text-[#243128]">Atualizações recentes</h2>
-          <ul className="mt-2">{recentes.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}</ul>
-        </Cartao>
-      )}
 
       {semNada && (
         <Vazio
