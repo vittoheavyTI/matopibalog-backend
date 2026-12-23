@@ -4,6 +4,7 @@ import portalApi, { mensagemDeErro } from './portalApi';
 import { usePortalAuth } from './PortalAuthContext';
 import { BOTAO_PRIMARIO, BOTAO_SECUNDARIO, Cartao, FOCO_CLARO, Quantidade } from './PortalUI';
 import { CampoLocalAutocomplete, type LocalSugerido } from '../components/CampoLocalAutocomplete';
+import { MapaClicavel, type PontoMapaClicavel } from '../components/MapaClicavel';
 
 // Data 'aaaa-mm-dd' é dia civil: parsear como local para não exibir o dia anterior em UTC-3.
 const formatarDataLocal = (iso: string) => {
@@ -45,6 +46,25 @@ export default function PortalNovaSolicitacao() {
   // de criar uma segunda solicitação.
   const clientRequestId = useRef(
     `portal-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+  );
+
+  const pontosMapa: PontoMapaClicavel[] = useMemo(() => [
+    ...origens.filter((o) => o.latitude != null && o.longitude != null)
+      .map((o) => ({ latitude: o.latitude as number, longitude: o.longitude as number, rotulo: `Coleta: ${o.nome}`, cor: '#175c3a' })),
+    ...(destinoCoords ? [{ ...destinoCoords, rotulo: `Destino: ${destino}`, cor: '#9a6206' }] : []),
+  ], [origens, destino, destinoCoords]);
+
+  const mapaLocais = (
+    <Cartao>
+      <h2 className="text-sm font-semibold text-[#243128]">Mapa dos locais</h2>
+      <p className="mt-1 text-xs text-[#5c6a5f]">
+        {pontosMapa.length
+          ? 'Pinos dos locais escolhidos na busca. Confira se estão no lugar certo.'
+          : 'Digite origem, coleta ou destino e escolha uma sugestão da busca para ver o pino aqui no mapa. Você também pode escrever o local livremente.'}
+      </p>
+      <MapaClicavel pontos={pontosMapa} instrucaoClique="Mapa OpenStreetMap dos locais de coleta e destino" />
+      <p className="mt-1 text-[11px] text-[#68766a]">© OpenStreetMap contributors (ODbL) · busca de locais Photon</p>
+    </Cartao>
   );
 
   const total = useMemo(
@@ -168,6 +188,8 @@ export default function PortalNovaSolicitacao() {
           </dl>
         </Cartao>
 
+        {mapaLocais}
+
         {erro && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{erro}</p>}
 
         <div className="flex flex-wrap gap-3">
@@ -206,7 +228,7 @@ export default function PortalNovaSolicitacao() {
           </div>
           <CampoLocalAutocomplete id="destino" rotulo="Para onde vai?" valor={destino} placeholder="Ex.: Porto de Itaqui"
             inputCls={campo} labelCls="block text-sm font-medium text-[#334239]" buscar={buscarLocaisPortal}
-            ajuda="Digite o nome e escolha na lista do mapa, ou escreva livremente."
+            ajuda="Busca ligada ao mapa OpenStreetMap: escolha uma sugestão para ver o pino abaixo, ou escreva livremente."
             aoDigitar={(t) => { setDestino(t); setDestinoCoords(null); }}
             aoEscolher={(l) => { setDestino(l.rotulo); setDestinoCoords({ latitude: l.latitude, longitude: l.longitude }); }} />
         </div>
@@ -236,7 +258,7 @@ export default function PortalNovaSolicitacao() {
               <div className="min-w-[12rem] flex-1">
                 <CampoLocalAutocomplete id={`origem-${i}`} rotulo={`Local de coleta ${i + 1}`} valor={o.nome}
                   placeholder="Ex.: Fazenda Boa Vista" inputCls={campo} labelCls="block text-xs text-[#5c6a5f]"
-                  buscar={buscarLocaisPortal} ajuda="Digite e escolha na lista do mapa, ou escreva livremente."
+                  buscar={buscarLocaisPortal} ajuda="Busca ligada ao mapa OpenStreetMap: escolha uma sugestão para ver o pino abaixo, ou escreva livremente."
                   aoDigitar={(t) => atualizarOrigem(i, 'nome', t)}
                   aoEscolher={(l) => setOrigens((atual) => atual.map((x, idx) => idx === i ? { ...x, nome: l.rotulo, latitude: l.latitude, longitude: l.longitude } : x))} />
               </div>
@@ -273,6 +295,8 @@ export default function PortalNovaSolicitacao() {
           <p className="text-sm text-[#334239]">Total: <Quantidade valor={total} unidade={unidade} /></p>
         </div>
       </Cartao>
+
+      {mapaLocais}
 
       <Cartao>
         <h2 className="text-sm font-semibold text-[#243128]">Quando você precisa? <span className="font-normal text-[#68766a]">(opcional)</span></h2>
