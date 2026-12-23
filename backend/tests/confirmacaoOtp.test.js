@@ -11,9 +11,11 @@ test('envia OTP sem criar usuário', async () => {
 });
 
 test('verifica OTP e não devolve sessão', async () => {
-  const cliente = { auth: { verifyOtp: async () => ({ data: { user: { id: '1' }, session: { access_token: 'x' } }, error: null }) } };
+  const tipos = [];
+  const cliente = { auth: { verifyOtp: async (a) => { tipos.push(a.type); return { data: { user: { id: '1' }, session: { access_token: 'x' } }, error: null }; } } };
   const r = await svc.verificarCodigoConfirmacao('a@b.com', '123456', { cliente });
   assert.deepEqual(r, { ok: true, email: 'a@b.com' });
+  assert.deepEqual(tipos, ['signup']); // signup preserva a senha do cadastro
 });
 
 test('OTP inválido recusado', async () => {
