@@ -10,6 +10,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 const documentos = require('../services/shipperPortal/shipperDocumentService');
 
@@ -83,6 +85,40 @@ function makeSupabase({ docs = [], uploadDelayMs = 0, onInsert = null } = {}) {
   return {
     tabelas,
     from: (n) => builder(n),
+    // RPC 149 (stub fiel): mesma chave -> replay/conflict com o vencedor;
+    // limite 10 -> limit; senão insere com hash. onInsert força o erro 23505
+    // (corrida entre processos em que o índice único responde).
+    rpc: async (_nome, args) => {
+      const row = {
+        id: args.p_id, request_id: args.p_request_id, empresa_id: args.p_empresa_id,
+        shipper_org_id: args.p_shipper_org_id, nome_documento: args.p_nome_documento,
+        descricao: args.p_descricao, storage_path: args.p_storage_path,
+        mime_type: args.p_mime_type, tamanho_bytes: args.p_tamanho_bytes,
+        conteudo_sha256: args.p_conteudo_sha256, enviado_por: args.p_enviado_por,
+        client_request_id: args.p_client_request_id,
+        created_at: '2026-01-02T00:00:00Z', status: 'ativo',
+      };
+      if (onInsert) {
+        const forcado = onInsert(row, tabelas);
+        if (forcado) return { data: null, error: forcado.error };
+      }
+      const existente = args.p_client_request_id && tabelas.shipper_request_documents.find((d) => (
+        d.request_id === args.p_request_id && d.enviado_por === args.p_enviado_por
+        && d.client_request_id === args.p_client_request_id));
+      if (existente) {
+        const mesmo = existente.status === 'ativo'
+          && existente.conteudo_sha256 === args.p_conteudo_sha256
+          && existente.nome_documento === args.p_nome_documento
+          && (existente.descricao || null) === (args.p_descricao || null)
+          && existente.mime_type === args.p_mime_type
+          && Number(existente.tamanho_bytes) === Number(args.p_tamanho_bytes);
+        return { data: { outcome: mesmo ? 'replay' : 'conflict', documento: existente }, error: null };
+      }
+      const ativos = tabelas.shipper_request_documents.filter((d) => d.request_id === args.p_request_id && d.status === 'ativo').length;
+      if (ativos >= documentos.MAX_DOCS_POR_SOLICITACAO) return { data: { outcome: 'limit' }, error: null };
+      tabelas.shipper_request_documents.push(row);
+      return { data: { outcome: 'inserted', documento: row }, error: null };
+    },
     storage: {
       uploads: storage.uploads,
       removidos: storage.removidos,
@@ -101,12 +137,13 @@ function makeSupabase({ docs = [], uploadDelayMs = 0, onInsert = null } = {}) {
 
 function arquivo(over = {}) {
   return {
-    originalname: 'nota.pdf', mimetype: 'application/pdf', size: 1234,
-    buffer: Buffer.from('conteudo'), ...over,
+    originalname: 'nota.pdf', mimetype: 'application/pdf',
+    buffer: Buffer.from('conteudo'), size: 8, ...over,
   };
 }
 
 function enviar(supabase, { file = arquivo(), body = {} } = {}) {
+  file = { ...file, size: file.buffer.length };
   return documentos.enviarDocumentoDaSolicitacao(supabase, {
     portalUserId: USER, requestId: REQ, arquivo: file,
     body: { nome_documento: file.originalname, client_request_id: 'chave-1', ...body },
@@ -117,7 +154,8 @@ function docExistente(over = {}) {
   return {
     id: 'doc-1', request_id: REQ, empresa_id: EMP, shipper_org_id: ORG,
     nome_documento: 'nota.pdf', descricao: null, storage_path: 'p/nota.pdf',
-    mime_type: 'application/pdf', tamanho_bytes: 1234, status: 'ativo',
+    mime_type: 'application/pdf', tamanho_bytes: 8, status: 'ativo',
+    conteudo_sha256: sha(Buffer.from('conteudo')),
     client_request_id: 'chave-1', enviado_por: USER,
     created_at: '2026-01-01T00:00:00Z', ...over,
   };
@@ -134,7 +172,7 @@ test('P0-4 mesma chave + mesmo arquivo → idempotente, sem novo upload', async 
 test('P0-4 mesma chave + arquivo diferente → 409, sem upload e sem devolver o antigo', async () => {
   const supabase = makeSupabase({ docs: [docExistente()] });
   await assert.rejects(
-    enviar(supabase, { file: arquivo({ originalname: 'outro.pdf', size: 999 }) }),
+    enviar(supabase, { file: arquivo({ originalname: 'outro.pdf', buffer: Buffer.from('outro-conteudo-maior') }) }),
     (e) => e.status === 409 && e.code === 'idempotency_conflict',
   );
   assert.equal(supabase.storage.uploads.length, 0);
@@ -168,7 +206,7 @@ test('P1-2 corrida 23505 no insert → relê o vencedor e devolve idempotente (�
 test('P1-2 corrida 23505 com payload diferente do vencedor → 409 (órfão removido)', async () => {
   const supabase = makeSupabase({
     onInsert: (_row, tabelas) => {
-      tabelas.shipper_request_documents.push(docExistente({ id: 'doc-vencedor', nome_documento: 'outro.pdf', tamanho_bytes: 999 }));
+      tabelas.shipper_request_documents.push(docExistente({ id: 'doc-vencedor', nome_documento: 'outro.pdf', tamanho_bytes: 999, conteudo_sha256: sha(Buffer.from('vencedor')) }));
       return { data: null, error: { code: '23505', message: 'duplicate key' } };
     },
   });

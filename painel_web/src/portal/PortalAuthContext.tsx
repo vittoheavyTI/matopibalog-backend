@@ -58,6 +58,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     // Resposta de uma validação antiga (token trocado por login rápido) não
     // vale: não apaga o token novo nem derruba quem acabou de entrar.
     const obsoleta = () => seq !== validacaoSeqRef.current || lerTokenPortal() !== token;
+    try {
     for (let tentativa = 0; ; tentativa++) {
       try {
         const { data } = await portalApi.get('/portal/embarcador/contexto');
@@ -97,9 +98,12 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         if (obsoleta()) return;
       }
     }
-    // Só uma validação mais nova assume o carregando; o token limpo pelo
-    // 401 definitivo não pode deixar a tela presa em "carregando".
-    if (seq === validacaoSeqRef.current) setCarregando(false);
+    } finally {
+      // P1-3: a validação mais recente SEMPRE encerra o carregando — inclusive
+      // quando o interceptor removeu o token (401) e obsoleta() fez return
+      // antes do fim do loop. Validação antiga não mexe no estado da nova.
+      if (seq === validacaoSeqRef.current) setCarregando(false);
+    }
   }, []);
 
   useEffect(() => { void carregarContexto(); }, [carregarContexto]);
@@ -125,9 +129,11 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   // 401 em qualquer chamada (expirou/revogou): token já limpo pelo
   // interceptor; aqui derrubamos o estado e a rota protegida volta ao login.
   useEffect(() => {
-    const aoExpirar = () => {
+    const aoExpirar = (ev: Event) => {
+      const tokenEvento = (ev as CustomEvent<{ token?: string }>).detail?.token;
+      if (tokenEvento && lerTokenPortal() && lerTokenPortal() !== tokenEvento) return;
       setUsuario(null); setEmbarcador(null); setTransportadoras([]); setRelAtivo(null);
-      setSessaoIndisponivel(false);
+      setSessaoIndisponivel(false); setCarregando(false);
     };
     window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
     return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
@@ -149,7 +155,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   // falhar, limpa mesmo assim — o token morre no teto de 8h e a inatividade
   // da tela já encerrou o uso aqui.
   async function sair() {
+    const token = lerTokenPortal();
     try { await portalApi.post('/portal/embarcador/logout'); } catch { /* limpa local */ }
+    // Login novo durante o logout pendente não pode ser derrubado por ele.
+    if (lerTokenPortal() !== token) return;
     limparTokenPortal();
     try { localStorage.removeItem(REL_ATIVO_KEY); } catch { /* ignora */ }
     setUsuario(null);
@@ -169,9 +178,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     if (renovandoRef.current) return;
     if (Date.now() - ultimaFalhaRenovacaoRef.current < BACKOFF_RENOVACAO_MS) return;
     renovandoRef.current = true;
+    const tokenOrigem = lerTokenPortal();
     try {
       const { data } = await portalApi.post('/portal/embarcador/sessao/renovar');
-      if (data?.token) guardarTokenPortal(data.token);
+      if (data?.token && lerTokenPortal() === tokenOrigem) guardarTokenPortal(data.token);
       ultimaFalhaRenovacaoRef.current = 0;
     } catch (erro) {
       // 401 definitivo cai no interceptor e volta ao login; transitória só
@@ -185,10 +195,11 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function trocarSenha(senhaAtual: string, senhaNova: string) {
+    const tokenOrigem = lerTokenPortal();
     const { data } = await portalApi.post('/portal/embarcador/trocar-senha', {
       senha_atual: senhaAtual, senha_nova: senhaNova,
     });
-    if (data?.token) guardarTokenPortal(data.token);
+    if (data?.token && lerTokenPortal() === tokenOrigem) guardarTokenPortal(data.token);
   }
 
   const valor = useMemo<PortalAuthValor>(() => ({

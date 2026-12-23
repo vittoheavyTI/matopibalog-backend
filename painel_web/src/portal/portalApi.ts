@@ -28,6 +28,7 @@ portalApi.interceptors.request.use((config) => {
     if (token) {
       config.headers = config.headers || {};
       (config.headers as Record<string, string>).Authorization = `Bearer ${token}`;
+      (config as { portalToken?: string }).portalToken = token;
     }
   } catch {
     // localStorage indisponível (modo privado/bloqueado): segue sem credencial e
@@ -59,9 +60,11 @@ portalApi.interceptors.response.use(
     const url = String(erro?.config?.url || '');
     // trocar-senha: senha atual incorreta é erro de formulário, nunca logout.
     const rotaPublica = url.includes('/portal/embarcador/login') || url.includes('/portal/embarcador/convite') || url.includes('/portal/embarcador/trocar-senha');
-    if (status === 401 && !rotaPublica && lerTokenPortal()) {
+    const tokenOrigem = (erro?.config as { portalToken?: string } | undefined)?.portalToken;
+    // 401 atrasado de sessão antiga não derruba login novo.
+    if (status === 401 && !rotaPublica && tokenOrigem && lerTokenPortal() === tokenOrigem) {
       limparTokenPortal();
-      try { window.dispatchEvent(new CustomEvent(EVENTO_SESSAO_EXPIRADA)); } catch { /* ignora */ }
+      try { window.dispatchEvent(new CustomEvent(EVENTO_SESSAO_EXPIRADA, { detail: { token: tokenOrigem } })); } catch { /* ignora */ }
     }
     return Promise.reject(erro);
   },
