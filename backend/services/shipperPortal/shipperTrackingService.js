@@ -19,6 +19,7 @@ const {
 } = require('./shipperBoundaryService');
 const { freightStatusToBucket, EXECUTION_BUCKET } = require('../campaign/freightExecutionStatus');
 const { getCampaignQuantitySummaryBatch } = require('../campaign/campaignProgressService');
+const { ligacaoDaChamada, parseMarcadorRechamada } = require('../freightCalls/rechamadaManual');
 
 // Vocabulário externo. Congelado e testado — adicionar um estado aqui é uma
 // decisão consciente, não um efeito colateral.
@@ -96,17 +97,120 @@ const CAMPAIGN_STATUS_TO_EXTERNAL = Object.freeze({
 // A autoridade agora é a DEMANDA RESIDUAL calculada pelo serviço canônico de
 // progresso: só há entrega quando não sobra demanda a atender. Quantidade
 // cancelada nunca abate demanda — ela volta para o residual.
+// Residual da Mesa: demanda lançada e ainda não atendida. Chamada que não
+// preencheu (aberta, aguardando aprovação, expirada, sem motoristas, recusada
+// pelo Gestor ou cancelada) e frete cancelado NÃO abatem demanda — mesma
+// regra HIGH-04 da Campanha. Exceção: tentativa substituída por re-chamada
+// (marcador anterior:<id> na observação) não é residual; quem manda é a
+// tentativa atual da cadeia.
+// Substituição validada, não texto solto: a relação estruturada da migration
+// 145 (chamada_anterior_id) é a autoridade quando presente — marcador que
+// discorde dela não vale. Sem ela (145 não aplicada; selecionar as colunas
+// quebraria a consulta), o marcador só elimina residual se a cadeia inteira
+// conferir: anterior existe NESTA Mesa, encerrou sem preencher
+// (expirada/sem_motoristas/cancelada), resultado_anterior = status dela,
+// tentativa = anterior+1, substituta criada depois, mesma empresa e mesma
+// referência SOL da observação original (preservada na re-chamada), sem
+// duplicidade de reivindicação e sem ciclo. Marcador arbitrário de chamada
+// preenchida sem relação real não passa nessas conferências.
+function substituidasValidadas(chamadas) {
+  const porId = new Map(chamadas.filter((c) => c.id).map((c) => [c.id, c]));
+  const reivindicacoes = new Map();
+  for (const c of chamadas) {
+    const lig = ligacaoDaChamada(c);
+    if (lig.chamada_anterior_id) {
+      if (!reivindicacoes.has(lig.chamada_anterior_id)) reivindicacoes.set(lig.chamada_anterior_id, []);
+      reivindicacoes.get(lig.chamada_anterior_id).push(c);
+    }
+  }
+  const validas = new Set();
+  for (const c of chamadas) {
+    const lig = ligacaoDaChamada(c);
+    const anteriorId = lig.chamada_anterior_id;
+    if (!anteriorId || anteriorId === c.id) continue;
+    const anterior = porId.get(anteriorId);
+    if (!anterior) continue;
+    if (reivindicacoes.get(anteriorId).length !== 1) continue; // duplicado: ninguém elimina
+    const marcador = parseMarcadorRechamada(c.observacao_lancamento);
+    if (c.chamada_anterior_id && marcador && marcador.chamada_anterior_id !== c.chamada_anterior_id) continue;
+    if (!['expirada', 'sem_motoristas', 'cancelada'].includes(anterior.status)) continue;
+    if (lig.resultado_anterior !== anterior.status) continue;
+    if (lig.tentativa_numero !== ligacaoDaChamada(anterior).tentativa_numero + 1) continue;
+    // Evidência POSITIVA de mesma empresa e mesma solicitação: ausência de
+    // empresa_id ou da referência SOL não confirma nada. Em produção
+    // carregarMesa seleciona empresa_id e só carrega chamadas cuja
+    // observação contém a referência exata, então os dois campos existem.
+    if (!c.empresa_id || !anterior.empresa_id || c.empresa_id !== anterior.empresa_id) continue;
+    const tNova = Date.parse(c.created_at || c.criado_em || '');
+    const tAnt = Date.parse(anterior.created_at || anterior.criado_em || '');
+    if (!Number.isFinite(tNova) || !Number.isFinite(tAnt) || tNova <= tAnt) continue;
+    const solAnt = /SOL-[A-Za-z0-9-]+/.exec(String(anterior.observacao_lancamento || ''))?.[0];
+    if (!solAnt || !referenciaNaObservacao(c.observacao_lancamento, solAnt)) continue;
+    // Sem ciclo: subir a cadeia a partir da anterior não pode voltar a c.
+    let cursor = anterior; const vistos = new Set([c.id]); let ciclo = false;
+    while (cursor) {
+      if (vistos.has(cursor.id)) { ciclo = true; break; }
+      vistos.add(cursor.id);
+      cursor = porId.get(ligacaoDaChamada(cursor).chamada_anterior_id);
+    }
+    if (ciclo) continue;
+    validas.add(anteriorId);
+  }
+  return validas;
+}
+
+function mesaTemResidual(mesa) {
+  const chamadas = mesa?.chamadas || [];
+  const substituidas = substituidasValidadas(chamadas);
+  if (chamadas.some((c) => c.status !== 'preenchida' && !substituidas.has(c.id))) return true;
+  return (mesa?.fretes || []).some((f) => f.status === 'cancelado');
+}
+
+// Regra ÚNICA de conclusão (status, rótulo, ação, entrega.concluida e linha
+// do tempo), sobre os DOIS conjuntos (freights da Campanha + fretes da Mesa):
+// só há entrega completa com frete finalizado e NENHUM outro frete fora de
+// finalizado — em_viagem/em_andamento/pendente/ativo são IN_EXECUTION e
+// desconhecido é UNKNOWN em freightExecutionStatus, e cancelado é residual
+// (HIGH-04), nenhum deles conclui. Sem residual da Mesa e — havendo
+// medição — quantidade conclusiva com saldo zero. Quantidade conclusiva NÃO
+// conclui com caminhão ainda rodando, e a Mesa finalizada NÃO conclui com
+// frete operacional aberto em freights.
+function entregaCompleta({ quantidade = null, mesa = null, freights = [] } = {}) {
+  const todos = [...(freights || []), ...(mesa?.fretes || [])];
+  // Mesmo frete nos dois conjuntos com status divergente: vale o pior
+  // (não-finalizado), nunca o finalizado otimista.
+  const porId = new Map();
+  todos.forEach((f, i) => {
+    const chave = f.id || `idx-${i}`;
+    const atual = porId.get(chave);
+    if (!atual || freightStatusToBucket(atual.status) === EXECUTION_BUCKET.COMPLETED) {
+      porId.set(chave, f);
+    }
+  });
+  const unicos = [...porId.values()];
+  if (!unicos.length) return false;
+  if (!unicos.every((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.COMPLETED)) return false;
+  if (mesa && mesaTemResidual(mesa)) return false;
+  if (quantidade) {
+    return Boolean(quantidade.conclusivo && quantidade.remaining <= 0 && quantidade.completed > 0);
+  }
+  // Sem medição, a mera existência da Mesa (ou de chamada preenchida =
+  // alocação) não comprova entrega: exige evidência de execução na própria
+  // Mesa — pelo menos um frete dela, todos finalizados (já garantido acima
+  // para os dois conjuntos) e sem residual (idem). Frete externo finalizado
+  // sozinho não conclui demanda lançada na Mesa sem medição.
+  const fretesMesa = mesa?.fretes || [];
+  return fretesMesa.length > 0
+    && fretesMesa.every((f) => freightStatusToBucket(f.status) === EXECUTION_BUCKET.COMPLETED);
+}
+
 function derivarStatusMesa(mesa, temComprovante) {
   const chamadas = mesa?.chamadas || [];
   const fretes = mesa?.fretes || [];
   if (!chamadas.length && !fretes.length) return null;
   const ativos = fretes.filter((f) => f.status !== 'cancelado');
-  // Chamada ainda aberta/aguardando aprovação = parte da carga sem transporte
-  // confirmado. Um frete finalizado ao lado dela é entrega PARCIAL, nunca
-  // "Entregue" — mesma regra do residual da Campanha (HIGH-04), aplicada à Mesa.
-  const chamadaPendente = chamadas.some((c) => ['aberta', 'aguardando_aprovacao'].includes(c.status));
   if (ativos.length && ativos.every((f) => f.status === 'finalizado')) {
-    if (chamadaPendente) return EXTERNAL_STATUS.PARCIALMENTE_ENTREGUE;
+    if (mesaTemResidual(mesa)) return EXTERNAL_STATUS.PARCIALMENTE_ENTREGUE;
     return temComprovante ? EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL : EXTERNAL_STATUS.ENTREGUE;
   }
   if (ativos.some((f) => ['em_viagem', 'em_andamento'].includes(f.status))) return EXTERNAL_STATUS.EM_TRANSPORTE;
@@ -132,7 +236,26 @@ function derivarStatusExterno({ request, campaign, freights = [], temComprovante
   // chamada/frete vinculado pela referência na observação, escopado na
   // empresa, é evidência real e prevalece sobre "Em análise".
   const statusMesa = derivarStatusMesa(mesa, temComprovante);
-  if (statusMesa) return statusMesa;
+  if (statusMesa) {
+    // A Mesa NÃO encerra a derivação sozinha: a conclusão passa pela regra
+    // única sobre Mesa + freights + quantidade — a mesma da linha do tempo
+    // e de entrega.concluida. Mesa finalizada com frete aberto em freights
+    // (ou saldo/inconclusiva) não é ENTREGUE; e conclusão comprovada pelos
+    // dois conjuntos não fica escondida atrás de um status de planejamento.
+    if (entregaCompleta({ quantidade, mesa, freights })) {
+      return temComprovante ? EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL : EXTERNAL_STATUS.ENTREGUE;
+    }
+    if ([EXTERNAL_STATUS.ENTREGUE, EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL].includes(statusMesa)) {
+      // Bucket canônico como porta (IN_EXECUTION); dentro dele, só
+      // em_viagem/em_andamento é transporte rodando — pendente/ativo é
+      // espera, e com parte já entregue o estado honesto é parcial.
+      const rodando = (freights || []).some((f) => (
+        freightStatusToBucket(f.status) === EXECUTION_BUCKET.IN_EXECUTION
+        && ['em_viagem', 'em_andamento'].includes(String(f.status || '').trim().toLowerCase())));
+      return rodando ? EXTERNAL_STATUS.EM_TRANSPORTE : EXTERNAL_STATUS.PARCIALMENTE_ENTREGUE;
+    }
+    return statusMesa;
+  }
   if (request.status !== 'ACCEPTED') {
     return statusSolicitacao || EXTERNAL_STATUS.ATUALIZACAO_EM_PROCESSAMENTO;
   }
@@ -148,7 +271,7 @@ function derivarStatusExterno({ request, campaign, freights = [], temComprovante
   // Entrega exige prova de que a necessidade foi atendida — e só o cálculo
   // canônico de quantidade dá essa prova. Sem medição conclusiva, não afirmamos.
   const podeAfirmarEntrega = Boolean(quantidade && quantidade.conclusivo);
-  if (podeAfirmarEntrega && quantidade.remaining <= 0 && quantidade.completed > 0) {
+  if (entregaCompleta({ quantidade, mesa, freights })) {
     return temComprovante ? EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL : EXTERNAL_STATUS.ENTREGUE;
   }
 
@@ -243,12 +366,7 @@ function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = 
     // todos os fretes vinculados finalizaram e não resta chamada pendente —
     // o mesmo critério de derivarStatusMesa, para status e linha do tempo
     // nunca se contradizerem ("Entregue" × "Parte da carga foi entregue").
-    const mesaFretes = (mesa?.fretes || []).filter((f) => f.status !== 'cancelado');
-    const mesaCompleta = mesaFretes.length > 0
-      && mesaFretes.every((f) => f.status === 'finalizado')
-      && !(mesa?.chamadas || []).some((c) => ['aberta', 'aguardando_aprovacao'].includes(c.status));
-    const completa = Boolean(quantidade && quantidade.conclusivo && quantidade.remaining <= 0)
-      || (!quantidade && mesaCompleta);
+    const completa = entregaCompleta({ quantidade, mesa, freights });
     if (completa) push('ENTREGA_CONCLUIDA', 'Entrega concluída', fim);
     else push('ENTREGA_PARCIAL', 'Parte da carga foi entregue', fim);
   }
@@ -531,7 +649,7 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
       solicitado: quantidade.target,
       entregue: quantidade.completed,
       restante: quantidade.remaining,
-      concluida: quantidade.remaining <= 0 && quantidade.completed > 0,
+      concluida: entregaCompleta({ quantidade, mesa, freights }),
     } : null,
     transportes: transportesDe([...freights, ...(mesa?.fretes || [])]),
     proxima_acao: derivarProximaAcao(statusExterno, { requestId: request.id }),
