@@ -144,4 +144,11 @@ function validarLinhas(linhas,existentes={emails:new Set(),cpfs:new Set()}){
  });
 }
 function linhasMapeadas(rows,mapeamento){const hi=detectarCabecalho(rows);return rows.slice(hi+1).map(r=>{const o={};mapeamento.forEach((k,i)=>{if(k&&r[i]!==undefined&&r[i]!=='')o[k]=r[i];});return o;}).filter(o=>Object.keys(o).length);}
-module.exports={CAMPOS,parseArquivo,sugerirMapeamento,detectarCabecalho,linhasMapeadas,validarLinhas,normalizar,cpfValido};
+// Erro de banco nunca vaza para a linha (constraint/coluna): CPF duplicado
+// (inclusive de outra empresa, fora da pré-checagem) vira mensagem acionável.
+function mensagemErroLinha(e){
+ if(e&&e.code==='23505')return 'Este CPF já está cadastrado. Confira os dados ou contate o suporte.';
+ if(e&&e.code)return 'Falha ao criar o motorista. Confira os dados e tente novamente.';
+ return (e&&e.message)||'Falha ao criar motorista.';
+}
+module.exports={CAMPOS,parseArquivo,sugerirMapeamento,detectarCabecalho,linhasMapeadas,validarLinhas,normalizar,cpfValido,mensagemErroLinha};

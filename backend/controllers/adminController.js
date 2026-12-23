@@ -532,7 +532,10 @@ exports.createMotorista = async (req, res) => {
           return res.status(409).json({ limiteMotoristasAtingido: true, message: 'Limite de motoristas do plano atingido. Faça upgrade para adicionar mais motoristas.' });
         }
       }
-      return res.status(500).json({ message: `Erro ao salvar dados do motorista: ${motError.message}` });
+      if (motError.code === '23505') {
+        return res.status(409).json({ message: 'Este CPF já está cadastrado. Confira os dados ou contate o suporte.', code: 'cpf_duplicado' });
+      }
+      return res.status(500).json({ message: 'Erro ao salvar dados do motorista. Tente novamente.' });
     }
 
     const emailCadastro = await enviarEmailCadastroMotorista(supabase, {
@@ -645,6 +648,9 @@ exports.updateComissao = async (req, res) => {
 
     const error = await gravarMotoristaTolerante(updateData,
       (payload) => supabase.from('motoristas').update(payload).eq('id', id));
+    if (error && error.code === '23505') {
+      return res.status(409).json({ message: 'Este CPF já está cadastrado. Confira os dados ou contate o suporte.', code: 'cpf_duplicado' });
+    }
     if (error) throw error;
 
     const mudouComissao = mexeuComissao

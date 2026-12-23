@@ -507,7 +507,7 @@ exports.register = async (req, res) => {
       }
       // 23505 = unique_violation (Postgres) → CPF já cadastrado
       if (motoristaError.code === '23505' || (motoristaError.message || '').toLowerCase().includes('duplicate')) {
-        return res.status(409).json({ message: 'Este CPF já está cadastrado. Verifique os dados ou contate o suporte.' });
+        return res.status(409).json({ message: 'Este CPF já está cadastrado. Verifique os dados ou contate o suporte.', code: 'cpf_duplicado' });
       }
       // Frente #7: trigger legado de limite (corrida com o pré-check) → 409 amigável,
       // nunca 500 genérico.

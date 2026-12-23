@@ -161,6 +161,19 @@ test('createMotorista: trigger legado no insert → 409, nunca 500', async () =>
   assert.equal(res.body.limiteMotoristasAtingido, true);
 });
 
+test('createMotorista: CPF duplicado (23505) → 409 sem vazar a constraint', async () => {
+  const { controller, chamadas } = carregarAdmin({
+    avaliacao: { ok: true, limite: 3, totalAtual: 1, planoAtual: 'Básico' },
+    motoristasInsertError: { code: '23505', message: 'duplicate key value violates unique constraint "motoristas_cpf_key"' },
+  });
+  const res = resMock();
+  await controller.createMotorista({ body: { nome: 'M', email: 'm@x.com', senha: 'abc12345', cpf: '52998224725' }, empresa_id: 'emp1', user: {} }, res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, 'cpf_duplicado');
+  assert.doesNotMatch(JSON.stringify(res.body), /constraint|duplicate key|motoristas_cpf_key/);
+  assert.equal(chamadas.deleteUser, 1); // rollback do Auth, sem órfão
+});
+
 // ── B) register ───────────────────────────────────────────────────────────────
 const EMPRESA_CONVITE = [{ id: 'emp1', nome: 'Transp', codigo_convite: 'MATO-ABC123', status: 'ativo', tipo: 'transportadora', plano_id: 'pl', trial_ends_at: null }];
 
