@@ -275,8 +275,13 @@ export const Configuracoes: React.FC = () => {
           // A logomarca vive no mesmo config_empresa, mas é tratada à parte: não é
           // campo de formulário e não deve inflar o cache 'company' que os relatórios
           // usam para o nome/CNPJ.
-          const { logomarca, ...dadosEmpresa } = response.data as any;
-          setCompany(dadosEmpresa as CompanyData);
+          const { logomarca, ...dadosEmpresaBrutos } = response.data as any;
+          // API pode devolver null nos campos não preenchidos: normaliza para
+          // '' (inputs/autocomplete esperam texto; null quebrava a tela).
+          const dadosEmpresa = Object.fromEntries(
+            Object.entries(dadosEmpresaBrutos).map(([k, v]) => [k, v ?? ''])
+          );
+          setCompany((atual) => ({ ...atual, ...dadosEmpresa } as CompanyData));
           const logo = typeof logomarca === 'string' && logomarca.trim() ? logomarca : null;
           setEmpresaLogo(logo);
           // Em outra empresa, não poluir o cache da conta do super-admin.

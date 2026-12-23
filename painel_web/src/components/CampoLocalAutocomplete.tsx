@@ -36,7 +36,9 @@ export const CampoLocalAutocomplete: React.FC<{
   ajuda?: string | null;
   disabled?: boolean;
   buscar?: (q: string) => Promise<LocalSugerido[]>;
-}> = ({ id, rotulo, valor, placeholder, inputCls, labelCls, aoDigitar, aoEscolher, ajuda, disabled, buscar }) => {
+}> = ({ id, rotulo, valor: valorBruto, placeholder, inputCls, labelCls, aoDigitar, aoEscolher, ajuda, disabled, buscar }) => {
+  // Valor pode vir null da API (ex.: cidade não preenchida) — nunca quebrar a tela.
+  const valor = typeof valorBruto === 'string' ? valorBruto : '';
   const [sugestoes, setSugestoes] = useState<LocalSugerido[]>([]);
   const [aberto, setAberto] = useState(false);
   const [buscando, setBuscando] = useState(false);
