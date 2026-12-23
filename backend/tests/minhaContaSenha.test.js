@@ -18,5 +18,8 @@ test('rota trocar-senha só exige autenticação e atua no próprio uid', () => 
   const trecho = ctrl.slice(ctrl.indexOf('exports.trocarSenha'), ctrl.indexOf('exports.esqueceuSenha'));
   assert.match(trecho, /updateUserById\(req\.user\.uid/);
   assert.match(trecho, /Senha atual incorreta/);
+  // Regressão 2026-12-23: 401 aqui deslogava o Gestor no meio da troca.
+  assert.match(trecho, /status\(422\)\.json\(\{ message: 'Senha atual incorreta\.'/);
+  assert.doesNotMatch(trecho, /status\(401\)/);
   assert.doesNotMatch(trecho, /req\.(body|params|query)\.(id|uid|usuario)/);
 });

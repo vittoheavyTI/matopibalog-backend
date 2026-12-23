@@ -295,7 +295,7 @@ async function trocarSenhaPortal(supabase, { portalUserId, email, senhaAtual, se
     email: normalizarEmail(email), password: String(senhaAtual),
   });
   if (error || data?.user?.id !== portalUserId) {
-    throw new ShipperPortalError('Senha atual incorreta.', { status: 401, code: 'current_password_invalid' });
+    throw new ShipperPortalError('Senha atual incorreta.', { status: 422, code: 'current_password_invalid' });
   }
   return avancarEpochSessao(supabase, portalUserId, { password: String(senhaNova) });
 }

@@ -37,6 +37,12 @@ describe('avaliarErroResposta (interceptor)', () => {
     expect(podeTentarRefresh({ status: 401, url: '/auth/server-time' })).toBe(false);
   });
 
+  test('erro na troca de senha NÃO desloga nem tenta refresh (senha atual incorreta)', () => {
+    expect(avaliarErroResposta({ status: 401, url: '/auth/trocar-senha' }).sessaoExpirada).toBe(false);
+    expect(avaliarErroResposta({ status: 422, url: '/auth/trocar-senha' }).sessaoExpirada).toBe(false);
+    expect(podeTentarRefresh({ status: 401, url: '/auth/trocar-senha', method: 'post' })).toBe(false);
+  });
+
   test('401 na tela de login NÃO desloga', () => {
     expect(avaliarErroResposta({ status: 401, pathname: '/login' }).sessaoExpirada).toBe(false);
   });
