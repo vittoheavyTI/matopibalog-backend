@@ -7,7 +7,7 @@ import PortalNovaSolicitacao from './PortalNovaSolicitacao';
 import PortalOperacao from './PortalOperacao';
 import PortalLista from './PortalLista';
 import PortalDocumentos from './PortalDocumentos';
-import { Carregando } from './PortalUI';
+import { Carregando, Erro } from './PortalUI';
 
 // Árvore de rotas do Portal do Embarcador, isolada da árvore interna.
 //
@@ -17,10 +17,22 @@ import { Carregando } from './PortalUI';
 // coexistem no mesmo navegador sem se misturar (§26).
 
 function PortalProtegido({ children }: { children: React.ReactNode }) {
-  const { carregando, autenticado } = usePortalAuth();
+  const { carregando, autenticado, sessaoIndisponivel, tentarNovamente } = usePortalAuth();
   // Espera a restauração da sessão antes de decidir. Redirecionar durante o
   // carregamento jogaria para o login quem já está autenticado.
   if (carregando) return <Carregando rotulo="Carregando seu portal…" />;
+  // P1-3: falha transitória não é logout — sessão preservada, conteúdo
+  // protegido fechado e recuperação automática/manual sem novo login.
+  if (!autenticado && sessaoIndisponivel) {
+    return (
+      <main className="mx-auto w-full max-w-xl px-4 py-10">
+        <Erro
+          mensagem="Não foi possível confirmar sua sessão agora. Você continua conectado — verifique sua internet e tente novamente em instantes."
+          aoTentarNovamente={() => { void tentarNovamente(); }}
+        />
+      </main>
+    );
+  }
   if (!autenticado) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }

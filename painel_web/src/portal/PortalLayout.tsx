@@ -104,9 +104,12 @@ export default function PortalLayout() {
   const naoLidas = notificacoes.filter((n) => !vistas.includes(n.chave)).length;
   function abrirSino() {
     setPainelAberto((v) => (v === 'sino' ? null : 'sino'));
-    const todas = notificacoes.map((n) => n.chave);
-    setVistas(todas);
-    try { localStorage.setItem(chaveVistas, JSON.stringify(todas.slice(0, 200))); } catch { /* ignora */ }
+    // P1-4: acumula, nunca substitui — a lista atual é só o contexto ativo;
+    // substituir apagava o "visto" de outra transportadora e a notificação
+    // já tratada reabria como não lida ao trocar de contexto/reconectar.
+    const acumuladas = [...new Set([...vistas, ...notificacoes.map((n) => n.chave)])].slice(-200);
+    setVistas(acumuladas);
+    try { localStorage.setItem(chaveVistas, JSON.stringify(acumuladas)); } catch { /* ignora */ }
   }
 
   // Watcher de inatividade + renovação deslizante na atividade.

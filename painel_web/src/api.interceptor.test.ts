@@ -76,6 +76,20 @@ describe('refresh web SEC-1 — colisao entre abas', () => {
     expect(chamadas).toBe(2);
   });
 
+  // P1-3 (Fase 0): falha transitória do refresh não desloga. Rede/timeout sem
+  // resposta chega com status 0 — classificar como invalid_response fazia o
+  // interceptor disparar auth:unauthorized com a sessão ainda válida.
+  test('P1-3: rede/timeout (status 0), 408, 429 e 5xx no refresh são transitórios', () => {
+    expect(classificarFalhaRefreshWeb(0, undefined)).toBe('transient');
+    expect(classificarFalhaRefreshWeb(408, undefined)).toBe('transient');
+    expect(classificarFalhaRefreshWeb(429, undefined)).toBe('transient');
+    expect(classificarFalhaRefreshWeb(503, undefined)).toBe('transient');
+    // Definitivo continua definitivo: revogado/expirado/reuse deslogam.
+    expect(classificarFalhaRefreshWeb(401, 'RefreshRevoked')).toBe('definitive');
+    expect(classificarFalhaRefreshWeb(401, 'RefreshExpired')).toBe('definitive');
+    expect(classificarFalhaRefreshWeb(401, undefined)).toBe('definitive');
+  });
+
   test('RefreshAlreadyRotated sem token novo tem releituras limitadas e nao limpa sessao', async () => {
     let chamadas = 0;
     const token = await aguardarTokenPublicadoAposColisao(

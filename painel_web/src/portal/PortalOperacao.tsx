@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import portalApi, { mensagemDeErro } from './portalApi';
+import portalApi, { codigoDoErro, mensagemDeErro } from './portalApi';
 import {
   Carregando, Cartao, DataCurta, Erro, FOCO_CLARO, ProgressoEntrega, Quantidade,
   SeletorArquivo, Situacao, type EntregaProgresso,
@@ -68,7 +68,12 @@ export default function PortalOperacao() {
   const [enviandoArquivo, setEnviandoArquivo] = useState(false);
   const [arquivoSelecionado, setArquivoSelecionado] = useState<string | null>(null);
   const [preview, setPreview] = useState<ArquivoPreview | null>(null);
-  const clientRequestId = useRef<string | null>(null);
+  // Chave de idempotência POR IDENTIDADE DO ARQUIVO (P0-4), não uma chave
+  // única da tela: retry do mesmo arquivo reusa a chave dele (não duplica),
+  // mas escolher outro arquivo depois de uma falha gera chave nova — antes
+  // o segundo arquivo reusava a chave do primeiro e sumia como "já enviado".
+  const chavesPorArquivo = useRef(new Map<string, string>());
+  const enviandoArquivoRef = useRef(false);
 
   useEffect(() => {
     if (params.get('enviada') !== '1') return;
@@ -124,24 +129,41 @@ export default function PortalOperacao() {
   }
 
   async function enviarArquivo(arquivo: File) {
+    // Um envio por vez: o seletor já desabilita, mas o estado demora um
+    // render — a trava síncrona impede dois uploads simultâneos da tela.
+    if (enviandoArquivoRef.current) return;
+    enviandoArquivoRef.current = true;
     setErroArquivo(null);
     setEnviandoArquivo(true);
     setArquivoSelecionado(arquivo.name);
-    if (!clientRequestId.current) {
-      clientRequestId.current = `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const identidade = JSON.stringify([id, arquivo.name, arquivo.size, arquivo.type, arquivo.lastModified]);
+    let chave = chavesPorArquivo.current.get(identidade);
+    if (!chave) {
+      chave = `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      chavesPorArquivo.current.set(identidade, chave);
     }
     try {
       const form = new FormData();
       form.append('arquivo', arquivo);
       form.append('nome_documento', arquivo.name);
-      form.append('client_request_id', clientRequestId.current);
+      form.append('client_request_id', chave);
       await portalApi.post(`/portal/embarcador/solicitacoes/${id}/documentos`, form);
-      clientRequestId.current = null;
+      // Sucesso aposenta a chave: enviar o mesmo arquivo de novo depois é
+      // um documento novo, não replay deste.
+      chavesPorArquivo.current.delete(identidade);
       setArquivoSelecionado(null);
       await carregar();
     } catch (e) {
+      // Conflito de idempotência: esta chave já pertence a outro payload no
+      // servidor e nunca vai aceitar este arquivo. Aposenta para o próximo
+      // envio do mesmo arquivo nascer com chave nova, em vez de travar em
+      // 409 para sempre. Nas outras falhas a chave fica: retry idempotente.
+      if (codigoDoErro(e) === 'idempotency_conflict') {
+        chavesPorArquivo.current.delete(identidade);
+      }
       setErroArquivo(mensagemDeErro(e, 'O arquivo não pôde ser enviado. Tente novamente.'));
     } finally {
+      enviandoArquivoRef.current = false;
       setEnviandoArquivo(false);
     }
   }

@@ -281,6 +281,61 @@ describe('Detalhe da operação', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Documento não encontrado.');
   });
 
+  // P0-4: a chave de idempotência do upload é do ARQUIVO, não da tela.
+  // Antes era uma chave única por montagem: se o envio de A falhasse e a
+  // pessoa escolhesse B, B reusava a chave de A e o backend devolvia A como
+  // "já enviado" — B sumia sem erro. Retry do MESMO arquivo mantém a chave.
+  it('P0-4 chave de envio é por identidade do arquivo: outro arquivo, outra chave; retry do mesmo, mesma chave', async () => {
+    montarDetalhe({ motivo_transportadora: null });
+    const input = await waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(el).not.toBeNull();
+      return el as HTMLInputElement;
+    });
+    post.mockRejectedValue({ response: { data: { message: 'Falha temporária.' } } });
+
+    const arquivoA = () => new File(['aaa'], 'nota.pdf', { type: 'application/pdf', lastModified: 1000 });
+    const arquivoB = () => new File(['bbbbbbbb'], 'outro.pdf', { type: 'application/pdf', lastModified: 2000 });
+    const chaveDaChamada = (i: number) => (post.mock.calls[i][1] as FormData).get('client_request_id');
+
+    fireEvent.change(input, { target: { files: [arquivoA()] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(input).not.toBeDisabled());
+
+    fireEvent.change(input, { target: { files: [arquivoB()] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(input).not.toBeDisabled());
+    expect(chaveDaChamada(1)).not.toBe(chaveDaChamada(0));
+
+    // Retry do mesmo arquivo A (mesma identidade) reusa a chave de A.
+    fireEvent.change(input, { target: { files: [arquivoA()] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(chaveDaChamada(2)).toBe(chaveDaChamada(0));
+  });
+
+  it('P0-4 conflito de idempotência (409) aposenta a chave: reenviar o mesmo arquivo gera chave nova', async () => {
+    montarDetalhe({ motivo_transportadora: null });
+    const input = await waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(el).not.toBeNull();
+      return el as HTMLInputElement;
+    });
+    post.mockRejectedValue({
+      response: { status: 409, data: { code: 'idempotency_conflict', message: 'Chave já usada para outro arquivo.' } },
+    });
+    const arquivo = () => new File(['aaa'], 'nota.pdf', { type: 'application/pdf', lastModified: 1000 });
+
+    fireEvent.change(input, { target: { files: [arquivo()] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(input).not.toBeDisabled());
+    fireEvent.change(input, { target: { files: [arquivo()] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+
+    const primeira = (post.mock.calls[0][1] as FormData).get('client_request_id');
+    const segunda = (post.mock.calls[1][1] as FormData).get('client_request_id');
+    expect(segunda).not.toBe(primeira);
+  });
+
   it('a linha do tempo mostra marcos em linguagem externa', async () => {
     montarDetalhe({ motivo_transportadora: null });
     expect(await screen.findByText('Solicitação enviada')).toBeInTheDocument();

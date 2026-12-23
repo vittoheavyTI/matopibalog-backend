@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import portalApi, { EVENTO_SESSAO_EXPIRADA, expiracaoTokenPortal, guardarTokenPortal, limparTokenPortal, lerTokenPortal } from './portalApi';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import portalApi, { EVENTO_SESSAO_EXPIRADA, classificarFalhaSessaoPortal, expiracaoTokenPortal, guardarTokenPortal, limparTokenPortal, lerTokenPortal } from './portalApi';
 
 // Contexto de sessão do Portal do Embarcador. Deliberadamente separado do
 // `AuthContext` interno (§15/§26): nunca há fusão de privilégios, e este
@@ -12,6 +12,11 @@ export type UsuarioPortal = { id: string; nome: string; email: string };
 type PortalAuthValor = {
   carregando: boolean;
   autenticado: boolean;
+  // P1-3: falha transitória ao validar a sessão. Token preservado, UI
+  // protegida fechada (fail-closed) e recuperação automática/manual sem
+  // exigir novo login. Só 401/403 definitivo encerra a sessão.
+  sessaoIndisponivel: boolean;
+  tentarNovamente: () => Promise<void>;
   usuario: UsuarioPortal | null;
   embarcador: { id: string; nome: string } | null;
   transportadoras: Transportadora[];
@@ -28,43 +33,101 @@ type PortalAuthValor = {
 const PortalAuthContext = createContext<PortalAuthValor | null>(null);
 const REL_ATIVO_KEY = 'matopibalog_portal_relacionamento';
 
+const ESPERAS_REVALIDACAO_MS = [400, 900];
+const MAX_AUTO_REVALIDACOES = 24;
+const ESPERA_AUTO_REVALIDACAO_MS = 5000;
+const BACKOFF_RENOVACAO_MS = 30000;
+
 export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const [carregando, setCarregando] = useState(true);
+  const [sessaoIndisponivel, setSessaoIndisponivel] = useState(false);
   const [usuario, setUsuario] = useState<UsuarioPortal | null>(null);
   const [embarcador, setEmbarcador] = useState<{ id: string; nome: string } | null>(null);
   const [transportadoras, setTransportadoras] = useState<Transportadora[]>([]);
   const [relAtivo, setRelAtivo] = useState<string | null>(null);
+  const validacaoSeqRef = useRef(0);
+  const autoRevalidacoesRef = useRef(0);
+  const [autoRevalidacaoTick, setAutoRevalidacaoTick] = useState(0);
+  const renovandoRef = useRef(false);
+  const ultimaFalhaRenovacaoRef = useRef(0);
 
-  async function carregarContexto() {
+  const carregarContexto = useCallback(async (tentativas = ESPERAS_REVALIDACAO_MS.length + 1) => {
     const token = lerTokenPortal();
-    if (!token) { setCarregando(false); return; }
-    try {
-      const { data } = await portalApi.get('/portal/embarcador/contexto');
-      setUsuario(data.usuario);
-      setEmbarcador(data.embarcador);
-      setTransportadoras(data.transportadoras || []);
-      const salvo = (() => { try { return localStorage.getItem(REL_ATIVO_KEY); } catch { return null; } })();
-      const valido = (data.transportadoras || []).some((t: Transportadora) => t.relationship_id === salvo);
-      setRelAtivo(valido ? salvo : (data.transportadoras?.[0]?.relationship_id ?? null));
-    } catch {
-      // Sessão inválida/expirada, ou acesso revogado desde o último login.
-      // Limpar é o comportamento correto: manter um token morto só produziria
-      // uma sequência de 401 silenciosos.
-      limparTokenPortal();
-      setUsuario(null);
-      setTransportadoras([]);
-    } finally {
-      setCarregando(false);
+    if (!token) { setCarregando(false); setSessaoIndisponivel(false); return; }
+    const seq = ++validacaoSeqRef.current;
+    // Resposta de uma validação antiga (token trocado por login rápido) não
+    // vale: não apaga o token novo nem derruba quem acabou de entrar.
+    const obsoleta = () => seq !== validacaoSeqRef.current || lerTokenPortal() !== token;
+    for (let tentativa = 0; ; tentativa++) {
+      try {
+        const { data } = await portalApi.get('/portal/embarcador/contexto');
+        if (obsoleta()) return;
+        setUsuario(data.usuario);
+        setEmbarcador(data.embarcador);
+        setTransportadoras(data.transportadoras || []);
+        const salvo = (() => { try { return localStorage.getItem(REL_ATIVO_KEY); } catch { return null; } })();
+        const valido = (data.transportadoras || []).some((t: Transportadora) => t.relationship_id === salvo);
+        setRelAtivo(valido ? salvo : (data.transportadoras?.[0]?.relationship_id ?? null));
+        setSessaoIndisponivel(false);
+        autoRevalidacoesRef.current = 0;
+        break;
+      } catch (erro) {
+        if (obsoleta()) return;
+        if (classificarFalhaSessaoPortal(erro) === 'definitiva') {
+          // Sessão expirada/revogada ou acesso revogado: limpar é o correto —
+          // manter um token morto só produziria 401 silenciosos.
+          limparTokenPortal();
+          setUsuario(null);
+          setEmbarcador(null);
+          setTransportadoras([]);
+          setSessaoIndisponivel(false);
+          break;
+        }
+        // Transitória (rede/timeout/408/429/5xx): repete com espera curta e,
+        // persistindo, preserva o token e sinaliza indisponível — nunca
+        // desloga por soluço (P1-3). Sem usuário = UI protegida fechada.
+        if (tentativa >= tentativas - 1) {
+          setUsuario(null);
+          setEmbarcador(null);
+          setTransportadoras([]);
+          setSessaoIndisponivel(true);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, ESPERAS_REVALIDACAO_MS[Math.min(tentativa, ESPERAS_REVALIDACAO_MS.length - 1)]));
+        if (obsoleta()) return;
+      }
     }
-  }
+    // Só uma validação mais nova assume o carregando; o token limpo pelo
+    // 401 definitivo não pode deixar a tela presa em "carregando".
+    if (seq === validacaoSeqRef.current) setCarregando(false);
+  }, []);
 
-  useEffect(() => { void carregarContexto(); }, []);
+  useEffect(() => { void carregarContexto(); }, [carregarContexto]);
+
+  // Indisponibilidade persistente (deploy/restart): tenta sozinho a cada 5 s
+  // por até ~2 min, uma leitura por vez; depois resta o botão manual.
+  useEffect(() => {
+    if (!sessaoIndisponivel) { autoRevalidacoesRef.current = 0; return; }
+    if (autoRevalidacoesRef.current >= MAX_AUTO_REVALIDACOES) return;
+    const timer = window.setTimeout(async () => {
+      autoRevalidacoesRef.current += 1;
+      await carregarContexto(1);
+      setAutoRevalidacaoTick((t) => t + 1);
+    }, ESPERA_AUTO_REVALIDACAO_MS);
+    return () => window.clearTimeout(timer);
+  }, [sessaoIndisponivel, autoRevalidacaoTick, carregarContexto]);
+
+  const tentarNovamente = useCallback(async () => {
+    autoRevalidacoesRef.current = 0;
+    await carregarContexto();
+  }, [carregarContexto]);
 
   // 401 em qualquer chamada (expirou/revogou): token já limpo pelo
   // interceptor; aqui derrubamos o estado e a rota protegida volta ao login.
   useEffect(() => {
     const aoExpirar = () => {
       setUsuario(null); setEmbarcador(null); setTransportadoras([]); setRelAtivo(null);
+      setSessaoIndisponivel(false);
     };
     window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
     return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
@@ -93,6 +156,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     setEmbarcador(null);
     setTransportadoras([]);
     setRelAtivo(null);
+    setSessaoIndisponivel(false);
   }
 
   // Renovação deslizante igual ao painel: atividade com token perto do fim
@@ -100,10 +164,24 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   async function renovarSePreciso() {
     const exp = expiracaoTokenPortal();
     if (!exp || exp - Date.now() > 60 * 60 * 1000) return;
+    // P1-3: falha transitória preserva a sessão e entra em backoff — sem
+    // isto, cada movimento do mouse repetia a renovação durante a queda.
+    if (renovandoRef.current) return;
+    if (Date.now() - ultimaFalhaRenovacaoRef.current < BACKOFF_RENOVACAO_MS) return;
+    renovandoRef.current = true;
     try {
       const { data } = await portalApi.post('/portal/embarcador/sessao/renovar');
       if (data?.token) guardarTokenPortal(data.token);
-    } catch { /* 401 cai no interceptor e volta ao login */ }
+      ultimaFalhaRenovacaoRef.current = 0;
+    } catch (erro) {
+      // 401 definitivo cai no interceptor e volta ao login; transitória só
+      // agenda a próxima tentativa para depois do backoff.
+      if (classificarFalhaSessaoPortal(erro) === 'transitoria') {
+        ultimaFalhaRenovacaoRef.current = Date.now();
+      }
+    } finally {
+      renovandoRef.current = false;
+    }
   }
 
   async function trocarSenha(senhaAtual: string, senhaNova: string) {
@@ -116,6 +194,8 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const valor = useMemo<PortalAuthValor>(() => ({
     carregando,
     autenticado: Boolean(usuario),
+    sessaoIndisponivel,
+    tentarNovamente,
     usuario,
     embarcador,
     transportadoras,
@@ -125,7 +205,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     sair,
     renovarSePreciso,
     trocarSenha,
-  }), [carregando, usuario, embarcador, transportadoras, relAtivo ]);
+  }), [carregando, sessaoIndisponivel, tentarNovamente, usuario, embarcador, transportadoras, relAtivo ]);
 
   return <PortalAuthContext.Provider value={valor}>{children}</PortalAuthContext.Provider>;
 }
