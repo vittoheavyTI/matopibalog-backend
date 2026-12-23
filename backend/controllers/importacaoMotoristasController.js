@@ -7,6 +7,7 @@ const notificacaoService=require('../services/notificacaoService');
 const imp=require('../services/importacaoMotoristas');
 const {enviarEmailCadastroMotorista}=require('../services/motoristaCadastroEmailService');
 const DOCS=['cnh','rg_cpf','comprovante_residencia','toxicologico','mopp','rntrc','foto','dados_bancarios'];
+const mensagemErroLinha=imp.mensagemErroLinha;
 async function existentes(empresaId){
  const [{data:usuarios},{data:mots}]=await Promise.all([
   supabase.from('usuarios').select('email').eq('empresa_id',empresaId),
@@ -71,7 +72,7 @@ exports.confirmar=async(req,res)=>{
    if(motErr)throw motErr;
    const emailCadastro=await enviarEmailCadastroMotorista(supabase,{empresaId:req.empresa_id,nome:d.nome,email:d.email,cpf:d.cpf,placaVeiculo:d.placa_veiculo,telefone:d.telefone,cidade:d.cidade}).catch(()=>({enviado:false,motivo:'erro_envio',confirmacao_enviada:false}));
    resultados[i]={linha:x.linha,nome:d.nome,status:'criado',uid,erros:[],email_cadastro:emailCadastro};
-  }catch(e){resultados[i]={linha:x.linha,nome:d.nome,status:'erro',erros:[e.message||'Falha ao criar motorista.']};
+  }catch(e){resultados[i]={linha:x.linha,nome:d.nome,status:'erro',erros:[mensagemErroLinha(e)],...(e&&e.code==='23505'?{code:'cpf_duplicado'}:{})};
    if(uid){try{await supabase.from('usuarios').delete().eq('id',uid);}catch(_){}try{await supabase.auth.admin.deleteUser(uid);}catch(_){}}}
  }
  const resultado={lote_id:lote.id,criados:resultados.filter(x=>x.status==='criado').length,erros:resultados.filter(x=>x.status==='erro').length,resultados};
