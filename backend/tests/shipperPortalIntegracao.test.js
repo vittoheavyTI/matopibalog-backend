@@ -41,3 +41,39 @@ test('notificações derivam só de eventos reais, com ação do embarcador em a
   assert.equal(n.find((x) => x.tipo === 'AJUSTES_SOLICITADOS').acao, 'REVISAR');
   assert.equal(derivarNotificacoes([]).length, 0);
 });
+
+const tracking = require('../services/shipperPortal/shipperTrackingService');
+
+test('tracking Mesa: legado SUBMITTED com chamada aprovada sai de Em análise', () => {
+  const mesa = { chamadas: [{ status: 'aberta', aprovacao_status: 'aprovada',
+    created_at: '2026-12-23T10:14:00Z', aprovacao_decidida_em: '2026-12-23T11:37:00Z' }], fretes: [] };
+  const status = tracking.derivarStatusExterno({
+    request: { status: 'SUBMITTED', reference_code: 'SOL-MXZYMGLU' }, mesa,
+  });
+  assert.equal(status, 'EM_PLANEJAMENTO');
+  const marcos = tracking.montarLinhaDoTempo({
+    request: { status: 'SUBMITTED', submitted_at: '2026-12-23T09:58:00Z' }, mesa,
+  });
+  assert.deepEqual(marcos.map((m) => m.chave),
+    ['SOLICITACAO_ENVIADA', 'LANCADO_MESA', 'APROVADO_TRANSPORTADORA']);
+  const n = tracking.derivarNotificacoes([{ request_id: 'r1', reference_code: 'SOL-MXZYMGLU',
+    status_externo: status, status_rotulo: 'Em planejamento', atualizado_em: '2026-12-23T11:37:00Z',
+    mesa_lancado_em: '2026-12-23T10:14:00Z', mesa_aprovado_em: '2026-12-23T11:37:00Z' }]);
+  assert.equal(n.length, 1);
+  assert.match(n[0].titulo, /aprovado/);
+});
+
+test('tracking Mesa: referência exata na observação, sem casar prefixo', () => {
+  assert.equal(tracking.referenciaNaObservacao(
+    'Teste — Solicitação do embarcador SOL-MXZYMGLU', 'SOL-MXZYMGLU'), true);
+  assert.equal(tracking.referenciaNaObservacao('SOL-MXZYMGLUX', 'SOL-MXZYMGLU'), false);
+  assert.equal(tracking.referenciaNaObservacao('outro pedido', 'SOL-MXZYMGLU'), false);
+});
+
+test('tracking Mesa: frete em viagem vira Em transporte sem financeiro', () => {
+  const status = tracking.derivarStatusExterno({
+    request: { status: 'ACCEPTED' },
+    mesa: { chamadas: [], fretes: [{ status: 'em_viagem', aprovacao_status: 'aprovada' }] },
+  });
+  assert.equal(status, 'EM_TRANSPORTE');
+});

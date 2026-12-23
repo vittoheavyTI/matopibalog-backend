@@ -96,13 +96,34 @@ const CAMPAIGN_STATUS_TO_EXTERNAL = Object.freeze({
 // A autoridade agora é a DEMANDA RESIDUAL calculada pelo serviço canônico de
 // progresso: só há entrega quando não sobra demanda a atender. Quantidade
 // cancelada nunca abate demanda — ela volta para o residual.
-function derivarStatusExterno({ request, campaign, freights = [], temComprovante = false, quantidade = null }) {
+function derivarStatusMesa(mesa, temComprovante) {
+  const chamadas = mesa?.chamadas || [];
+  const fretes = mesa?.fretes || [];
+  if (!chamadas.length && !fretes.length) return null;
+  const ativos = fretes.filter((f) => f.status !== 'cancelado');
+  if (ativos.length && ativos.every((f) => f.status === 'finalizado')) {
+    return temComprovante ? EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL : EXTERNAL_STATUS.ENTREGUE;
+  }
+  if (ativos.some((f) => ['em_viagem', 'em_andamento'].includes(f.status))) return EXTERNAL_STATUS.EM_TRANSPORTE;
+  if (ativos.some((f) => ['ativo', 'pendente'].includes(f.status))) return EXTERNAL_STATUS.AGENDADA;
+  if (chamadas.some((c) => c.status === 'preenchida')) return EXTERNAL_STATUS.AGENDADA;
+  if (chamadas.some((c) => ['aberta', 'aguardando_aprovacao'].includes(c.status)
+    || c.aprovacao_status === 'aprovada')) return EXTERNAL_STATUS.EM_PLANEJAMENTO;
+  return EXTERNAL_STATUS.ATUALIZACAO_EM_PROCESSAMENTO;
+}
+
+function derivarStatusExterno({ request, campaign, freights = [], temComprovante = false, quantidade = null, mesa = null }) {
   const statusSolicitacao = REQUEST_STATUS_TO_EXTERNAL[request.status];
 
   // Desfechos da própria solicitação são terminais e não são sobrepostos por
   // nada operacional.
   if (request.status === 'CANCELLED') return EXTERNAL_STATUS.CANCELADA;
   if (request.status === 'REJECTED') return EXTERNAL_STATUS.RECUSADA;
+  // Lançamento na Mesa (inclusive legado anterior à marcação ACEITA): a
+  // chamada/frete vinculado pela referência na observação, escopado na
+  // empresa, é evidência real e prevalece sobre "Em análise".
+  const statusMesa = derivarStatusMesa(mesa, temComprovante);
+  if (statusMesa) return statusMesa;
   if (request.status !== 'ACCEPTED') {
     return statusSolicitacao || EXTERNAL_STATUS.ATUALIZACAO_EM_PROCESSAMENTO;
   }
@@ -165,7 +186,7 @@ function derivarProximaAcao(statusExterno, { requestId }) {
 
 // Linha do tempo por whitelist (§54). Marcos derivados de evidência real — nunca
 // um despejo de eventos de auditoria interna.
-function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = null, quantidade = null }) {
+function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = null, quantidade = null, mesa = null }) {
   const marcos = [];
   const push = (chave, rotulo, em) => { if (em) marcos.push({ chave, rotulo, em }); };
 
@@ -176,6 +197,23 @@ function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = 
   if (request.status === 'ACCEPTED') push('SOLICITACAO_ACEITA', 'Pedido aceito', request.decided_at);
   if (request.status === 'REJECTED') push('SOLICITACAO_RECUSADA', 'Pedido não atendido', request.decided_at);
   if (request.status === 'CANCELLED') push('SOLICITACAO_CANCELADA', 'Pedido cancelado', request.cancelled_at);
+
+  const mesaRegistros = [...(mesa?.chamadas || []), ...(mesa?.fretes || [])];
+  if (mesaRegistros.length) {
+    const lancadoEm = mesaRegistros.map((r) => r.created_at || r.criado_em).filter(Boolean).sort()[0];
+    push('LANCADO_MESA', 'Pedido lançado pela transportadora', lancadoEm);
+    const aprovadoEm = mesaRegistros.filter((r) => r.aprovacao_status === 'aprovada')
+      .map((r) => r.aprovacao_decidida_em).filter(Boolean).sort()[0];
+    push('APROVADO_TRANSPORTADORA', 'Transporte aprovado pela transportadora', aprovadoEm);
+    const fretesMesa = mesa?.fretes || [];
+    if (fretesMesa.length) {
+      push('MOTORISTA_CONFIRMADO', 'Motorista confirmado',
+        fretesMesa.map((f) => f.criado_em || f.created_at).filter(Boolean).sort()[0]);
+    }
+    freights = [...freights, ...fretesMesa.map((f) => ({
+      ...f, created_at: f.criado_em || f.created_at, updated_at: f.updated_at || f.criado_em,
+    }))];
+  }
 
   if (campaign && campaign.status === 'APPROVED') {
     push('OPERACAO_PLANEJADA', 'Operação planejada', campaign.approved_at || campaign.updated_at);
@@ -203,9 +241,54 @@ function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = 
 
 // Carrega, para um conjunto de solicitações, a operação e os fretes que
 // PROVADAMENTE vieram delas.
+function referenciaNaObservacao(observacao, referenceCode) {
+  if (!observacao || !referenceCode) return false;
+  const escapado = String(referenceCode).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9-])${escapado}([^A-Za-z0-9-]|$)`).test(String(observacao));
+}
+
+// Proveniência Mesa: observação do lançamento carrega "Solicitação do
+// embarcador SOL-..." (pré-preenchida e garantida no front). Busca SEMPRE
+// escopada na empresa da solicitação e confirma o código exato em JS —
+// nunca por semelhança de rota/carga e nunca com campo financeiro.
+async function carregarMesa(supabase, requests) {
+  const porRequest = new Map();
+  const porEmpresa = new Map();
+  for (const r of requests) {
+    if (!r.empresa_id || !/^[A-Za-z0-9-]+$/.test(r.reference_code || '')) continue;
+    if (!porEmpresa.has(r.empresa_id)) porEmpresa.set(r.empresa_id, []);
+    porEmpresa.get(r.empresa_id).push(r);
+  }
+  for (const [empresaId, reqs] of porEmpresa) {
+    const filtro = reqs.map((r) => `observacao_lancamento.ilike.%${r.reference_code}%`).join(',');
+    try {
+      const [chamadasRes, fretesRes] = await Promise.all([
+        supabase.from('freight_calls')
+          .select('id, empresa_id, status, aprovacao_status, aprovacao_decidida_em, created_at, observacao_lancamento')
+          .eq('empresa_id', empresaId).or(filtro).limit(200),
+        supabase.from('fretes')
+          .select('id, empresa_id, status, aprovacao_status, aprovacao_decidida_em, criado_em, placa, observacao_lancamento, motoristas(placa_veiculo, usuarios(nome))')
+          .eq('empresa_id', empresaId).or(filtro).limit(200),
+      ]);
+      if (chamadasRes.error || fretesRes.error) continue;
+      for (const r of reqs) {
+        const chamadas = (chamadasRes.data || []).filter((c) => referenciaNaObservacao(c.observacao_lancamento, r.reference_code));
+        const fretes = (fretesRes.data || []).filter((f) => referenciaNaObservacao(f.observacao_lancamento, r.reference_code))
+          .map((f) => ({ ...f, motorista_nome: f.motoristas?.usuarios?.nome || null,
+            placa_veiculo: f.placa || f.motoristas?.placa_veiculo || null }));
+        if (chamadas.length || fretes.length) porRequest.set(r.id, { chamadas, fretes });
+      }
+    } catch { /* tracking da Mesa é enriquecimento; portal não quebra por ele */ }
+  }
+  return porRequest;
+}
+
 async function carregarOperacoes(supabase, requests) {
+  const mesaPorRequest = await carregarMesa(supabase, requests);
   const campaignIds = [...new Set(requests.map((r) => r.campaign_id).filter(Boolean))];
-  if (!campaignIds.length) return { campaignsById: new Map(), freightsByCampaign: new Map() };
+  if (!campaignIds.length) {
+    return { campaignsById: new Map(), freightsByCampaign: new Map(), quantidadePorCampanha: new Map(), mesaPorRequest };
+  }
 
   const { data: campaigns, error } = await supabase
     .from('operation_campaigns')
@@ -260,7 +343,7 @@ async function carregarOperacoes(supabase, requests) {
     }
   }
 
-  return { campaignsById, freightsByCampaign, quantidadePorCampanha };
+  return { campaignsById, freightsByCampaign, quantidadePorCampanha, mesaPorRequest };
 }
 
 // Comprovantes COMPARTILHADOS por solicitação. A existência de um ePOD aprovado
@@ -305,7 +388,7 @@ async function listarMinhasOperacoes(supabase, { portalUserId, relationshipId = 
   const requests = data || [];
   if (!requests.length) return { itens: [] };
 
-  const { campaignsById, freightsByCampaign, quantidadePorCampanha } = await carregarOperacoes(supabase, requests);
+  const { campaignsById, freightsByCampaign, quantidadePorCampanha, mesaPorRequest } = await carregarOperacoes(supabase, requests);
   const comprovantes = await carregarComprovantesCompartilhados(supabase, {
     shipperOrgId: context.shipperOrgId,
     requestIds: requests.map((r) => r.id),
@@ -325,10 +408,12 @@ async function listarMinhasOperacoes(supabase, { portalUserId, relationshipId = 
     const campaign = r.campaign_id ? campaignsById.get(r.campaign_id) || null : null;
     const freights = campaign ? (freightsByCampaign.get(campaign.id) || []) : [];
     const comprovanteEm = comprovantes.get(r.id) || null;
+    const mesa = mesaPorRequest.get(r.id) || null;
     const statusExterno = derivarStatusExterno({
       request: r, campaign, freights, temComprovante: Boolean(comprovanteEm),
-      quantidade: campaign ? quantidadePorCampanha.get(campaign.id) || null : null,
+      quantidade: campaign ? quantidadePorCampanha.get(campaign.id) || null : null, mesa,
     });
+    const mesaRegistros = [...(mesa?.chamadas || []), ...(mesa?.fretes || [])];
     const lista = (origensPorRequest.get(r.id) || []).sort((a, b) => a.ordem - b.ordem);
     return {
       request_id: r.id,
@@ -349,10 +434,13 @@ async function listarMinhasOperacoes(supabase, { portalUserId, relationshipId = 
       // pedido — inclusive o aceito cuja Campanha ainda não foi criada (§48),
       // que continua em Pedidos como "Pedido aceito" em vez de aparecer como um
       // transporte que ninguém consegue acompanhar.
-      tem_operacao: Boolean(campaign),
-      transportes: transportesDe(freights),
+      tem_operacao: Boolean(campaign) || Boolean(mesa),
+      mesa_lancado_em: mesaRegistros.map((x) => x.created_at || x.criado_em).filter(Boolean).sort()[0] || null,
+      mesa_aprovado_em: mesaRegistros.filter((x) => x.aprovacao_status === 'aprovada')
+        .map((x) => x.aprovacao_decidida_em).filter(Boolean).sort()[0] || null,
+      transportes: transportesDe([...freights, ...(mesa?.fretes || [])]),
       proxima_acao: derivarProximaAcao(statusExterno, { requestId: r.id }),
-      atualizado_em: r.updated_at,
+      atualizado_em: [r.updated_at, ...mesaRegistros.map((x) => x.aprovacao_decidida_em || x.created_at || x.criado_em)].filter(Boolean).sort().pop() || r.updated_at,
     };
   });
 
@@ -375,7 +463,7 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
     throw new ShipperPortalError('Operação não encontrada.', { status: 404, code: 'request_not_found' });
   }
 
-  const { campaignsById, freightsByCampaign, quantidadePorCampanha } = await carregarOperacoes(supabase, [request]);
+  const { campaignsById, freightsByCampaign, quantidadePorCampanha, mesaPorRequest } = await carregarOperacoes(supabase, [request]);
   const campaign = request.campaign_id ? campaignsById.get(request.campaign_id) || null : null;
   const freights = campaign ? (freightsByCampaign.get(campaign.id) || []) : [];
   const comprovantes = await carregarComprovantesCompartilhados(supabase, {
@@ -389,8 +477,9 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
     .eq('request_id', request.id).order('ordem', { ascending: true });
 
   const quantidade = campaign ? quantidadePorCampanha.get(campaign.id) || null : null;
+  const mesa = mesaPorRequest.get(request.id) || null;
   const statusExterno = derivarStatusExterno({
-    request, campaign, freights, temComprovante: Boolean(comprovanteEm), quantidade,
+    request, campaign, freights, temComprovante: Boolean(comprovanteEm), quantidade, mesa,
   });
 
   return {
@@ -426,10 +515,10 @@ async function obterMinhaOperacao(supabase, { portalUserId, requestId }) {
       restante: quantidade.remaining,
       concluida: quantidade.remaining <= 0 && quantidade.completed > 0,
     } : null,
-    transportes: transportesDe(freights),
+    transportes: transportesDe([...freights, ...(mesa?.fretes || [])]),
     proxima_acao: derivarProximaAcao(statusExterno, { requestId: request.id }),
     linha_do_tempo: montarLinhaDoTempo({
-      request, campaign, freights, comprovanteEm, quantidade,
+      request, campaign, freights, comprovanteEm, quantidade, mesa,
     }),
     atualizado_em: request.updated_at,
   };
@@ -478,8 +567,8 @@ function derivarNotificacoes(itens) {
       eventos.push({ chave: `ajustes:${i.request_id}:${i.atualizado_em || ''}`, tipo: 'AJUSTES_SOLICITADOS',
         titulo: 'A transportadora pediu ajustes', mensagem: `${ref}: corrija o pedido para ele voltar à análise.`,
         request_id: i.request_id, em: i.atualizado_em, acao: 'REVISAR' });
-    } else if (i.status_externo === EXTERNAL_STATUS.ACEITA || i.status_externo === EXTERNAL_STATUS.EM_PLANEJAMENTO
-      || i.status_externo === EXTERNAL_STATUS.AGENDADA || i.status_externo === EXTERNAL_STATUS.EM_TRANSPORTE) {
+    } else if ((i.status_externo === EXTERNAL_STATUS.ACEITA || i.status_externo === EXTERNAL_STATUS.EM_PLANEJAMENTO
+      || i.status_externo === EXTERNAL_STATUS.AGENDADA || i.status_externo === EXTERNAL_STATUS.EM_TRANSPORTE) && !i.mesa_aprovado_em && !i.mesa_lancado_em) {
       eventos.push({ chave: `aceito:${i.request_id}`, tipo: 'PEDIDO_ACEITO',
         titulo: 'Pedido aceito pela transportadora', mensagem: `${ref}: ${i.status_rotulo}.`,
         request_id: i.request_id, em: i.atualizado_em, acao: 'ACOMPANHAR' });
@@ -487,6 +576,15 @@ function derivarNotificacoes(itens) {
       eventos.push({ chave: `recusado:${i.request_id}`, tipo: 'PEDIDO_RECUSADO',
         titulo: 'Pedido não atendido', mensagem: `${ref}: veja o motivo da transportadora.`,
         request_id: i.request_id, em: i.atualizado_em, acao: 'VER' });
+    }
+    if (i.mesa_aprovado_em) {
+      eventos.push({ chave: `mesa-aprovado:${i.request_id}`, tipo: 'PEDIDO_ACEITO',
+        titulo: 'Transporte aprovado pela transportadora', mensagem: `${ref}: ${i.status_rotulo}.`,
+        request_id: i.request_id, em: i.mesa_aprovado_em, acao: 'ACOMPANHAR' });
+    } else if (i.mesa_lancado_em) {
+      eventos.push({ chave: `mesa-lancado:${i.request_id}`, tipo: 'PEDIDO_ACEITO',
+        titulo: 'Pedido lançado pela transportadora', mensagem: `${ref}: ${i.status_rotulo}.`,
+        request_id: i.request_id, em: i.mesa_lancado_em, acao: 'ACOMPANHAR' });
     }
     if (i.comprovante_disponivel) {
       eventos.push({ chave: `comprovante:${i.request_id}`, tipo: 'COMPROVANTE_DISPONIVEL',
@@ -518,6 +616,8 @@ async function listarPendencias(supabase, { portalUserId, relationshipId = null 
 
 module.exports = {
   derivarNotificacoes,
+  referenciaNaObservacao,
+  derivarStatusMesa,
   listarNotificacoes,
   listarPendencias,
   EXTERNAL_STATUS,
