@@ -132,9 +132,15 @@ function urlConfirmacao() {
 async function enviarConfirmacaoEmail(email) {
   if (!supabaseAnon || !email) return;
   try {
-    const { error } = await supabaseAnon.auth.signInWithOtp({
+    // NÃO usar signInWithOtp aqui: confirmar pelo magic-link/OTP de login
+    // limpa a senha de usuário ainda não confirmado (proteção anti
+    // pré-takeover do Supabase Auth) e a senha definida no cadastro deixa
+    // de autenticar. A confirmação de cadastro é o resend type:'signup',
+    // que confirma o e-mail preservando a senha.
+    const { error } = await supabaseAnon.auth.resend({
+      type: 'signup',
       email,
-      options: { shouldCreateUser: false },
+      options: { emailRedirectTo: urlConfirmacao() },
     });
     if (error) console.error('[auth] Falha ao enviar código de confirmação (não-fatal):', error.message);
   } catch (e) {

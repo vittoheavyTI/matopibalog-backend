@@ -30,7 +30,14 @@ async function verificarCodigoConfirmacao(email, codigo, { cliente = clienteAnon
     return { ok: false, status: 422, message: 'Informe o código de 6 números enviado ao seu e-mail.' };
   }
   try {
-    const { data, error } = await cliente.auth.verifyOtp({ email: destino, token, type: 'email' });
+    // Código de confirmação de cadastro (resend signup) verifica como
+    // 'signup' e preserva a senha definida no cadastro. O fallback 'email'
+    // cobre o motorista pré-cadastrado pela empresa, que ainda vai definir
+    // a própria senha após validar o e-mail.
+    let { data, error } = await cliente.auth.verifyOtp({ email: destino, token, type: 'signup' });
+    if (error || !data || !data.user) {
+      ({ data, error } = await cliente.auth.verifyOtp({ email: destino, token, type: 'email' }));
+    }
     if (error || !data || !data.user) {
       return { ok: false, status: 401, message: 'Código inválido ou expirado. Peça um novo código.' };
     }

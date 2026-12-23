@@ -140,7 +140,7 @@ test('register autônomo: createUser email_confirm=false e envia confirmação',
   assert.equal(chamadas.createUsers.length, 1);
   assert.equal(chamadas.createUsers[0].email_confirm, false);
   assert.equal(chamadas.resends.length, 1);
-  assert.equal(chamadas.resends[0].options.shouldCreateUser, false);
+  assert.equal(chamadas.resends[0].type, 'signup'); // nunca signInWithOtp: magic-link limpa a senha do cadastro
   assert.equal(chamadas.resends[0].email, 'dono@example.com');
 });
 
