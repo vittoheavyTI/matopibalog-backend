@@ -185,6 +185,7 @@ export function CampoSenha({
       <div className="relative mt-1">
         <input
           id={id}
+          name={id}
           type={visivel ? 'text' : 'password'}
           autoComplete={autoComplete}
           required={required}

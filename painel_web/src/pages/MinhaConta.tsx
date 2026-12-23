@@ -91,18 +91,19 @@ export const MinhaConta: React.FC = () => {
           {salvo ? <Check size={18} className="mr-2" /> : <Save size={18} className="mr-2" />}{salvo ? 'Salvo!' : 'Salvar perfil'}
         </button>
       </div>
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 max-w-3xl space-y-4">
+      <form className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 max-w-3xl space-y-4" onSubmit={(e) => { e.preventDefault(); void trocarSenha(); }}>
         <h3 className="text-lg font-bold text-gray-800">Trocar senha</h3>
+        <div><label className={rotulo} htmlFor="conta-usuario">Conta</label><input id="conta-usuario" name="username" type="email" autoComplete="username" readOnly className={campo} value={perfil.email || user?.email || ''} /></div>
         {erroSenha && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{erroSenha}</div>}
         {senhaOk && <div role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">Senha atualizada com sucesso.</div>}
-        <div><label className={rotulo} htmlFor="conta-senha-atual">Senha atual</label><InputSenha id="conta-senha-atual" autoComplete="current-password" className={campo} value={senhaAtual} onChange={(e) => setSenhaAtual(e.target.value)} /></div>
-        <div><label className={rotulo} htmlFor="conta-senha-nova">Nova senha</label><InputSenha id="conta-senha-nova" autoComplete="new-password" className={campo} value={senhaNova} onChange={(e) => setSenhaNova(e.target.value)} />
+        <div><label className={rotulo} htmlFor="conta-senha-atual">Senha atual</label><InputSenha id="conta-senha-atual" name="current-password" autoComplete="current-password" className={campo} value={senhaAtual} onChange={(e) => setSenhaAtual(e.target.value)} /></div>
+        <div><label className={rotulo} htmlFor="conta-senha-nova">Nova senha</label><InputSenha id="conta-senha-nova" name="new-password" autoComplete="new-password" className={campo} value={senhaNova} onChange={(e) => setSenhaNova(e.target.value)} />
           <p className="mt-1 text-xs text-gray-500">Pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.</p></div>
-        <div><label className={rotulo} htmlFor="conta-senha-confirma">Confirmar nova senha</label><InputSenha id="conta-senha-confirma" autoComplete="new-password" className={campo} value={senhaConfirma} onChange={(e) => setSenhaConfirma(e.target.value)} /></div>
-        <button onClick={trocarSenha} disabled={trocando || !senhaAtual || !senhaNova} className="inline-flex min-h-11 items-center px-4 py-2.5 bg-green-700 text-white rounded-xl font-medium text-sm hover:bg-green-800 disabled:opacity-50">
+        <div><label className={rotulo} htmlFor="conta-senha-confirma">Confirmar nova senha</label><InputSenha id="conta-senha-confirma" name="confirm-new-password" autoComplete="new-password" className={campo} value={senhaConfirma} onChange={(e) => setSenhaConfirma(e.target.value)} /></div>
+        <button type="submit" disabled={trocando || !senhaAtual || !senhaNova} className="inline-flex min-h-11 items-center px-4 py-2.5 bg-green-700 text-white rounded-xl font-medium text-sm hover:bg-green-800 disabled:opacity-50">
           {trocando ? 'Trocando...' : 'Trocar senha'}
         </button>
-      </div>
+      </form>
     </div>
   );
 };

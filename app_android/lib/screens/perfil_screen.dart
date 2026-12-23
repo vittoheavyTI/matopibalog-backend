@@ -532,6 +532,7 @@ class _AlterarSenhaPageState extends State<_AlterarSenhaPage> {
                   children: [
                     TextField(
                       controller: _novaSenhaCtrl,
+                      autofillHints: const [AutofillHints.newPassword],
                       obscureText: !_showNova,
                       decoration: InputDecoration(
                         labelText: 'Nova senha',
@@ -546,6 +547,7 @@ class _AlterarSenhaPageState extends State<_AlterarSenhaPage> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _confirmaCtrl,
+                      autofillHints: const [AutofillHints.newPassword],
                       obscureText: !_showConfirma,
                       decoration: InputDecoration(
                         labelText: 'Confirmar nova senha',
