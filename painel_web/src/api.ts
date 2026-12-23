@@ -176,6 +176,14 @@ export async function aguardarTokenPublicadoAposColisao(
 export async function renovarAccessToken(): Promise<ResultadoRefresh> {
   if (!refreshEmAndamento) {
     const tokenAntes = localStorage.getItem('auth_token');
+    const executar = async (): Promise<ResultadoRefresh> => {
+      // Outra aba já renovou enquanto esperávamos a trava: reaproveita o
+      // token publicado em vez de apresentar o refresh antigo de novo
+      // (reuse detection revogava a família e derrubava a sessão).
+      const publicado = localStorage.getItem('auth_token');
+      if (publicado && publicado !== tokenAntes) return { kind: 'collision', token: publicado };
+      return tentar(false);
+    };
     const tentar = async (repeticao: boolean): Promise<ResultadoRefresh> => {
       try {
         const res = await api.post('/auth/refresh', undefined, { headers: {}, timeout: 10000, _sec1Refresh: true } as any);
@@ -203,10 +211,16 @@ export async function renovarAccessToken(): Promise<ResultadoRefresh> {
         return { kind } as ResultadoRefresh;
       }
     };
-    refreshEmAndamento = tentar(false)
+    // Trava entre abas (Web Locks): refresh é rotativo e de uso único;
+    // duas abas renovando juntas geravam colisão/reuse e logout no meio
+    // da operação. Sem Web Locks, mantém o comportamento anterior.
+    const locks = (globalThis.navigator as any)?.locks;
+    refreshEmAndamento = (locks?.request
+      ? locks.request('matopibalog-refresh', executar)
+      : executar())
       .finally(() => { refreshEmAndamento = null; });
   }
-  return refreshEmAndamento;
+  return refreshEmAndamento!;
 }
 
 api.interceptors.response.use((response) => {
