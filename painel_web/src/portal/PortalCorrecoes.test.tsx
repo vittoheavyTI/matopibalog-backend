@@ -135,11 +135,11 @@ describe('VIS-10 · Pedidos e Transportes não duplicam o mesmo item', () => {
     return comProvider(<PortalLista modo={modo} />);
   }
 
-  it('Pedidos mostra o que ainda não virou operação, incluindo o aceito sem operação', async () => {
+  it('Pedidos mostra todos, inclusive o que já virou transporte', async () => {
     montar('pedidos');
     expect(await screen.findByText(/SOL-ANALISE/)).toBeInTheDocument();
     expect(screen.getByText(/SOL-ACEITO/)).toBeInTheDocument();
-    expect(screen.queryByText(/SOL-TRANSP/)).not.toBeInTheDocument();
+    expect(screen.getByText(/SOL-TRANSP/)).toBeInTheDocument();
   });
 
   it('Transportes mostra só o que tem operação de verdade', async () => {
@@ -150,8 +150,8 @@ describe('VIS-10 · Pedidos e Transportes não duplicam o mesmo item', () => {
   });
 });
 
-describe('Card do pedido inteiro clicável e largura organizada', () => {
-  it('Pedidos/Transportes: link cobre o card (stretched) e lista vira grade em tela larga', async () => {
+describe('Linha do pedido inteira clicável, largura completa, um abaixo do outro', () => {
+  it('Pedidos/Transportes: link cobre a linha inteira e lista é uma coluna de largura completa', async () => {
     get.mockImplementation((url: string) => url.includes('/contexto')
       ? Promise.resolve({ data: CONTEXTO })
       : Promise.resolve({ data: { itens: [operacaoParcial({ tem_operacao: false })] } }));
@@ -161,13 +161,14 @@ describe('Card do pedido inteiro clicável e largura organizada', () => {
     expect(titulo.className).toContain('after:absolute');
     expect(titulo.className).toContain('after:inset-0');
     expect(titulo.closest('li')?.className).toContain('relative');
-    // Grade de 2 colunas em xl: card deixa de ocupar a largura inteira.
-    expect(container.querySelector('ul')?.className).toContain('xl:grid-cols-2');
+    // Linha completa de um lado a outro, um pedido abaixo do outro.
+    expect(container.querySelector('ul')?.className).toContain('space-y-3');
+    expect(container.querySelector('ul')?.className).not.toContain('grid-cols-2');
     // Status continua visível (sem regressão).
     expect(screen.getByText(/Entrega parcial/)).toBeInTheDocument();
   });
 
-  it('Início: operação em andamento também é card inteiro clicável em grade', async () => {
+  it('Início: operação em andamento também é linha inteira clicável, largura completa', async () => {
     get.mockImplementation((url: string) => url.includes('/contexto')
       ? Promise.resolve({ data: CONTEXTO })
       : Promise.resolve({ data: { precisam_atencao: [], em_andamento: [operacaoParcial()], comprovantes_disponiveis: [], contadores: { precisam_atencao: 0, em_andamento: 1, comprovantes_disponiveis: 0, total: 1 } } }));
@@ -175,7 +176,8 @@ describe('Card do pedido inteiro clicável e largura organizada', () => {
     const titulo = await screen.findByRole('link', { name: /Soja · Porto de Itaqui/ });
     expect(titulo.className).toContain('after:inset-0');
     expect(titulo.closest('li')?.className).toContain('relative');
-    expect(titulo.closest('ul')?.className).toContain('xl:grid-cols-2');
+    expect(titulo.closest('ul')?.className).toContain('space-y-3');
+    expect(titulo.closest('ul')?.className).not.toContain('grid-cols-2');
   });
 });
 
