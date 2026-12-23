@@ -116,8 +116,7 @@ export default function PortalInicio() {
       </div>
 
 
-      {!semNada && (
-        <nav aria-label="Resumo dos seus pedidos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <nav aria-label="Resumo dos seus pedidos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             { rotulo: 'Precisam de atenção', valor: dados.contadores.precisam_atencao, href: '#portal-atencao', destaque: true },
             { rotulo: 'Em andamento', valor: dados.contadores.em_andamento, href: '#portal-andamento', destaque: false },
@@ -137,7 +136,41 @@ export default function PortalInicio() {
             );
           })}
         </nav>
-      )}
+
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Cartao>
+          <h2 className="text-sm font-semibold text-[#243128]">Seu papel como embarcador</h2>
+          <p className="mt-1 text-xs leading-relaxed text-[#5c6a5f]">Você é o dono ou representante da carga: planeja o embarque, informa carga, peso, origem, destino e prazo, prepara a documentação (como a NF-e) e acompanha a transportadora até a entrega e o comprovante.</p>
+          <ul className="mt-3 space-y-1.5 text-xs text-[#334239]">
+            <li>• Informações completas e corretas da carga</li>
+            <li>• Carga pronta e documentada para a coleta</li>
+            <li>• Acompanhamento de prazos, ajustes e entrega</li>
+            <li>• Conferência dos documentos e do comprovante</li>
+          </ul>
+        </Cartao>
+        <Cartao>
+          <h2 className="text-sm font-semibold text-[#243128]">Como funciona</h2>
+          <ol className="mt-3 space-y-2 text-xs text-[#334239]">
+            <li><strong>1. Peça o transporte</strong> — carga, coleta, destino e prazo.</li>
+            <li><strong>2. A transportadora analisa</strong> — pode aceitar ou pedir ajustes aqui.</li>
+            <li><strong>3. Acompanhe</strong> — status, motorista e placa quando confirmado.</li>
+            <li><strong>4. Confira</strong> — documentos e comprovante de entrega.</li>
+          </ol>
+        </Cartao>
+      </div>
+
+      <nav aria-label="Atalhos" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { rotulo: 'Pedir um transporte', href: '/portal/embarcador/pedidos/novo' },
+          { rotulo: 'Meus pedidos', href: '/portal/embarcador/pedidos' },
+          { rotulo: 'Transportes', href: '/portal/embarcador/transportes' },
+          { rotulo: 'Documentos', href: '/portal/embarcador/documentos' },
+        ].map((a) => (
+          <Link key={a.href} to={a.href} className={`rounded-2xl border border-[#e3dac4] bg-[#fffcf4] p-4 text-sm font-medium text-[#175c3a] hover:bg-[#f2ead8] ${FOCO_CLARO}`}>{a.rotulo} →</Link>
+        ))}
+      </nav>
+
 
       {semNada && (
         <Vazio

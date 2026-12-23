@@ -99,6 +99,19 @@ describe('VIS-03 · entrega parcial continua visível', () => {
   });
 });
 
+describe('Início informativo', () => {
+  it('sem pedidos mostra resumo zerado, papel, como funciona e atalhos', async () => {
+    get.mockImplementation((url: string) => url.includes('/contexto')
+      ? Promise.resolve({ data: CONTEXTO })
+      : Promise.resolve({ data: { precisam_atencao: [], em_andamento: [], comprovantes_disponiveis: [], contadores: { precisam_atencao: 0, em_andamento: 0, comprovantes_disponiveis: 0, total: 0 } } }));
+    comProvider(<PortalInicio />);
+    expect(await screen.findByText(/Seu papel como embarcador/)).toBeInTheDocument();
+    expect(screen.getByText(/Como funciona/)).toBeInTheDocument();
+    expect(screen.getByText(/Total de pedidos/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Documentos/ })).toBeInTheDocument();
+  });
+});
+
 describe('VIS-10 · Pedidos e Transportes não duplicam o mesmo item', () => {
   const itens = [
     operacaoParcial({
