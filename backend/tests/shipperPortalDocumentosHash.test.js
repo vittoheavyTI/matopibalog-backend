@@ -132,6 +132,17 @@ test('P1-2 outcome RPC desconhecido/ausente preserva upload por resultado ambíg
     assert.equal(sb.removidos.length, 0);
   }
 });
+test('P1-2 erros transacionais conhecidos da RPC mantêm status 409/400 e compensam upload', async () => {
+  for (const [code, status] of [['42501', 409], ['22023', 400]]) {
+    const sb = fake();
+    sb.rpc = async () => ({ data: null, error: { code, message: 'rejeicao transacional' } });
+    await assert.rejects(enviar(sb, Buffer.from('rejeitado')),
+      (e) => e.status === status);
+    assert.equal(sb.tabelas.shipper_request_documents.length, 0);
+    assert.equal(sb.removidos.length, 1);
+  }
+});
+
 test('P1-2 RPC confirma commit apesar de resposta perdida: preserva arquivo e retorna replay', async () => {
   const sb = fake({ rpcOutcome: 'throw-after-commit' });
   const r = await enviar(sb, Buffer.from('commit-confirmado'));
