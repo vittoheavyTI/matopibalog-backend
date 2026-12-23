@@ -185,7 +185,7 @@ router.get('/operacoes/:id', (req, res) =>
 // serviço, nunca pelo cliente.
 router.get('/documentos', (req, res) =>
   responder(res, documentos.listarTodosOsDocumentos(supabase, {
-    portalUserId: req.portalUser.id,
+    portalUserId: req.portalUser.id, relationshipId: req.query.relationship_id || null,
   })));
 
 router.get('/solicitacoes/:id/documentos', (req, res) =>
@@ -204,6 +204,7 @@ router.post('/solicitacoes/:id/documentos', uploadDocumento.single('arquivo'), (
 router.get('/documentos/:id/url', (req, res) =>
   responder(res, documentos.urlAssinadaParaEmbarcador(supabase, {
     portalUserId: req.portalUser.id, documentoId: req.params.id, tipo: req.query.tipo,
+    relationshipId: req.query.relationship_id || null,
   })));
 
 module.exports = router;

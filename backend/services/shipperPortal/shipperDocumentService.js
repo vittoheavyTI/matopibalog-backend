@@ -20,7 +20,7 @@
 
 const crypto = require('crypto');
 const {
-  ShipperPortalError, loadPortalContext, requireOwnedRequest, throwDb,
+  ShipperPortalError, loadPortalContext, requireOwnedRequest, requireRelationship, throwDb,
 } = require('./shipperBoundaryService');
 
 const BUCKET_PORTAL = 'fretes-documentos';
@@ -198,15 +198,21 @@ async function listarDocumentosDaSolicitacao(supabase, { portalUserId, requestId
 // organização do embarcador + relacionamentos ativos, aplicada no servidor.
 // Nenhuma origem nova de arquivo é introduzida aqui: continuam as três de
 // sempre, e `storage_path` segue fora da projeção (§67).
-async function listarTodosOsDocumentos(supabase, { portalUserId }) {
+async function listarTodosOsDocumentos(supabase, { portalUserId, relationshipId = null }) {
   const context = await loadPortalContext(supabase, { portalUserId });
+  // P0-1 (Fase 0): com transportadora selecionada, a lista é SÓ dela — filtro
+  // no servidor via requireRelationship (404 p/ vínculo de outro embarcador).
+  // Sem seleção, todas as do próprio embarcador (mesma regra das operações).
+  const relationshipIds = relationshipId
+    ? [requireRelationship(context, relationshipId).id]
+    : context.relationshipIds;
 
   // Os pedidos do embarcador, para dar nome e referência a cada arquivo.
   const { data: requests, error: reqError } = await supabase
     .from('shipper_transport_requests')
     .select('id, reference_code, cargo_name, destination_name')
     .eq('shipper_org_id', context.shipperOrgId)
-    .in('relationship_id', context.relationshipIds);
+    .in('relationship_id', relationshipIds);
   throwDb(reqError, 'Não foi possível carregar seus pedidos.');
 
   const requestIds = (requests || []).map((r) => r.id);
@@ -222,7 +228,7 @@ async function listarTodosOsDocumentos(supabase, { portalUserId }) {
       .select('id, request_id, source_kind, titulo, shared_at')
       .in('request_id', requestIds)
       .eq('shipper_org_id', context.shipperOrgId)
-      .in('relationship_id', context.relationshipIds)
+      .in('relationship_id', relationshipIds)
       .eq('status', 'ACTIVE')
       .order('shared_at', { ascending: false }),
   ]);
@@ -252,8 +258,13 @@ async function listarTodosOsDocumentos(supabase, { portalUserId }) {
 // Emissão da URL assinada. Este é o ponto onde um erro de fronteira viraria
 // IDOR, então a checagem é explícita e vem ANTES da assinatura, em todos os
 // caminhos.
-async function urlAssinadaParaEmbarcador(supabase, { portalUserId, documentoId, tipo }) {
+async function urlAssinadaParaEmbarcador(supabase, { portalUserId, documentoId, tipo, relationshipId = null }) {
   const context = await loadPortalContext(supabase, { portalUserId });
+  // P0-2 (Fase 0): contexto ativo informado restringe a emissão — documento da
+  // transportadora A não gera URL com B selecionada, mesmo conhecendo o id.
+  const relationshipIds = relationshipId
+    ? [requireRelationship(context, relationshipId).id]
+    : context.relationshipIds;
 
   if (tipo === 'MEU') {
     // Documento que o próprio embarcador enviou: precisa ser da organização
@@ -269,7 +280,8 @@ async function urlAssinadaParaEmbarcador(supabase, { portalUserId, documentoId, 
     if (!doc) throw naoEncontrado();
     // Confirma a solicitação também — se o relacionamento foi revogado, o
     // documento deixa de ser alcançável mesmo pertencendo à organização.
-    await requireOwnedRequest(supabase, context, doc.request_id);
+    const pedido = await requireOwnedRequest(supabase, context, doc.request_id);
+    if (!relationshipIds.includes(pedido.relationship_id)) throw naoEncontrado();
     return assinar(supabase, BUCKET_PORTAL, doc.storage_path, doc.mime_type);
   }
 
@@ -280,7 +292,7 @@ async function urlAssinadaParaEmbarcador(supabase, { portalUserId, documentoId, 
     .select('id, source_kind, frete_documento_id, epod_evidencia_id, status, request_id, empresa_id, frete_id')
     .eq('id', documentoId)
     .eq('shipper_org_id', context.shipperOrgId)
-    .in('relationship_id', context.relationshipIds)
+    .in('relationship_id', relationshipIds)
     .eq('status', 'ACTIVE')
     .maybeSingle();
   throwDb(error, 'Não foi possível abrir o documento.');
