@@ -9,6 +9,9 @@ import { MemoryRouter } from 'react-router-dom';
 const get = vi.fn();
 const post = vi.fn();
 
+const auth = vi.hoisted(() => ({ user: null as null | Record<string, unknown> }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: auth.user }) }));
+
 vi.mock('../api', () => ({
   default: {
     get: (...args: unknown[]) => get(...args),
@@ -56,7 +59,10 @@ function montar() {
   return render(<MemoryRouter><SolicitacoesEmbarcador /></MemoryRouter>);
 }
 
-beforeEach(() => { get.mockReset(); post.mockReset(); });
+beforeEach(() => {
+  get.mockReset(); post.mockReset();
+  auth.user = { effective_permissions: { 'campaign.create': true, 'shipper_portal.requests.review': true } };
+});
 
 describe('Caixa de entrada de solicitações', () => {
   it('estado vazio explica de onde vêm as solicitações', async () => {
@@ -161,5 +167,17 @@ describe('Caixa de entrada de solicitações', () => {
     montar();
     expect(await screen.findByText(/ajustes reenviados/i)).toBeInTheDocument();
     expect(screen.getByText(/envio 2/)).toBeInTheDocument();
+  });
+});
+
+describe('coerência entitlement/permissão (regressão 2026-12-23)', () => {
+  it('sem campaign.create efetivo, não oferece Aceitar e mantém Lançar na Mesa', async () => {
+    auth.user = { effective_permissions: { 'shipper_portal.requests.review': true } };
+    get.mockResolvedValue({ data: caixa({ novas_solicitacoes: [solicitacao()] }) });
+    montar();
+    await screen.findByText('Soja · Porto de Itaqui');
+    expect(screen.queryByRole('button', { name: /aceitar e criar operação/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /lançar na mesa/i })).toBeInTheDocument();
+    expect(screen.queryByText(/não está habilitado/i)).not.toBeInTheDocument();
   });
 });
