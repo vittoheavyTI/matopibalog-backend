@@ -1,7 +1,6 @@
 'use strict';
 
 const emailService = require('./emailService');
-const confirmacaoOtpService = require('./confirmacaoOtpService');
 
 function escaparHtml(valor) {
   return String(valor ?? '')
@@ -21,6 +20,7 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
     '',
     `A empresa ${empresaNome || 'contratante'} cadastrou você como motorista no Matopiba Log.`,
     '',
+    ...(codigoValidacao ? [`SEU CÓDIGO DE VALIDAÇÃO DO E-MAIL: ${codigoValidacao}`, 'Informe esse código de 6 números no aplicativo para validar este e-mail.', ''] : []),
     'Dados do cadastro:',
     `- Nome: ${nome || '-'}`,
     `- E-mail: ${email || '-'}`,
@@ -51,12 +51,6 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
     texto,
     html,
   };
-}
-
-async function enviarConfirmacaoSupabase(email, deps = {}) {
-  const enviarOtp = deps.enviarCodigoConfirmacao || confirmacaoOtpService.enviarCodigoConfirmacao;
-  const r = await enviarOtp(email, deps.otpDeps || {});
-  return r.enviado ? { enviado: true, canal: 'supabase_auth_otp' } : { enviado: false, motivo: r.motivo || 'erro_confirmacao' };
 }
 
 async function enviarEmailCadastroMotorista(supabase, {
@@ -97,9 +91,44 @@ async function enviarEmailCadastroMotorista(supabase, {
   };
 }
 
+async function enviarCodigoValidacaoMotorista(supabase, email, deps = {}) {
+  try {
+    const { data, error } = await supabase.auth.admin.generateLink({ type: 'magiclink', email });
+    const codigo = !error && data?.properties?.email_otp;
+    if (!codigo) return { enviado: false, motivo: 'otp_indisponivel' };
+    const enviar = deps.enviarEmail || emailService.enviarEmail;
+    const texto = `Seu código de validação do e-mail no Matopiba Log é: ${codigo}\n\nInforme esse código de 6 números no aplicativo para validar seu e-mail e ativar seu acesso. Se você não reconhece este cadastro, ignore esta mensagem.`;
+    const r = await enviar({ para: email, assunto: 'Seu código de validação — Matopiba Log', texto, html: `<div style="font-family:Arial,sans-serif;line-height:1.55;color:#24352a"><h2 style="color:#175c3a">Validação de e-mail</h2><p>Seu código de validação do e-mail no Matopiba Log é: <strong>${codigo}</strong></p><p>Informe esse código de 6 números no aplicativo para validar seu e-mail e ativar seu acesso.</p></div>` }, { supabase, usarSmtpSalvo: true, ...(deps.emailDeps || {}) });
+    return { enviado: r.enviado === true, motivo: r.motivo || null };
+  } catch (_) { return { enviado: false, motivo: 'erro_envio' }; }
+}
+
+// Motorista pré-cadastrado pela empresa (ainda não definiu a própria senha):
+// a validação dele é o código de 6 números do e-mail próprio (magiclink OTP
+// via generateLink, sem enviar o link). Nunca usar signInWithOtp/resend
+// signup para ele: o template do Supabase manda link, não o código que o app
+// pede. Para o self-service (senha já definida no cadastro) vale o inverso:
+// resend type:'signup', porque confirmar por magiclink limpa a senha.
+async function buscarMotoristaPreCadastro(supabase, email) {
+  const destino = String(email || '').trim().toLowerCase();
+  if (!supabase || !destino) return null;
+  const emailLike = destino.replace(/[%_\\]/g, '\\$&');
+  const { data, error } = await supabase
+    .from('usuarios')
+    .select('id, email, tipo, status, senha_temporaria, empresa_id')
+    .eq('tipo', 'motorista')
+    .eq('senha_temporaria', true)
+    .ilike('email', emailLike);
+  if (error) throw error;
+  return (data || []).find(
+    (u) => String(u.email || '').trim().toLowerCase() === destino && u.status === 'ativo'
+  ) || null;
+}
+
 module.exports = {
   montarEmailCadastroMotorista,
   enviarEmailCadastroMotorista,
-  enviarConfirmacaoSupabase,
+  enviarCodigoValidacaoMotorista,
+  buscarMotoristaPreCadastro,
   cpfMascarado,
 };

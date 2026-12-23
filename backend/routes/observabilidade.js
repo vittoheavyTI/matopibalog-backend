@@ -470,16 +470,21 @@ router.post('/auth-monitoramento/:id/reenviar-confirmacao', async (req, res) => 
       return res.status(422).json({ message: 'Evento sem conta vinculada: não há e-mail de cadastro para reenviar.' });
     }
     const { data: usuario } = await supabase.from('usuarios')
-      .select('id, email, empresa_id').eq('id', atual.usuario_id).maybeSingle();
+      .select('id, email, empresa_id, tipo, senha_temporaria').eq('id', atual.usuario_id).maybeSingle();
     if (!usuario?.email) return res.status(422).json({ message: 'Conta sem e-mail cadastrado.' });
-    const r = await reenviarConfirmacaoPara(usuario.email);
+    const r = await reenviarConfirmacaoPara(usuario.email, { supabase, usuario });
     req.auditContext = {
       entityType: 'auth_monitor_event', entityId: atual.id,
       action: 'auth_confirmacao_reenviada', after: { enviado: r.enviado },
       empresaId: atual.empresa_id || usuario.empresa_id || null,
     };
     if (!r.enviado) return res.status(502).json({ message: `Não foi possível reenviar: ${r.motivo || 'erro de envio'}` });
-    return res.json({ enviado: true, message: 'Link de confirmação reenviado para o e-mail do cadastro.' });
+    return res.json({
+      enviado: true,
+      message: r.canal === 'codigo'
+        ? 'Código de validação de 6 números reenviado para o e-mail do cadastro.'
+        : 'Link de confirmação reenviado para o e-mail do cadastro.',
+    });
   } catch (err) {
     console.error('[observabilidade:auth-reenviar]', err.message || err);
     return res.status(500).json({ message: 'Erro ao reenviar a confirmação.' });

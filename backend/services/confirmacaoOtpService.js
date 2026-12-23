@@ -7,21 +7,6 @@ function clienteAnonimo() {
   return createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function enviarCodigoConfirmacao(email, { cliente = clienteAnonimo() } = {}) {
-  const destino = String(email || '').trim().toLowerCase();
-  if (!cliente || !destino) return { enviado: false, motivo: 'canal_nao_configurado' };
-  try {
-    const { error } = await cliente.auth.signInWithOtp({
-      email: destino,
-      options: { shouldCreateUser: false },
-    });
-    if (error) return { enviado: false, motivo: error.message || 'erro_envio' };
-    return { enviado: true };
-  } catch (err) {
-    return { enviado: false, motivo: err.message || 'erro_envio' };
-  }
-}
-
 async function verificarCodigoConfirmacao(email, codigo, { cliente = clienteAnonimo() } = {}) {
   const destino = String(email || '').trim().toLowerCase();
   const token = String(codigo || '').replace(/\D/g, '');
@@ -48,4 +33,8 @@ async function verificarCodigoConfirmacao(email, codigo, { cliente = clienteAnon
   }
 }
 
-module.exports = { enviarCodigoConfirmacao, verificarCodigoConfirmacao };
+// Só verificação: o envio é do cadastro/reenvio de cada fluxo (self-service:
+// resend type:'signup' preserva a senha; motorista pré-cadastrado: código
+// próprio por generateLink magiclink). signInWithOtp aqui mandava o template
+// de link e, ao confirmar, limpava a senha de quem já a tinha definido.
+module.exports = { verificarCodigoConfirmacao };

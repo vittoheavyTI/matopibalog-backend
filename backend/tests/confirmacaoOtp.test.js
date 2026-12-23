@@ -2,12 +2,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const svc = require('../services/confirmacaoOtpService');
 
-test('envia OTP sem criar usuário', async () => {
-  let args;
-  const cliente = { auth: { signInWithOtp: async (a) => { args = a; return { error: null }; } } };
-  const r = await svc.enviarCodigoConfirmacao(' A@B.COM ', { cliente });
-  assert.equal(r.enviado, true);
-  assert.deepEqual(args, { email: 'a@b.com', options: { shouldCreateUser: false } });
+test('não expõe envio por signInWithOtp (template de link quebrava código/senha)', () => {
+  assert.equal(svc.enviarCodigoConfirmacao, undefined);
+});
+
+test('código do motorista (magiclink) verifica no fallback email', async () => {
+  const tipos = [];
+  const cliente = { auth: { verifyOtp: async (a) => {
+    tipos.push(a.type);
+    return a.type === 'email'
+      ? { data: { user: { id: '1' } }, error: null }
+      : { data: null, error: { message: 'bad' } };
+  } } };
+  const r = await svc.verificarCodigoConfirmacao('a@b.com', '123456', { cliente });
+  assert.equal(r.ok, true);
+  assert.deepEqual(tipos, ['signup', 'email']);
 });
 
 test('verifica OTP e não devolve sessão', async () => {
