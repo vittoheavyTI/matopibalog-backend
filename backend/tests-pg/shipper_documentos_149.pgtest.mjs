@@ -1,7 +1,7 @@
-// PG real: SÓ banco descartável. Recusa host/nome de produção; exige
-// SHIPPER_PG_TEST_ISOLATED=1 fora da CI (na CI, o Postgres efêmero local com
-// banco *_test é o descartável). O setup DROPpa o schema public — por isso a
-// trava. Nunca apontar para Supabase/Railway/produção.
+// PG real: SOMENTE Postgres local, em banco explicitamente nomeado como
+// teste, e com opt-in fora da CI. O setup recria o schema public; por isso
+// host remoto é recusado SEM EXCEÇÃO, inclusive com SHIPPER_PG_TEST_ISOLATED.
+// Não use túnel/port-forward local para banco compartilhado ou de produção.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,10 +13,13 @@ const CONN = process.env.DATABASE_URL;
 function descartavel(url) {
   try {
     const u = new URL(url);
+    // Allowlist estrita: host local + nome do banco dedicado a testes.
+    // A variável de opt-in NUNCA transforma host remoto em banco descartável.
     const hostLocal = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
-    if (/prod|supabase\.co|railway/i.test(u.hostname + u.pathname)) return false;
-    if (!/test/i.test(u.pathname)) return false;
-    return process.env.SHIPPER_PG_TEST_ISOLATED === '1' || (process.env.CI && hostLocal);
+    const database = decodeURIComponent(u.pathname.replace(/^\//, ''));
+    const nomeDeTeste = /(?:^|[_-])test(?:$|[_-])/i.test(database);
+    if (!hostLocal || !nomeDeTeste) return false;
+    return Boolean(process.env.CI) || process.env.SHIPPER_PG_TEST_ISOLATED === '1';
   } catch { return false; }
 }
 
