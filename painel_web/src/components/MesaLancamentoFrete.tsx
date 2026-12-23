@@ -22,7 +22,7 @@ const novoRequestId = () =>
   (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID()
     : `mesa-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa }) => {
+export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d: any) => void }> = ({ estimativa, onSolicitacao }) => {
   const [aberto, setAberto] = useState(false);
   const [motoristas, setMotoristas] = useState<Motorista[]>([]);
   const [motoristaId, setMotoristaId] = useState('');
@@ -30,6 +30,9 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
   const [destino, setDestino] = useState('');
   const [observacao, setObservacao] = useState('');
   const [clienteContratante, setClienteContratante] = useState('');
+  const [carga, setCarga] = useState('');
+  const [pontosColeta, setPontosColeta] = useState<any[]>([]);
+  const [jaLancada, setJaLancada] = useState(false);
   const [clientesAnteriores, setClientesAnteriores] = useState<string[]>([]);
   const [modalidade, setModalidade] = useState<'valor_fixo' | 'por_tonelada'>('valor_fixo');
   const [valorFrete, setValorFrete] = useState('');
@@ -47,6 +50,10 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
     if (!solicitacaoId) return;
     api.get(`/shipper-inbox/solicitacoes/${solicitacaoId}/lancamento-mesa`).then(({ data }) => {
       setAberto(true);
+      onSolicitacao?.(data);
+      if (data.status === 'ACCEPTED') setJaLancada(true);
+      if (data.carga) setCarga(data.carga);
+      if (Array.isArray(data.pontos_coleta)) setPontosColeta(data.pontos_coleta);
       if (data.origem) setOrigem(data.origem);
       if (data.destino) setDestino(data.destino);
       if (data.cliente_contratante) setClienteContratante(data.cliente_contratante);
@@ -89,6 +96,12 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
     }
   };
 
+  const marcarLancada = async () => {
+    if (!solicitacaoId) return;
+    try { await api.post(`/shipper-inbox/solicitacoes/${solicitacaoId}/lancada-mesa`); setJaLancada(true); }
+    catch { setErro('Lançamento feito, mas não foi possível tirar a solicitação de Novas. Confira em Solicitações de embarcadores.'); }
+  };
+
   const salvar = async () => {
     setErro(''); setOk('');
     if (!origem.trim() || !destino.trim()) { setErro('Informe origem e destino.'); return; }
@@ -116,6 +129,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
       ...(estimativa?.ok ? { rota_estimativa: estimativa } : {}),
       ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
       ...(clienteContratante.trim() ? { cliente_contratante: clienteContratante.trim() } : {}),
+      ...(carga.trim() ? { carga_descricao: carga.trim() } : {}),
     };
     if (modalidade === 'por_tonelada') {
       payload.toneladas = Number(toneladas);
@@ -126,6 +140,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
     setSalvando(true);
     try {
       const { data } = await api.post('/fretes', payload);
+      await marcarLancada();
       setOk(data?.aprovacao_status === 'aguardando'
         ? 'Frete lançado e aguardando aprovação do gestor. O motorista só será notificado depois que o gestor aprovar na Mesa de Frete.'
         : 'Frete lançado a partir da Mesa e o motorista escolhido foi notificado. Ele já aparece no Gerenciamento de Fretes e na Torre.');
@@ -155,6 +170,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             gestor, o lançamento fica aguardando e o motorista só é notificado
             ou chamado depois que o gestor aprovar.
           </p>
+          {jaLancada && <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Esta solicitação já foi lançada na Mesa e saiu de Novas — lançar de novo duplicaria o frete.</p>}
           {erro && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-semibold text-gray-600">Motorista (opcional)
@@ -172,6 +188,20 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             <label className="text-xs font-semibold text-gray-600">Destino
               <input aria-label="Destino" value={destino} onChange={(e) => setDestino(e.target.value)} className={campo} />
             </label>
+            <label className="text-xs font-semibold text-gray-600">Carga/produto
+              <input aria-label="Carga/produto" value={carga} onChange={(e) => setCarga(e.target.value)} className={campo} placeholder="Ex.: Soja a granel" />
+            </label>
+            {pontosColeta.length > 0 && (
+              <div className="text-xs font-semibold text-gray-600">Coleta(s) da solicitação
+                <ul className="mt-1 space-y-1 font-normal text-gray-700">
+                  {pontosColeta.map((pt: any, i: number) => (
+                    <li key={i} className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2">
+                      {pt.nome}{pt.quantidade ? ` — ${pt.quantidade} ${pt.quantity_unit === 'kg' ? 'kg' : 't'}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <label className="text-xs font-semibold text-gray-600 sm:col-span-2">Cliente/embarcador contratante (opcional)
               <input aria-label="Cliente/embarcador contratante" value={clienteContratante}
                 onChange={(e) => setClienteContratante(e.target.value)} className={campo}
@@ -212,7 +242,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
             )}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" disabled={salvando} onClick={() => void salvar()}
+            <button type="button" disabled={salvando || jaLancada} onClick={() => void salvar()}
               className="inline-flex min-h-11 items-center rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
               {salvando ? 'Lançando…' : motoristaId ? 'Confirmar lançamento' : 'Continuar para chamar motoristas'}
             </button>
@@ -243,8 +273,9 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any }> = ({ estimativa 
                     modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
                     observacao: observacao.trim(),
                     clienteContratante: clienteContratante.trim(),
+                    carga: carga.trim(),
                   }}
-                  onChamadaCriada={(resultado: any) => { setChamadaFeita(true); setChamadaAguardando(resultado?.aprovacao_status === 'aguardando'); }}
+                  onChamadaCriada={(resultado: any) => { void marcarLancada(); setChamadaFeita(true); setChamadaAguardando(resultado?.aprovacao_status === 'aguardando'); }}
                 />
               </div>
               <div className="mt-4 flex flex-wrap gap-2">

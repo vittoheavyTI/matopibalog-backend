@@ -13,7 +13,7 @@ vi.mock('../api', () => ({
 vi.mock('./ChamadaMotoristas', () => ({
   ChamadaMotoristas: ({ iniciais, onChamadaCriada }: any) => (
     <div>
-      Chamada {iniciais?.origem}→{iniciais?.destino} valor {iniciais?.valorPorCaminhao}
+      Chamada {iniciais?.origem}→{iniciais?.destino} valor {iniciais?.valorPorCaminhao} carga {iniciais?.carga}
       <button type="button" onClick={() => onChamadaCriada?.()}>Disparar chamada</button>
     </div>
   ),
@@ -87,5 +87,24 @@ describe('MesaLancamentoFrete', () => {
     fireEvent.click(screen.getByText('Confirmar lançamento'));
     await waitFor(() => expect(screen.getByText(/aguardando aprovação do gestor/)).toBeTruthy());
     expect(screen.queryByText(/motorista escolhido foi notificado/)).toBeNull();
+  });
+
+  it('solicitação do embarcador pré-preenche carga, coleta, data e marca lançada', async () => {
+    window.history.pushState({}, '', '/mesa-frete?solicitacao=sol1');
+    getMock.mockImplementation((url: string) => url.includes('lancamento-mesa')
+      ? Promise.resolve({ data: { status: 'SUBMITTED', carga: 'Carga teste', origem: 'Luís Eduardo Magalhães, BA', destino: 'Salvador, BA', cliente_contratante: 'TESTE Embarcador', data: '2026-12-23', peso_toneladas: 50, pontos_coleta: [{ nome: 'Luís Eduardo Magalhães, BA', quantidade: 50, quantity_unit: 'ton' }], observacao_lancamento: 'Teste — SOL-1' } })
+      : Promise.resolve({ data: [{ id: 'm1', nome: 'Pedro' }] }));
+    const onSolicitacao = vi.fn();
+    render(<MesaLancamentoFrete estimativa={null} onSolicitacao={onSolicitacao} />);
+    await waitFor(() => expect((screen.getByLabelText('Carga/produto') as HTMLInputElement).value).toBe('Carga teste'));
+    expect(screen.getByText(/Coleta\(s\) da solicitação/)).toBeTruthy();
+    expect((screen.getByLabelText('Data') as HTMLInputElement).value).toBe('2026-12-23');
+    expect(onSolicitacao).toHaveBeenCalledWith(expect.objectContaining({ origem: 'Luís Eduardo Magalhães, BA', destino: 'Salvador, BA' }));
+    fireEvent.change(screen.getByLabelText('Valor por tonelada'), { target: { value: '30000' } });
+    fireEvent.click(screen.getByText('Continuar para chamar motoristas'));
+    expect(screen.getByText(/carga Carga teste/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Disparar chamada'));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith('/shipper-inbox/solicitacoes/sol1/lancada-mesa'));
+    window.history.pushState({}, '', '/');
   });
 });

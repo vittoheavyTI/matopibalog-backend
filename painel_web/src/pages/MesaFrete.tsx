@@ -30,6 +30,7 @@ type Etapa = 'comercial' | 'gestor' | 'operacao' | 'financeiro';
 export const MesaFrete: React.FC = () => {
   const { can, canAny, isSuper } = usePermissions();
   const [estimativa, setEstimativa] = useState<any>(null);
+  const [solRota, setSolRota] = useState<{ origem?: string; destino?: string }>({});
   const [params, setParams] = useSearchParams();
 
   // Etapa do gestor exige comandar (launch.approve) E carregar a fila
@@ -118,11 +119,11 @@ export const MesaFrete: React.FC = () => {
       </ol>
 
       <section aria-label="Estimativa de rota" className="rounded-2xl border border-gray-100 bg-white/60">
-        <RotaInteligente onEstimate={setEstimativa} />
+        <RotaInteligente onEstimate={setEstimativa} origemInicial={solRota.origem} destinoInicial={solRota.destino} />
       </section>
 
       <div className="mt-4 flex flex-wrap items-start gap-3">
-        <MesaLancamentoFrete estimativa={estimativa} />
+        <MesaLancamentoFrete estimativa={estimativa} onSolicitacao={(d) => setSolRota({ origem: d?.origem, destino: d?.destino })} />
         {can('shipper_portal.requests.review') && (
           <Link to="/solicitacoes-embarcadores" className={linkAtalho}>
             Solicitações de embarcadores
