@@ -299,6 +299,20 @@ test('P0-3 Mesa finalizada + frete aberto em freights não conclui (status × ti
   assert.ok(marcosDivergente.some((m) => m.chave === 'EM_TRANSPORTE'));
   assert.ok(!marcosDivergente.some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
   assert.ok(!marcosDivergente.some((m) => m.chave === 'ENTREGA_PARCIAL'));
+  // simétrico: Campanha f1 finalizado × Mesa f1 em_viagem — mesma
+  // reconciliação, sem depender da ordem de precedência dos conjuntos.
+  const mesaEmViagem = { chamadas: [{ id: 'c1', status: 'preenchida' }], fretes: [
+    { id: 'f1', status: 'em_viagem', criado_em: '2026-12-23T09:00:00Z' }] };
+  const campanhaFinalizada = [{ id: 'f1', status: 'finalizado',
+    created_at: '2026-12-23T09:30:00Z', updated_at: '2026-12-23T10:30:00Z' }];
+  assert.equal(tracking.derivarStatusExterno(
+    { request: req, mesa: mesaEmViagem, freights: campanhaFinalizada, quantidade }),
+  'EM_TRANSPORTE');
+  const marcosSimetrico = tracking.montarLinhaDoTempo(
+    { request: req, mesa: mesaEmViagem, freights: campanhaFinalizada, quantidade });
+  assert.ok(marcosSimetrico.some((m) => m.chave === 'EM_TRANSPORTE'));
+  assert.ok(!marcosSimetrico.some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  assert.ok(!marcosSimetrico.some((m) => m.chave === 'ENTREGA_PARCIAL'));
   // conclusão comprovada pelos dois conjuntos não fica escondida:
   // Mesa só com chamada preenchida + freights finalizado + saldo zero
   const mesaSemFrete = { chamadas: [{ id: 'c1', status: 'preenchida' }], fretes: [] };
