@@ -77,3 +77,29 @@ test('tracking Mesa: frete em viagem vira Em transporte sem financeiro', () => {
   });
   assert.equal(status, 'EM_TRANSPORTE');
 });
+
+test('tracking Mesa: frete finalizado com chamada aberta é entrega parcial, não entregue', () => {
+  const mesa = { chamadas: [{ status: 'aberta' }], fretes: [{ status: 'finalizado' }] };
+  assert.equal(tracking.derivarStatusExterno({ request: { status: 'ACCEPTED' }, mesa }),
+    'PARCIALMENTE_ENTREGUE');
+  assert.equal(tracking.derivarStatusExterno({ request: { status: 'SUBMITTED' }, mesa }),
+    'PARCIALMENTE_ENTREGUE');
+});
+
+test('tracking Mesa: ajustes solicitados não são escondidos por lançamento na Mesa', () => {
+  const mesa = { chamadas: [], fretes: [{ status: 'finalizado' }] };
+  const status = tracking.derivarStatusExterno({ request: { status: 'CHANGES_REQUESTED' }, mesa });
+  assert.equal(status, 'AJUSTES_SOLICITADOS');
+  assert.equal(tracking.derivarProximaAcao(status, { requestId: 'r1' }).tipo, 'REVISAR');
+});
+
+test('tracking Mesa: todos finalizados sem chamada pendente é entregue e a linha do tempo concorda', () => {
+  const mesa = { chamadas: [{ status: 'preenchida' }],
+    fretes: [{ status: 'finalizado', criado_em: '2026-12-23T10:00:00Z' }] };
+  assert.equal(tracking.derivarStatusExterno({ request: { status: 'ACCEPTED' }, mesa }), 'ENTREGUE');
+  const marcos = tracking.montarLinhaDoTempo({
+    request: { status: 'ACCEPTED', submitted_at: '2026-12-23T09:00:00Z' }, mesa,
+  });
+  assert.ok(marcos.some((m) => m.chave === 'ENTREGA_CONCLUIDA'));
+  assert.ok(!marcos.some((m) => m.chave === 'ENTREGA_PARCIAL'));
+});
