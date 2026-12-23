@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import portalApi, { EVENTO_SESSAO_EXPIRADA, expiracaoTokenPortal, guardarTokenPortal, limparTokenPortal, lerTokenPortal, mensagemDeErro } from './portalApi';
+import portalApi, { EVENTO_SESSAO_EXPIRADA, expiracaoTokenPortal, guardarTokenPortal, limparTokenPortal, lerTokenPortal } from './portalApi';
 
 // Contexto de sessão do Portal do Embarcador. Deliberadamente separado do
 // `AuthContext` interno (§15/§26): nunca há fusão de privilégios, e este
@@ -19,12 +19,10 @@ type PortalAuthValor = {
   // mais de uma, a tela oferece o seletor.
   transportadoraAtiva: Transportadora | null;
   selecionarTransportadora: (relationshipId: string) => void;
-  entrar: (email: string, senha: string) => Promise<void>;
   aplicarSessao: (token: string) => Promise<void>;
   sair: () => Promise<void>;
   renovarSePreciso: () => Promise<void>;
   trocarSenha: (senhaAtual: string, senhaNova: string) => Promise<void>;
-  erro: string | null;
 };
 
 const PortalAuthContext = createContext<PortalAuthValor | null>(null);
@@ -36,7 +34,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const [embarcador, setEmbarcador] = useState<{ id: string; nome: string } | null>(null);
   const [transportadoras, setTransportadoras] = useState<Transportadora[]>([]);
   const [relAtivo, setRelAtivo] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
 
   async function carregarContexto() {
     const token = lerTokenPortal();
@@ -79,21 +76,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     await carregarContexto();
   }
 
-  async function entrar(email: string, senha: string) {
-    setErro(null);
-    try {
-      const { data } = await portalApi.post('/portal/embarcador/login', { email, senha });
-      guardarTokenPortal(data.token);
-      setUsuario(data.usuario);
-      setEmbarcador(data.embarcador);
-      setTransportadoras(data.transportadoras || []);
-      setRelAtivo(data.transportadoras?.[0]?.relationship_id ?? null);
-    } catch (e) {
-      const msg = mensagemDeErro(e, 'Não foi possível entrar. Confira seus dados e tente novamente.');
-      setErro(msg);
-      throw new Error(msg);
-    }
-  }
 
   function selecionarTransportadora(relationshipId: string) {
     setRelAtivo(relationshipId);
@@ -139,13 +121,11 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     transportadoras,
     transportadoraAtiva: transportadoras.find((t) => t.relationship_id === relAtivo) || transportadoras[0] || null,
     selecionarTransportadora,
-    entrar,
     aplicarSessao,
     sair,
     renovarSePreciso,
     trocarSenha,
-    erro,
-  }), [carregando, usuario, embarcador, transportadoras, relAtivo, erro]);
+  }), [carregando, usuario, embarcador, transportadoras, relAtivo ]);
 
   return <PortalAuthContext.Provider value={valor}>{children}</PortalAuthContext.Provider>;
 }

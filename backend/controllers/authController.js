@@ -18,6 +18,7 @@ const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
 const { sanitizarPerfil } = require('../utils/perfilContato');
+const shipperOnboarding = require('../services/shipperPortal/shipperOnboardingService');
 
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
 // atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
@@ -624,12 +625,30 @@ exports.login = async (req, res) => {
       return res.status(500).json({ message: 'Erro ao carregar perfil. Tente novamente em instantes.' });
     }
 
-    if (!userData) {
-      monitorarAuth({ tipo: 'login_perfil_incompleto', email, usuarioId: uid, clientType: clientTypeAuth(req), detalhe: 'Autenticou, mas não há perfil em usuarios.', req });
-      console.error(`[login] Perfil ausente na tabela usuarios para uid ${uid}`);
-      return res.status(409).json({
-        message: 'Perfil incompleto. Entre em contato com o suporte.'
-      });
+    // Login único: sem perfil interno (ou perfil externo de embarcador), a
+    // identidade pode ser de um embarcador do Portal. O sistema identifica
+    // pelo vínculo ativo e devolve só a sessão do Portal — nenhum token
+    // interno, nenhum tenant herdado. Interno ativo segue para o painel.
+    if (!userData || userData.tipo === 'embarcador') {
+      if (ehLoginDoPainelWeb(req)) {
+        const portal = await shipperOnboarding.loginPorIdentidadeAutenticada(supabase, { portalUserId: uid });
+        if (portal) {
+          return res.status(200).json({
+            destino: 'portal_embarcador',
+            portal_token: portal.token,
+            usuario: portal.usuario,
+            embarcador: portal.embarcador,
+            transportadoras: portal.transportadoras,
+          });
+        }
+      }
+      if (!userData) {
+        monitorarAuth({ tipo: 'login_perfil_incompleto', email, usuarioId: uid, clientType: clientTypeAuth(req), detalhe: 'Autenticou, mas não há perfil em usuarios.', req });
+        console.error(`[login] Perfil ausente na tabela usuarios para uid ${uid}`);
+        return res.status(409).json({
+          message: 'Perfil incompleto. Entre em contato com o suporte.'
+        });
+      }
     }
 
     if (userData.status !== 'ativo') {
@@ -701,6 +720,7 @@ exports.login = async (req, res) => {
         // resolved_client_type explícito na resposta (sem segredo): o cliente mobile
         // usa isso para FAIL-CLOSED quando recebe um contrato web indevido.
         return res.status(200).json({
+          destino: 'painel',
           token: sessao.accessToken,
           resolved_client_type: client_type,
           user: userResponse,
@@ -708,6 +728,7 @@ exports.login = async (req, res) => {
       }
 
       return res.status(200).json({
+        destino: 'painel',
         token: sessao.accessToken,
         refresh_token: sessao.refreshDelivery.reveal(),
         refresh_expires_at: sessao.refreshDelivery.expiresAt,
@@ -733,6 +754,7 @@ exports.login = async (req, res) => {
 
     // 5. Retorna os dados do usuário (token incluso para o app Flutter)
     res.status(200).json({
+      destino: 'painel',
       token,
       user: userResponse
     });
