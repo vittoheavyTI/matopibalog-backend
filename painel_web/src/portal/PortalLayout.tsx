@@ -70,7 +70,7 @@ export default function PortalLayout() {
 
   const encerrar = useCallback(async () => {
     await sair();
-    navigate('/portal/embarcador/entrar', { replace: true });
+    navigate('/login', { replace: true });
   }, [sair, navigate]);
 
   // Sino e Pendências REAIS: eventos/decisões do servidor, escopados pela

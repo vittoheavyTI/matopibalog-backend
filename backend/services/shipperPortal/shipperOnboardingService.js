@@ -210,17 +210,25 @@ async function ativarConvite(supabase, { token, senha, nome, auth = null }) {
 // (§24/§25).
 async function login(supabase, { email, senha }) {
   const identidade = await identity.autenticarPorSenha({ email, senha });
+  return montarSessaoPortal(supabase, identidade.id);
+}
 
-  let contexto;
+// Login único (decisão de Jordão, 2026-12-23): a página principal autentica
+// uma vez e o sistema identifica o perfil. Se a identidade autenticada tem
+// vínculo ativo de embarcador, devolve a sessão do Portal; se não tem,
+// devolve null para o login interno seguir seu caminho sem vazar vínculo.
+// Senha nunca é conferida duas vezes e nenhum token interno é emitido.
+async function loginPorIdentidadeAutenticada(supabase, { portalUserId }) {
   try {
-    contexto = await loadPortalContext(supabase, { portalUserId: identidade.id });
+    return await montarSessaoPortal(supabase, portalUserId);
   } catch (err) {
-    // Identidade válida no Auth mas sem acesso de portal (por exemplo: um
-    // usuário interno da transportadora tentando entrar aqui, §26). Não é erro
-    // de credencial — é ausência de contexto externo.
-    if (err instanceof ShipperPortalError && err.status === 403) throw err;
+    if (err instanceof ShipperPortalError && err.code === 'portal_user_not_found') return null;
     throw err;
   }
+}
+
+async function montarSessaoPortal(supabase, portalUserId) {
+  const contexto = await loadPortalContext(supabase, { portalUserId });
 
   const orgIds = [contexto.shipperOrgId];
   const { data: orgs } = await supabase
@@ -306,4 +314,4 @@ async function trocarSenha(supabase, { portalUserId, senhaAtual, senhaNova }) {
   }) };
 }
 
-module.exports = { previewConvite, ativarConvite, login, contextoAtual, logout, renovarSessao, trocarSenha, mapRpcError };
+module.exports = { previewConvite, ativarConvite, login, loginPorIdentidadeAutenticada, contextoAtual, logout, renovarSessao, trocarSenha, mapRpcError };

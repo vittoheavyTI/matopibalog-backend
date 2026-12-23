@@ -83,6 +83,16 @@ export const Login: React.FC = () => {
       // página já está pronta, sem skeleton intermediário.
       void import('./Dashboard').catch(() => {});
       const response = await api.post('/auth/login', { email: emailEnvio, senha: senhaEnvio, client_type: 'web' });
+      // Login único: o sistema identifica o perfil. Embarcador recebe só a
+      // sessão do Portal e cai direto nele; interno segue para o painel.
+      if (response.data?.destino === 'portal_embarcador' && response.data?.portal_token) {
+        try {
+          localStorage.removeItem('auth_token');
+          localStorage.setItem('matopibalog_portal_token', response.data.portal_token);
+        } catch (e) {}
+        navigate('/portal/embarcador', { replace: true });
+        return;
+      }
       const { token } = response.data;
       // Save token for future requests (Bearer)
       try { localStorage.setItem('auth_token', token); } catch (e) {}

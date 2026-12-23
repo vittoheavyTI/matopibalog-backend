@@ -28,9 +28,8 @@ vi.mock('./portalApi', async () => {
 import PortalInicio from './PortalInicio';
 import PortalLista from './PortalLista';
 import PortalOperacao from './PortalOperacao';
-import PortalLogin from './PortalLogin';
 import { PortalAuthProvider } from './PortalAuthContext';
-import { TOM_POR_SITUACAO } from './PortalUI';
+import { CampoSenha, TOM_POR_SITUACAO } from './PortalUI';
 import { diferencasEntreEnvios } from '../shared/comparacaoEnvios';
 
 const clicar = (el: HTMLElement) => fireEvent.click(el);
@@ -302,7 +301,7 @@ describe('VIS-12 · mostrar/ocultar senha', () => {
   it('alterna o tipo do campo e anuncia o estado', async () => {
     get.mockImplementation(() => Promise.reject({ response: { status: 401 } }));
     localStorage.clear();
-    render(<MemoryRouter><PortalAuthProvider><PortalLogin /></PortalAuthProvider></MemoryRouter>);
+    render(<CampoSenha id="senha-teste" rotulo="Senha" valor="segredo123" aoMudar={() => {}} />);
 
     const senha = await screen.findByLabelText('Senha') as HTMLInputElement;
     expect(senha.type).toBe('password');
@@ -319,13 +318,9 @@ describe('VIS-12 · mostrar/ocultar senha', () => {
 // ---------------------------------------------------------------------------
 
 describe('VIS-13 · foco de teclado visível', () => {
-  it('a ação primária declara estilo de foco próprio', async () => {
-    get.mockImplementation(() => Promise.reject({ response: { status: 401 } }));
-    localStorage.clear();
-    render(<MemoryRouter><PortalAuthProvider><PortalLogin /></PortalAuthProvider></MemoryRouter>);
-    const entrar = await screen.findByRole('button', { name: /entrar/i });
-    // O anel padrão do navegador some contra o verde escuro; o estilo próprio
-    // precisa estar declarado, não herdado.
-    expect(entrar.className).toMatch(/focus-visible:ring/);
+  it('o olhinho é botão alcançável por teclado', async () => {
+    render(<CampoSenha id="senha-foco" rotulo="Senha" valor="segredo123" aoMudar={() => {}} />);
+    const alternar = await screen.findByRole('button', { name: /mostrar senha/i });
+    expect(alternar).toHaveAttribute('type', 'button');
   });
 });

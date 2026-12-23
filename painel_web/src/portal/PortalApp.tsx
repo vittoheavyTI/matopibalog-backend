@@ -1,7 +1,6 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { PortalAuthProvider, usePortalAuth } from './PortalAuthContext';
 import PortalLayout from './PortalLayout';
-import PortalLogin from './PortalLogin';
 import PortalAtivarConvite from './PortalAtivarConvite';
 import PortalInicio from './PortalInicio';
 import PortalNovaSolicitacao from './PortalNovaSolicitacao';
@@ -22,7 +21,7 @@ function PortalProtegido({ children }: { children: React.ReactNode }) {
   // Espera a restauração da sessão antes de decidir. Redirecionar durante o
   // carregamento jogaria para o login quem já está autenticado.
   if (carregando) return <Carregando rotulo="Carregando seu portal…" />;
-  if (!autenticado) return <Navigate to="/portal/embarcador/entrar" replace />;
+  if (!autenticado) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
 
@@ -40,7 +39,8 @@ export default function PortalApp() {
   return (
     <PortalAuthProvider>
       <Routes>
-        <Route path="entrar" element={<PortalLogin />} />
+        {/* Login único: sem página separada; link antigo cai no login do sistema. */}
+        <Route path="entrar" element={<Navigate to="/login" replace />} />
         <Route path="convite" element={<PortalAtivarConvite />} />
 
         <Route element={<PortalProtegido><PortalLayout /></PortalProtegido>}>

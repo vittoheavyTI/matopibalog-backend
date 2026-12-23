@@ -103,7 +103,7 @@ export default function PortalAtivarConvite() {
           <div className="space-y-4">
             <Erro mensagem={erroLeitura} aoTentarNovamente={carregar} />
             <p className="text-center text-xs text-[#68766a]">
-              Já tem acesso? <Link to="/portal/embarcador/entrar" className="text-[#175c3a] underline">Entrar</Link>
+              Já tem acesso? <Link to="/login" className="text-[#175c3a] underline">Entrar</Link>
             </p>
           </div>
         )}
@@ -115,7 +115,7 @@ export default function PortalAtivarConvite() {
                 ? 'Este convite expirou. Peça um novo convite à transportadora.'
                 : 'Este convite não está mais disponível. Peça um novo convite à transportadora.'}
             </p>
-            <Link to="/portal/embarcador/entrar" className="mt-3 inline-block text-sm text-[#175c3a] underline">
+            <Link to="/login" className="mt-3 inline-block text-sm text-[#175c3a] underline">
               Já tenho acesso
             </Link>
           </div>
