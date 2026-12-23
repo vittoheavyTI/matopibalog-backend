@@ -50,4 +50,20 @@ describe('PortalLayout — mesmo shell do painel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Notificações/ }));
     expect(await screen.findByText('A transportadora pediu ajustes')).toBeTruthy();
   });
+
+  // P1-4 (Fase 0): abrir o sino acumula as chaves vistas — substituir a lista
+  // apagava o "visto" de outra transportadora/contexto e a notificação já
+  // tratada reabria como não lida ao voltar o contexto.
+  it('P1-4: vistas do sino acumulam, não substituem', async () => {
+    localStorage.setItem('matopibalog_portal_notif_vistas_1', JSON.stringify(['ajustes:999:v1']));
+    render(
+      <MemoryRouter initialEntries={['/portal/embarcador/pedidos']}>
+        <Routes><Route element={<PortalLayout />}><Route path="/portal/embarcador/pedidos" element={<p>Pedidos</p>} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Notificações, 1 não lidas/ }));
+    const vistas = JSON.parse(localStorage.getItem('matopibalog_portal_notif_vistas_1') || '[]');
+    expect(vistas).toContain('ajustes:999:v1');
+    expect(vistas).toContain('ajustes:1');
+  });
 });

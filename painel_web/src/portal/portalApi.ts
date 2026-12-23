@@ -90,6 +90,16 @@ export function mensagemDeErro(erro: unknown, padrao = 'Não foi possível concl
   return padrao;
 }
 
+// P1-3: classifica a falha de sessão do portal. Definitiva (401 expirado/
+// revogado, 403 acesso revogado/sem contexto) encerra; transitória (rede/
+// timeout sem resposta, 408, 429, 5xx) preserva a sessão enquanto a validade
+// não puder ser confirmada — soluço de deploy/rede não desloga ninguém.
+export function classificarFalhaSessaoPortal(erro: unknown): 'definitiva' | 'transitoria' {
+  const status = (erro as { response?: { status?: number } })?.response?.status;
+  if (status === 401 || status === 403) return 'definitiva';
+  return 'transitoria';
+}
+
 export function codigoDoErro(erro: unknown): string | null {
   const codigo = (erro as { response?: { data?: { code?: string } } })?.response?.data?.code;
   return typeof codigo === 'string' ? codigo : null;

@@ -153,7 +153,8 @@ export function classificarFalhaRefreshWeb(status: number, error?: string): Resu
   if (error === 'RefreshAlreadyRotated') return 'collision';
   if (refreshDefinitivo.has(String(error || ''))) return 'definitive';
   if (error === 'SessionConflict') return 'transient';
-  if (status === 408 || status === 429 || status >= 500) return 'transient';
+  // status 0 = sem resposta (rede/timeout): transitório, nunca logout (P1-3).
+  if (status === 0 || status === 408 || status === 429 || status >= 500) return 'transient';
   if (status === 401 || status === 403) return 'definitive';
   return 'invalid_response';
 }

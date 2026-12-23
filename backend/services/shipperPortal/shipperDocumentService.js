@@ -43,7 +43,64 @@ function userId(user) {
 
 // ---- lado do embarcador: enviar documento da solicitação -------------------
 
-async function enviarDocumentoDaSolicitacao(supabase, { portalUserId, requestId, arquivo, body = {} }) {
+// Serialização por solicitação NESTE processo (P1-2): a sequência
+// contar → subir arquivo → inserir não é atômica no PostgREST, então dois
+// envios simultâneos liam a mesma contagem e estouravam o limite de
+// documentos (e o mesmo client_request_id subia dois arquivos para um
+// insert falhar 23505). A fila por solicitação fecha essa janela aqui;
+// entre processos, quem arbitra a mesma chave é o índice único
+// (request_id, enviado_por, client_request_id) + a releitura no 23505.
+const filasDeEnvioPorSolicitacao = new Map();
+
+async function enviarDocumentoDaSolicitacao(supabase, args) {
+  const chave = String(args?.requestId || '');
+  const anterior = filasDeEnvioPorSolicitacao.get(chave) || Promise.resolve();
+  let liberar;
+  const atual = new Promise((resolve) => { liberar = resolve; });
+  const fila = anterior.then(() => atual);
+  filasDeEnvioPorSolicitacao.set(chave, fila);
+  await anterior;
+  try {
+    return await enviarDocumentoDaSolicitacaoInterno(supabase, args);
+  } finally {
+    liberar();
+    if (filasDeEnvioPorSolicitacao.get(chave) === fila) {
+      filasDeEnvioPorSolicitacao.delete(chave);
+    }
+  }
+}
+
+async function buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId }) {
+  const { data, error } = await supabase
+    .from('shipper_request_documents')
+    .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes')
+    .eq('request_id', requestId).eq('enviado_por', portalUserId)
+    .eq('client_request_id', clientRequestId).maybeSingle();
+  throwDb(error, 'Não foi possível verificar o envio do documento.');
+  return data || null;
+}
+
+// Replay só é idempotente se for o MESMO payload (P0-4). Mesma chave com
+// outro arquivo/dados é conflito 409 — devolver o documento antigo como
+// sucesso faria o arquivo novo sumir sem erro nenhum. Documento cancelado
+// também não é replay válido: a chave precisa ser aposentada pelo cliente.
+function conferirReplay(existente, { nome, descricao, mimeType, tamanhoBytes }) {
+  if (!existente) return null;
+  const mesmoPayload = existente.status === 'ativo'
+    && existente.nome_documento === nome
+    && (existente.descricao || null) === (descricao || null)
+    && existente.mime_type === mimeType
+    && Number(existente.tamanho_bytes) === Number(tamanhoBytes);
+  if (!mesmoPayload) {
+    throw new ShipperPortalError(
+      'Esta identificação de envio já foi usada para outro arquivo. Selecione o arquivo novamente para enviá-lo.',
+      { status: 409, code: 'idempotency_conflict' },
+    );
+  }
+  return { ...projetarDocumentoDoEmbarcador(existente), idempotent: true };
+}
+
+async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, requestId, arquivo, body = {} }) {
   const context = await loadPortalContext(supabase, { portalUserId });
   // Fronteira ANTES de qualquer escrita ou upload.
   const request = await requireOwnedRequest(supabase, context, requestId);
@@ -66,16 +123,14 @@ async function enviarDocumentoDaSolicitacao(supabase, { portalUserId, requestId,
   const clientRequestId = typeof body.client_request_id === 'string' && body.client_request_id.trim()
     ? body.client_request_id.trim().slice(0, 120) : null;
 
+  const payload = { nome, descricao, mimeType: arquivo.mimetype, tamanhoBytes: arquivo.size };
+
   // Idempotência ANTES do upload: um retry de rede não pode gerar dois arquivos
-  // no storage nem duas linhas.
+  // no storage nem duas linhas. Mesma chave com payload diferente → 409.
   if (clientRequestId) {
-    const { data: existente, error } = await supabase
-      .from('shipper_request_documents')
-      .select('id, nome_documento, descricao, created_at, status')
-      .eq('request_id', requestId).eq('enviado_por', portalUserId)
-      .eq('client_request_id', clientRequestId).maybeSingle();
-    throwDb(error, 'Não foi possível verificar o envio do documento.');
-    if (existente) return { ...projetarDocumentoDoEmbarcador(existente), idempotent: true };
+    const existente = await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
+    const replay = conferirReplay(existente, payload);
+    if (replay) return replay;
   }
 
   const { count, error: countError } = await supabase
@@ -123,12 +178,20 @@ async function enviarDocumentoDaSolicitacao(supabase, { portalUserId, requestId,
       enviado_por: portalUserId,
       client_request_id: clientRequestId,
     })
-    .select('id, nome_documento, descricao, created_at, status').single();
+    .select('id, nome_documento, descricao, created_at, status, mime_type').single();
 
   if (insertError) {
     // Compensação: o arquivo já subiu mas a linha falhou. Remover evita órfão
     // no bucket — e a ausência da linha já garante que ninguém o alcança.
     await supabase.storage.from(BUCKET_PORTAL).remove([storagePath]).catch(() => {});
+    // Corrida entre processos (P1-2): outro envio com a mesma chave gravou
+    // primeiro e o índice único respondeu 23505. Relê o vencedor em vez de
+    // devolver 500: mesmo payload → idempotente; payload diferente → 409.
+    if (insertError.code === '23505' && clientRequestId) {
+      const vencedor = await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
+      const replay = conferirReplay(vencedor, payload);
+      if (replay) return replay;
+    }
     throwDb(insertError, 'Não foi possível registrar o documento enviado.');
   }
 

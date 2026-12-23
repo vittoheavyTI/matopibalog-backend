@@ -427,3 +427,19 @@ test('P0-3 resposta real do tracking consistente (detalhe, pendências, notifica
   const { notificacoes } = await tracking.listarNotificacoes(supabase, { portalUserId: 'u1' });
   assert.ok(!notificacoes.some((n) => n.tipo === 'ENTREGA_CONCLUIDA'));
 });
+
+// P1-4 (Fase 0): notificação de ajustes tratada não reabre por atualização do
+// registro; só um evento novo (nova rodada de ajustes, outra versão avaliada)
+// gera pendência nova no sino.
+test('P1-4: chave de ajustes é estável por versão avaliada, não por atualizado_em', () => {
+  const base = { request_id: 'r9', reference_code: 'SOL-9', status_externo: 'AJUSTES_SOLICITADOS',
+    status_rotulo: 'Ajustes solicitados', versao_atual: 1, comprovante_disponivel: false };
+  const primeira = derivarNotificacoes([{ ...base, atualizado_em: '2026-12-23T10:00:00Z' }])[0];
+  // Mesmo evento, registro atualizado depois (polling/reconexão/toque no banco):
+  const mesma = derivarNotificacoes([{ ...base, atualizado_em: '2026-12-23T15:30:00Z' }])[0];
+  assert.equal(mesma.chave, primeira.chave);
+  // Embarcador corrigiu (v2) e a transportadora pediu ajustes de novo:
+  // evento novo e identificável, chave nova (reabre legitimamente).
+  const novaRodada = derivarNotificacoes([{ ...base, versao_atual: 2, atualizado_em: '2026-12-23T16:00:00Z' }])[0];
+  assert.notEqual(novaRodada.chave, primeira.chave);
+});

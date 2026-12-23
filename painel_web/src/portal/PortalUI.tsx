@@ -232,7 +232,13 @@ export function SeletorArquivo({
           type="file"
           accept={accept}
           disabled={desabilitado}
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) aoSelecionar(f); }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            // Limpa o input: sem isso, escolher o MESMO arquivo de novo
+            // (retry após falha) não dispara onChange e o reenvio não acontece.
+            e.target.value = '';
+            if (f) aoSelecionar(f);
+          }}
           className="sr-only"
         />
         <label

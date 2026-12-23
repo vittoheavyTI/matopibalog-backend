@@ -574,6 +574,10 @@ async function listarMinhasOperacoes(supabase, { portalUserId, relationshipId = 
       window_end: r.window_end,
       status_externo: statusExterno,
       status_rotulo: ROTULO[statusExterno],
+      // Identidade do evento de ajustes (P1-4): a decisão é carimbada na
+      // versão avaliada; é ela que distingue uma rodada nova de ajustes de
+      // uma mera atualização do registro.
+      versao_atual: r.current_submission_version ?? null,
       comprovante_disponivel: Boolean(comprovanteEm),
       // Separa "Pedidos" de "Transportes" no portal por PROVENIÊNCIA REAL, e não
       // por status (§47). Enquanto não existe operação vinculada, o item é um
@@ -710,7 +714,11 @@ function derivarNotificacoes(itens) {
   for (const i of itens || []) {
     const ref = i.reference_code || 'Pedido';
     if (i.status_externo === EXTERNAL_STATUS.AJUSTES_SOLICITADOS) {
-      eventos.push({ chave: `ajustes:${i.request_id}:${i.atualizado_em || ''}`, tipo: 'AJUSTES_SOLICITADOS',
+      // P1-4: a chave NÃO pode carregar atualizado_em — qualquer toque no
+      // registro mudava a chave e a notificação já vista reabria como nova.
+      // A identidade do evento é a versão avaliada: mesma rodada, mesma
+      // chave; correção + novo pedido de ajustes (outra versão), chave nova.
+      eventos.push({ chave: `ajustes:${i.request_id}:v${i.versao_atual ?? ''}`, tipo: 'AJUSTES_SOLICITADOS',
         titulo: 'A transportadora pediu ajustes', mensagem: `${ref}: corrija o pedido para ele voltar à análise.`,
         request_id: i.request_id, em: i.atualizado_em, acao: 'REVISAR' });
     } else if ((i.status_externo === EXTERNAL_STATUS.ACEITA || i.status_externo === EXTERNAL_STATUS.EM_PLANEJAMENTO
