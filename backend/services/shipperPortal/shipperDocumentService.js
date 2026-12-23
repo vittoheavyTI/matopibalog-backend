@@ -249,8 +249,15 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
     }
 
     const erroDeFuncaoAusente = rpc?.error && ['PGRST202', '42883'].includes(rpc.error.code);
-    const respostaAmbigua = !erroDeFuncaoAusente && (rpc?.error || !rpc?.data);
-    if (respostaAmbigua) {
+    // Estes SQLSTATEs são rejeições transacionais explícitas da função:
+    // PostgreSQL reverteu a chamada, então a compensação é segura e os
+    // códigos HTTP específicos continuam preservados abaixo.
+    const erroTransacionalConhecido = rpc?.error && ['42501', '22023'].includes(rpc.error.code);
+    const respostaAmbigua = !erroDeFuncaoAusente && !erroTransacionalConhecido && (rpc?.error || !rpc?.data);
+    if (erroTransacionalConhecido) {
+      await removerUploadOrfao(supabase, storagePath, requestId, 'rpc_rejeitada_transacionalmente');
+      insertError = rpc.error;
+    } else if (respostaAmbigua) {
       let confirmado = null;
       let falhaConsulta = null;
       try {
@@ -288,11 +295,11 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
       });
     }
 
-    if (erroDeFuncaoAusente) {
+    if (!erroTransacionalConhecido && erroDeFuncaoAusente) {
       if (rpcObrigatoria()) {
         insertError = rpc.error; // fail-closed; função não foi executada.
       }
-    } else {
+    } else if (!erroTransacionalConhecido) {
       const r = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
       if (r?.outcome === 'limit') {
         await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
