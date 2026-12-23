@@ -204,11 +204,23 @@ function agruparEventosAuth(lista = []) {
   return [...grupos.values()].sort((a, b) => String(b.ultima_em).localeCompare(String(a.ultima_em)));
 }
 
-// Reenvio do link de confirmação para a conta do evento (ação do super-admin
-// na Saúde da Operação). E-mail vem do cadastro no servidor, nunca do cliente.
+// Reenvio da confirmação para a conta do evento (ação do super-admin na
+// Saúde da Operação). E-mail vem do cadastro no servidor, nunca do cliente.
+// Motorista pré-cadastrado recebe o código próprio de 6 números (o que o app
+// pede); os demais, o link do resend signup, que preserva a senha definida.
 async function reenviarConfirmacaoPara(email, deps = {}) {
   const destino = normalizarEmail(email);
   if (!destino) return { enviado: false, motivo: 'sem_email' };
+  const usuario = deps.usuario || null;
+  if (deps.supabase && usuario && usuario.tipo === 'motorista' && usuario.senha_temporaria === true) {
+    try {
+      const { enviarCodigoValidacaoMotorista } = require('./motoristaCadastroEmailService');
+      const r = await enviarCodigoValidacaoMotorista(deps.supabase, destino, deps.codigoDeps || {});
+      if (r.enviado) return { enviado: true, canal: 'codigo' };
+      // Sem código próprio, cai para o link abaixo: confirmar pelo link
+      // também libera a reivindicação, melhor que deixar o motorista travado.
+    } catch (_) { /* fallback para o link */ }
+  }
   try {
     let anon = deps.supabaseAnon || null;
     if (!anon) {
@@ -221,7 +233,7 @@ async function reenviarConfirmacaoPara(email, deps = {}) {
     const redirectTo = `${process.env.FRONTEND_URL || 'https://matopibalog.com.br'}/confirmado`;
     const { error } = await anon.auth.resend({ type: 'signup', email: destino, options: { emailRedirectTo: redirectTo } });
     if (error) return { enviado: false, motivo: error.message };
-    return { enviado: true };
+    return { enviado: true, canal: 'link' };
   } catch (err) {
     return { enviado: false, motivo: err && err.message };
   }

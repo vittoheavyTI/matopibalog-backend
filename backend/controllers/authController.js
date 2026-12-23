@@ -14,6 +14,7 @@ const { montarServerTime } = require('../services/serverTimeService');
 const { cpfValido } = require('../utils/documento');
 const motoristaCodigoService = require('../services/motoristaCodigoService');
 const confirmacaoOtpService = require('../services/confirmacaoOtpService');
+const { buscarMotoristaPreCadastro, enviarCodigoValidacaoMotorista } = require('../services/motoristaCadastroEmailService');
 const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
@@ -1099,7 +1100,24 @@ exports.reenviarConfirmacao = async (req, res) => {
 exports.enviarCodigoConfirmacao = async (req, res) => {
   const email = String((req.body && req.body.email) || '').trim().toLowerCase();
   monitorarAuth({ tipo: 'reenvio_confirmacao', email, clientType: clientTypeAuth(req), detalhe: 'Pediu código OTP de confirmação.', req });
-  await enviarConfirmacaoEmail(email);
+  // Motorista pré-cadastrado pela empresa: código próprio de 6 números no
+  // nosso e-mail (o mesmo do e-mail de cadastro), sem link de template.
+  // Self-service (senha já definida): resend signup, que preserva a senha.
+  // Resposta genérica idêntica nos dois casos (anti-enumeração).
+  let codigoProprioEnviado = false;
+  try {
+    const preCadastro = await buscarMotoristaPreCadastro(supabase, email);
+    if (preCadastro) {
+      const r = await enviarCodigoValidacaoMotorista(supabase, email);
+      codigoProprioEnviado = r.enviado === true;
+      if (!codigoProprioEnviado) {
+        console.error('[auth] Código próprio do motorista não enviado:', r.motivo || 'erro_envio');
+      }
+    }
+  } catch (e) {
+    console.error('[auth] Falha ao identificar pré-cadastro de motorista (não-fatal):', e.message || e);
+  }
+  if (!codigoProprioEnviado) await enviarConfirmacaoEmail(email);
   return res.status(200).json({ message: 'Se houver um cadastro para este e-mail, enviamos um código de 6 números.' });
 };
 

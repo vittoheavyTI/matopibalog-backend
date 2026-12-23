@@ -51,3 +51,36 @@ test('envio único com dados + OTP, sem segundo e-mail', async () => {
   assert.equal(confirmacao, null);
   assert.match(enviado.msg.texto, /654321/);
 });
+
+test('reenvio de validação manda código de 6 números no e-mail próprio (sem link Supabase)', async () => {
+  const { enviarCodigoValidacaoMotorista } = require('../services/motoristaCadastroEmailService');
+  const supabase = { auth: { admin: { generateLink: async () => ({ data: { properties: { email_otp: '112233' } }, error: null }) } } };
+  let msg = null;
+  const r = await enviarCodigoValidacaoMotorista(supabase, 'pedro@x.com', {
+    enviarEmail: async (m) => { msg = m; return { enviado: true }; },
+  });
+  assert.equal(r.enviado, true);
+  assert.match(msg.texto, /112233/);
+  assert.doesNotMatch(msg.texto, /http/);
+});
+
+test('busca pré-cadastro só de motorista ativo com senha temporária', async () => {
+  const { buscarMotoristaPreCadastro } = require('../services/motoristaCadastroEmailService');
+  const linhas = [
+    { id: '1', email: 'Pedro@X.com', tipo: 'motorista', status: 'ativo', senha_temporaria: true },
+    { id: '2', email: 'outro@x.com', tipo: 'motorista', status: 'ativo', senha_temporaria: true },
+  ];
+  const supabase = { from: () => {
+    const chain = { select: () => chain, eq: () => chain, ilike: () => chain,
+      then: (resolve) => resolve({ data: linhas, error: null }) };
+    return chain;
+  } };
+  const achado = await buscarMotoristaPreCadastro(supabase, ' pedro@x.com ');
+  assert.equal(achado.id, '1');
+  assert.equal(await buscarMotoristaPreCadastro(supabase, 'ninguem@x.com'), null);
+});
+
+test('e-mail de cadastro destaca o código de validação no topo', () => {
+  const email = montarEmailCadastroMotorista({ nome: 'Pedro', email: 'p@x.com', empresaNome: 'Bravo', codigoConvite: 'MATO-1', codigoValidacao: '998877' });
+  assert.match(email.texto, /SEU CÓDIGO DE VALIDAÇÃO DO E-MAIL: 998877/);
+});

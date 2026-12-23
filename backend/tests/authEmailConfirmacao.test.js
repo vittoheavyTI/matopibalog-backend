@@ -22,7 +22,7 @@ process.env.SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'anon-de-teste'
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'https://exemplo.test';
 
 function carregarController(cenario = {}) {
-  const chamadas = { createUsers: [], resends: [], inserts: [], deletes: [], trials: [], updates: [] };
+  const chamadas = { createUsers: [], resends: [], inserts: [], deletes: [], trials: [], updates: [], codigosMotorista: [] };
 
   const supabaseMock = {
     auth: {
@@ -100,6 +100,13 @@ function carregarController(cenario = {}) {
   delete require.cache[controllerPath];
   Module._load = function (request, parent, isMain) {
     if (request === '../config/supabase') return supabaseMock;
+    if (request === '../services/motoristaCadastroEmailService') return {
+      buscarMotoristaPreCadastro: async () => cenario.preCadastroMotorista || null,
+      enviarCodigoValidacaoMotorista: async (supabase, email) => {
+        chamadas.codigosMotorista.push(email);
+        return { enviado: cenario.codigoMotoristaFalha !== true };
+      },
+    };
     if (request === '../services/empresaService') return empresaServiceMock;
     if (request === '../services/notificacaoService') return notificacaoMock;
     if (request === './termosController') return { getTermosPendentes: async () => ({ count: 0 }) };
@@ -223,6 +230,27 @@ test('login: credenciais inválidas seguem 401 (não confundir com não confirma
 
   assert.equal(res.statusCode, 401);
   assert.equal(res.body.naoConfirmado, undefined);
+});
+
+test('enviarCodigoConfirmacao: motorista pré-cadastrado recebe código próprio, sem link signup', async () => {
+  const { controller, chamadas } = carregarController({
+    preCadastroMotorista: { id: 'mot-1', tipo: 'motorista', senha_temporaria: true },
+  });
+  const res = resMock();
+  await controller.enviarCodigoConfirmacao({ body: { email: 'Mot@Example.com' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(chamadas.codigosMotorista, ['mot@example.com']);
+  assert.equal(chamadas.resends.length, 0);
+});
+
+test('enviarCodigoConfirmacao: self-service segue no resend signup (preserva a senha)', async () => {
+  const { controller, chamadas } = carregarController();
+  const res = resMock();
+  await controller.enviarCodigoConfirmacao({ body: { email: 'dono@example.com' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(chamadas.codigosMotorista.length, 0);
+  assert.equal(chamadas.resends.length, 1);
+  assert.equal(chamadas.resends[0].type, 'signup');
 });
 
 test('reenviarConfirmacao: resposta genérica 200 e dispara resend', async () => {

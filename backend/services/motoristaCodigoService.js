@@ -1,7 +1,7 @@
 const { normalizarCodigoConvite } = require('../utils/codigoConvite');
 const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const { cpfValido } = require('../utils/documento');
-const { enviarConfirmacaoSupabase } = require('./motoristaCadastroEmailService');
+const { enviarCodigoValidacaoMotorista } = require('./motoristaCadastroEmailService');
 
 // Entrada do motorista vinculado pelo código da empresa.
 //
@@ -114,9 +114,10 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
   }
 
   // Validação de e-mail é obrigatória antes de liberar: cadastro prévio +
-  // código + CPF não bastam se a caixa não foi confirmada pelo link enviado
-  // no cadastro (individual ou lote). Cadastros antigos já confirmados no
-  // Auth seguem passando; sem confirmação, reenvia o link e não ativa.
+  // código + CPF não bastam se a caixa não foi confirmada pelo código de
+  // 6 números enviado no cadastro (individual ou lote). Cadastros antigos já
+  // confirmados no Auth seguem passando; sem confirmação, reenvia um código
+  // novo no e-mail próprio (sem link do template Supabase) e não ativa.
   if (typeof supabase.auth?.admin?.getUserById === 'function') {
     const { data: authUser, error: getError } = await supabase.auth.admin.getUserById(usuario.id);
     if (getError) {
@@ -125,12 +126,14 @@ async function reivindicarMotorista(supabase, { codigo_convite, email, cpf, senh
     }
     const confirmadoEm = authUser?.user?.email_confirmed_at || authUser?.user?.confirmed_at;
     if (!confirmadoEm) {
-      await enviarConfirmacaoSupabase(emailNorm).catch(() => {});
+      const reenvio = await enviarCodigoValidacaoMotorista(supabase, emailNorm).catch(() => ({ enviado: false }));
       return {
         ok: false,
         status: 403,
         codigo: 'email_nao_confirmado',
-        message: 'Valide seu e-mail antes de ativar o acesso. Enviamos um código de 6 números para o e-mail cadastrado; confirme no app e tente novamente.',
+        message: reenvio.enviado
+          ? 'Valide seu e-mail antes de ativar o acesso. Enviamos um código de 6 números para o e-mail cadastrado; informe o código no app e tente novamente.'
+          : 'Valide seu e-mail antes de ativar o acesso com o código de 6 números do e-mail de cadastro. Se não encontrar, peça à empresa para reenviar as instruções.',
       };
     }
   }
