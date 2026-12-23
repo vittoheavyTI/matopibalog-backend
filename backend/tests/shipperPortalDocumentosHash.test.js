@@ -133,7 +133,7 @@ test('P1-2 outcome RPC desconhecido/ausente preserva upload por resultado ambíg
   }
 });
 test('P1-2 erros transacionais conhecidos da RPC mantêm status 409/400 e compensam upload', async () => {
-  for (const [code, status] of [['42501', 409], ['22023', 400]]) {
+  for (const [code, status] of [['42501', 409], ['22023', 400], ['23514', 409], ['23P01', 409]]) {
     const sb = fake();
     sb.rpc = async () => ({ data: null, error: { code, message: 'rejeicao transacional' } });
     await assert.rejects(enviar(sb, Buffer.from('rejeitado')),

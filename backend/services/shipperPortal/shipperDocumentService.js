@@ -252,10 +252,10 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
     // Estes SQLSTATEs são rejeições transacionais explícitas da função:
     // PostgreSQL reverteu a chamada, então a compensação é segura e os
     // códigos HTTP específicos continuam preservados abaixo.
-    const erroTransacionalConhecido = rpc?.error && ['42501', '22023'].includes(rpc.error.code);
+    const erroTransacionalConhecido = rpc?.error && ['42501', '22023', '23514', '23P01'].includes(rpc.error.code);
     const respostaAmbigua = !erroDeFuncaoAusente && !erroTransacionalConhecido && (rpc?.error || !rpc?.data);
     if (erroTransacionalConhecido) {
-      await removerUploadOrfao(supabase, storagePath, requestId, 'rpc_rejeitada_transacionalmente');
+      // Compensação única no bloco insertError abaixo (não remover duas vezes).
       insertError = rpc.error;
     } else if (respostaAmbigua) {
       let confirmado = null;
@@ -375,6 +375,11 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
     if (insertError.code === '42501') {
       throw new ShipperPortalError('Esta solicitação não aceita novos documentos no estado atual.', {
         status: 409, code: 'request_not_accepting_documents',
+      });
+    }
+    if (['23514', '23P01'].includes(insertError.code)) {
+      throw new ShipperPortalError('O documento não pôde ser registrado por uma regra de integridade. Selecione o arquivo novamente.', {
+        status: 409, code: 'document_constraint_violation',
       });
     }
     if (insertError.code === '22023') {
