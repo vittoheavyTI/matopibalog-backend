@@ -1019,7 +1019,9 @@ exports.trocarSenha = async (req, res) => {
         email: String(eu.email).trim().toLowerCase(), password: String(senha_atual),
       });
       if (provaErro || prova?.user?.id !== req.user.uid) {
-        return res.status(401).json({ message: 'Senha atual incorreta.' });
+        // 422, nunca 401: é erro de formulário, não sessão expirada. O 401 fazia
+        // o interceptor do painel deslogar o usuário no meio da troca de senha.
+        return res.status(422).json({ message: 'Senha atual incorreta.', code: 'current_password_invalid' });
       }
     }
     const { error: authError } = await supabase.auth.admin.updateUserById(req.user.uid, {

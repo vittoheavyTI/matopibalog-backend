@@ -57,7 +57,8 @@ portalApi.interceptors.response.use(
   (erro) => {
     const status = erro?.response?.status;
     const url = String(erro?.config?.url || '');
-    const rotaPublica = url.includes('/portal/embarcador/login') || url.includes('/portal/embarcador/convite');
+    // trocar-senha: senha atual incorreta é erro de formulário, nunca logout.
+    const rotaPublica = url.includes('/portal/embarcador/login') || url.includes('/portal/embarcador/convite') || url.includes('/portal/embarcador/trocar-senha');
     if (status === 401 && !rotaPublica && lerTokenPortal()) {
       limparTokenPortal();
       try { window.dispatchEvent(new CustomEvent(EVENTO_SESSAO_EXPIRADA)); } catch { /* ignora */ }

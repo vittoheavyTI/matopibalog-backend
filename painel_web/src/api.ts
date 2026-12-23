@@ -117,7 +117,8 @@ export function avaliarErroResposta(
   { status: number; tokenExpiradoInvalido?: boolean; url?: string; pathname?: string },
 ): { sessaoExpirada: boolean; rateLimited: boolean } {
   // /auth/server-time é não-crítico (saudação): falha nele nunca desloga.
-  const isAuthRoute = url.includes('/auth/me') || url.includes('/auth/login') || url.includes('/auth/server-time');
+  // /auth/trocar-senha: erro ali é de formulário (senha atual), nunca logout.
+  const isAuthRoute = url.includes('/auth/me') || url.includes('/auth/login') || url.includes('/auth/server-time') || url.includes('/auth/trocar-senha');
   const naTelaLogin = pathname === '/login';
   const sessaoExpirada = (status === 401 || (status === 403 && tokenExpiradoInvalido)) && !isAuthRoute && !naTelaLogin;
   return { sessaoExpirada, rateLimited: status === 429 };
@@ -127,7 +128,7 @@ export function podeTentarRefresh({ status, tokenExpiradoInvalido = false, url =
   { status: number; tokenExpiradoInvalido?: boolean; url?: string; method?: string; jaTentou?: boolean },
 ): boolean {
   if (jaTentou) return false;
-  if (url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/mobile/refresh') || url.includes('/auth/server-time')) return false;
+  if (url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/mobile/refresh') || url.includes('/auth/server-time') || url.includes('/auth/trocar-senha')) return false;
   // 401/403 de sessão = requisição rejeitada na autenticação, ANTES do handler:
   // nada foi executado no servidor, então renovar e repetir uma única vez é
   // seguro inclusive em POST/PUT/DELETE — e evita perder o formulário longo
