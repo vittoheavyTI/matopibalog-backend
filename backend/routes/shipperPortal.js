@@ -22,8 +22,11 @@ const documentos = require('../services/shipperPortal/shipperDocumentService');
 const { confirmarEstadoPortal } = require('../services/shipperPortal/shipperBoundaryService');
 const identity = require('../services/shipperPortal/shipperIdentityService');
 const buscaLocais = require('../services/mapaVivo/buscaLocais');
+const { validarParamId } = require('../utils/idUuid');
 
 const router = express.Router();
+// id 'None'/malformado → 400 na borda, nunca 22P02/500 no banco.
+router.param('id', validarParamId);
 
 // Tratamento único de erro do domínio: o serviço decide status/código/mensagem
 // em pt-BR acionável; a rota só transporta. Erro inesperado nunca vaza detalhe.
