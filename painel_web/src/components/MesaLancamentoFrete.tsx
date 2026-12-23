@@ -33,6 +33,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d
   const [carga, setCarga] = useState('');
   const [pontosColeta, setPontosColeta] = useState<any[]>([]);
   const [jaLancada, setJaLancada] = useState(false);
+  const [referenciaSolicitacao, setReferenciaSolicitacao] = useState('');
   const [clientesAnteriores, setClientesAnteriores] = useState<string[]>([]);
   const [modalidade, setModalidade] = useState<'valor_fixo' | 'por_tonelada'>('valor_fixo');
   const [valorFrete, setValorFrete] = useState('');
@@ -52,6 +53,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d
       setAberto(true);
       onSolicitacao?.(data);
       if (data.status === 'ACCEPTED') setJaLancada(true);
+      if (data.reference_code) setReferenciaSolicitacao(data.reference_code);
       if (data.carga) setCarga(data.carga);
       if (Array.isArray(data.pontos_coleta)) setPontosColeta(data.pontos_coleta);
       if (data.origem) setOrigem(data.origem);
@@ -96,6 +98,14 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d
     }
   };
 
+  // Proveniência para o Portal acompanhar lançamento/aprovação: a referência
+  // da solicitação vai sempre na observação, mesmo se o Comercial editar o texto.
+  const observacaoComReferencia = () => {
+    const base = observacao.trim();
+    if (!referenciaSolicitacao || base.includes(referenciaSolicitacao)) return base;
+    return [base, `Solicitação do embarcador ${referenciaSolicitacao}`].filter(Boolean).join(' — ');
+  };
+
   const marcarLancada = async () => {
     if (!solicitacaoId) return;
     try { await api.post(`/shipper-inbox/solicitacoes/${solicitacaoId}/lancada-mesa`); setJaLancada(true); }
@@ -127,7 +137,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d
       data,
       client_request_id: novoRequestId(),
       ...(estimativa?.ok ? { rota_estimativa: estimativa } : {}),
-      ...(observacao.trim() ? { observacao_lancamento: observacao.trim() } : {}),
+      ...(observacaoComReferencia() ? { observacao_lancamento: observacaoComReferencia() } : {}),
       ...(clienteContratante.trim() ? { cliente_contratante: clienteContratante.trim() } : {}),
       ...(carga.trim() ? { carga_descricao: carga.trim() } : {}),
     };
@@ -271,7 +281,7 @@ export const MesaLancamentoFrete: React.FC<{ estimativa: any; onSolicitacao?: (d
                     pesoToneladas: modalidade === 'por_tonelada' ? toneladas : '',
                     valorPorCaminhao: modalidade === 'por_tonelada' ? valorTonelada : valorFrete,
                     modalidadeValor: modalidade === 'por_tonelada' ? 'valor_por_tonelada' : 'valor_fixo_caminhao',
-                    observacao: observacao.trim(),
+                    observacao: observacaoComReferencia(),
                     clienteContratante: clienteContratante.trim(),
                     carga: carga.trim(),
                   }}
