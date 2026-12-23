@@ -18,13 +18,13 @@
 const express = require('express');
 
 const router = express.Router();
-router.param('recipientId', validarParamId);
 const supabase = require('../config/supabase');
 const { verifyPartnerToken, emitirTokenParceiro } = require('../middlewares/partnerPortalAuth');
 const rede = require('../services/partnerNetwork/partnerNetworkService');
 const identidade = require('../services/partnerNetwork/partnerIdentityService');
 const oportunidades = require('../services/partnerNetwork/partnerOpportunityService');
 const { validarParamId } = require('../utils/idUuid');
+router.param('recipientId', validarParamId);
 
 function responderErro(res, err, contexto) {
   if (err instanceof rede.PartnerNetworkError) {
