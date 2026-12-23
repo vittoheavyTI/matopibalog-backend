@@ -193,7 +193,7 @@ export default function PortalInicio() {
           <p className="mt-1 text-xs text-amber-800">
             A transportadora pediu ajustes nestes pedidos. Depois de corrigir, eles voltam para análise.
           </p>
-          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
+          <ul className="mt-3 space-y-3">
             {dados.precisam_atencao.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>
@@ -202,7 +202,7 @@ export default function PortalInicio() {
       {dados.comprovantes_disponiveis.length > 0 && (
         <><span id="portal-comprovantes" /><Cartao tom="sucesso">
           <h2 className="text-sm font-semibold text-[#175c3a]">Comprovantes disponíveis</h2>
-          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
+          <ul className="mt-3 space-y-3">
             {dados.comprovantes_disponiveis.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>
@@ -218,7 +218,7 @@ export default function PortalInicio() {
               Um transporte teve entrega parcial: parte da carga ainda está a caminho.
             </p>
           )}
-          <ul className="mt-3 grid gap-3 xl:grid-cols-2">
+          <ul className="mt-3 space-y-3">
             {dados.em_andamento.map((op) => <LinhaOperacao key={op.request_id} op={op} />)}
           </ul>
         </Cartao></>

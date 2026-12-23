@@ -21,17 +21,11 @@ export type OperacaoLista = {
   atualizado_em: string | null;
 };
 
-// Duas listas, cada pedido em UMA delas (VIS-10).
-//
-// A divisão é por PROVENIÊNCIA, não por status: "Transportes" é o que virou
-// operação de verdade (`tem_operacao`), "Pedidos" é todo o resto — o que ainda
-// está sendo decidido e o que terminou sem virar transporte. Um pedido aceito
-// cuja operação ainda não foi criada fica em "Pedidos" como "Pedido aceito"
-// (§48): anunciá-lo como transporte seria prometer um acompanhamento que ainda
-// não existe.
-//
-// Antes, "Solicitações" não filtrava nada e o mesmo item aparecia nas duas abas,
-// sem que a diferença estivesse explicada em lugar nenhum.
+// "Pedidos" é o histórico completo: todo pedido enviado aparece aqui com seu
+// status, inclusive o que já foi aceito e virou transporte. "Transportes" é o
+// recorte operacional (só o que tem operação de verdade, `tem_operacao`).
+// Esconder o pedido convertido de "Pedidos" fazia a página parecer vazia logo
+// depois da aprovação — o embarcador procura o pedido onde o enviou.
 
 // Lista em CARTÕES, não em tabela larga (§81/§82/§130). Uma tabela com sete
 // colunas obriga rolagem horizontal no celular e é justamente a "planilha" que o
@@ -61,7 +55,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
   useEffect(() => { void carregar(); }, [carregar]);
 
   const daAba = useMemo(
-    () => itens.filter((i) => (modo === 'transportes' ? i.tem_operacao === true : i.tem_operacao !== true)),
+    () => (modo === 'transportes' ? itens.filter((i) => i.tem_operacao === true) : itens),
     [itens, modo],
   );
 
@@ -78,7 +72,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
   const titulo = modo === 'transportes' ? 'Transportes' : 'Pedidos';
   const explicacao = modo === 'transportes'
     ? 'Pedidos que a transportadora aceitou e já viraram transporte. Acompanhe o andamento e os comprovantes por aqui.'
-    : 'Pedidos que você enviou e ainda estão sendo decididos, e os que foram encerrados sem virar transporte.';
+    : 'Todos os pedidos que você enviou, com o status de cada um — inclusive os que já viraram transporte.';
 
   return (
     <div className="space-y-5">
@@ -129,7 +123,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
         />
       )}
 
-      <ul className="grid items-start gap-3 xl:grid-cols-2">
+      <ul className="space-y-3">
         {filtrados.map((op) => {
           const destino = op.proxima_acao.tipo === 'REVISAR'
             ? `/portal/embarcador/pedidos/${op.request_id}?acao=corrigir`
@@ -147,6 +141,7 @@ export default function PortalLista({ modo }: { modo: 'pedidos' | 'transportes' 
                     </Link>
                     <p className="mt-1 text-xs text-[#68766a]">
                       {op.reference_code} · <Quantidade valor={op.total_quantidade} unidade={op.quantity_unit} />
+                      {op.atualizado_em && <> · atualizado em <DataCurta valor={op.atualizado_em} /></>}
                     </p>
                     {(op.window_start || op.window_end) && (
                       <p className="mt-0.5 text-xs text-[#68766a]">
