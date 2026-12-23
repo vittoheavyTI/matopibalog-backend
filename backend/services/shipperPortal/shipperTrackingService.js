@@ -101,7 +101,12 @@ function derivarStatusMesa(mesa, temComprovante) {
   const fretes = mesa?.fretes || [];
   if (!chamadas.length && !fretes.length) return null;
   const ativos = fretes.filter((f) => f.status !== 'cancelado');
+  // Chamada ainda aberta/aguardando aprovação = parte da carga sem transporte
+  // confirmado. Um frete finalizado ao lado dela é entrega PARCIAL, nunca
+  // "Entregue" — mesma regra do residual da Campanha (HIGH-04), aplicada à Mesa.
+  const chamadaPendente = chamadas.some((c) => ['aberta', 'aguardando_aprovacao'].includes(c.status));
   if (ativos.length && ativos.every((f) => f.status === 'finalizado')) {
+    if (chamadaPendente) return EXTERNAL_STATUS.PARCIALMENTE_ENTREGUE;
     return temComprovante ? EXTERNAL_STATUS.COMPROVANTE_DISPONIVEL : EXTERNAL_STATUS.ENTREGUE;
   }
   if (ativos.some((f) => ['em_viagem', 'em_andamento'].includes(f.status))) return EXTERNAL_STATUS.EM_TRANSPORTE;
@@ -119,6 +124,10 @@ function derivarStatusExterno({ request, campaign, freights = [], temComprovante
   // nada operacional.
   if (request.status === 'CANCELLED') return EXTERNAL_STATUS.CANCELADA;
   if (request.status === 'REJECTED') return EXTERNAL_STATUS.RECUSADA;
+  // Ajustes solicitados exigem ação do embarcador: nenhum lançamento na Mesa
+  // pode esconder esse estado (senão somem a próxima ação REVISAR, a pendência
+  // e a notificação, e o pedido trava sem o cliente saber).
+  if (request.status === 'CHANGES_REQUESTED') return EXTERNAL_STATUS.AJUSTES_SOLICITADOS;
   // Lançamento na Mesa (inclusive legado anterior à marcação ACEITA): a
   // chamada/frete vinculado pela referência na observação, escopado na
   // empresa, é evidência real e prevalece sobre "Em análise".
@@ -230,7 +239,16 @@ function montarLinhaDoTempo({ request, campaign, freights = [], comprovanteEm = 
     // "Entrega concluída" só quando a demanda foi realmente satisfeita. Com
     // saldo restante, o marco honesto é a entrega parcial — caso contrário a
     // linha do tempo diria "concluída" com carga do cliente ainda parada.
-    const completa = Boolean(quantidade && quantidade.conclusivo && quantidade.remaining <= 0);
+    // Mesa sem Campanha não tem medição de quantidade: completa só quando
+    // todos os fretes vinculados finalizaram e não resta chamada pendente —
+    // o mesmo critério de derivarStatusMesa, para status e linha do tempo
+    // nunca se contradizerem ("Entregue" × "Parte da carga foi entregue").
+    const mesaFretes = (mesa?.fretes || []).filter((f) => f.status !== 'cancelado');
+    const mesaCompleta = mesaFretes.length > 0
+      && mesaFretes.every((f) => f.status === 'finalizado')
+      && !(mesa?.chamadas || []).some((c) => ['aberta', 'aguardando_aprovacao'].includes(c.status));
+    const completa = Boolean(quantidade && quantidade.conclusivo && quantidade.remaining <= 0)
+      || (!quantidade && mesaCompleta);
     if (completa) push('ENTREGA_CONCLUIDA', 'Entrega concluída', fim);
     else push('ENTREGA_PARCIAL', 'Parte da carga foi entregue', fim);
   }
