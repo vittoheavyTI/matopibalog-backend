@@ -1042,7 +1042,10 @@ exports.trocarSenha = async (req, res) => {
 
     // Preserva a sessão atual: revogar todas derrubava o fluxo seguinte
     // (termos pendentes no app) com 401 disfarçado de erro de conexão.
-    await revogarOutrasSessoesDoUsuarioSeSec1(req.user.uid, req.user.sid || null, 'senha_alterada');
+    const sidAtual = req.user.sid
+      || jwt.decode(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''))?.sid
+      || null;
+    await revogarOutrasSessoesDoUsuarioSeSec1(req.user.uid, sidAtual, 'senha_alterada');
 
     res.status(200).json({ message: 'Senha atualizada com sucesso.' });
   } catch (error) {

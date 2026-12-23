@@ -54,7 +54,7 @@ test('controllers mantem revogacao SEC-1 em eventos sensiveis de senha/status/ro
   const authController = fs.readFileSync(path.resolve(__dirname, '../controllers/authController.js'), 'utf8');
   const adminController = fs.readFileSync(path.resolve(__dirname, '../controllers/adminController.js'), 'utf8');
 
-  assert.match(authController, /revogarOutrasSessoesDoUsuarioSeSec1\(req\.user\.uid,\s*req\.user\.sid \|\| null,\s*'senha_alterada'\)/);
+  assert.match(authController, /revogarOutrasSessoesDoUsuarioSeSec1\(req\.user\.uid, sidAtual, 'senha_alterada'\)/);
   for (const motivo of ['senha_resetada', 'usuario_desabilitado', 'role_alterada', 'permissoes_alteradas']) {
     assert.ok(adminController.includes(motivo), `adminController deve cobrir ${motivo}`);
   }

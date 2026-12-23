@@ -431,3 +431,10 @@ test('revogarOutrasDoUsuario revoga as demais e preserva a sessao atual (termos 
     'a sessao atual nunca entra na revogacao'
   );
 });
+
+test('revogarOutrasDoUsuario sem sid preserva a sessao atual (nao revoga todas)', async () => {
+  const supabase = { async rpc() { throw new Error('nao deveria revogar'); }, from() { throw new Error('nao deveria consultar'); } };
+  const svc = criarSessionService({ supabase, cfg });
+  assert.deepEqual(await svc.revogarOutrasDoUsuario('u-1', null, 'senha_alterada'),
+    { ok: true, revogadas: 0, preservada: null, skipped: true });
+});
