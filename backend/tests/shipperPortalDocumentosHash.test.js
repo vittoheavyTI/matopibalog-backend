@@ -111,14 +111,25 @@ test('cleanup Storage falho é registrado (não silencioso)', async () => {
   finally{console.error=orig}
   assert.match(logged,/cleanup/);
 });
-test('P1-2 fallback RPC fail-closed: PGRST202/outcome desconhecido não insere direto', async () => {
-  for (const rpc of [async()=>({data:null,error:{code:'PGRST202',message:'not found'}}),
-                     async()=>({data:{outcome:'???'},error:null}),
-                     async()=>({data:null,error:null})]) {
-    const sb=fake(); sb.rpc=rpc;
-    await assert.rejects(enviar(sb,Buffer.from('x')));
-    assert.equal(sb.tabelas.shipper_request_documents.length,0);
-    assert.equal(sb.removidos.length,1);
+test('P1-2 função RPC ausente falha fechado e compensa upload (sem execução possível)', async () => {
+  const sb = fake();
+  sb.rpc = async () => ({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+  await assert.rejects(enviar(sb, Buffer.from('x')));
+  assert.equal(sb.tabelas.shipper_request_documents.length, 0);
+  assert.equal(sb.removidos.length, 1);
+});
+
+test('P1-2 outcome RPC desconhecido/ausente preserva upload por resultado ambíguo', async () => {
+  for (const rpc of [
+    async () => ({ data: { outcome: '???' }, error: null }),
+    async () => ({ data: null, error: null }),
+  ]) {
+    const sb = fake(); sb.rpc = rpc;
+    await assert.rejects(enviar(sb, Buffer.from('x')),
+      (e) => e.status === 502 && e.code === 'document_rpc_outcome_unknown');
+    assert.equal(sb.tabelas.shipper_request_documents.length, 0);
+    assert.equal(sb.uploads.length, 1);
+    assert.equal(sb.removidos.length, 0);
   }
 });
 test('P1-2 RPC confirma commit apesar de resposta perdida: preserva arquivo e retorna replay', async () => {
