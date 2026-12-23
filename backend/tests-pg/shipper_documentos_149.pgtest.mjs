@@ -63,6 +63,22 @@ if (!CONN || !descartavel(CONN)) {
       mig('058_fluxo_comercial_v2.sql'), mig('062_auth_sessions_revogaveis.sql'),
       mig('064_frete_tracking_credenciais.sql'), mig('065_fretes_financeiro_auditoria.sql'),
       mig('066_billing_outbox.sql'), mig('067_grupos_filiais_escopos_operacionais.sql'),
+    ]) await pool.query(sql);
+    // Helpers auth/RLS ANTES da cadeia (mesma ordem do pgtest 081): as
+    // migrations 080/081 referenciam auth.uid()/rls_* em policies/funcoes.
+    await pool.query('CREATE SCHEMA IF NOT EXISTS auth');
+    await pool.query(`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
+      AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$`);
+    await pool.query(`CREATE OR REPLACE FUNCTION public.rls_is_super_admin() RETURNS boolean
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+      AS $$ SELECT COALESCE((SELECT is_super_admin FROM usuarios WHERE id = auth.uid()), false) $$`);
+    await pool.query(`CREATE OR REPLACE FUNCTION public.rls_is_company_admin() RETURNS boolean
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+      AS $$ SELECT COALESCE((SELECT tipo = 'admin' FROM usuarios WHERE id = auth.uid()), false) $$`);
+    await pool.query(`CREATE OR REPLACE FUNCTION public.rls_empresa_id() RETURNS uuid
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+      AS $$ SELECT empresa_id FROM usuarios WHERE id = auth.uid() $$`);
+    for (const sql of [
       mig('068_aquisicao_comercial_v2_rpc.sql'), mig('069_portal_cliente_governanca_entitlements.sql'),
       mig('070_lancamentos_audit_safe_realtime.sql'), mig('071_lancamento_status_cancelado_check.sql'),
       mig('072_permissions_templates_overrides.sql'), mig('026_create_frete_documentos.sql'),
@@ -73,9 +89,6 @@ if (!CONN || !descartavel(CONN)) {
       mig('078_operation_campaign_materialization.sql'), mig('079_dispatch_v1_atomic_offers.sql'),
       mig('080_shipper_portal_foundation.sql'), mig('081_shipper_portal_b_revision_documents.sql'),
     ]) await pool.query(sql);
-    await pool.query('CREATE SCHEMA IF NOT EXISTS auth');
-    await pool.query(`CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
-      AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$`);
 
     await pool.query(`INSERT INTO public.planos(id,nome,categoria,capacidade_inclusa,limite_motoristas,requer_negociacao)
       VALUES($1,'P','empresa',20,20,false)`, [PLAN]);
