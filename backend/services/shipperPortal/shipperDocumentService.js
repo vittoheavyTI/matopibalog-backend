@@ -26,7 +26,17 @@ const {
 const BUCKET_PORTAL = 'fretes-documentos';
 const BUCKET_EVIDENCIAS = 'fretes-evidencias';
 const SIGNED_URL_TTL_SECONDS = 300;
-const MAX_DOCS_POR_SOLICITACAO = 10;
+const MAX_DOCS_POR_SOLICITACAO = 10; // deve igualar v_limite da migration 149
+// Fail-closed: RPC transacional é obrigatória salvo decisão explícita pré-149
+// via SHIPPER_PORTAL_DOCUMENT_RPC_MODE=legacy. Falha de descoberta/cache
+// (PGRST202/42883) NUNCA contorna a proteção silenciosamente.
+const rpcObrigatoria = () => process.env.SHIPPER_PORTAL_DOCUMENT_RPC_MODE !== 'legacy';
+// Estados da solicitação que aceitam documento — MESMA lista da RPC (149).
+const STATUS_QUE_ACEITAM_DOCUMENTO = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED', 'ACCEPTED'];
+// NULL, '' e só-espaços são o MESMO payload (espelho do nullif(btrim()) da
+// 149): sem isto, retry com descricao '' contra linha gravada NULL (ou o
+// contrário) viraria 409 falso — ou, pior, sucesso falso no sentido inverso.
+const normalizarDescricao = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 const EXTENSAO_POR_MIME = {
   'application/pdf': 'pdf',
@@ -51,6 +61,14 @@ function userId(user) {
 // entre processos, quem arbitra a mesma chave é o índice único
 // (request_id, enviado_por, client_request_id) + a releitura no 23505.
 const filasDeEnvioPorSolicitacao = new Map();
+async function removerUploadOrfao(supabase, storagePath, requestId, motivo) {
+  try {
+    const { error } = await supabase.storage.from(BUCKET_PORTAL).remove([storagePath]);
+    if (error) throw error;
+  } catch (e) {
+    console.error('[shipperPortal:documento:cleanup] falha ao remover órfão', { request_id: requestId, storage_path: storagePath, motivo, erro: e?.message || String(e) });
+  }
+}
 
 async function enviarDocumentoDaSolicitacao(supabase, args) {
   const chave = String(args?.requestId || '');
@@ -73,10 +91,31 @@ async function enviarDocumentoDaSolicitacao(supabase, args) {
 async function buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId }) {
   const { data, error } = await supabase
     .from('shipper_request_documents')
-    .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes')
+    .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes, conteudo_sha256')
     .eq('request_id', requestId).eq('enviado_por', portalUserId)
     .eq('client_request_id', clientRequestId).maybeSingle();
+  if (error && ['42703', 'PGRST204'].includes(error.code)) {
+    const legado = await supabase.from('shipper_request_documents')
+      .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes')
+      .eq('request_id', requestId).eq('enviado_por', portalUserId)
+      .eq('client_request_id', clientRequestId).maybeSingle();
+    throwDb(legado.error, 'Não foi possível verificar o envio do documento.');
+    return legado.data ? { ...legado.data, conteudo_sha256: null } : null;
+  }
   throwDb(error, 'Não foi possível verificar o envio do documento.');
+  return data || null;
+}
+
+// Reconciliação por ID após timeout/erro de transporte da RPC. Uma resposta
+// perdida não prova rollback: a transação pode ter gravado a linha antes da
+// conexão cair. A consulta é somente leitura e não presume ausência em caso
+// de falha.
+async function buscarDocumentoPorId(supabase, documentoId) {
+  const { data, error } = await supabase
+    .from('shipper_request_documents')
+    .select('id, nome_documento, descricao, created_at, status, mime_type, tamanho_bytes, conteudo_sha256')
+    .eq('id', documentoId).maybeSingle();
+  throwDb(error, 'Não foi possível reconciliar o envio do documento.');
   return data || null;
 }
 
@@ -84,13 +123,19 @@ async function buscarDocumentoPorChave(supabase, { requestId, portalUserId, clie
 // outro arquivo/dados é conflito 409 — devolver o documento antigo como
 // sucesso faria o arquivo novo sumir sem erro nenhum. Documento cancelado
 // também não é replay válido: a chave precisa ser aposentada pelo cliente.
-function conferirReplay(existente, { nome, descricao, mimeType, tamanhoBytes }) {
+function conferirReplay(existente, { nome, descricao, mimeType, tamanhoBytes, conteudoSha256 }) {
   if (!existente) return null;
+  // P0-4: identidade é o CONTEÚDO (SHA-256 calculado no servidor). Nome/
+  // tamanho/MIME iguais com bytes diferentes NÃO é replay. Documento antigo
+  // sem hash gravado não comprova igualdade -> conflito conservador (nunca
+  // sucesso falso descartando o arquivo novo).
   const mesmoPayload = existente.status === 'ativo'
     && existente.nome_documento === nome
-    && (existente.descricao || null) === (descricao || null)
+    && normalizarDescricao(existente.descricao) === normalizarDescricao(descricao)
     && existente.mime_type === mimeType
-    && Number(existente.tamanho_bytes) === Number(tamanhoBytes);
+    && Number(existente.tamanho_bytes) === Number(tamanhoBytes)
+    && Boolean(existente.conteudo_sha256)
+    && existente.conteudo_sha256 === conteudoSha256;
   if (!mesmoPayload) {
     throw new ShipperPortalError(
       'Esta identificação de envio já foi usada para outro arquivo. Selecione o arquivo novamente para enviá-lo.',
@@ -104,6 +149,11 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
   const context = await loadPortalContext(supabase, { portalUserId });
   // Fronteira ANTES de qualquer escrita ou upload.
   const request = await requireOwnedRequest(supabase, context, requestId);
+  if (!STATUS_QUE_ACEITAM_DOCUMENTO.includes(request.status)) {
+    throw new ShipperPortalError('Esta solicitação não aceita novos documentos no estado atual.', {
+      status: 409, code: 'request_not_accepting_documents',
+    });
+  }
 
   if (!arquivo) {
     throw new ShipperPortalError('Selecione um arquivo para enviar.', { status: 400, code: 'file_required' });
@@ -118,12 +168,21 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
   const nome = typeof body.nome_documento === 'string' && body.nome_documento.trim()
     ? body.nome_documento.trim().slice(0, 120)
     : (arquivo.originalname || 'Documento').slice(0, 120);
-  const descricao = typeof body.descricao === 'string' && body.descricao.trim()
-    ? body.descricao.trim().slice(0, 500) : null;
   const clientRequestId = typeof body.client_request_id === 'string' && body.client_request_id.trim()
     ? body.client_request_id.trim().slice(0, 120) : null;
 
-  const payload = { nome, descricao, mimeType: arquivo.mimetype, tamanhoBytes: arquivo.size };
+  // Payload ÚNICO (P0-4): consulta de replay, upload, RPC e insert direto
+  // leem TODOS deste objeto — nenhum caminho recalcula nome/descricao/mime/
+  // tamanho/hash por conta própria e diverge dos demais. Tamanho é o do
+  // buffer realmente hasheado/enviado, não um metadado do cliente.
+  const payload = {
+    nome,
+    descricao: normalizarDescricao(body.descricao)?.slice(0, 500) || null,
+    mimeType: arquivo.mimetype,
+    tamanhoBytes: arquivo.buffer.length,
+    conteudoSha256: crypto.createHash('sha256').update(arquivo.buffer).digest('hex'),
+    clientRequestId,
+  };
 
   // Idempotência ANTES do upload: um retry de rede não pode gerar dois arquivos
   // no storage nem duas linhas. Mesma chave com payload diferente → 409.
@@ -151,11 +210,11 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET_PORTAL)
-    .upload(storagePath, arquivo.buffer, { contentType: arquivo.mimetype, upsert: false });
+    .upload(storagePath, arquivo.buffer, { contentType: payload.mimeType, upsert: false });
   if (uploadError) {
     // Nunca devolvemos a exceção do storage ao usuário externo (§70).
     console.error('[shipperPortal:documento:upload] falha', {
-      request_id: requestId, mime: arquivo.mimetype, size: arquivo.size,
+      request_id: requestId, mime: payload.mimeType, size: payload.tamanhoBytes,
       erro: uploadError.message || String(uploadError),
     });
     throw new ShipperPortalError('O arquivo não pôde ser enviado. Tente novamente.', {
@@ -163,27 +222,147 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
     });
   }
 
-  const { data: inserido, error: insertError } = await supabase
-    .from('shipper_request_documents')
-    .insert({
-      id: docId,
-      request_id: requestId,
-      empresa_id: request.empresa_id,     // derivado da solicitação, nunca do body
-      shipper_org_id: request.shipper_org_id,
-      nome_documento: nome,
-      descricao,
-      storage_path: storagePath,
-      mime_type: arquivo.mimetype,
-      tamanho_bytes: arquivo.size,
-      enviado_por: portalUserId,
-      client_request_id: clientRequestId,
-    })
-    .select('id, nome_documento, descricao, created_at, status, mime_type').single();
+  // P1-2: registro transacional no banco (migration 149): advisory lock por
+  // solicitação + contagem do limite + insert na MESMA transação — duas
+  // instâncias disputando a última vaga não estouram o limite. Insert direto
+  // SÓ no modo legacy explícito pré-149 (fail-closed: ver rpcObrigatoria).
+  let inserido = null;
+  let insertError = null;
+  if (rpcObrigatoria() && typeof supabase.rpc !== 'function') {
+    await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
+    throw new ShipperPortalError('Não foi possível registrar o documento enviado. Tente novamente.', { status: 502, code: 'document_rpc_unavailable' });
+  }
+  if (typeof supabase.rpc === 'function') {
+    let rpc;
+    try {
+      rpc = await supabase.rpc('shipper_register_request_document', {
+        p_id: docId, p_request_id: requestId, p_empresa_id: request.empresa_id,
+        p_shipper_org_id: request.shipper_org_id, p_nome_documento: payload.nome,
+        p_descricao: payload.descricao, p_storage_path: storagePath,
+        p_mime_type: payload.mimeType, p_tamanho_bytes: payload.tamanhoBytes,
+        p_conteudo_sha256: payload.conteudoSha256, p_enviado_por: portalUserId,
+        p_client_request_id: payload.clientRequestId,
+      });
+    } catch (e) {
+      // Promise rejeitada também é resultado ambíguo: não assumir rollback.
+      rpc = { data: null, error: { code: 'RPC_OUTCOME_UNKNOWN', message: e?.message || String(e) } };
+    }
+
+    const erroDeFuncaoAusente = rpc?.error && ['PGRST202', '42883'].includes(rpc.error.code);
+    // Estes SQLSTATEs são rejeições transacionais explícitas da função:
+    // PostgreSQL reverteu a chamada, então a compensação é segura e os
+    // códigos HTTP específicos continuam preservados abaixo.
+    const erroTransacionalConhecido = rpc?.error && ['42501', '22023', '23514', '23P01'].includes(rpc.error.code);
+    const respostaAmbigua = !erroDeFuncaoAusente && !erroTransacionalConhecido && (rpc?.error || !rpc?.data);
+    if (erroTransacionalConhecido) {
+      // Compensação única no bloco insertError abaixo (não remover duas vezes).
+      insertError = rpc.error;
+    } else if (respostaAmbigua) {
+      let confirmado = null;
+      let falhaConsulta = null;
+      try {
+        confirmado = await buscarDocumentoPorId(supabase, docId);
+      } catch (e) {
+        falhaConsulta = e;
+      }
+      if (confirmado) {
+        const replay = conferirReplay(confirmado, payload);
+        if (replay) return replay; // a linha aponta para ESTE upload: preservar.
+      }
+      // A mesma chave pode ter sido concluída por outra instância enquanto
+      // esta chamada perdia a resposta. Só removemos nosso upload quando há
+      // prova de que existe um registro vencedor distinto.
+      if (clientRequestId && !falhaConsulta) {
+        try {
+          const vencedor = await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
+          if (vencedor) {
+            await removerUploadOrfao(supabase, storagePath, requestId, 'rpc_reconciliada_com_vencedor');
+            const replay = conferirReplay(vencedor, payload);
+            if (replay) return replay;
+          }
+        } catch (e) {
+          if (e instanceof ShipperPortalError && e.code === 'idempotency_conflict') throw e;
+          falhaConsulta = e;
+        }
+      }
+      console.error('[shipperPortal:documento:rpc] resultado ambíguo; upload preservado para reconciliação', {
+        request_id: requestId, documento_id: docId, storage_path: storagePath,
+        rpc_code: rpc?.error?.code || 'empty_response',
+        erro_consulta: falhaConsulta?.message || null,
+      });
+      throw new ShipperPortalError('Não foi possível confirmar o registro do documento. O arquivo foi preservado para verificação; tente novamente mais tarde.', {
+        status: 502, code: 'document_rpc_outcome_unknown',
+      });
+    }
+
+    if (!erroTransacionalConhecido && erroDeFuncaoAusente) {
+      if (rpcObrigatoria()) {
+        insertError = rpc.error; // fail-closed; função não foi executada.
+      }
+    } else if (!erroTransacionalConhecido) {
+      const r = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
+      if (r?.outcome === 'limit') {
+        await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
+        throw new ShipperPortalError(`Limite de ${MAX_DOCS_POR_SOLICITACAO} documentos por solicitação atingido.`, {
+          status: 409, code: 'document_limit_reached',
+        });
+      }
+      if (r?.outcome === 'conflict' || r?.outcome === 'replay') {
+        await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
+        const vencedor = r.documento || await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
+        const replay = conferirReplay(vencedor, payload);
+        if (replay) return replay;
+      }
+      if (r?.outcome !== 'inserted' || !r.documento) {
+        // A RPC respondeu, mas sem contrato reconhecido. Não apagar o objeto:
+        // pode haver commit cuja resposta veio incompleta/incompatível.
+        console.error('[shipperPortal:documento:rpc] outcome inválido; upload preservado', {
+          request_id: requestId, documento_id: docId, outcome: r?.outcome || null,
+        });
+        throw new ShipperPortalError('Não foi possível confirmar o registro do documento. O arquivo foi preservado para verificação.', {
+          status: 502, code: 'document_rpc_outcome_unknown',
+        });
+      }
+      inserido = r.documento;
+    }
+  }
+  if (!inserido && !insertError) {
+    const direto = await supabase
+      .from('shipper_request_documents')
+      .insert({
+        id: docId,
+        request_id: requestId,
+        empresa_id: request.empresa_id,
+        shipper_org_id: request.shipper_org_id,
+        nome_documento: payload.nome,
+        descricao: payload.descricao,
+        storage_path: storagePath,
+        mime_type: payload.mimeType,
+        tamanho_bytes: payload.tamanhoBytes,
+        conteudo_sha256: payload.conteudoSha256,
+        enviado_por: portalUserId,
+        client_request_id: clientRequestId,
+      })
+      .select('id, nome_documento, descricao, created_at, status, mime_type').single();
+    inserido = direto.data; insertError = direto.error;
+    // Coluna ainda não migrada: regrava sem hash (replay futuro será 409
+    // conservador até a migration 149, nunca sucesso falso).
+    if (insertError && ['42703', 'PGRST204'].includes(insertError.code)) {
+      const semHash = await supabase.from('shipper_request_documents').insert({
+        id: docId, request_id: requestId, empresa_id: request.empresa_id,
+        shipper_org_id: request.shipper_org_id, nome_documento: payload.nome, descricao: payload.descricao,
+        storage_path: storagePath, mime_type: payload.mimeType,
+        tamanho_bytes: payload.tamanhoBytes, enviado_por: portalUserId,
+        client_request_id: clientRequestId,
+      }).select('id, nome_documento, descricao, created_at, status, mime_type').single();
+      inserido = semHash.data; insertError = semHash.error;
+    }
+  }
 
   if (insertError) {
     // Compensação: o arquivo já subiu mas a linha falhou. Remover evita órfão
     // no bucket — e a ausência da linha já garante que ninguém o alcança.
-    await supabase.storage.from(BUCKET_PORTAL).remove([storagePath]).catch(() => {});
+    await removerUploadOrfao(supabase, storagePath, requestId, 'compensacao');
     // Corrida entre processos (P1-2): outro envio com a mesma chave gravou
     // primeiro e o índice único respondeu 23505. Relê o vencedor em vez de
     // devolver 500: mesmo payload → idempotente; payload diferente → 409.
@@ -191,6 +370,22 @@ async function enviarDocumentoDaSolicitacaoInterno(supabase, { portalUserId, req
       const vencedor = await buscarDocumentoPorChave(supabase, { requestId, portalUserId, clientRequestId });
       const replay = conferirReplay(vencedor, payload);
       if (replay) return replay;
+    }
+    // Erros de fronteira/parâmetro da RPC têm status próprio — não viram 500.
+    if (insertError.code === '42501') {
+      throw new ShipperPortalError('Esta solicitação não aceita novos documentos no estado atual.', {
+        status: 409, code: 'request_not_accepting_documents',
+      });
+    }
+    if (['23514', '23P01'].includes(insertError.code)) {
+      throw new ShipperPortalError('O documento não pôde ser registrado por uma regra de integridade. Selecione o arquivo novamente.', {
+        status: 409, code: 'document_constraint_violation',
+      });
+    }
+    if (insertError.code === '22023') {
+      throw new ShipperPortalError('Dados do documento inválidos. Selecione o arquivo novamente.', {
+        status: 400, code: 'document_invalid_params',
+      });
     }
     throwDb(insertError, 'Não foi possível registrar o documento enviado.');
   }
@@ -638,5 +833,6 @@ module.exports = {
   urlAssinadaParaTransportadora,
   EXTENSAO_POR_MIME,
   MAX_DOCS_POR_SOLICITACAO,
+  STATUS_QUE_ACEITAM_DOCUMENTO,
   SIGNED_URL_TTL_SECONDS,
 };
