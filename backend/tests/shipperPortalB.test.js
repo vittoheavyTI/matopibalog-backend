@@ -536,6 +536,64 @@ test('081B documento: listagem separa o que eu enviei do que a transportadora li
   assert.deepEqual(vazamentos, [], `listagem vazou: ${vazamentos.join(', ')}`);
 });
 
+// P0-1/P0-2 (Fase 0): mesmo embarcador vinculado às transportadoras A e B.
+// Com contexto A selecionado, documento de B não aparece na lista nem gera URL
+// assinada — filtro no servidor, não só na interface.
+function fixtureDocumentosAB() {
+  const base = fixtureDocumentos();
+  return {
+    ...base,
+    shipper_carrier_relationships: [
+      ...base.shipper_carrier_relationships,
+      { id: 'rel-bx', shipper_org_id: ORG_X, empresa_id: 'empresa-b', status: 'ACTIVE' },
+    ],
+    shipper_transport_requests: [
+      solicitacao({ id: 'req-a', relationship_id: REL_AX, reference_code: 'SOL-A' }),
+      solicitacao({ id: 'req-b', empresa_id: 'empresa-b', relationship_id: 'rel-bx', reference_code: 'SOL-B' }),
+    ],
+    shipper_request_documents: [
+      { id: 'doc-a', storage_path: 'p/a.pdf', request_id: 'req-a', shipper_org_id: ORG_X, status: 'ativo', nome_documento: 'Doc A', created_at: '2026-01-03T00:00:00Z' },
+      { id: 'doc-b', storage_path: 'p/b.pdf', request_id: 'req-b', shipper_org_id: ORG_X, status: 'ativo', nome_documento: 'Doc B', created_at: '2026-01-04T00:00:00Z' },
+    ],
+    shipper_document_shares: [
+      { id: 'share-a', source_kind: 'EPOD_EVIDENCIA', epod_evidencia_id: 'ev-1', frete_documento_id: null, status: 'ACTIVE', request_id: 'req-a', shipper_org_id: ORG_X, relationship_id: REL_AX, titulo: 'Comp A', shared_at: '2026-01-05T00:00:00Z' },
+      { id: 'share-b', source_kind: 'EPOD_EVIDENCIA', epod_evidencia_id: 'ev-3', frete_documento_id: null, status: 'ACTIVE', request_id: 'req-b', shipper_org_id: ORG_X, relationship_id: 'rel-bx', titulo: 'Comp B', shared_at: '2026-01-06T00:00:00Z' },
+    ],
+  };
+}
+
+test('P0-1 documentos: contexto A lista só documentos de A (e B só os de B)', async () => {
+  const supabase = makeSupabase(fixtureDocumentosAB());
+  const a = await documentos.listarTodosOsDocumentos(supabase, { portalUserId: USER_X, relationshipId: REL_AX });
+  assert.deepEqual(a.itens.map((i) => i.id).sort(), ['doc-a', 'share-a']);
+  const b = await documentos.listarTodosOsDocumentos(supabase, { portalUserId: USER_X, relationshipId: 'rel-bx' });
+  assert.deepEqual(b.itens.map((i) => i.id).sort(), ['doc-b', 'share-b']);
+});
+
+test('P0-1 documentos: relacionamento sem vínculo é negado na lista', async () => {
+  const supabase = makeSupabase(fixtureDocumentosAB());
+  await assert.rejects(
+    documentos.listarTodosOsDocumentos(supabase, { portalUserId: USER_X, relationshipId: REL_AY }),
+    (err) => err.status === 404,
+  );
+});
+
+test('P0-2 documentos: servidor nega URL de A com contexto ativo B (e vice-versa)', async () => {
+  const supabase = makeSupabase(fixtureDocumentosAB());
+  await assert.rejects(
+    documentos.urlAssinadaParaEmbarcador(supabase, { portalUserId: USER_X, documentoId: 'doc-a', tipo: 'MEU', relationshipId: 'rel-bx' }),
+    (err) => err.status === 404,
+  );
+  await assert.rejects(
+    documentos.urlAssinadaParaEmbarcador(supabase, { portalUserId: USER_X, documentoId: 'share-a', tipo: 'COMPARTILHADO', relationshipId: 'rel-bx' }),
+    (err) => err.status === 404,
+  );
+  const ok = await documentos.urlAssinadaParaEmbarcador(supabase, {
+    portalUserId: USER_X, documentoId: 'doc-a', tipo: 'MEU', relationshipId: REL_AX,
+  });
+  assert.match(ok.url, /^https:\/\/signed\//);
+});
+
 // ============================================================================
 // Separação de contexto entre credenciais (§100/§114)
 // ============================================================================

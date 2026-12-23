@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import portalApi, { mensagemDeErro } from './portalApi';
+import { usePortalAuth } from './PortalAuthContext';
 import { Carregando, Cartao, DataCurta, Erro, FOCO_CLARO, Vazio } from './PortalUI';
 import { ArquivoPreviewModal, type ArquivoPreview } from '../components/ArquivoPreviewModal';
 
@@ -34,6 +35,11 @@ const ORDEM_GRUPOS: Documento['origem'][] = [
 ];
 
 export default function PortalDocumentos() {
+  const { transportadoraAtiva, transportadoras } = usePortalAuth();
+  const relationshipId = transportadoras.length > 1 ? transportadoraAtiva?.relationship_id : undefined;
+  // P0-2: geração do contexto — resposta que chega depois da troca (inclusive
+  // B→A→B fora de ordem) é descartada, nunca sobrescreve a tela atual.
+  const geracao = useRef(0);
   const [itens, setItens] = useState<Documento[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -42,33 +48,49 @@ export default function PortalDocumentos() {
   const [preview, setPreview] = useState<ArquivoPreview | null>(null);
 
   const carregar = useCallback(async () => {
+    const minhaGeracao = ++geracao.current;
     setCarregando(true);
     setErro(null);
     try {
-      const { data } = await portalApi.get('/portal/embarcador/documentos');
+      const params = relationshipId ? { relationship_id: relationshipId } : undefined;
+      const { data } = await portalApi.get('/portal/embarcador/documentos', { params });
+      if (geracao.current !== minhaGeracao) return;
       setItens(data.itens || []);
     } catch (e) {
+      if (geracao.current !== minhaGeracao) return;
       setErro(mensagemDeErro(e, 'Não foi possível carregar seus documentos agora.'));
     } finally {
-      setCarregando(false);
+      if (geracao.current === minhaGeracao) setCarregando(false);
     }
-  }, []);
+  }, [relationshipId]);
 
-  useEffect(() => { void carregar(); }, [carregar]);
+  // Troca de transportadora: nada do contexto anterior permanece visível —
+  // lista, preview e erros são descartados antes de recarregar (P0-2).
+  useEffect(() => {
+    setItens([]);
+    setPreview(null);
+    setErroArquivo(null);
+    setAbrindo(null);
+    void carregar();
+  }, [carregar]);
 
   // A URL assinada continua sendo pedida no clique, e é curta: nunca guardamos
   // link permanente na tela (§39/§105).
   async function abrir(doc: Documento) {
+    const minhaGeracao = geracao.current;
     setAbrindo(doc.id);
     setErroArquivo(null);
     try {
       const tipo = doc.origem === 'ENVIADO_POR_MIM' ? 'MEU' : 'COMPARTILHADO';
-      const { data } = await portalApi.get(`/portal/embarcador/documentos/${doc.id}/url`, { params: { tipo } });
+      const params = relationshipId ? { tipo, relationship_id: relationshipId } : { tipo };
+      const { data } = await portalApi.get(`/portal/embarcador/documentos/${doc.id}/url`, { params });
+      if (geracao.current !== minhaGeracao) return;
       setPreview({ url: data.url, nome: doc.nome, mime: data.mime_type || doc.mime_type || null });
     } catch (e) {
+      if (geracao.current !== minhaGeracao) return;
       setErroArquivo(mensagemDeErro(e, 'Não foi possível abrir o arquivo. Tente novamente.'));
     } finally {
-      setAbrindo(null);
+      if (geracao.current === minhaGeracao) setAbrindo(null);
     }
   }
 
