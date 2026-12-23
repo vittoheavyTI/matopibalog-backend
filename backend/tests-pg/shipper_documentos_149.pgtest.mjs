@@ -37,8 +37,8 @@ if (!CONN || !descartavel(CONN)) {
     const id = randomUUID();
     await pool.query(
       `INSERT INTO public.shipper_transport_requests
-         (id,empresa_id,shipper_org_id,relationship_id,reference_code,cargo_name,destination_name,created_by,status,submitted_snapshot)
-       VALUES($1,$2,$3,$4,$5,'Carga','Destino',$6,$7,'{}')`,
+         (id,empresa_id,shipper_org_id,relationship_id,reference_code,cargo_name,destination_name,created_by,status,submitted_snapshot,accepted_snapshot)
+       VALUES($1,$2,$3,$4,$5,'Carga','Destino',$6,$7,'{}',CASE WHEN $7='ACCEPTED' THEN '{}'::jsonb END)`,
       [id, EMP, ORG, REL, 'SOL-149-' + id.slice(0, 8), USR, status]);
     return id;
   };
