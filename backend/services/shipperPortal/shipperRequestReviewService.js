@@ -88,6 +88,7 @@ function projetarParaTransportadora(row, origens = []) {
     decided_at: row.decided_at,
     decision_reason: row.decision_reason,
     campaign_id: row.campaign_id,
+    lancada_na_mesa: Boolean(row.accepted_snapshot?.lancamento_mesa),
     created_at: row.created_at,
   };
 }
@@ -147,7 +148,7 @@ async function listarCaixaDeEntrada(supabase, { empresaId, status = null }) {
     // Aceita mas sem operação criada: a conversão falhou e alguém precisa
     // reprocessar. É trabalho interno, e a caixa de entrada precisa mostrá-lo —
     // caso contrário fica invisível e o embarcador espera para sempre (§44).
-    conversao_pendente: r.status === 'ACCEPTED' && !r.campaign_id,
+    conversao_pendente: r.status === 'ACCEPTED' && !r.campaign_id && !r.accepted_snapshot?.lancamento_mesa,
   }));
 
   // Agrupamento por AÇÃO, não por status cru (§39/§87). A caixa de entrada
@@ -155,7 +156,7 @@ async function listarCaixaDeEntrada(supabase, { empresaId, status = null }) {
   const novas = itens.filter((i) => i.status === 'SUBMITTED' && (i.revisoes || 0) === 0);
   const reenviadas = itens.filter((i) => i.status === 'SUBMITTED' && (i.revisoes || 0) > 0);
   const conversaoPendente = itens.filter((i) => i.conversao_pendente);
-  const convertidas = itens.filter((i) => i.status === 'ACCEPTED' && i.campaign_id);
+  const convertidas = itens.filter((i) => i.status === 'ACCEPTED' && (i.campaign_id || i.lancada_na_mesa));
   const aguardandoEmbarcador = itens.filter((i) => i.status === 'CHANGES_REQUESTED');
   const encerradas = itens.filter((i) => ['REJECTED', 'CANCELLED'].includes(i.status));
 
@@ -398,6 +399,37 @@ async function lancamentoMesa(supabase, { empresaId, requestId }) {
   };
 }
 
+// Lançamento na Mesa de Frete: a solicitação vira frete/chamada pela Mesa
+// (sem Campanha). Marca ACEITA pela MESMA RPC atômica do aceite, com o
+// marcador lancamento_mesa no snapshot — sai de "Novas", aparece em
+// "Convertidas" e um segundo lançamento não duplica (idempotente).
+async function marcarLancadaNaMesa(supabase, { empresaId, requestId, user }) {
+  const { data: atual, error } = await supabase
+    .from('shipper_transport_requests').select('*')
+    .eq('empresa_id', empresaId).eq('id', requestId).maybeSingle();
+  throwDb(error, 'Não foi possível carregar a solicitação.');
+  if (!atual) throw new ShipperPortalError('Solicitação não encontrada.', { status: 404, code: 'request_not_found' });
+  if (atual.status === 'ACCEPTED') {
+    return { ...projetarParaTransportadora(atual), ja_lancada: true };
+  }
+  if (atual.status !== 'SUBMITTED') {
+    throw new ShipperPortalError('Esta solicitação não está mais aguardando lançamento.', { status: 409, code: 'request_not_acceptable' });
+  }
+  const snapshot = { ...(atual.submitted_snapshot || {}),
+    lancamento_mesa: { em: new Date().toISOString(), por: userId(user) } };
+  const { data, error: rpcError } = await supabase.rpc('shipper_request_accept', {
+    p_empresa_id: empresaId, p_request_id: requestId,
+    p_actor_id: userId(user), p_accepted_snapshot: snapshot,
+  });
+  if (rpcError) throw mapRpcError(rpcError);
+  const aceita = Array.isArray(data) ? data[0] : data;
+  await avisarEmbarcadorPorEmail(supabase, aceita, {
+    assunto: `Pedido ${aceita.reference_code || ''} aceito`.trim(),
+    texto: `Seu pedido ${aceita.reference_code || ''} foi aceito pela transportadora e já entrou em planejamento.`,
+  });
+  return { ...projetarParaTransportadora(aceita), ja_lancada: false };
+}
+
 module.exports = {
   listarCaixaDeEntrada,
   obterSolicitacao,
@@ -406,6 +438,7 @@ module.exports = {
   historicoDaSolicitacao,
   reconverterSolicitacao,
   lancamentoMesa,
+  marcarLancadaNaMesa,
   snapshotParaObjetivo,
   projetarParaTransportadora,
   mapRpcError,

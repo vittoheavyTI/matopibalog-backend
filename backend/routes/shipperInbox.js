@@ -120,6 +120,12 @@ router.get('/solicitacoes/:id/lancamento-mesa', exigirPermissoes(REVIEW), (req, 
     empresaId: req.empresa_id, requestId: req.params.id,
   })));
 
+// Lançada na Mesa: sai de Novas sem duplicar (idempotente).
+router.post('/solicitacoes/:id/lancada-mesa', exigirPermissoes(REVIEW), (req, res) =>
+  responder(res, review.marcarLancadaNaMesa(supabase, {
+    empresaId: req.empresa_id, requestId: req.params.id, user: req.user,
+  })));
+
 // Aceitar: review + campaign.create (§40). O escopo operacional é resolvido
 // porque o objetivo criado nasce dentro dele.
 router.post('/solicitacoes/:id/aceitar', exigirPermissoes(REVIEW, CAMPAIGN_CREATE), resolverEscopo, (req, res) =>

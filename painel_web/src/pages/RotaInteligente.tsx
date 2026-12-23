@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Route as RouteIcon, Fuel, MapPin, Info, AlertTriangle } from 'lucide-react';
 import api from '../api';
 import { MapaVivoEstradas } from '../components/MapaVivoEstradas';
@@ -52,10 +52,24 @@ export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => 
   const [erro, setErro] = useState<string | null>(null);
   const [est, setEst] = useState<Estimate | null>(null);
 
-  async function estimar() {
-    if (!origin.trim() || !destination.trim()) { setErro('Informe origem e destino.'); return; }
+  const estimouInicial = useRef('');
+  useEffect(() => {
+    if (origemInicial) setOrigin(origemInicial);
+    if (destinoInicial) setDestination(destinoInicial);
+    const chave = `${origemInicial || ''}|${destinoInicial || ''}`;
+    if (origemInicial && destinoInicial && estimouInicial.current !== chave) {
+      estimouInicial.current = chave;
+      void estimar(origemInicial, destinoInicial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origemInicial, destinoInicial]);
+
+  async function estimar(origemArg?: string, destinoArg?: string) {
+    const origemUso = (origemArg ?? origin).trim();
+    const destinoUso = (destinoArg ?? destination).trim();
+    if (!origemUso || !destinoUso) { setErro('Informe origem e destino.'); return; }
     setLoading(true); setErro(null); setEst(null); onEstimate?.(null);
-    const payload: Record<string, unknown> = { origin: origin.trim(), destination: destination.trim() };
+    const payload: Record<string, unknown> = { origin: origemUso, destination: destinoUso };
     const manual: Record<string, number> = {};
     const md = parseNum(manualDistance);
     if (md) manual.distance_km = md;
@@ -110,7 +124,7 @@ export const RotaInteligente: React.FC<{ onEstimate?: (est: Estimate | null) => 
           </label>
         </div>
         <div className="sm:col-span-2">
-          <button type="button" onClick={estimar} disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
+          <button type="button" onClick={() => void estimar()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-60">
             <MapPin size={16} /> {loading ? 'Calculando…' : 'Estimar rota'}
           </button>
         </div>
