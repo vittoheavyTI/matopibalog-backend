@@ -999,13 +999,29 @@ exports.getServerTime = async (req, res) => {
 
 exports.trocarSenha = async (req, res) => {
   noStoreAuth(res);
-  const { nova_senha } = req.body;
+  const { nova_senha, senha_atual } = req.body;
 
   if (!nova_senha || typeof nova_senha !== 'string' || !senhaValida(nova_senha)) {
     return res.status(400).json({ message: 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.' });
   }
+  if (senha_atual && String(senha_atual) === nova_senha) {
+    return res.status(400).json({ message: 'A nova senha precisa ser diferente da atual.' });
+  }
 
   try {
+    // Só o próprio usuário (req.user.uid): sem permissão extra e sem
+    // aceitar id de outro usuário. Senha atual, quando informada, é provada.
+    if (senha_atual) {
+      const { data: eu, error: euErro } = await supabase
+        .from('usuarios').select('email').eq('id', req.user.uid).single();
+      if (euErro || !eu?.email) return res.status(500).json({ message: 'Erro ao atualizar senha. Tente novamente.' });
+      const { data: prova, error: provaErro } = await supabaseAuth.auth.signInWithPassword({
+        email: String(eu.email).trim().toLowerCase(), password: String(senha_atual),
+      });
+      if (provaErro || prova?.user?.id !== req.user.uid) {
+        return res.status(401).json({ message: 'Senha atual incorreta.' });
+      }
+    }
     const { error: authError } = await supabase.auth.admin.updateUserById(req.user.uid, {
       password: nova_senha
     });

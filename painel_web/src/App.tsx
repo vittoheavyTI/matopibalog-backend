@@ -27,6 +27,7 @@ const ResumoMotorista = lazyComRecarga(() => import('./pages/ResumoMotorista').t
 const Usuarios = lazyComRecarga(() => import('./pages/Usuarios').then(m => ({ default: m.Usuarios })));
 const PerfisPermissoes = lazyComRecarga(() => import('./pages/PerfisPermissoes').then(m => ({ default: m.PerfisPermissoes })));
 const Configuracoes = lazyComRecarga(() => import('./pages/Configuracoes').then(m => ({ default: m.Configuracoes })));
+const MinhaConta = lazyComRecarga(() => import('./pages/MinhaConta').then(m => ({ default: m.MinhaConta })));
 const EdicaoInterface = lazyComRecarga(() => import('./pages/EdicaoInterface').then(m => ({ default: m.EdicaoInterface })));
 const Integracoes = lazyComRecarga(() => import('./pages/Integracoes').then(m => ({ default: m.Integracoes })));
 const Operacional = lazyComRecarga(() => import('./pages/Operacional').then(m => ({ default: m.Operacional })));
@@ -191,6 +192,8 @@ const AppRoutes = () => {
         <Route path="tickets" element={<Tickets />} />
         <Route path="tickets/:id" element={<Tickets />} />
         <Route path="conversas" element={<PermissionRoute permissions={['conversations.view', 'conversations.support', 'tickets.view_all']}><Conversas /></PermissionRoute>} />
+        {/* Minha conta: próprio usuário, sem permissão extra (todos os perfis). */}
+        <Route path="minha-conta" element={<MinhaConta />} />
         <Route path="configuracoes" element={<PermissionRoute permission="company.settings.view"><Configuracoes /></PermissionRoute>} />
         {/* Edição da Interface é exclusiva do super admin (dono da plataforma):
             cliente não vê a aba em Configurações nem acessa a rota direta. */}
