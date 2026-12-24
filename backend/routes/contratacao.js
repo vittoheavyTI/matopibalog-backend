@@ -40,7 +40,7 @@ const {
   criarCobrancaImplantacaoPositiva,
   validarSandboxImplantacao,
 } = require('../services/implantacaoCobrancaService');
-const { carregarSituacaoComercial } = require('../services/situacaoComercialService');
+const { carregarSituacaoComercial, situacaoVinculado, statusVinculado } = require('../services/situacaoComercialService');
 const { emitirEventoBilling } = require('../services/billing/billingTriggers');
 
 const router = express.Router();
@@ -71,22 +71,50 @@ const upload = multer({
 //
 // Motorista VINCULADO a uma transportadora não passa por nenhuma das duas
 // (empresa tipo != autonomo). Roda após verificarEmpresa. Fail-closed.
-async function permitirAssinaturaCliente(req, res, next) {
-  if (req.user && req.user.is_super_admin === true) return next();
+//
+// Retorna: 'autorizado' (vê/age sobre o contrato), 'vinculado' (autenticado numa
+// empresa não-autônoma, sem autoridade comercial) ou 'negado' (sem empresa ou
+// empresa não confirmada). A escrita e as leituras de contrato continuam
+// exigindo 'autorizado'; só GET /situacao e GET /status aceitam 'vinculado',
+// respondendo o neutro sem nenhum dado comercial (a tela "Minha conta" do app
+// tratava o 403 como erro de conexão para o motorista vinculado).
+async function autoridadeComercial(req) {
+  if (req.user && req.user.is_super_admin === true) return 'autorizado';
   try {
     const efetivo = await ensureEffective(req);
-    if (efetivo && efetivo.permissions && efetivo.permissions['company.settings.manage'] === true) return next();
+    if (efetivo && efetivo.permissions && efetivo.permissions['company.settings.manage'] === true) return 'autorizado';
   } catch { /* fail-closed: cai na exceção do autônomo abaixo */ }
+  if (!req.empresa_id) return 'negado';
   try {
-    if (!req.empresa_id) return res.status(403).json({ message: 'Acesso restrito.' });
     const { data: emp, error } = await supabase
       .from('empresas')
       .select('tipo')
       .eq('id', req.empresa_id)
       .maybeSingle();
-    if (!error && emp && emp.tipo === 'autonomo') return next();
-  } catch { /* fail-closed */ }
+    if (error || !emp) return 'negado';
+    return emp.tipo === 'autonomo' ? 'autorizado' : 'vinculado';
+  } catch { return 'negado'; }
+}
+
+function negarComercial(req, res) {
+  if (!req.empresa_id && !(req.user && req.user.is_super_admin === true)) {
+    return res.status(403).json({ message: 'Acesso restrito.' });
+  }
   return res.status(403).json({ message: 'Acesso restrito para administradores.' });
+}
+
+async function permitirAssinaturaCliente(req, res, next) {
+  if ((await autoridadeComercial(req)) === 'autorizado') return next();
+  return negarComercial(req, res);
+}
+
+// Leitura da situação/status: vinculado passa com a flag desligada e o handler
+// devolve o payload neutro; autorizado segue para a resposta completa.
+async function permitirLeituraSituacao(req, res, next) {
+  const autoridade = await autoridadeComercial(req);
+  if (autoridade === 'negado') return negarComercial(req, res);
+  req.autoridadeComercial = autoridade === 'autorizado';
+  return next();
 }
 
 async function carregarIntegracaoAsaas() {
@@ -149,7 +177,8 @@ router.get('/minha', verifyToken, verificarEmpresa, permitirAssinaturaCliente, a
 
 // Resumo enxuto para a navegação do cliente (sidebar): há pendência obrigatória?
 // contrato concluído? Sempre 200 (fail-open) para nunca quebrar o menu.
-router.get('/status', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
+router.get('/status', verifyToken, verificarEmpresa, permitirLeituraSituacao, async (req, res) => {
+  if (req.autoridadeComercial !== true) return res.json(statusVinculado());
   if (!req.empresa_id) return res.json({ pendencia_obrigatoria: false, tem_contrato: false, concluido: false });
   try {
     const resumo = await resumoContratacaoEmpresa({ supabase, empresaId: req.empresa_id });
@@ -181,7 +210,8 @@ router.get('/status', verifyToken, verificarEmpresa, permitirAssinaturaCliente, 
 // Situação comercial canônica do tenant (fonte única para painel e app):
 // trial gratuito, dias restantes, decisão pós-trial, pagamentos iniciais, ações
 // permitidas. Backend é a autoridade — NUNCA cria cobrança (efeito colateral de GET).
-router.get('/situacao', verifyToken, verificarEmpresa, permitirAssinaturaCliente, async (req, res) => {
+router.get('/situacao', verifyToken, verificarEmpresa, permitirLeituraSituacao, async (req, res) => {
+  if (req.autoridadeComercial !== true) return res.json(situacaoVinculado());
   try {
     const situ = await carregarSituacaoComercial(supabase, req.empresa_id);
     return res.json(situ);

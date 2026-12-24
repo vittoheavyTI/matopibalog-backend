@@ -103,6 +103,47 @@ function situacaoNaoAplicavel() {
   };
 }
 
+// Resposta neutra para usuário VINCULADO a uma empresa (ex.: motorista de
+// transportadora) sem autoridade comercial: a conta da empresa não é dele, então
+// nenhum valor/plano/contrato é exposto — mas a leitura responde 200 para a tela
+// "Minha conta" do app não cair no estado de erro de conexão
+// (aplicavel=false + situacao=null). pode_operar/consultar true: quem decide
+// bloqueio de escrita continua sendo o gate do backend nas rotas de escrita.
+function situacaoVinculado() {
+  return {
+    aplicavel: true,
+    situacao: 'vinculado',
+    acoes: { consultar: true, operar_escrita: true, assinar_contrato: false, converter: false, regularizar: false },
+    pode_operar: true,
+    pode_consultar: true,
+    pode_contratar: false,
+    trial_ativo: false,
+    trial_expirado: false,
+    contrato_obrigatorio: false,
+    motivo_bloqueio: null,
+  };
+}
+
+// Mesmo neutro no formato enxuto de GET /contratacao/status (navegação/app):
+// sem pendência, sem plano/quantidade/prazo — nada comercial do tenant vaza.
+function statusVinculado() {
+  return {
+    aplicavel: true,
+    situacao: 'vinculado',
+    pendencia_obrigatoria: false,
+    tem_contrato: false,
+    concluido: false,
+    assinatura_pendente: false,
+    trial_ativo: false,
+    trial_expirado: false,
+    aquisicao_explicita: false,
+    pode_declinar: false,
+    pode_contratar: false,
+    pode_operar: true,
+    pode_consultar: true,
+  };
+}
+
 // I/O. Nunca lança: em qualquer erro devolve uma situação segura (legado) para
 // não derrubar o gate nem o endpoint.
 async function carregarSituacaoComercial(supabase, empresaId, opcoes = {}) {
@@ -151,4 +192,6 @@ module.exports = {
   montarSituacaoComercial,
   carregarSituacaoComercial,
   situacaoNaoAplicavel,
+  situacaoVinculado,
+  statusVinculado,
 };
