@@ -48,6 +48,9 @@
 begin;
 set local lock_timeout = '10s';
 set local statement_timeout = '120s';
+set local search_path = pg_catalog, public;
+set local timezone = 'UTC';
+set local datestyle = 'ISO, YMD';
 select pg_advisory_xact_lock(hashtext('matopiba_migration_150'));
 
 -- ---------------------------------------------------------------------------
@@ -74,15 +77,16 @@ create or replace function pg_temp.m150_hash_objetos() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
     select jsonb_build_array(n.nspname, c.relname, c.relkind,
-             pg_get_userbyid(c.relowner), c.relacl is null, c.relacl::text,
+             pg_get_userbyid(c.relowner), c.relacl is null, c.reloptions::text,
+             case when c.relkind in ('v','m') then pg_get_viewdef(c.oid) end,
              pg_get_userbyid(a.grantor),
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    cross join lateral aclexplode(coalesce(c.relacl,
-      acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner))) a
-    where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
+    left join lateral aclexplode(coalesce(c.relacl,
+      acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner))) a on true
+    where n.nspname = 'public' and c.relkind in ('r','p','S','v','m','f')
   ) s
 $$;
 
@@ -90,14 +94,17 @@ create or replace function pg_temp.m150_hash_funcoes() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
     select jsonb_build_array(n.nspname, p.proname,
-             pg_get_function_identity_arguments(p.oid), p.prosecdef,
-             pg_get_userbyid(p.proowner), p.proacl is null, p.proacl::text,
+             pg_get_function_identity_arguments(p.oid), p.prosecdef, p.prokind,
+             p.provolatile, l.lanname, p.prorettype::regtype::text,
+             p.proconfig::text, md5(coalesce(p.prosrc,'')),
+             pg_get_userbyid(p.proowner), p.proacl is null,
              pg_get_userbyid(a.grantor),
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+    join pg_language l on l.oid = p.prolang
+    left join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a on true
     where n.nspname = 'public'
   ) s
 $$;
@@ -105,15 +112,15 @@ $$;
 create or replace function pg_temp.m150_hash_colunas() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
-    select jsonb_build_array(n.nspname, c.relname, att.attname,
+    select jsonb_build_array(n.nspname, c.relname, att.attname, att.attacl is null,
              pg_get_userbyid(a.grantor),
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_attribute att
     join pg_class c on c.oid = att.attrelid
     join pg_namespace n on n.oid = c.relnamespace
-    cross join lateral aclexplode(att.attacl) a
-    where n.nspname = 'public' and att.attacl is not null and att.attnum > 0
+    left join lateral aclexplode(att.attacl) a on true
+    where n.nspname = 'public' and att.attnum > 0 and not att.attisdropped
   ) s
 $$;
 
@@ -121,11 +128,11 @@ create or replace function pg_temp.m150_hash_schema() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
     select jsonb_build_array(n.nspname, pg_get_userbyid(n.nspowner),
-             n.nspacl is null, n.nspacl::text, pg_get_userbyid(a.grantor),
+             n.nspacl is null, pg_get_userbyid(a.grantor),
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_namespace n
-    cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a
+    left join lateral aclexplode(coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a on true
     where n.nspname = 'public'
   ) s
 $$;
@@ -134,13 +141,13 @@ create or replace function pg_temp.m150_hash_defaults() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
     select jsonb_build_array(pg_get_userbyid(d.defaclrole),
-             coalesce(n.nspname, '(global)'), d.defaclobjtype, d.defaclacl::text,
+             coalesce(n.nspname, '(global)'), d.defaclobjtype, d.defaclacl is null,
              pg_get_userbyid(a.grantor),
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_default_acl d
     left join pg_namespace n on n.oid = d.defaclnamespace
-    cross join lateral aclexplode(d.defaclacl) a
+    left join lateral aclexplode(d.defaclacl) a on true
   ) s
 $$;
 
@@ -164,7 +171,7 @@ $$;
 create or replace function pg_temp.m150_hash_policies() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
-    select jsonb_build_array('policy', schemaname, tablename, policyname,
+    select jsonb_build_array('policy', schemaname, tablename, policyname, permissive,
              roles::text, cmd, qual, with_check)::text as linha
     from pg_policies where schemaname = 'public'
     union all
@@ -178,8 +185,10 @@ $$;
 create or replace function pg_temp.m150_hash_pos() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array[
-    pg_temp.m150_hash_objetos(), pg_temp.m150_hash_funcoes(),
-    pg_temp.m150_hash_schema(), pg_temp.m150_hash_colunas()])
+    'objetos=' || pg_temp.m150_hash_objetos(),
+    'funcoes=' || pg_temp.m150_hash_funcoes(),
+    'schema=' || pg_temp.m150_hash_schema(),
+    'colunas=' || pg_temp.m150_hash_colunas()])
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -212,6 +221,71 @@ begin
   end loop;
   if nullif(current_setting('matopiba.m150_hash_pos', true), '') is null then
     raise exception 'migration 150: hash do estado final projetado não fornecido (set matopiba.m150_hash_pos = ...) — aplicação bloqueada (fail-closed)';
+  end if;
+
+  -- Executor fixado: grantor dos grants criados e hash pós dependem dele.
+  if nullif(current_setting('matopiba.m150_executor', true), '') is null
+     or current_user <> current_setting('matopiba.m150_executor') then
+    raise exception 'migration 150: executor % difere do aprovado (set matopiba.m150_executor = ...) — abortando', current_user;
+  end if;
+
+  -- Acesso EFETIVO, não só ACL direta: membership herdada, ownership e
+  -- superuser/bypass tornariam o REVOKE inócuo com verificação verde.
+  select count(*) into v_fora from pg_roles
+   where rolname in ('anon','authenticated') and (rolsuper or rolbypassrls);
+  if v_fora > 0 then
+    raise exception 'migration 150: anon/authenticated com rolsuper/rolbypassrls — abortando';
+  end if;
+  select count(*) into v_fora from pg_auth_members m
+   where pg_get_userbyid(m.member) in ('anon','authenticated');
+  if v_fora > 0 then
+    raise exception 'migration 150: anon/authenticated são membros de outra role (acesso herdado/SET ROLE) — abortando';
+  end if;
+  select count(*) into v_fora
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and pg_get_userbyid(c.relowner) in ('anon','authenticated');
+  if v_fora > 0 then
+    raise exception 'migration 150: anon/authenticated donos de objeto em public — abortando';
+  end if;
+  select count(*) into v_fora from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and pg_get_userbyid(p.proowner) in ('anon','authenticated');
+  if v_fora > 0 then
+    raise exception 'migration 150: anon/authenticated donos de função em public — abortando';
+  end if;
+  select count(*) into v_fora from pg_namespace
+   where nspname = 'public' and pg_get_userbyid(nspowner) in ('anon','authenticated');
+  if v_fora > 0 then
+    raise exception 'migration 150: anon/authenticated donos do schema public — abortando';
+  end if;
+  -- Grant option fora de dono/postgres/service_role/supabase_admin pode
+  -- re-conceder acesso após a migration: estado final instável.
+  select count(*) into v_fora
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    cross join lateral aclexplode(c.relacl) a
+   where n.nspname = 'public' and a.is_grantable and a.grantee <> c.relowner
+     and (a.grantee = 0 or pg_get_userbyid(a.grantee) not in ('postgres','service_role','supabase_admin'));
+  if v_fora > 0 then
+    raise exception 'migration 150: grant option em objeto public fora da lista aprovada — abortando';
+  end if;
+  select count(*) into v_fora
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    cross join lateral aclexplode(p.proacl) a
+   where n.nspname = 'public' and a.is_grantable and a.grantee <> p.proowner
+     and (a.grantee = 0 or pg_get_userbyid(a.grantee) not in ('postgres','service_role','supabase_admin'));
+  if v_fora > 0 then
+    raise exception 'migration 150: grant option em função public fora da lista aprovada — abortando';
+  end if;
+  -- Types/domains com ACL explícita a PUBLIC/anon/authenticated: fora do
+  -- escopo de revogação, logo aborta em vez de sobreviver silencioso.
+  -- (USAGE implícito de type é padrão do PostgreSQL e fica declarado.)
+  select count(*) into v_fora
+    from pg_type t join pg_namespace n on n.oid = t.typnamespace
+    cross join lateral aclexplode(t.typacl) a
+   where n.nspname = 'public'
+     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
+  if v_fora > 0 then
+    raise exception 'migration 150: grant explícito em type/domain public a PUBLIC/anon/authenticated fora de escopo — abortando';
   end if;
 
   -- Nenhuma SECURITY DEFINER fora das listas explícitas POR ASSINATURA pode
@@ -252,7 +326,7 @@ begin
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
-  where n.nspname = 'public' and p.prosecdef
+  where n.nspname = 'public'
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     and (p.proname, pg_get_function_identity_arguments(p.oid)) not in (
       ('ensure_permission_templates_for_empresa','p_empresa_id uuid'),
@@ -267,7 +341,7 @@ begin
       ('empresa_id',''),('is_super_admin',''),('rls_empresa_id',''),
       ('rls_is_company_admin',''),('rls_is_super_admin',''));
   if v_fora > 0 then
-    raise exception 'migration 150: % grant(s) EXECUTE a PUBLIC/anon/authenticated em SECURITY DEFINER fora das listas explícitas por assinatura — abortando', v_fora;
+    raise exception 'migration 150: % grant(s) EXECUTE a PUBLIC/anon/authenticated em função/procedure/aggregate fora das listas explícitas por assinatura — abortando', v_fora;
   end if;
 end $$;
 
@@ -286,9 +360,10 @@ begin
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     cross join lateral aclexplode(c.relacl) a
-    where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
+    where n.nspname = 'public' and c.relkind in ('r','p','S','v','m','f')
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     group by c.relname, c.relkind, a.grantee
+    order by c.relname, a.grantee
   loop
     execute format('revoke %s on %s public.%I from %s',
       r.privilegios,
@@ -296,8 +371,8 @@ begin
       r.relname, pg_temp.m150_grantee_sql(r.grantee));
   end loop;
 
-  -- Grants de coluna de PUBLIC/anon/authenticated (planos incluída: o SELECT
-  -- final é de tabela, não de coluna).
+  -- Grants de coluna de PUBLIC/anon/authenticated (planos incluída, regra
+  -- geral: nenhum SELECT direto permanece).
   for r in
     select c.relname, att.attname, a.grantee,
            string_agg(distinct lower(a.privilege_type), ', ') as privilegios
@@ -308,16 +383,18 @@ begin
     where n.nspname = 'public' and att.attacl is not null and att.attnum > 0
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     group by c.relname, att.attname, a.grantee
+    order by c.relname, att.attname, a.grantee
   loop
     execute format('revoke %s (%I) on table public.%I from %s',
       r.privilegios, r.attname, r.relname, pg_temp.m150_grantee_sql(r.grantee));
   end loop;
 
-  -- CREATE no schema public (USAGE permanece). Só se explícito.
+  -- CREATE no schema public (USAGE permanece). Explícito ou implícito:
+  -- revogar o implícito materializa nspacl, declarado como nas funções.
   for r in
-    select a.grantee
+    select distinct a.grantee
     from pg_namespace n
-    cross join lateral aclexplode(n.nspacl) a
+    cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a
     where n.nspname = 'public' and a.privilege_type = 'CREATE'
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
   loop
@@ -332,6 +409,7 @@ declare
   r record;
   v_assinatura text;
   v_oid oid;
+  v_tinha_efetivo boolean;
 begin
   for r in
     select * from (values
@@ -354,10 +432,19 @@ begin
     select p.oid into v_oid
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname = r.nome
-      and pg_get_function_identity_arguments(p.oid) = r.assinatura;
+      and pg_get_function_identity_arguments(p.oid) = r.assinatura
+      and p.prosecdef and p.prokind = 'f';
     if v_oid is null then
-      raise exception 'migration 150: função public.%(%) não encontrada — abortando', r.nome, r.assinatura;
+      raise exception 'migration 150: função SECURITY DEFINER public.%(%) não encontrada — abortando', r.nome, r.assinatura;
     end if;
+    -- Acesso efetivo do manter ANTES de revogar (explícito ou via PUBLIC):
+    -- conceder só preserva quem já tinha; nunca expande superfície.
+    select exists (
+      select 1 from pg_proc p
+      cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+      where p.oid = v_oid and a.privilege_type = 'EXECUTE'
+        and (a.grantee = 0 or pg_get_userbyid(a.grantee) = r.manter)
+    ) into v_tinha_efetivo;
     v_assinatura := r.assinatura;
     -- Revoga só de quem tem EXECUTE efetivo (explícito ou implícito via
     -- PUBLIC), exceto a role a manter.
@@ -376,10 +463,20 @@ begin
         execute format('revoke execute on function public.%I(%s) from %s',
           r.nome, v_assinatura, pg_temp.m150_grantee_sql(g.grantee));
       end loop;
-      -- Concede à role a manter somente se ela não tiver grant explícito
-      -- (se tinha só via PUBLIC implícito, o grant explícito é necessário
-      -- para preservar o acesso após o revoke de PUBLIC).
-      if not exists (
+      -- Grant option do manter não sobrevive: poderia re-conceder a anon.
+      if exists (
+        select 1 from pg_proc p
+        cross join lateral aclexplode(p.proacl) a
+        where p.oid = v_oid and a.privilege_type = 'EXECUTE' and a.is_grantable
+          and pg_get_userbyid(a.grantee) = r.manter
+      ) then
+        execute format('revoke grant option for execute on function public.%I(%s) from %I',
+          r.nome, v_assinatura, r.manter);
+      end if;
+      -- Concede à role a manter somente se ela já tinha acesso efetivo e
+      -- não tiver grant explícito (se tinha só via PUBLIC, o grant
+      -- explícito preserva o acesso após o revoke de PUBLIC).
+      if v_tinha_efetivo and not exists (
         select 1 from pg_proc p
         cross join lateral aclexplode(p.proacl) a
         where p.oid = v_oid
@@ -406,7 +503,7 @@ begin
   join pg_namespace n on n.oid = c.relnamespace
   cross join lateral aclexplode(coalesce(c.relacl,
     acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner))) a
-  where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
+  where n.nspname = 'public' and c.relkind in ('r','p','S','v','m','f')
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
   if v_restantes > 0 then
     raise exception 'migration 150: restaram % privilégios de PUBLIC/anon/authenticated fora do estado final exato — abortando', v_restantes;
@@ -439,6 +536,32 @@ begin
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
   if v_restantes > 0 then
     raise exception 'migration 150: ensure_* ainda executável por PUBLIC/anon/authenticated — abortando';
+  end if;
+
+  select count(*) into v_restantes
+  from pg_attribute att
+  join pg_class c on c.oid = att.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(att.attacl) a
+  where n.nspname = 'public'
+    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
+  if v_restantes > 0 then
+    raise exception 'migration 150: restaram % grants de coluna a PUBLIC/anon/authenticated — abortando', v_restantes;
+  end if;
+
+  -- Helpers: sem PUBLIC/anon; authenticated só se já tinha (hash pós é a
+  -- segunda camada; esta conferência não depende da projeção).
+  select count(*) into v_restantes
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+  where n.nspname = 'public'
+    and (p.proname, pg_get_function_identity_arguments(p.oid)) in (
+      ('empresa_id',''),('is_super_admin',''),('rls_empresa_id',''),
+      ('rls_is_company_admin',''),('rls_is_super_admin',''))
+    and (a.grantee = 0 or pg_get_userbyid(a.grantee) = 'anon');
+  if v_restantes > 0 then
+    raise exception 'migration 150: helper RLS ainda executável por PUBLIC/anon — abortando';
   end if;
 
   -- Conjuntos que a migration não pode alterar conferem com o pré-voo.

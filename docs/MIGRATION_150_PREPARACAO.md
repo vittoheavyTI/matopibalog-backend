@@ -10,7 +10,7 @@ O erro da revisão 1: filtrar `relacl IS NOT NULL` omite objetos com ACL nula, q
 select n.nspname, c.relname, c.relkind, pg_get_userbyid(c.relowner) as owner,
        c.relacl is null as acl_implicita, c.relacl::text as acl_bruta,
        (aclexplode(coalesce(c.relacl,
-          acldefault(case c.relkind when 'S' then 'S' else 'r' end, c.relowner)))).*
+          acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner)))).*
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where n.nspname='public' and c.relkind in ('r','p','S','v','m');
 -- Funções (todas, com assinatura completa e SECURITY DEFINER)
@@ -29,17 +29,23 @@ select pg_get_userbyid(d.defaclrole) as role_dona,
        (aclexplode(d.defaclacl)).*
 from pg_default_acl d left join pg_namespace n on n.oid=d.defaclnamespace;
 -- Roles: atributos e herança/memberships relevantes
-select rolname, rolinherit, rolbypassrls, rolsuper from pg_roles
-where rolname in ('anon','authenticated','authenticator','service_role','postgres','supabase_admin');
+select rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin,
+       rolreplication, rolbypassrls, rolconnlimit, rolvaliduntil, rolconfig
+from pg_roles; -- TODAS as roles: é o universo do hash de roles
 select pg_get_userbyid(member) as membro, pg_get_userbyid(roleid) as herda_de,
        admin_option, inherit_option, set_option from pg_auth_members;
 -- Policies/RLS/FORCE (provar que não mudam) e colunas com grant próprio
-select tablename, policyname, roles, cmd, qual, with_check from pg_policies where schemaname='public';
+select tablename, policyname, permissive, roles, cmd, qual, with_check from pg_policies where schemaname='public';
 select relname, relrowsecurity, relforcerowsecurity from pg_class c
 join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and relkind in ('r','p');
-select table_name, column_name, grantee, privilege_type
-from information_schema.column_privileges where table_schema='public';
+-- Colunas pelo catálogo (information_schema filtra pelas roles da sessão):
+select c.relname, att.attname, att.attacl is null as acl_implicita,
+       (aclexplode(att.attacl)).*
+from pg_attribute att join pg_class c on c.oid=att.attrelid
+join pg_namespace n on n.oid=c.relnamespace
+where n.nspname='public' and att.attnum>0 and not att.attisdropped;
 ```
+**Roteiro de geração dos 8 hashes (obrigatório, mesmas consultas/settings):** em sessão somente leitura com `set search_path = pg_catalog, public; set timezone = 'UTC'; set datestyle = 'ISO, YMD';`, criar as funções `pg_temp.m150_hash_*` copiadas verbatim da migration e registrar os 7 hashes pré; o hash pós só nasce aplicando a migration no ambiente isolado fiel (mesmo executor aprovado, `set matopiba.m150_executor = '<role>'`) e lendo `pg_temp.m150_hash_pos()` do estado resultante — nunca por projeção manual. Hash divergente entre pré-voo e guarda = novo inventário aprovado, sem ajuste na janela.
 Notas: `grantee=0` em `aclexplode` = PUBLIC (inclui o implícito de funções com `proacl` nulo). Arquivar a saída completa datada fora do repo; sem inventário arquivado = não aplicar. A introspecção de 24/12 não achou grant a PUBLIC em tabelas e achou 0 grants de coluna — o pré-voo precisa reconfirmar incluindo sequences e ACL implícita.
 
 ## 2. SQL proposto (gerado do inventário, não genérico)
@@ -49,10 +55,10 @@ Princípio novo: a migration **não** usa `REVOKE ... ON ALL TABLES` cego, porqu
    - `planos`: regra geral, sem exceção — inventário de consumidores (2026-12-24) não encontrou acesso direto: catálogo público via backend `service_role` (`GET /planos/publicos`), painel só Auth, app sem acesso direto. Revogar também o SELECT de PUBLIC/anon/authenticated.
    - sequences: `revoke <existentes> on sequence public.<seq> from public, anon, authenticated;`
    - `ensure_*` (assinaturas do §4): `revoke execute on function ... from public, anon, authenticated;` + `grant execute ... to service_role;` só se o inventário mostrar que `service_role` ainda não tem.
-   - schema: `revoke create on schema public from public, anon, authenticated;` (USAGE permanece: necessário a `planos`/helpers).
+   - schema: `revoke create on schema public from public, anon, authenticated;` (USAGE permanece: necessário a helpers/objetos via backend; `planos` não é acesso direto).
 2. Guarda na própria migration: bloco `DO` inicial que aborta (`raise exception`) se encontrar qualquer grant efetivo a PUBLIC/anon/authenticated fora do conjunto inventariado — protege contra divergência entre inventário e janela de aplicação.
 3. Bloco `DO` final de verificação: aborta se restar DML efetivo de PUBLIC/anon/authenticated sem exceção, ou EXECUTE anon/authenticated nas `ensure_*`.
-Não tocados: policies, RLS/FORCE, 5 helpers RLS (`empresa_id`, `is_super_admin`, `rls_empresa_id`, `rls_is_company_admin`, `rls_is_super_admin` — EXECUTE de `authenticated` é dependência das policies, reconfirmar no inventário), grants de `service_role`/`postgres`.
+Escopo declarado: só schema `public`; schemas gerenciados (`auth`, `storage`, `extensions`, `graphql_public`) e USAGE implícito de types ficam fora — a migration não alega zero acesso direto fora de `public`, e grant explícito em type/domain de `public` faz a guarda abortar. Não tocados: policies, RLS/FORCE, 5 helpers RLS (`empresa_id`, `is_super_admin`, `rls_empresa_id`, `rls_is_company_admin`, `rls_is_super_admin` — EXECUTE de `authenticated` é dependência das policies, reconfirmar no inventário), grants de `service_role`/`postgres`.
 
 ## 3. Default privileges: global × schema (correção P0)
 Fatos a confirmar no inventário: regras de `supabase_admin` em `public` concedem tudo a anon/authenticated em tabelas/sequences novas e EXECUTE em funções novas; além disso, função nova sem regra aplicável nasce com EXECUTE a PUBLIC pelo padrão do PostgreSQL — revogar só de anon/authenticated, ou só no schema, não fecha isso para outros schemas nem para a regra global.
@@ -86,9 +92,10 @@ Gerado do inventário do §1, nunca de grants presumidos:
 Para cada função que o inventário registrou com `proacl IS NULL` e a migration tocou, o rollback gerado executa, nesta ordem e na mesma transação:
 1. GRANT/REVOKE agrupados por grantor até a ACL efetiva ser exatamente o padrão da função (dono EXECUTE + PUBLIC EXECUTE, sem outros grantees e sem grant option além do dono);
 2. normalização de catálogo **guardada por igualdade de conjuntos** (não por igualdade textual do array, cuja ordem difere): `update pg_proc set proacl = null` somente onde `aclexplode(proacl)` e `aclexplode(acldefault('f', proowner))` forem conjuntos idênticos (grantor, grantee, privilégio, grant option) — qualquer divergência faz o UPDATE afetar 0 linhas e o rollback aborta para revisão, nunca força;
-3. conferência final: hash de funções igual ao do inventário, incluindo a flag implícita × explícita.
+3. conferência de `pg_shdepend`: GRANT/REVOKE mantêm dependências compartilhadas de ACL (`deptype='a'`); o UPDATE de catálogo não as limpa. Antes e depois da normalização, conferir que não resta linha `deptype='a'` da função para grantee diverso do dono (no caminho provado, revogar o grant criado na ida já remove a linha; qualquer resíduo aborta para revisão, sem delete manual presumido);
+4. conferência final: hash de funções igual ao do inventário, incluindo a flag implícita × explícita.
 Função originalmente explícita — mesmo que igual ao padrão — **nunca** é normalizada: a lista vem do inventário, não do estado pós-rollback.
-**Gate de permissão (não presumir):** editar `pg_catalog.pg_proc` exige privilégio que dono comum não tem (provado em PostgreSQL isolado: dono não-superuser recebe `permission denied for table pg_proc`). O pré-voo da janela precisa registrar, somente leitura, `rolsuper` da role da sessão e `has_table_privilege(<role>, 'pg_catalog.pg_proc', 'update')`. Se a sessão de aplicação não puder normalizar, o rollback exato de representação é impossível por GRANT/REVOKE e a aplicação só avança com decisão formal de Jordão alterando o critério — nunca por redefinição silenciosa de "diff zero".
+**Gate de permissão (não presumir):** editar `pg_catalog.pg_proc` exige privilégio que dono comum não tem (provado em PostgreSQL isolado: dono não-superuser recebe `permission denied for table pg_proc`). O pré-voo da janela precisa registrar, somente leitura, `rolsuper` da role da sessão, `current_setting('allow_system_table_mods')` e `has_table_privilege(<role>, 'pg_catalog.pg_proc', 'update')` — privilégio de tabela sozinho não prova que DML em catálogo execute; a prova é a normalização funcionar no isolado fiel com role equivalente à da sessão de produção. Se a sessão de aplicação não puder normalizar, o rollback exato de representação é impossível por GRANT/REVOKE e a aplicação só avança com decisão formal de Jordão alterando o critério — nunca por redefinição silenciosa de "diff zero".
 **Prova isolada (2026-12-24):** função implícita → revoke PUBLIC + grant service_role (materializou) → rollback por grants (efetivo restaurado, explícito, ordem do array divergente do `acldefault`) → normalização por igualdade de conjuntos afetou 1 linha e restaurou `proacl NULL`; função explícita fora do padrão não foi normalizada (0 linhas); dono não-superuser foi negado no catálogo. Isto prova o mecanismo, não a permissão no Supabase de produção.
 
 ## 6. Matriz de compatibilidade com evidência reproduzível
@@ -121,9 +128,9 @@ Desenho aprovado com ressalvas; PR #911 criada a partir desta revisão, aplicaç
 ### R3.1 Guarda de estado exato (P0)
 A guarda inicial deixa de procurar só grants extras: ela compara o estado inteiro com o inventário aprovado e aborta em **qualquer** divergência relevante.
 - O pré-voo gera, de cada consulta do §1, um conjunto canônico ordenado (uma linha por fato: objeto, dono, ACL bruta, flag implícita, grantor, grantee incl. PUBLIC, privilégio, grant option; idem colunas, schema, `pg_default_acl` global/schema, memberships, policies/RLS/FORCE) e o hash SHA-256 desse conjunto, arquivado com data/hora e o inventário completo.
-- A migration embute os hashes aprovados por conjunto e, no bloco `DO` inicial, recalcula os mesmos conjuntos na sessão de aplicação e compara hash a hash. Divergência em qualquer conjunto → `raise exception` com o nome do conjunto divergente, sem tocar em nada (transação única; abortar = rollback total).
+- Os hashes aprovados são fornecidos na sessão (`set matopiba.m150_hash_*`, nunca embutidos no arquivo — ficariam obsoletos) e, no bloco `DO` inicial, a migration recalcula os mesmos conjuntos na sessão de aplicação e compara hash a hash. Divergência em qualquer conjunto → `raise exception` com o nome do conjunto divergente, sem tocar em nada (transação única; abortar = rollback total).
 - Consequência prática: alteração manual/concorrente entre pré-voo e janela — grant novo, grant removido, troca de dono, grant option, policy editada, default privilege novo — invalida a migration e exige novo inventário aprovado, não ajuste na hora.
-- Bloco final mantém a verificação de resultado (zero DML PUBLIC/anon/authenticated sem exceção; `ensure_*` negado; helpers preservados) e recalcula o hash pós esperado, também embutido: o estado final precisa ser exatamente o projetado, não apenas "sem grants indevidos".
+- Bloco final mantém a verificação de resultado (zero DML PUBLIC/anon/authenticated sem exceção; `ensure_*` negado; helpers preservados) e recalcula o hash pós, comparado ao projetado fornecido na sessão (`matopiba.m150_hash_pos`, obtido aplicando a migration no isolado fiel): o estado final precisa ser exatamente o projetado, não apenas "sem grants indevidos".
 
 ### R3.2 `planos`: regra geral, sem exceção (P0 resolvido por inventário)
 Inventário de consumidores em 2026-12-24: nenhum acesso direto anon/authenticated a `planos`. O catálogo público é `GET /planos/publicos` no backend (`service_role`, whitelist de saída, só ativos); painel usa Supabase só para Auth; app não acessa o banco direto. Logo `planos` perde também o SELECT direto de PUBLIC/anon/authenticated; a policy `planos_select_public` permanece (policies fora do escopo), mas sem grant não concede acesso. Se um consumidor direto surgir, ele entra como decisão nova, não como exceção presumida.
