@@ -458,5 +458,11 @@ commit;
 
 -- Rollback: NÃO é genérico. Gerado do inventário arquivado, agrupado por
 -- grantor sob set role <grantor>, validado em ambiente isolado fiel a
--- produção (donos/memberships/grantors) com diff zero de ACL efetiva antes
--- de qualquer aplicação. Ver docs/MIGRATION_150_PREPARACAO.md §5/R3.5.
+-- produção (donos/memberships/grantors) com diff zero — ACL efetiva E
+-- representação implícita × explícita — antes de qualquer aplicação.
+-- Função originalmente com proacl nulo materializa ACL explícita na ida;
+-- GRANT/REVOKE sozinho não restaura o nulo. O rollback gerado inclui a
+-- normalização guardada por igualdade de conjuntos do §5.1 do documento
+-- de preparação, condicionada à permissão de catálogo da sessão
+-- (pré-voo somente leitura); sem ela, aplicação exige decisão formal de
+-- Jordão sobre o critério. Ver docs/MIGRATION_150_PREPARACAO.md §5/§5.1/R3.5.
