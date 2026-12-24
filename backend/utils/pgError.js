@@ -25,4 +25,23 @@ function conflitoUnico(error) {
   return { status: 409, message: 'Já existe um cadastro com os dados informados.' };
 }
 
-module.exports = { conflitoUnico };
+// Traduz violação de chave estrangeira (SQLSTATE 23503) para 409 amigável,
+// SEM vazar constraint/tabela/código SQL. Usado na exclusão física de contas
+// com registros vinculados (usuários, motoristas etc.): excluir nunca pode
+// virar 500 nem cascade — a orientação é arquivar e preservar os registros.
+// Retorna { status, message } ou null quando o erro NÃO é 23503.
+function conflitoFk(error, message) {
+  if (!error) return null;
+
+  const code = error.code || error.sqlState || '';
+  const texto = `${error.message || ''} ${error.details || ''} ${error.hint || ''}`.toLowerCase();
+  const ehFk =
+    code === '23503' ||
+    texto.includes('foreign key constraint') ||
+    texto.includes('foreign key violation');
+  if (!ehFk) return null;
+
+  return { status: 409, message };
+}
+
+module.exports = { conflitoUnico, conflitoFk };

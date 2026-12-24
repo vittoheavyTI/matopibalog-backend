@@ -9,7 +9,8 @@ const { validarAtualizacaoEmpresa } = require('../services/empresaAtualizacaoSer
 const { criarParaEmpresa } = require('../services/notificacaoService');
 const { empresaIdValido, chaveDedupeModoTrabalho, montarNotificacaoModoTrabalho } = require('../services/modoTrabalhoService');
 const { plano_idValido, normalizarPlanoId } = require('../utils/plano');
-const { conflitoUnico } = require('../utils/pgError');
+const { conflitoUnico, conflitoFk } = require('../utils/pgError');
+const { idUuidValido } = require('../utils/idUuid');
 const { documentoValido, apenasDigitos } = require('../utils/documento');
 const { montarPatchArquivamento, excluirPlano } = require('../services/planoAdminService');
 const { aplicarFiltroArquivamento, montarPatchArquivamentoEmpresa } = require('../services/empresaArquivamentoService');
@@ -770,6 +771,10 @@ router.put('/empresas/:id', async (req, res) => {
 });
 
 router.delete('/empresas/:id', async (req, res) => {
+  // Id malformado nunca chega a coluna uuid (22P02 → 500): 400 acionável.
+  if (!idUuidValido(req.params.id)) {
+    return res.status(400).json({ message: 'Identificador inválido.', code: 'identificador_invalido' });
+  }
   const contratosR = await supabase
     .from('contratos_comerciais')
     .select('id', { count: 'exact', head: true })
@@ -781,7 +786,13 @@ router.delete('/empresas/:id', async (req, res) => {
     return res.status(409).json({ message: 'Esta conta possui contrato comercial. Arquive a conta para preservar a trilha probatoria.' });
   }
   const { error } = await supabase.from('empresas').delete().eq('id', req.params.id);
-  if (error) return res.status(500).json({ message: 'Erro ao excluir empresa.' });
+  if (error) {
+    // Conta com registros vinculados (usuários/motoristas/etc.) bate FK
+    // 23503: 409 orientando arquivar — nunca 500, nunca cascade.
+    const conflito = conflitoFk(error, 'Esta conta possui registros vinculados e não pode ser excluída. Arquive a conta para preservar os registros vinculados.');
+    if (conflito) return res.status(conflito.status).json({ message: conflito.message });
+    return res.status(500).json({ message: 'Erro ao excluir empresa.' });
+  }
   res.json({ message: 'Empresa excluída.' });
 });
 
