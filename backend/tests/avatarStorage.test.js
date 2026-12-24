@@ -61,6 +61,35 @@ test('migration 151: bucket público avatars, limites do upload, sem tocar compr
   assert.doesNotMatch(sql, /CREATE POLICY/i);
 });
 
+test('migration 151: guarda aborta escrita anon/authenticated/PUBLIC (INSERT/UPDATE/DELETE/ALL)', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '151_bucket_avatars_publico.sql'), 'utf8');
+  // Comando e papéis verificados diretamente — sem heurística de texto.
+  assert.match(sql, /p\.permissive = 'PERMISSIVE'/);
+  assert.match(sql, /p\.cmd IN \('INSERT','UPDATE','DELETE','ALL'\)/);
+  assert.match(sql, /p\.roles && ARRAY\['anon','authenticated','public'\]::name\[\]/);
+  assert.doesNotMatch(sql, /LIKE '%bucket_id%'/);
+  assert.doesNotMatch(sql, /LIKE '%avatars%'/);
+  // DDL de policy concorrente travado entre guarda e INSERT.
+  assert.match(sql, /LOCK TABLE storage\.objects IN SHARE ROW EXCLUSIVE MODE/);
+  // Única exceção: expressão exata a outro bucket, por comando.
+  assert.match(sql, /WHEN 'INSERT' THEN[\s\S]*?p\.with_check/);
+  assert.match(sql, /WHEN 'DELETE' THEN[\s\S]*?p\.qual/);
+  assert.match(sql, /ELSE -- UPDATE \/ ALL/);
+  const m = sql.match(/~ '(\^\\\(bucket_id[^']*(?:''[^']*)*)'/);
+  assert.ok(m, 'regex de expressão exata presente');
+  const re = new RegExp(m[1].replace(/''/g, "'"));
+  assert.equal(re.test("(bucket_id = 'documentos'::text)"), true);
+  assert.equal(re.test("(bucket_id = 'avatars'::text)"), true); // barrado pelo <> 'avatars'
+  assert.match(sql, /<> 'avatars'/);
+  // Escapes que a heurística antiga deixava passar:
+  assert.equal(re.test("((bucket_id = 'documentos'::text) OR true)"), false);
+  assert.equal(re.test("((bucket_id = 'avatars'::text) AND (auth.uid() IS NOT NULL))"), false);
+  assert.equal(re.test('true'), false);
+  assert.equal(re.test("(bucket_id <> 'comprovantes'::text)"), false);
+  assert.equal(re.test(""), false);
+});
+
 test('authController grava avatar no bucket novo (único getPublicUrl restante)', () => {
   const src = fs.readFileSync(
     path.join(__dirname, '..', 'controllers', 'authController.js'), 'utf8');

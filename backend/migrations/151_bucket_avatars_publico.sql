@@ -22,6 +22,9 @@
 
 BEGIN;
 LOCK TABLE storage.buckets IN EXCLUSIVE MODE;
+-- Trava DDL de policy concorrente entre a guarda abaixo e o INSERT
+-- (CREATE/ALTER/DROP POLICY pede SHARE ROW EXCLUSIVE na tabela).
+LOCK TABLE storage.objects IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
 DECLARE existente storage.buckets%ROWTYPE;
@@ -32,12 +35,41 @@ BEGIN
       OR existente.allowed_mime_types IS DISTINCT FROM ARRAY['image/jpeg','image/png','image/webp']) THEN
     RAISE EXCEPTION 'bucket avatars já existe com configuração divergente; inventariar antes de aplicar 151';
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_policies
-             WHERE schemaname = 'storage' AND tablename = 'objects'
-               AND roles && ARRAY['anon','authenticated','public']::name[]
-               AND (COALESCE(qual,'') LIKE '%avatars%' OR COALESCE(with_check,'') LIKE '%avatars%'
-                    OR (COALESCE(qual,'') NOT LIKE '%bucket_id%' AND COALESCE(with_check,'') NOT LIKE '%bucket_id%'))) THEN
-    RAISE EXCEPTION 'policy anon/authenticated genérica ou para avatars já existe; revisar antes de aplicar 151';
+  -- Guarda de escrita (fail-closed): QUALQUER policy PERMISSIVE de escrita
+  -- (INSERT/UPDATE/DELETE/ALL) aplicável a anon, authenticated ou PUBLIC
+  -- em storage.objects ABORTA — procurar 'bucket_id'/'avatars' no texto
+  -- da expressão NÃO prova restrição (ex.: WITH CHECK com bucket_id e
+  -- OR true passaria). Única exceção comprovadamente segura: expressão
+  -- EXATA, sem AND/OR/função, restringindo a um único bucket DIFERENTE
+  -- de 'avatars' — qual e with_check conforme o comando (INSERT só
+  -- with_check; DELETE só qual; UPDATE/ALL os dois, mesmo bucket).
+  -- Policy restritiva não concede acesso e não entra na guarda; SELECT
+  -- idem (leitura do bucket público é a do próprio bucket). Qualquer
+  -- outra forma exige revisão manual no gate, não heurística.
+  IF EXISTS (
+    SELECT 1 FROM pg_policies p
+    WHERE p.schemaname = 'storage' AND p.tablename = 'objects'
+      AND p.permissive = 'PERMISSIVE'
+      AND p.cmd IN ('INSERT','UPDATE','DELETE','ALL')
+      AND p.roles && ARRAY['anon','authenticated','public']::name[]
+      AND NOT (
+        CASE p.cmd
+          WHEN 'INSERT' THEN
+            COALESCE(p.with_check,'') ~ '^\(bucket_id = ''[a-z0-9][a-z0-9_-]*''::text\)$'
+            AND substring(p.with_check from '''([a-z0-9][a-z0-9_-]*)''') <> 'avatars'
+          WHEN 'DELETE' THEN
+            COALESCE(p.qual,'') ~ '^\(bucket_id = ''[a-z0-9][a-z0-9_-]*''::text\)$'
+            AND substring(p.qual from '''([a-z0-9][a-z0-9_-]*)''') <> 'avatars'
+          ELSE -- UPDATE / ALL: os dois lados exatos, mesmo bucket
+            COALESCE(p.qual,'') ~ '^\(bucket_id = ''[a-z0-9][a-z0-9_-]*''::text\)$'
+            AND COALESCE(p.with_check,'') ~ '^\(bucket_id = ''[a-z0-9][a-z0-9_-]*''::text\)$'
+            AND substring(p.qual from '''([a-z0-9][a-z0-9_-]*)''') <> 'avatars'
+            AND substring(p.qual from '''([a-z0-9][a-z0-9_-]*)''')
+                = substring(p.with_check from '''([a-z0-9][a-z0-9_-]*)''')
+        END
+      )
+  ) THEN
+    RAISE EXCEPTION 'policy de escrita anon/authenticated/PUBLIC em storage.objects sem restrição exata a outro bucket; revisar antes de aplicar 151';
   END IF;
 END $$;
 
@@ -61,10 +93,14 @@ COMMIT;
 --   SELECT id, public, file_size_limit, allowed_mime_types
 --     FROM storage.buckets WHERE id = 'avatars';
 --   -- esperado: public=true, 10485760, {image/jpeg,image/png,image/webp}
---   SELECT policyname, cmd, roles FROM pg_policies
+--   SELECT policyname, cmd, permissive, roles, qual, with_check
+--     FROM pg_policies
 --    WHERE schemaname = 'storage' AND tablename = 'objects'
---      AND (qual LIKE '%avatars%' OR with_check LIKE '%avatars%');
---   -- esperado: nenhuma policy de escrita p/ anon/authenticated
+--      AND permissive = 'PERMISSIVE'
+--      AND cmd IN ('INSERT','UPDATE','DELETE','ALL')
+--      AND roles && ARRAY['anon','authenticated','public']::name[];
+--   -- esperado: nenhuma, ou só as de expressão exata
+--   -- (bucket_id = '<outro-bucket>'::text) admitidas pela guarda
 --   -- (backend grava via service_role, que ignora RLS)
 -- ROLLBACK (só se nenhum avatar novo tiver sido gravado no bucket):
 --   DELETE FROM storage.buckets WHERE id = 'avatars';
