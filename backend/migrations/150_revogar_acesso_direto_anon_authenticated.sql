@@ -26,9 +26,12 @@
 --    materializaria ACL explícita onde ela era implícita e quebraria o
 --    rollback exato. Exceção: EXECUTE implícito de função (proacl nulo =
 --    PUBLIC) precisa de REVOKE para fechar, e isso é intencional.
---  * planos: estado final exato — anon/authenticated somente SELECT sem
---    grant option, PUBLIC sem nada. Pressupõe consumidor público confirmado
---    na matriz; sem consumidor, remover o SELECT antes de aplicar.
+--  * planos segue a regra geral (sem exceção): inventário de consumidores
+--    (2026-12-24) não encontrou acesso direto anon/authenticated — o catálogo
+--    público é servido pelo backend (service_role) em GET /planos/publicos,
+--    painel só usa Supabase p/ Auth e o app não acessa o banco direto. Logo
+--    PUBLIC/anon/authenticated perdem também o SELECT direto; a policy
+--    planos_select_public permanece, mas sem grant não concede acesso.
 --  * ensure_* (9 assinaturas explícitas): revoga EXECUTE só de quem o tem
 --    (PUBLIC/anon/authenticated) e só concede a service_role se ele ainda
 --    não tiver grant explícito — grants existentes e seu grantor são
@@ -58,6 +61,15 @@ language sql immutable as $$
     'UTF8')), 'hex')
 $$;
 
+-- Destinatário SQL de um grantee: PUBLIC (oid 0) é palavra-chave, NUNCA
+-- identificador — format('%I','public') geraria a role "public", que não
+-- revoga o privilégio herdado por todos. Roles reais vão escapadas.
+create or replace function pg_temp.m150_grantee_sql(p_grantee oid) returns text
+language sql stable as $$
+  select case when p_grantee = 0 then 'PUBLIC'
+              else quote_ident(pg_get_userbyid(p_grantee)) end
+$$;
+
 create or replace function pg_temp.m150_hash_objetos() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
@@ -69,7 +81,7 @@ language sql stable as $$
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     cross join lateral aclexplode(coalesce(c.relacl,
-      acldefault(case c.relkind when 'S' then 'S' else 'r' end, c.relowner))) a
+      acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner))) a
     where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
   ) s
 $$;
@@ -85,7 +97,7 @@ language sql stable as $$
              a.privilege_type, a.is_grantable)::text as linha
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
     where n.nspname = 'public'
   ) s
 $$;
@@ -113,7 +125,7 @@ language sql stable as $$
              case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
              a.privilege_type, a.is_grantable)::text as linha
     from pg_namespace n
-    cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+    cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a
     where n.nspname = 'public'
   ) s
 $$;
@@ -135,9 +147,13 @@ $$;
 create or replace function pg_temp.m150_hash_roles() returns text
 language sql stable as $$
   select pg_temp.m150_hash(array_agg(linha)) from (
-    select jsonb_build_array('role', rolname, rolinherit, rolbypassrls, rolsuper)::text as linha
+    -- Universo completo de roles e atributos relevantes ao gate (sem
+    -- rolpassword): qualquer mudança de atributo/membership diverge o hash.
+    select jsonb_build_array('role', rolname, rolsuper, rolinherit,
+             rolcreaterole, rolcreatedb, rolcanlogin, rolreplication,
+             rolbypassrls, rolconnlimit, rolvaliduntil::text,
+             rolconfig::text)::text as linha
     from pg_roles
-    where rolname in ('anon','authenticated','authenticator','service_role','postgres','supabase_admin')
     union all
     select jsonb_build_array('member', pg_get_userbyid(member), pg_get_userbyid(roleid),
              admin_option, inherit_option, set_option)::text
@@ -198,15 +214,14 @@ begin
     raise exception 'migration 150: hash do estado final projetado não fornecido (set matopiba.m150_hash_pos = ...) — aplicação bloqueada (fail-closed)';
   end if;
 
-  -- Nenhuma SECURITY DEFINER fora das listas explícitas pode estar executável
-  -- por PUBLIC/anon/authenticated (divergência do desenho aprovado).
+  -- Nenhuma SECURITY DEFINER fora das listas explícitas POR ASSINATURA pode
+  -- estar executável por PUBLIC/anon/authenticated; overload de nome listado
+  -- com assinatura diversa aborta mesmo sem grant (lista fechada).
   select count(*) into v_fora
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-  where n.nspname = 'public' and p.prosecdef
-    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
-    and p.proname not in (
+  where n.nspname = 'public'
+    and p.proname in (
       'ensure_permission_templates_for_empresa',
       'ensure_baseline_template_permissions_for_empresa',
       'ensure_operation_campaign_template_permissions_for_empresa',
@@ -217,44 +232,74 @@ begin
       'ensure_gestor_template_for_empresa',
       'ensure_comercial_template_for_empresa',
       'empresa_id','is_super_admin','rls_empresa_id',
-      'rls_is_company_admin','rls_is_super_admin');
+      'rls_is_company_admin','rls_is_super_admin')
+    and (p.proname, pg_get_function_identity_arguments(p.oid)) not in (
+      ('ensure_permission_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_baseline_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_operation_campaign_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_dispatch_v1_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_b_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_support_hierarchy_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_gestor_template_for_empresa','p_empresa_id uuid'),
+      ('ensure_comercial_template_for_empresa','p_empresa_id uuid'),
+      ('empresa_id',''),('is_super_admin',''),('rls_empresa_id',''),
+      ('rls_is_company_admin',''),('rls_is_super_admin',''));
   if v_fora > 0 then
-    raise exception 'migration 150: % grant(s) EXECUTE a PUBLIC/anon/authenticated em SECURITY DEFINER fora das listas explícitas — abortando', v_fora;
+    raise exception 'migration 150: % overload(s) inesperado(s) de função listada — abortando', v_fora;
+  end if;
+  select count(*) into v_fora
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+  where n.nspname = 'public' and p.prosecdef
+    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
+    and (p.proname, pg_get_function_identity_arguments(p.oid)) not in (
+      ('ensure_permission_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_baseline_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_operation_campaign_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_dispatch_v1_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_b_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_support_hierarchy_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_gestor_template_for_empresa','p_empresa_id uuid'),
+      ('ensure_comercial_template_for_empresa','p_empresa_id uuid'),
+      ('empresa_id',''),('is_super_admin',''),('rls_empresa_id',''),
+      ('rls_is_company_admin',''),('rls_is_super_admin',''));
+  if v_fora > 0 then
+    raise exception 'migration 150: % grant(s) EXECUTE a PUBLIC/anon/authenticated em SECURITY DEFINER fora das listas explícitas por assinatura — abortando', v_fora;
   end if;
 end $$;
 
 -- ---------------------------------------------------------------------------
 -- Revogações seletivas geradas do catálogo (só privilégio explícito existente,
--- exceto EXECUTE implícito de função e o estado final exato de planos).
+-- exceto EXECUTE implícito de função).
 -- ---------------------------------------------------------------------------
 do $$
 declare
   r record;
 begin
-  -- Tabelas/views/particionadas (exceto planos) e sequences.
+  -- Tabelas/views/particionadas (planos incluída, regra geral) e sequences.
   for r in
-    select c.relname, c.relkind,
-           case when a.grantee = 0 then 'public' else pg_get_userbyid(a.grantee) end as grantee,
+    select c.relname, c.relkind, a.grantee,
            string_agg(distinct lower(a.privilege_type), ', ') as privilegios
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     cross join lateral aclexplode(c.relacl) a
     where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
-      and c.relname <> 'planos'
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     group by c.relname, c.relkind, a.grantee
   loop
-    execute format('revoke %s on %s public.%I from %I',
+    execute format('revoke %s on %s public.%I from %s',
       r.privilegios,
       case when r.relkind = 'S' then 'sequence' else 'table' end,
-      r.relname, r.grantee);
+      r.relname, pg_temp.m150_grantee_sql(r.grantee));
   end loop;
 
   -- Grants de coluna de PUBLIC/anon/authenticated (planos incluída: o SELECT
   -- final é de tabela, não de coluna).
   for r in
-    select c.relname, att.attname,
-           case when a.grantee = 0 then 'public' else pg_get_userbyid(a.grantee) end as grantee,
+    select c.relname, att.attname, a.grantee,
            string_agg(distinct lower(a.privilege_type), ', ') as privilegios
     from pg_attribute att
     join pg_class c on c.oid = att.attrelid
@@ -264,53 +309,19 @@ begin
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     group by c.relname, att.attname, a.grantee
   loop
-    execute format('revoke %s (%I) on table public.%I from %I',
-      r.privilegios, r.attname, r.relname, r.grantee);
-  end loop;
-
-  -- planos: estado final exato.
-  for r in
-    select case when a.grantee = 0 then 'public' else pg_get_userbyid(a.grantee) end as grantee,
-           string_agg(distinct lower(a.privilege_type), ', ')
-             filter (where a.grantee = 0 or a.privilege_type <> 'SELECT') as revogar,
-           bool_or(a.privilege_type = 'SELECT' and a.is_grantable) as select_grant_option,
-           bool_or(a.privilege_type = 'SELECT') as tem_select
-    from pg_class c
-    join pg_namespace n on n.oid = c.relnamespace
-    cross join lateral aclexplode(c.relacl) a
-    where n.nspname = 'public' and c.relname = 'planos'
-      and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
-    group by a.grantee
-  loop
-    if r.revogar is not null then
-      execute format('revoke %s on table public.planos from %I', r.revogar, r.grantee);
-    end if;
-    if r.grantee <> 'public' and r.select_grant_option then
-      execute format('revoke grant option for select on table public.planos from %I', r.grantee);
-    end if;
-  end loop;
-  -- Garante o SELECT final de anon/authenticated (consumidor público da matriz).
-  for r in select unnest(array['anon','authenticated']) as grantee loop
-    if not exists (
-      select 1 from pg_class c
-      join pg_namespace n on n.oid = c.relnamespace
-      cross join lateral aclexplode(c.relacl) a
-      where n.nspname = 'public' and c.relname = 'planos'
-        and pg_get_userbyid(a.grantee) = r.grantee and a.privilege_type = 'SELECT'
-    ) then
-      execute format('grant select on table public.planos to %I', r.grantee);
-    end if;
+    execute format('revoke %s (%I) on table public.%I from %s',
+      r.privilegios, r.attname, r.relname, pg_temp.m150_grantee_sql(r.grantee));
   end loop;
 
   -- CREATE no schema public (USAGE permanece). Só se explícito.
   for r in
-    select case when a.grantee = 0 then 'public' else pg_get_userbyid(a.grantee) end as grantee
+    select a.grantee
     from pg_namespace n
     cross join lateral aclexplode(n.nspacl) a
     where n.nspname = 'public' and a.privilege_type = 'CREATE'
       and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
   loop
-    execute format('revoke create on schema public from %I', r.grantee);
+    execute format('revoke create on schema public from %s', pg_temp.m150_grantee_sql(r.grantee));
   end loop;
 end $$;
 
@@ -320,58 +331,58 @@ do $$
 declare
   r record;
   v_assinatura text;
+  v_oid oid;
 begin
   for r in
     select * from (values
-      ('ensure_permission_templates_for_empresa', 'service_role'),
-      ('ensure_baseline_template_permissions_for_empresa', 'service_role'),
-      ('ensure_operation_campaign_template_permissions_for_empresa', 'service_role'),
-      ('ensure_dispatch_v1_template_permissions_for_empresa', 'service_role'),
-      ('ensure_shipper_portal_template_permissions_for_empresa', 'service_role'),
-      ('ensure_shipper_portal_b_permissions_for_empresa', 'service_role'),
-      ('ensure_support_hierarchy_templates_for_empresa', 'service_role'),
-      ('ensure_gestor_template_for_empresa', 'service_role'),
-      ('ensure_comercial_template_for_empresa', 'service_role'),
-      ('empresa_id', 'authenticated'),
-      ('is_super_admin', 'authenticated'),
-      ('rls_empresa_id', 'authenticated'),
-      ('rls_is_company_admin', 'authenticated'),
-      ('rls_is_super_admin', 'authenticated')
-    ) as t(nome, manter)
+      ('ensure_permission_templates_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_baseline_template_permissions_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_operation_campaign_template_permissions_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_dispatch_v1_template_permissions_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_shipper_portal_template_permissions_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_shipper_portal_b_permissions_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_support_hierarchy_templates_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_gestor_template_for_empresa','p_empresa_id uuid','service_role'),
+      ('ensure_comercial_template_for_empresa','p_empresa_id uuid','service_role'),
+      ('empresa_id','','authenticated'),
+      ('is_super_admin','','authenticated'),
+      ('rls_empresa_id','','authenticated'),
+      ('rls_is_company_admin','','authenticated'),
+      ('rls_is_super_admin','','authenticated')
+    ) as t(nome, assinatura, manter)
   loop
-    select pg_get_function_identity_arguments(p.oid) into v_assinatura
+    select p.oid into v_oid
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = r.nome;
-    if v_assinatura is null then
-      raise exception 'migration 150: função public.% não encontrada — abortando', r.nome;
+    where n.nspname = 'public' and p.proname = r.nome
+      and pg_get_function_identity_arguments(p.oid) = r.assinatura;
+    if v_oid is null then
+      raise exception 'migration 150: função public.%(%) não encontrada — abortando', r.nome, r.assinatura;
     end if;
+    v_assinatura := r.assinatura;
     -- Revoga só de quem tem EXECUTE efetivo (explícito ou implícito via
     -- PUBLIC), exceto a role a manter.
     declare
       g record;
     begin
       for g in
-        select distinct case when a.grantee = 0 then 'public'
-                             else pg_get_userbyid(a.grantee) end as grantee
+        select distinct a.grantee
         from pg_proc p
-        join pg_namespace n on n.oid = p.pronamespace
-        cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-        where n.nspname = 'public' and p.proname = r.nome
+        cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+        where p.oid = v_oid
           and a.privilege_type = 'EXECUTE'
           and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
           and (a.grantee = 0 or pg_get_userbyid(a.grantee) <> r.manter)
       loop
-        execute format('revoke execute on function public.%I(%s) from %I',
-          r.nome, v_assinatura, g.grantee);
+        execute format('revoke execute on function public.%I(%s) from %s',
+          r.nome, v_assinatura, pg_temp.m150_grantee_sql(g.grantee));
       end loop;
       -- Concede à role a manter somente se ela não tiver grant explícito
       -- (se tinha só via PUBLIC implícito, o grant explícito é necessário
       -- para preservar o acesso após o revoke de PUBLIC).
       if not exists (
         select 1 from pg_proc p
-        join pg_namespace n on n.oid = p.pronamespace
         cross join lateral aclexplode(p.proacl) a
-        where n.nspname = 'public' and p.proname = r.nome
+        where p.oid = v_oid
           and a.privilege_type = 'EXECUTE'
           and pg_get_userbyid(a.grantee) = r.manter
       ) then
@@ -394,33 +405,16 @@ begin
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   cross join lateral aclexplode(coalesce(c.relacl,
-    acldefault(case c.relkind when 'S' then 'S' else 'r' end, c.relowner))) a
+    acldefault((case c.relkind when 'S' then 'S' else 'r' end)::"char", c.relowner))) a
   where n.nspname = 'public' and c.relkind in ('r','p','S','v','m')
-    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
-    and not (c.relname = 'planos' and a.privilege_type = 'SELECT'
-             and pg_get_userbyid(a.grantee) in ('anon','authenticated')
-             and not a.is_grantable);
+    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
   if v_restantes > 0 then
     raise exception 'migration 150: restaram % privilégios de PUBLIC/anon/authenticated fora do estado final exato — abortando', v_restantes;
   end if;
 
-  -- planos tem exatamente SELECT de anon e de authenticated.
-  select count(*) into v_restantes
-  from (values ('anon'), ('authenticated')) as t(grantee)
-  where not exists (
-    select 1 from pg_class c
-    join pg_namespace n on n.oid = c.relnamespace
-    cross join lateral aclexplode(c.relacl) a
-    where n.nspname = 'public' and c.relname = 'planos'
-      and pg_get_userbyid(a.grantee) = t.grantee
-      and a.privilege_type = 'SELECT' and not a.is_grantable);
-  if v_restantes > 0 then
-    raise exception 'migration 150: planos sem o SELECT exato de anon/authenticated — abortando';
-  end if;
-
   select count(*) into v_restantes
   from pg_namespace n
-  cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+  cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a
   where n.nspname = 'public' and a.privilege_type = 'CREATE'
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
   if v_restantes > 0 then
@@ -430,9 +424,18 @@ begin
   select count(*) into v_restantes
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
   where n.nspname = 'public'
-    and p.proname like 'ensure\_%\_for\_empresa'
+    and (p.proname, pg_get_function_identity_arguments(p.oid)) in (
+      ('ensure_permission_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_baseline_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_operation_campaign_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_dispatch_v1_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_template_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_shipper_portal_b_permissions_for_empresa','p_empresa_id uuid'),
+      ('ensure_support_hierarchy_templates_for_empresa','p_empresa_id uuid'),
+      ('ensure_gestor_template_for_empresa','p_empresa_id uuid'),
+      ('ensure_comercial_template_for_empresa','p_empresa_id uuid'))
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
   if v_restantes > 0 then
     raise exception 'migration 150: ensure_* ainda executável por PUBLIC/anon/authenticated — abortando';

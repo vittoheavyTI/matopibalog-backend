@@ -1,7 +1,7 @@
 # PR-2 — Migration 150: preparação (PR #911 criada, NÃO aplicada)
 2026-12-24, revisão 3. Base: main pós-PR #910 (`73546c9c`); PR #911 criada com 3 arquivos (migration 150, linha no livro-razão e este documento), sem merge e sem aplicação. Introspecção viva somente leitura de 24/12. Correções incorporadas: inventário de ACL efetiva (incl. implícita/PUBLIC), PUBLIC em tabelas/sequences, default privileges globais × por schema (fora da 150, R3.3), rollback com grantor validado em ambiente isolado, matriz com evidência reproduzível. Aplicação em produção segue gate separado de Jordão.
 
-**Implementação na PR #911 (correções da revisão do SQL):** a migration não contém hashes gravados nem comandos gerados à mão — ela (1) recalcula os 7 conjuntos canônicos e compara com os hashes aprovados fornecidos na sessão (`set matopiba.m150_hash_*`, fail-closed sem eles), (2) gera as revogações seletivas do catálogo na própria transação (só privilégio explícito existente; EXECUTE implícito de função é a exceção intencional), incluindo `planos` em estado final exato, grants de coluna e CREATE no schema, (3) trata `ensure_*`/helpers seletivamente por assinatura, preservando grant existente de `service_role`/`authenticated` e seu grantor, e (4) verifica o resultado exato, os conjuntos intocados (policies/defaults/roles) e o hash do estado final projetado. O advisory lock coordena só sessões que o adquiram e não impede DDL concorrente de terceiros — a janela com pausa de DDL continua exigida.
+**Implementação na PR #911 (correções da revisão do SQL):** a migration não contém hashes gravados nem comandos gerados à mão — ela (1) recalcula os 7 conjuntos canônicos e compara com os hashes aprovados fornecidos na sessão (`set matopiba.m150_hash_*`, fail-closed sem eles), (2) gera as revogações seletivas do catálogo na própria transação (só privilégio explícito existente; EXECUTE implícito de função é a exceção intencional), incluindo `planos` pela regra geral (sem exceção), grants de coluna e CREATE no schema, (3) trata `ensure_*`/helpers seletivamente por assinatura, preservando grant existente de `service_role`/`authenticated` e seu grantor, e (4) verifica o resultado exato, os conjuntos intocados (policies/defaults/roles) e o hash do estado final projetado. O advisory lock coordena só sessões que o adquiram e não impede DDL concorrente de terceiros — a janela com pausa de DDL continua exigida.
 
 ## 1. Pré-voo: inventário completo de ACL efetiva (somente leitura)
 O erro da revisão 1: filtrar `relacl IS NOT NULL` omite objetos com ACL nula, que usam o padrão do PostgreSQL (tabelas/sequences: só o dono; funções: EXECUTE a PUBLIC; schema: USAGE a PUBLIC). O inventário correto usa `acldefault()` e registra também a ACL bruta e o dono:
@@ -45,13 +45,13 @@ Notas: `grantee=0` em `aclexplode` = PUBLIC (inclui o implícito de funções co
 ## 2. SQL proposto (gerado do inventário, não genérico)
 Princípio novo: a migration **não** usa `REVOKE ... ON ALL TABLES` cego, porque revogar de quem não tem grant materializa ACL explícita onde ela era nula e o rollback deixaria de ser exato. Em vez disso:
 1. Do inventário, gerar comandos explícitos só onde existe privilégio efetivo de `PUBLIC`, `anon` ou `authenticated`:
-   - tabelas (exceto `planos`): `revoke <privilégios existentes> on public.<tabela> from public, anon, authenticated;`
-   - `planos`: revogar tudo exceto `select` de `anon`/`authenticated`; se houver grant a PUBLIC, revogar também o `select` de PUBLIC e manter só `anon, authenticated` (consumidor público confirmado na matriz).
+   - tabelas (incl. `planos`): `revoke <privilégios existentes> on public.<tabela> from public, anon, authenticated;`
+   - `planos`: regra geral, sem exceção — inventário de consumidores (2026-12-24) não encontrou acesso direto: catálogo público via backend `service_role` (`GET /planos/publicos`), painel só Auth, app sem acesso direto. Revogar também o SELECT de PUBLIC/anon/authenticated.
    - sequences: `revoke <existentes> on sequence public.<seq> from public, anon, authenticated;`
    - `ensure_*` (assinaturas do §4): `revoke execute on function ... from public, anon, authenticated;` + `grant execute ... to service_role;` só se o inventário mostrar que `service_role` ainda não tem.
    - schema: `revoke create on schema public from public, anon, authenticated;` (USAGE permanece: necessário a `planos`/helpers).
 2. Guarda na própria migration: bloco `DO` inicial que aborta (`raise exception`) se encontrar qualquer grant efetivo a PUBLIC/anon/authenticated fora do conjunto inventariado — protege contra divergência entre inventário e janela de aplicação.
-3. Bloco `DO` final de verificação: aborta se restar DML efetivo de PUBLIC/anon/authenticated fora de `planos` SELECT, ou EXECUTE anon/authenticated nas `ensure_*`.
+3. Bloco `DO` final de verificação: aborta se restar DML efetivo de PUBLIC/anon/authenticated sem exceção, ou EXECUTE anon/authenticated nas `ensure_*`.
 Não tocados: policies, RLS/FORCE, 5 helpers RLS (`empresa_id`, `is_super_admin`, `rls_empresa_id`, `rls_is_company_admin`, `rls_is_super_admin` — EXECUTE de `authenticated` é dependência das policies, reconfirmar no inventário), grants de `service_role`/`postgres`.
 
 ## 3. Default privileges: global × schema (correção P0)
@@ -67,7 +67,7 @@ alter default privileges for role supabase_admin in schema public revoke execute
 alter default privileges for role supabase_admin in schema public revoke all on tables from public, anon, authenticated;
 alter default privileges for role supabase_admin in schema public revoke all on sequences from public, anon, authenticated;
 ```
-Verificação: reler `pg_default_acl` (global e schema) e, em ambiente isolado, criar tabela/sequence/função como a role e conferir a ACL de nascimento. Se não houver privilégio: risco residual documentado no livro-razão + controles compensatórios verificáveis — objeto novo só via migration como `postgres` (default restrito confirmado), introspecção recorrente na vigília alertando grant novo a PUBLIC/anon/authenticated fora de `planos` SELECT, pós-checagem de ACL registrada no livro a cada objeto novo. Regra operacional não substitui a verificação de ACL efetiva.
+Verificação: reler `pg_default_acl` (global e schema) e, em ambiente isolado, criar tabela/sequence/função como a role e conferir a ACL de nascimento. Se não houver privilégio: risco residual documentado no livro-razão + controles compensatórios verificáveis — objeto novo só via migration como `postgres` (default restrito confirmado), introspecção recorrente na vigília alertando grant novo a PUBLIC/anon/authenticated sem exceção, pós-checagem de ACL registrada no livro a cada objeto novo. Regra operacional não substitui a verificação de ACL efetiva.
 
 ## 4. `ensure_*`: todas as assinaturas e chamador legítimo
 Família completa no código (todas `(p_empresa_id uuid)`, chamador legítimo único: backend via `service_role` em `backend/services/permissions/permissionProvisioning.js`):
@@ -94,14 +94,14 @@ Mesmo roteiro executado antes e depois, com empresas descartáveis mantidas para
 | Portal embarcador (pedido/timeline/documentos) | status | idem |
 | Administrativo/super-admin | status | idem |
 | Criação empresa → 9 `ensure_*` via backend | templates criados | idem |
-| Direto anon/authenticated em tabelas (PostgREST) | grants amplos, RLS barra | **negado por grant** (exceto `planos` SELECT; INSERT em `planos` negado) |
+| Direto anon/authenticated em tabelas (PostgREST) | grants amplos, RLS barra | **negado por grant** (incl. SELECT em `planos`) |
 | RPC `ensure_*` como anon e como authenticated | executável (risco) | **negado** nas 9 assinaturas |
 | A×B direto: JWT da empresa A lendo/escrevendo dados de B, sessões distintas | RLS barra | negado por grant e RLS; e B×A idem |
 | Helpers RLS como authenticated | executáveis | continuam executáveis |
 
 ## 7. Aceite e gates
 - Criação da PR: **feita (PR #911)**, diff restrito a `backend/migrations/150_*.sql` + linha no livro-razão (criada, não aplicada) + este documento. Merge aguarda revisão; CI verde não comprova execução/rollback da migration.
-- Aplicação (gate separado): janela, inventário arquivado, rollback gerado e validado em ambiente isolado com diff zero, matriz antes/depois com evidência, introspecção pós (zero DML PUBLIC/anon/authenticated exceto `planos` SELECT; `ensure_*` negado a anon/authenticated; A×B negado), health UP, livro atualizado.
+- Aplicação (gate separado): janela, inventário arquivado, rollback gerado e validado em ambiente isolado com diff zero, matriz antes/depois com evidência, introspecção pós (zero DML PUBLIC/anon/authenticated; `ensure_*` negado a anon/authenticated; A×B negado), health UP, livro atualizado.
 - Não comprovado até aqui, declarado: ACL efetiva objeto a objeto em produção (depende do pré-voo), privilégio para alterar default privileges de `supabase_admin`, grantor assumível em todas as restaurações.
 
 ---
@@ -114,18 +114,16 @@ A guarda inicial deixa de procurar só grants extras: ela compara o estado intei
 - O pré-voo gera, de cada consulta do §1, um conjunto canônico ordenado (uma linha por fato: objeto, dono, ACL bruta, flag implícita, grantor, grantee incl. PUBLIC, privilégio, grant option; idem colunas, schema, `pg_default_acl` global/schema, memberships, policies/RLS/FORCE) e o hash SHA-256 desse conjunto, arquivado com data/hora e o inventário completo.
 - A migration embute os hashes aprovados por conjunto e, no bloco `DO` inicial, recalcula os mesmos conjuntos na sessão de aplicação e compara hash a hash. Divergência em qualquer conjunto → `raise exception` com o nome do conjunto divergente, sem tocar em nada (transação única; abortar = rollback total).
 - Consequência prática: alteração manual/concorrente entre pré-voo e janela — grant novo, grant removido, troca de dono, grant option, policy editada, default privilege novo — invalida a migration e exige novo inventário aprovado, não ajuste na hora.
-- Bloco final mantém a verificação de resultado (zero DML PUBLIC/anon/authenticated fora de `planos` SELECT; `ensure_*` negado; helpers preservados) e recalcula o hash pós esperado, também embutido: o estado final precisa ser exatamente o projetado, não apenas "sem grants indevidos".
+- Bloco final mantém a verificação de resultado (zero DML PUBLIC/anon/authenticated sem exceção; `ensure_*` negado; helpers preservados) e recalcula o hash pós esperado, também embutido: o estado final precisa ser exatamente o projetado, não apenas "sem grants indevidos".
 
-### R3.2 `planos`: resultado final exato (P0)
-Condicionado à confirmação do consumidor público na matriz (se não houver consumidor, `planos` segue a regra geral e perde também o SELECT).
-- Estado final pretendido, exaustivo: `anon` e `authenticated` com **somente** `SELECT`, sem grant option; `PUBLIC` sem nenhum privilégio; nenhum outro grantee além de dono/`service_role`/`postgres` conforme inventário.
-- A migration revoga de `PUBLIC` tudo (incl. SELECT, se existir), revoga de `anon`/`authenticated` tudo exceto SELECT e qualquer grant option, e o bloco final aborta se sobrar escrita, grant option ou grantee fora do conjunto exato — não basta "SELECT funciona".
+### R3.2 `planos`: regra geral, sem exceção (P0 resolvido por inventário)
+Inventário de consumidores em 2026-12-24: nenhum acesso direto anon/authenticated a `planos`. O catálogo público é `GET /planos/publicos` no backend (`service_role`, whitelist de saída, só ativos); painel usa Supabase só para Auth; app não acessa o banco direto. Logo `planos` perde também o SELECT direto de PUBLIC/anon/authenticated; a policy `planos_select_public` permanece (policies fora do escopo), mas sem grant não concede acesso. Se um consumidor direto surgir, ele entra como decisão nova, não como exceção presumida.
 
 ### R3.3 Default privileges: fora da migration 150 (P0)
 Separação explícita, conforme recomendação:
 - **Migration 150 altera só o estado atual** dos objetos existentes (tabelas, sequences, funções `ensure_*`, CREATE no schema `public`). Nenhum `ALTER DEFAULT PRIVILEGES`, global ou por schema, entra nela.
 - **Política de objetos futuros é mudança separada** (bloco/migration própria, aprovação explícita e rollback próprio), precedida de comprovação: quais objetos `supabase_admin` de fato cria, em quais schemas e por quais processos (Dashboard × migration como `postgres`). Só com essa evidência se decide escopo global × schema — alterar o global sem isso pode afetar schemas fora do Matopiba.
-- Enquanto a mudança separada não existe: risco residual documentado no livro-razão + controles compensatórios verificáveis já definidos (objeto novo só via migration como `postgres`, introspecção recorrente na vigília com alerta de grant novo a PUBLIC/anon/authenticated fora de `planos` SELECT, pós-checagem de ACL registrada no livro a cada objeto novo). Controle operacional não substitui a verificação de ACL efetiva.
+- Enquanto a mudança separada não existe: risco residual documentado no livro-razão + controles compensatórios verificáveis já definidos (objeto novo só via migration como `postgres`, introspecção recorrente na vigília com alerta de grant novo a PUBLIC/anon/authenticated sem exceção, pós-checagem de ACL registrada no livro a cada objeto novo). Controle operacional não substitui a verificação de ACL efetiva.
 
 ### R3.4 `ensure_*` e helpers: lista permitida explícita por assinatura (P1)
 Sem regra genérica sobre SECURITY DEFINER. O inventário classifica cada função `public` por assinatura completa (`pg_get_function_identity_arguments`, overloads incluídos) em quatro conjuntos fechados:
@@ -147,3 +145,8 @@ Diff da PR #911, delimitado: `backend/migrations/150_*.sql` (revogações gerada
 
 ### R3.7 Ressalva estratégica registrada
 A migration 150 reduz a superfície de acesso direto, mas não valida as permissões funcionais do backend: com `service_role`, a segurança de cada endpoint depende das verificações de identidade, empresa, papel e autorização da aplicação. Validação endpoint a endpoint (nenhum confia só no `service_role`) é etapa própria, obrigatória antes de ampliar o piloto — não entra no escopo da PR-2.
+
+
+## Execução isolada registrada (2026-12-24, revisão adversarial da PR #911)
+
+PostgreSQL descartável local (pgserver), fixture com roles anon/authenticated/authenticator/service_role/supabase_admin, grants a PUBLIC (tabela, sequence, coluna, schema, função implícita e explícita), grant option, 9 `ensure_*(p_empresa_id uuid)` e 5 helpers. Arquivo real da migration executado ponta a ponta com os hashes do pré-voo da fixture e hash pós projetado: **passou**; estado final conferido (`planos`/`empresas` sem acesso anon/authenticated, `ensure_*` negado a anon e preservado a `service_role`, helper preservado a authenticated, CREATE no schema removido). Overload inesperado `ensure_gestor_template_for_empresa(text)` fez a guarda abortar. A execução achou e corrigiu bug real: `acldefault` exige `char` (casts adicionados). Rollback manual da fixture restaurou hashes de objetos/colunas/schema; em funções, a ACL efetiva volta, mas `proacl` implícito (nulo) de função tocada vira explícito — diff zero é critério sobre ACL **efetiva**, com essa materialização declarada. Isto valida a lógica SQL na fixture; não substitui inventário vivo, rollback fiel a produção nem matriz antes/depois (gates de aplicação).
