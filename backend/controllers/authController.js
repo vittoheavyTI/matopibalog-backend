@@ -19,6 +19,7 @@ const { resolverTipoRemuneracao } = require('../utils/comissao');
 const { tipoContaDoMotorista, cadastroMotoristaBloqueadoNaWeb } = require('../utils/tipoConta');
 const { registrarEventoAuth } = require('../services/authMonitorService');
 const { sanitizarPerfil } = require('../utils/perfilContato');
+const avatarStorage = require('../services/avatarStorage');
 const shipperOnboarding = require('../services/shipperPortal/shipperOnboardingService');
 
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
@@ -814,23 +815,36 @@ exports.uploadFotoPerfil = async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ message: 'Foto não enviada.' });
   try {
-    const path = require('path');
-    // Filename único por upload: evita que Flutter use cache do URL anterior
-    // (quando o nome era sempre "profile.jpg", a URL nunca mudava e o avatar
-    // ficava congelado no cache do NetworkImage entre sessões)
-    const ext = path.extname(file.originalname) || '.jpg';
-    const fileName = `avatars/${req.user.uid}/profile_${Date.now()}${ext}`;
+    // Avatar no bucket público próprio `avatars` (migration 151), fora de
+    // `comprovantes` (documento financeiro a privatizar). Filename único
+    // por upload evita cache congelado; extensão vem do MIME validado,
+    // nunca do nome original.
+    const agora = Date.now();
+    let bucket = avatarStorage.BUCKET_AVATARS;
+    let fileName = avatarStorage.pathAvatar(req.user.uid, file.mimetype, agora);
+    if (!fileName) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
 
-    const { error: uploadError } = await supabase.storage
-      .from('comprovantes')
+    let { error: uploadError } = await supabase.storage
+      .from(bucket)
       .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: true });
+
+    if (uploadError && avatarStorage.bucketInexistente(uploadError)) {
+      // Código subiu antes da migration 151: caminho legado, sem quebrar
+      // a foto. Remover este fallback após 151 aplicada + legado copiado.
+      console.error('[uploadFotoPerfil] bucket avatars ausente (migration 151 pendente); usando legado comprovantes/avatars');
+      bucket = avatarStorage.BUCKET_LEGADO;
+      fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora);
+      ({ error: uploadError } = await supabase.storage
+        .from(bucket)
+        .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: true }));
+    }
 
     if (uploadError) {
       console.error('[uploadFotoPerfil] Erro Supabase Storage:', uploadError.message);
       return res.status(500).json({ message: 'Erro ao salvar foto no storage.' });
     }
 
-    const { data: urlData } = supabase.storage.from('comprovantes').getPublicUrl(fileName);
+    const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName);
     const publicUrl = urlData.publicUrl;
 
     const { error: dbError } = await supabase

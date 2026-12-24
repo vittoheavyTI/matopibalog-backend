@@ -1,0 +1,71 @@
+'use strict';
+
+// Bucket público `avatars` (migration 151, não aplicada por este PR):
+// path novo fora de `comprovantes`, extensão pelo MIME validado, fallback
+// legado só quando o bucket ainda não existe e tradução da URL legada.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  BUCKET_AVATARS, BUCKET_LEGADO, extensaoAvatar, pathAvatar,
+  pathAvatarLegado, bucketInexistente, pathNovoDeUrlLegada,
+} = require('../services/avatarStorage');
+
+test('buckets: avatar fora de comprovantes', () => {
+  assert.equal(BUCKET_AVATARS, 'avatars');
+  assert.equal(BUCKET_LEGADO, 'comprovantes');
+});
+
+test('extensão vem do MIME da allowlist, nunca do nome original', () => {
+  assert.equal(extensaoAvatar('image/jpeg'), '.jpg');
+  assert.equal(extensaoAvatar('image/png'), '.png');
+  assert.equal(extensaoAvatar('image/webp'), '.webp');
+  assert.equal(extensaoAvatar('text/html'), null);
+  assert.equal(extensaoAvatar('image/gif'), null);
+  assert.equal(extensaoAvatar(undefined), null);
+});
+
+test('path novo <uid>/profile_<ts>.<ext>; legado mantém prefixo avatars/', () => {
+  assert.equal(pathAvatar('u1', 'image/png', 123), 'u1/profile_123.png');
+  assert.equal(pathAvatarLegado('u1', 'image/png', 123), 'avatars/u1/profile_123.png');
+  assert.equal(pathAvatar('u1', 'text/html', 123), null);
+  assert.equal(pathAvatar(null, 'image/png', 123), null);
+});
+
+test('fallback legado só para bucket inexistente', () => {
+  assert.equal(bucketInexistente(new Error('Bucket not found')), true);
+  assert.equal(bucketInexistente({ message: 'x', statusCode: '404' }), true);
+  assert.equal(bucketInexistente(new Error('permission denied')), false);
+  assert.equal(bucketInexistente(null), false);
+});
+
+test('URL legada comprovantes/avatars vira path do bucket novo', () => {
+  assert.equal(
+    pathNovoDeUrlLegada('https://proj.supabase.co/storage/v1/object/public/comprovantes/avatars/u1/profile_1.jpg'),
+    'u1/profile_1.jpg',
+  );
+  assert.equal(pathNovoDeUrlLegada('https://proj.supabase.co/storage/v1/object/public/avatars/u1/profile_1.jpg'), null);
+  assert.equal(pathNovoDeUrlLegada('https://exemplo.com/foto.jpg'), null);
+  assert.equal(pathNovoDeUrlLegada(null), null);
+});
+
+test('migration 151: bucket público avatars, limites do upload, sem tocar comprovantes', () => {
+  const sql = fs.readFileSync(
+    path.join(__dirname, '..', 'migrations', '151_bucket_avatars_publico.sql'), 'utf8');
+  assert.match(sql, /INSERT INTO storage\.buckets[\s\S]*'avatars', 'avatars', true, 10485760/);
+  assert.match(sql, /ARRAY\['image\/jpeg', 'image\/png', 'image\/webp'\]/);
+  assert.match(sql, /NÃO aplicada por este PR/);
+  assert.doesNotMatch(sql, /UPDATE storage\.buckets SET public = false/);
+  assert.doesNotMatch(sql, /CREATE POLICY/i);
+});
+
+test('authController grava avatar no bucket novo (único getPublicUrl restante)', () => {
+  const src = fs.readFileSync(
+    path.join(__dirname, '..', 'controllers', 'authController.js'), 'utf8');
+  assert.match(src, /avatarStorage\.BUCKET_AVATARS/);
+  assert.match(src, /avatarStorage\.pathAvatar\(/);
+  assert.doesNotMatch(src, /from\('comprovantes'\)\.getPublicUrl/);
+  assert.doesNotMatch(src, /path\.extname\(file\.originalname\)/);
+});

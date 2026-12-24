@@ -24,6 +24,20 @@ signed URL; só este legado ficou público.
 - URL externa (outro host) passa intacta. Falha ao assinar devolve como está.
 - Painel/app não mudam: continuam recebendo uma URL utilizável em `foto_url`.
 
+## Fase 2 — avatar em bucket próprio (preparada, NÃO aplicada)
+
+PR de preparação (2026-12-24, sem aplicar produção): migration
+`151_bucket_avatars_publico.sql` cria bucket público `avatars`
+(10 MiB, JPEG/PNG/WebP — mesmos limites do middleware de upload, sem
+policy de escrita p/ anon/authenticated; backend grava via
+service_role), `uploadFotoPerfil` passa a gravar em
+`avatars/<uid>/profile_<ts>.<ext>` (extensão pelo MIME validado) e
+`backend/scripts/migrar_avatars_legado.mjs` copia o legado
+`comprovantes/avatars/*` e regrava `usuarios.foto_url` (dry-run por
+padrão; `--apply` só na janela aprovada; não apaga o legado). Se o
+código subir antes da 151, o upload cai no caminho legado com log de
+alerta — foto nunca quebra. Painel/app não mudam (URL pública estável).
+
 ## Gate — tornar o bucket privado (NÃO executado; decisão do dono)
 
 Não executei o flip porque, hoje, ele quebraria:
@@ -40,8 +54,9 @@ Não executei o flip porque, hoje, ele quebraria:
 1. Deploy da fase 1 e conferência em produção: criar lançamento com foto,
    listar no painel, baixar comprovante (signed URL), abrir lançamento antigo
    com URL pública legada (deve vir assinado).
-2. Criar bucket público `avatars`, copiar `avatars/*` e regravar
-   `usuarios.foto_url` (ou assinar avatar na API e atualizar consumidores).
+2. Aplicar a migration 151 (gate de Jordão), rodar
+   `migrar_avatars_legado.mjs` em dry-run, conferir contagens, rodar
+   com `--apply` e validar avatar no painel/app (novo e legado).
 3. Janela combinada: `UPDATE storage.buckets SET public = false WHERE id = 'comprovantes';`
    (ou painel do Supabase → Storage → comprovantes → Make private).
 4. Conferir: URL pública antiga de comprovante responde 400/403; API segue
