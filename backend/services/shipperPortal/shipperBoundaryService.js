@@ -27,6 +27,13 @@ class ShipperPortalError extends Error {
 
 function throwDb(error, fallback) {
   if (!error) return;
+  if (error.code === '22P02') {
+    // Id malformado ('None', texto livre) em coluna uuid: erro do cliente,
+    // nunca 500. A borda já valida o param; isto cobre ids do corpo/query.
+    throw new ShipperPortalError('Identificador inválido.', {
+      status: 400, code: 'identificador_invalido',
+    });
+  }
   if (error.code === '42P01') {
     throw new ShipperPortalError('O Portal do Embarcador ainda não está disponível nesta instalação.', {
       status: 503, code: 'shipper_portal_schema_missing',

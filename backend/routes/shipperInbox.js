@@ -28,8 +28,11 @@ const review = require('../services/shipperPortal/shipperRequestReviewService');
 const management = require('../services/shipperPortal/shipperManagementService');
 const documentos = require('../services/shipperPortal/shipperDocumentService');
 const { mensagemNegacaoInbox } = require('../services/shipperPortal/shipperInboxNegacao');
+const { validarParamId } = require('../utils/idUuid');
 
 const router = express.Router();
+router.param('id', validarParamId);
+router.param('docId', validarParamId);
 
 function responder(res, promessa) {
   return promessa.then(

@@ -31,6 +31,11 @@ const CAMPOS_PUBLICOS_DA_OPORTUNIDADE = [
 
 function erroDeBanco(error) {
   if (!error) return;
+  if (error.code === '22P02') {
+    throw new PartnerNetworkError('Identificador inválido.', {
+      status: 400, code: 'identificador_invalido',
+    });
+  }
   if (error.code === '42P01') {
     throw new PartnerNetworkError('Rede de parceiros ainda não está disponível.', {
       status: 503, code: 'partner_network_schema_missing',
