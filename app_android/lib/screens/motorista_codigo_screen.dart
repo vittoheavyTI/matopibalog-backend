@@ -117,7 +117,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
             const SizedBox(height: 16),
             Text(
               _etapa == 0
-                  ? 'Digite o código da empresa que você recebeu por e-mail. Depois confirme seu e-mail com o código de 6 números.'
+                  ? 'Digite o código da empresa que você recebeu por e-mail. Depois confirme seu e-mail com o código enviado a ele.'
                   : _etapa == 1
                       ? 'Empresa: $_empresaNome. Informe os dados do cadastro que a empresa fez e defina sua senha.'
                       : 'Vínculo concluído! Seu acesso à empresa $_empresaNome está ativo.',
@@ -204,7 +204,7 @@ class _MotoristaCodigoScreenState extends State<MotoristaCodigoScreen> {
                     builder: (_) => ConfirmacaoOtpScreen(email: email),
                   ));
                 },
-                child: const Text('Confirmar e-mail com código de 6 números'),
+                child: const Text('Confirmar e-mail com código'),
               ),
               TextButton(
                 onPressed: () => setState(() {

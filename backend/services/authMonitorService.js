@@ -206,7 +206,7 @@ function agruparEventosAuth(lista = []) {
 
 // Reenvio da confirmação para a conta do evento (ação do super-admin na
 // Saúde da Operação). E-mail vem do cadastro no servidor, nunca do cliente.
-// Motorista pré-cadastrado recebe o código próprio de 6 números (o que o app
+// Motorista pré-cadastrado recebe o código próprio (o que o app
 // pede); os demais, o link do resend signup, que preserva a senha definida.
 async function reenviarConfirmacaoPara(email, deps = {}) {
   const destino = normalizarEmail(email);

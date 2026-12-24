@@ -30,7 +30,7 @@ class BoasVindasScreen extends StatelessWidget {
   static const Widget _cartaoConfirmacaoEmail = _CartaoInfo(
     icone: Icons.mark_email_unread_outlined,
     titulo: 'Confirme seu e-mail',
-    texto: 'Confirme com o código de 6 números enviado ao seu e-mail antes de entrar — verifique também a caixa de spam.',
+    texto: 'Confirme com o código enviado ao seu e-mail antes de entrar — verifique também a caixa de spam.',
     cor: Colors.blue,
   );
 

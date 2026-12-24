@@ -482,7 +482,7 @@ router.post('/auth-monitoramento/:id/reenviar-confirmacao', async (req, res) => 
     return res.json({
       enviado: true,
       message: r.canal === 'codigo'
-        ? 'Código de validação de 6 números reenviado para o e-mail do cadastro.'
+        ? 'Código de validação reenviado para o e-mail do cadastro.'
         : 'Link de confirmação reenviado para o e-mail do cadastro.',
     });
   } catch (err) {

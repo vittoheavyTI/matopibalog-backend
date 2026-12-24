@@ -193,7 +193,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
-                                              'Confirme seu e-mail antes de entrar com o código de 6 números.',
+                                              'Confirme seu e-mail antes de entrar com o código enviado ao seu e-mail.',
                                               style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface),
                                             ),
                                           ),
