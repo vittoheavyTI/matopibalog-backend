@@ -36,8 +36,17 @@
 --    (PUBLIC/anon/authenticated) e só concede a service_role se ele ainda
 --    não tiver grant explícito — grants existentes e seu grantor são
 --    preservados. Helpers RLS (5): authenticated preservado, PUBLIC/anon
---    removidos se existirem. Qualquer outra SECURITY DEFINER executável por
---    anon/authenticated fora dessas listas aborta a guarda.
+--    removidos se existirem. Funções de trigger (retorno trigger/
+--    event_trigger; introspecção 2026-12-24: anon executava 7 funções =
+--    2 ensure_* + 5 restantes, authenticated 12 = 2 + 5 helpers + as
+--    mesmas 5 — compatível com 5 trigger functions com EXECUTE implícito
+--    de PUBLIC, nomes a confirmar no pré-voo) têm EXECUTE revogado de
+--    PUBLIC/anon/authenticated por tipo de retorno, sem lista de nomes:
+--    chamada direta já é impossível ("trigger functions can only be
+--    called as triggers") e o disparo do trigger não exige EXECUTE do
+--    usuário do DML (provado em PostgreSQL isolado). Qualquer outra
+--    função executável por anon/authenticated fora dessas classes
+--    aborta a guarda — se as 5 restantes não forem trigger, aborta.
 --  * Sem ALTER DEFAULT PRIVILEGES (mudança separada), sem tocar policies,
 --    RLS/FORCE ou grants de service_role/postgres além do item acima.
 --  * O advisory lock abaixo coordena apenas sessões que o adquiram; ele NÃO
@@ -327,6 +336,11 @@ begin
   join pg_namespace n on n.oid = p.pronamespace
   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
   where n.nspname = 'public'
+    -- Trigger/event-trigger: tratadas por tipo de retorno no bloco de
+    -- revogação abaixo; não são chamáveis diretamente nem via RPC.
+    and p.prorettype not in (select oid from pg_type
+      where typname in ('trigger','event_trigger')
+        and typnamespace = 'pg_catalog'::regnamespace)
     and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
     and (p.proname, pg_get_function_identity_arguments(p.oid)) not in (
       ('ensure_permission_templates_for_empresa','p_empresa_id uuid'),
@@ -490,6 +504,33 @@ begin
   end loop;
 end $$;
 
+-- Trigger functions: revoga EXECUTE efetivo de PUBLIC/anon/authenticated
+-- (implícito ou explícito). Sem grant compensatório a service_role: o
+-- disparo não exige EXECUTE do usuário do DML e chamada direta é
+-- impossível; grant explícito prévio de service_role/postgres permanece.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select p.proname, pg_get_function_identity_arguments(p.oid) as assinatura,
+           a.grantee
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+    where n.nspname = 'public'
+      and p.prorettype in (select oid from pg_type
+        where typname in ('trigger','event_trigger')
+          and typnamespace = 'pg_catalog'::regnamespace)
+      and a.privilege_type = 'EXECUTE'
+      and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'))
+    order by p.proname, a.grantee
+  loop
+    execute format('revoke execute on function public.%I(%s) from %s',
+      r.proname, r.assinatura, pg_temp.m150_grantee_sql(r.grantee));
+  end loop;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- Verificação final: resultado exato, conjuntos intocados e hash pós.
 -- ---------------------------------------------------------------------------
@@ -549,6 +590,19 @@ begin
     raise exception 'migration 150: restaram % grants de coluna a PUBLIC/anon/authenticated — abortando', v_restantes;
   end if;
 
+  select count(*) into v_restantes
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+  where n.nspname = 'public'
+    and p.prorettype in (select oid from pg_type
+      where typname in ('trigger','event_trigger')
+        and typnamespace = 'pg_catalog'::regnamespace)
+    and (a.grantee = 0 or pg_get_userbyid(a.grantee) in ('anon','authenticated'));
+  if v_restantes > 0 then
+    raise exception 'migration 150: trigger function ainda executável por PUBLIC/anon/authenticated — abortando';
+  end if;
+
   -- Helpers: sem PUBLIC/anon; authenticated só se já tinha (hash pós é a
   -- segunda camada; esta conferência não depende da projeção).
   select count(*) into v_restantes
@@ -583,7 +637,8 @@ commit;
 -- grantor sob set role <grantor>, validado em ambiente isolado fiel a
 -- produção (donos/memberships/grantors) com diff zero — ACL efetiva E
 -- representação implícita × explícita — antes de qualquer aplicação.
--- Função originalmente com proacl nulo materializa ACL explícita na ida;
+-- Função originalmente com proacl nulo (ensure_*/helpers e as trigger
+-- functions revogadas por tipo de retorno) materializa ACL explícita;
 -- GRANT/REVOKE sozinho não restaura o nulo. O rollback gerado inclui a
 -- normalização guardada por igualdade de conjuntos do §5.1 do documento
 -- de preparação, condicionada à permissão de catálogo da sessão
