@@ -52,7 +52,7 @@ const esqueceuSenhaSchema = z.object({
 
 const confirmarOtpSchema = z.object({
   email: emailNormalizadoSchema,
-  codigo: z.string().regex(/^\d{6}$/, 'Informe o código de 6 números.'),
+  codigo: z.string().regex(/^\d{6,8}$/, 'Informe o código enviado ao seu e-mail.'), // OTP Supabase: 6-8 dígitos conforme configuração
 });
 
 const resetSenhaSchema = z.object({

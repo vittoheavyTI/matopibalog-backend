@@ -5,7 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../services/api_service.dart';
 
-/// Confirmação de e-mail por código de 6 números (vinculado e autônomo).
+/// Confirmação de e-mail por código (vinculado e autônomo). O tamanho do
+/// OTP é configuração do Supabase (6-8 dígitos; produção hoje emite 8):
+/// 8 caixas, botão libera a partir de 6 e o envio automático só acontece
+/// ao completar 8 ou ao colar o código inteiro — nunca nos 6 primeiros
+/// dígitos de um código maior.
 /// Visual limpo e animado, implementação própria: caixas que crescem ao
 /// focar, avanço automático, colar código, tremor no erro e reenvio com
 /// contagem regressiva.
@@ -30,8 +34,11 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
   static const _verde = Color(0xFF175C3A);
   static const _areia = Color(0xFFF6F1E3);
 
-  final _controllers = List.generate(6, (_) => TextEditingController());
-  final _focos = List.generate(6, (_) => FocusNode());
+  static const _minDigitos = 6;
+  static const _maxDigitos = 8;
+
+  final _controllers = List.generate(_maxDigitos, (_) => TextEditingController());
+  final _focos = List.generate(_maxDigitos, (_) => FocusNode());
   late final AnimationController _tremor = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 420),
@@ -43,6 +50,16 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
   String _erro = '';
 
   String get _codigo => _controllers.map((c) => c.text).join();
+
+  /// Válido para enviar: 6-8 dígitos preenchidos em sequência, sem buraco.
+  bool get _codigoCompleto {
+    final n = _codigo.length;
+    if (n < _minDigitos || n > _maxDigitos) return false;
+    for (var i = 0; i < _maxDigitos; i++) {
+      if ((_controllers[i].text.isNotEmpty) != (i < n)) return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
@@ -81,23 +98,30 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
   void _aoDigitar(int i, String valor) {
     final digitos = valor.replaceAll(RegExp(r'\D'), '');
     setState(() => _erro = '');
+    var coladoCompleto = false;
     if (digitos.length > 1) {
-      // Colar o código inteiro distribui nas caixas.
-      for (var j = 0; j < 6; j++) {
-        _controllers[j].text = j < digitos.length ? digitos[j] : '';
+      // Colar o código inteiro distribui nas caixas (6-8 dígitos).
+      final colado = digitos.length > _maxDigitos ? digitos.substring(0, _maxDigitos) : digitos;
+      for (var j = 0; j < _maxDigitos; j++) {
+        _controllers[j].text = j < colado.length ? colado[j] : '';
       }
-      final ultimo = digitos.length.clamp(0, 6) - 1;
+      final ultimo = colado.length.clamp(0, _maxDigitos) - 1;
       _focos[ultimo < 0 ? 0 : ultimo].requestFocus();
+      coladoCompleto = colado.length >= _minDigitos;
     } else {
       _controllers[i].text = digitos;
-      if (digitos.isNotEmpty && i < 5) _focos[i + 1].requestFocus();
+      if (digitos.isNotEmpty && i < _maxDigitos - 1) _focos[i + 1].requestFocus();
     }
     setState(() {});
-    if (_codigo.length == 6) _confirmar();
+    // Automático só no máximo (8) ou no código colado inteiro: parar nos
+    // 6 primeiros dígitos enviaria um código truncado quando ele tem 8.
+    if (_codigoCompleto && (_codigo.length == _maxDigitos || coladoCompleto)) {
+      _confirmar();
+    }
   }
 
   Future<void> _confirmar() async {
-    if (_verificando || _codigo.length != 6) return;
+    if (_verificando || !_codigoCompleto) return;
     setState(() {
       _verificando = true;
       _erro = '';
@@ -174,7 +198,7 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Digite o código de 6 números enviado para\n${widget.email}',
+                    'Digite o código enviado para\n${widget.email}',
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 15.5, height: 1.45, color: Color(0xFF5B6B5E)),
                   ),
@@ -187,8 +211,12 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
                       return Transform.translate(offset: Offset(dx, 0), child: filho);
                     },
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [for (var i = 0; i < 6; i++) _caixa(i)],
+                      children: [
+                        for (var i = 0; i < _maxDigitos; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Expanded(child: _caixa(i)),
+                        ],
+                      ],
                     ),
                   ),
                   AnimatedSize(
@@ -208,7 +236,7 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
                   SizedBox(
                     height: 54,
                     child: FilledButton(
-                      onPressed: _codigo.length == 6 && !_verificando ? _confirmar : null,
+                      onPressed: _codigoCompleto && !_verificando ? _confirmar : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: _verde,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -254,7 +282,6 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
-      width: 52,
       height: 62,
       decoration: BoxDecoration(
         color: Colors.white,
@@ -276,10 +303,10 @@ class _ConfirmacaoOtpScreenState extends State<ConfirmacaoOtpScreen>
         focusNode: _focos[i],
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
-        maxLength: 6,
+        maxLength: _maxDigitos,
         autofillHints: i == 0 ? const [AutofillHints.oneTimeCode] : null,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Color(0xFF24352A)),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF24352A)),
         decoration: const InputDecoration(counterText: '', border: InputBorder.none),
         onChanged: (v) => _aoDigitar(i, v),
         onTap: () => _controllers[i].selection = TextSelection(

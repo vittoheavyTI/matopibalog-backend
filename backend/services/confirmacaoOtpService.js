@@ -11,8 +11,11 @@ async function verificarCodigoConfirmacao(email, codigo, { cliente = clienteAnon
   const destino = String(email || '').trim().toLowerCase();
   const token = String(codigo || '').replace(/\D/g, '');
   if (!cliente) return { ok: false, status: 503, message: 'Confirmação indisponível agora. Tente novamente.' };
-  if (!destino || token.length !== 6) {
-    return { ok: false, status: 422, message: 'Informe o código de 6 números enviado ao seu e-mail.' };
+  // O tamanho do OTP é configuração do Supabase (hoje 8 dígitos em
+  // produção; 6 é o padrão). Aceitar 6-8 evita travar o motorista quando
+  // a configuração muda — quem valida de verdade é o verifyOtp.
+  if (!destino || token.length < 6 || token.length > 8) {
+    return { ok: false, status: 422, message: 'Informe o código enviado ao seu e-mail.' };
   }
   try {
     // Código de confirmação de cadastro (resend signup) verifica como

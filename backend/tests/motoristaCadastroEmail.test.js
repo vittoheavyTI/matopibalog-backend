@@ -53,7 +53,7 @@ test('envio único com dados + OTP, sem segundo e-mail', async () => {
   assert.match(enviado.msg.texto, /654321/);
 });
 
-test('reenvio de validação manda código de 6 números no e-mail próprio (sem link Supabase)', async () => {
+test('reenvio de validação manda o código no e-mail próprio (sem link Supabase)', async () => {
   const { enviarCodigoValidacaoMotorista } = require('../services/motoristaCadastroEmailService');
   const supabase = { auth: { admin: { generateLink: async () => ({ data: { properties: { email_otp: '112233' } }, error: null }) } } };
   let msg = null;
@@ -84,4 +84,24 @@ test('busca pré-cadastro só de motorista ativo com senha temporária', async (
 test('e-mail de cadastro destaca o código de validação no topo', () => {
   const email = montarEmailCadastroMotorista({ nome: 'Pedro', email: 'p@x.com', empresaNome: 'Bravo', codigoConvite: 'MATO-1', codigoValidacao: '998877' });
   assert.match(email.texto, /SEU CÓDIGO DE VALIDAÇÃO DO E-MAIL: 998877/);
+});
+
+test('e-mail com código de 8 dígitos diz 8 números, nunca 6', async () => {
+  const email = montarEmailCadastroMotorista({ nome: 'Pedro', email: 'p@x.com', empresaNome: 'Bravo', codigoConvite: 'MATO-1', codigoValidacao: '12345678' });
+  assert.match(email.texto, /código de 8 números/);
+  assert.doesNotMatch(email.texto, /6 números/);
+  assert.doesNotMatch(email.html, /6 números/);
+
+  const { enviarCodigoValidacaoMotorista } = require('../services/motoristaCadastroEmailService');
+  const supabase = { auth: { admin: { generateLink: async () => ({ data: { properties: { email_otp: '87654321' } }, error: null }) } } };
+  let msg = null;
+  const r = await enviarCodigoValidacaoMotorista(supabase, 'pedro@x.com', {
+    enviarEmail: async (m) => { msg = m; return { enviado: true }; },
+  });
+  assert.equal(r.enviado, true);
+  assert.match(msg.texto, /87654321/);
+  assert.match(msg.texto, /código de 8 números/);
+  assert.doesNotMatch(msg.texto, /6 números/);
+  assert.match(msg.html, /código de 8 números/);
+  assert.doesNotMatch(msg.html, /6 números/);
 });

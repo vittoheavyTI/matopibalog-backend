@@ -20,7 +20,7 @@ function montarEmailCadastroMotorista({ nome, email, empresaNome, codigoConvite,
     '',
     `A empresa ${empresaNome || 'contratante'} cadastrou você como motorista no Matopiba Log.`,
     '',
-    ...(codigoValidacao ? [`SEU CÓDIGO DE VALIDAÇÃO DO E-MAIL: ${codigoValidacao}`, 'Informe esse código de 6 números no aplicativo para validar este e-mail.', ''] : []),
+    ...(codigoValidacao ? [`SEU CÓDIGO DE VALIDAÇÃO DO E-MAIL: ${codigoValidacao}`, `Informe esse código de ${String(codigoValidacao).length} números no aplicativo para validar este e-mail.`, ''] : []),
     'Dados do cadastro:',
     `- Nome: ${nome || '-'}`,
     `- E-mail: ${email || '-'}`,
@@ -97,14 +97,14 @@ async function enviarCodigoValidacaoMotorista(supabase, email, deps = {}) {
     const codigo = !error && data?.properties?.email_otp;
     if (!codigo) return { enviado: false, motivo: 'otp_indisponivel' };
     const enviar = deps.enviarEmail || emailService.enviarEmail;
-    const texto = `Seu código de validação do e-mail no Matopiba Log é: ${codigo}\n\nInforme esse código de 6 números no aplicativo para validar seu e-mail e ativar seu acesso. Se você não reconhece este cadastro, ignore esta mensagem.`;
-    const r = await enviar({ para: email, assunto: 'Seu código de validação — Matopiba Log', texto, html: `<div style="font-family:Arial,sans-serif;line-height:1.55;color:#24352a"><h2 style="color:#175c3a">Validação de e-mail</h2><p>Seu código de validação do e-mail no Matopiba Log é: <strong>${codigo}</strong></p><p>Informe esse código de 6 números no aplicativo para validar seu e-mail e ativar seu acesso.</p></div>` }, { supabase, usarSmtpSalvo: true, ...(deps.emailDeps || {}) });
+    const texto = `Seu código de validação do e-mail no Matopiba Log é: ${codigo}\n\nInforme esse código de ${String(codigo).length} números no aplicativo para validar seu e-mail e ativar seu acesso. Se você não reconhece este cadastro, ignore esta mensagem.`;
+    const r = await enviar({ para: email, assunto: 'Seu código de validação — Matopiba Log', texto, html: `<div style="font-family:Arial,sans-serif;line-height:1.55;color:#24352a"><h2 style="color:#175c3a">Validação de e-mail</h2><p>Seu código de validação do e-mail no Matopiba Log é: <strong>${codigo}</strong></p><p>Informe esse código de ${String(codigo).length} números no aplicativo para validar seu e-mail e ativar seu acesso.</p></div>` }, { supabase, usarSmtpSalvo: true, ...(deps.emailDeps || {}) });
     return { enviado: r.enviado === true, motivo: r.motivo || null };
   } catch (_) { return { enviado: false, motivo: 'erro_envio' }; }
 }
 
 // Motorista pré-cadastrado pela empresa (ainda não definiu a própria senha):
-// a validação dele é o código de 6 números do e-mail próprio (magiclink OTP
+// a validação dele é o código do e-mail próprio (magiclink OTP, 6-8 dígitos
 // via generateLink, sem enviar o link). Nunca usar signInWithOtp/resend
 // signup para ele: o template do Supabase manda link, não o código que o app
 // pede. Para o self-service (senha já definida no cadastro) vale o inverso:

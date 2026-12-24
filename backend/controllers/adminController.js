@@ -433,7 +433,7 @@ exports.createMotorista = async (req, res) => {
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
       password: senha,
-      // Validação obrigatória: nasce NÃO confirmado; o código de 6 números
+      // Validação obrigatória: nasce NÃO confirmado; o código de validação
       // vai no e-mail de cadastro e a reivindicação só ativa após validar.
       email_confirm: false
     });
@@ -545,7 +545,7 @@ exports.createMotorista = async (req, res) => {
     console.log(`[adminController:createMotorista] Motorista criado com sucesso (uid ${uid}).`);
     res.status(201).json({
       message: emailCadastro.enviado && emailCadastro.confirmacao_enviada
-        ? 'Motorista cadastrado. Enviamos em um único e-mail os dados, o código da empresa e o código de validação de 6 números para o e-mail dele.'
+        ? 'Motorista cadastrado. Enviamos em um único e-mail os dados, o código da empresa e o código de validação para o e-mail dele.'
         : 'Motorista cadastrado, mas o e-mail de cadastro/validação não foi enviado. Confira a configuração de e-mail e reenvie as instruções ao motorista.',
       uid,
       email_cadastro: emailCadastro,
