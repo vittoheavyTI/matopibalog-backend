@@ -1,5 +1,7 @@
-# PR-2 — Migration 150: preparação corrigida (NÃO criada, NÃO aplicada)
-2026-12-24, revisão 2. Base: main pós-PR #910 (`73546c9c`). Introspecção viva somente leitura de 24/12. Correções incorporadas: inventário de ACL efetiva (incl. implícita/PUBLIC), PUBLIC em tabelas/sequences, default privileges globais × por schema, rollback com grantor validado em ambiente isolado, matriz com evidência reproduzível. Nada criado/aplicado; aguarda autorização específica para criar a PR e, depois, gate separado para aplicar.
+# PR-2 — Migration 150: preparação (PR #911 criada, NÃO aplicada)
+2026-12-24, revisão 3. Base: main pós-PR #910 (`73546c9c`); PR #911 criada com 3 arquivos (migration 150, linha no livro-razão e este documento), sem merge e sem aplicação. Introspecção viva somente leitura de 24/12. Correções incorporadas: inventário de ACL efetiva (incl. implícita/PUBLIC), PUBLIC em tabelas/sequences, default privileges globais × por schema (fora da 150, R3.3), rollback com grantor validado em ambiente isolado, matriz com evidência reproduzível. Aplicação em produção segue gate separado de Jordão.
+
+**Implementação na PR #911 (correções da revisão do SQL):** a migration não contém hashes gravados nem comandos gerados à mão — ela (1) recalcula os 7 conjuntos canônicos e compara com os hashes aprovados fornecidos na sessão (`set matopiba.m150_hash_*`, fail-closed sem eles), (2) gera as revogações seletivas do catálogo na própria transação (só privilégio explícito existente; EXECUTE implícito de função é a exceção intencional), incluindo `planos` em estado final exato, grants de coluna e CREATE no schema, (3) trata `ensure_*`/helpers seletivamente por assinatura, preservando grant existente de `service_role`/`authenticated` e seu grantor, e (4) verifica o resultado exato, os conjuntos intocados (policies/defaults/roles) e o hash do estado final projetado. O advisory lock coordena só sessões que o adquiram e não impede DDL concorrente de terceiros — a janela com pausa de DDL continua exigida.
 
 ## 1. Pré-voo: inventário completo de ACL efetiva (somente leitura)
 O erro da revisão 1: filtrar `relacl IS NOT NULL` omite objetos com ACL nula, que usam o padrão do PostgreSQL (tabelas/sequences: só o dono; funções: EXECUTE a PUBLIC; schema: USAGE a PUBLIC). O inventário correto usa `acldefault()` e registra também a ACL bruta e o dono:
@@ -98,14 +100,14 @@ Mesmo roteiro executado antes e depois, com empresas descartáveis mantidas para
 | Helpers RLS como authenticated | executáveis | continuam executáveis |
 
 ## 7. Aceite e gates
-- Criação da PR (autorização específica, ainda não dada): `backend/migrations/150_*.sql` gerada do inventário + linha no livro-razão (criada, não aplicada) + este plano; CI verde; diff restrito a esses arquivos.
+- Criação da PR: **feita (PR #911)**, diff restrito a `backend/migrations/150_*.sql` + linha no livro-razão (criada, não aplicada) + este documento. Merge aguarda revisão; CI verde não comprova execução/rollback da migration.
 - Aplicação (gate separado): janela, inventário arquivado, rollback gerado e validado em ambiente isolado com diff zero, matriz antes/depois com evidência, introspecção pós (zero DML PUBLIC/anon/authenticated exceto `planos` SELECT; `ensure_*` negado a anon/authenticated; A×B negado), health UP, livro atualizado.
 - Não comprovado até aqui, declarado: ACL efetiva objeto a objeto em produção (depende do pré-voo), privilégio para alterar default privileges de `supabase_admin`, grantor assumível em todas as restaurações.
 
 ---
 
 ## Revisão 3 — fechamento pré-PR (2026-12-24)
-Desenho aprovado com ressalvas; PR ainda não autorizada e aplicação em produção sem autorização. Esta revisão fecha os cinco pontos exigidos e **substitui** o que conflitar nas seções 2–5 acima. Nada criado/aplicado.
+Desenho aprovado com ressalvas; PR #911 criada a partir desta revisão, aplicação em produção sem autorização. Esta revisão fecha os cinco pontos exigidos e **substitui** o que conflitar nas seções 2–5 acima (histórico preservado).
 
 ### R3.1 Guarda de estado exato (P0)
 A guarda inicial deixa de procurar só grants extras: ela compara o estado inteiro com o inventário aprovado e aborta em **qualquer** divergência relevante.
@@ -141,7 +143,7 @@ Diff zero continua o critério, com fidelidade reforçada:
 
 ### R3.6 SQL final consolidado (estrutura) e diff para autorizar a criação da PR
 Ordem dentro de transação única: (1) guarda de estado exato por hashes (R3.1); (2) revogações seletivas geradas do inventário — tabelas, `planos` exato (R3.2), sequences, 9 `ensure_*` (R3.4), CREATE no schema; (3) verificação final de resultado + hash pós. Sem default privileges (R3.3), sem tocar policies/RLS/FORCE/helpers/`service_role`.
-Diff da futura PR, delimitado: `backend/migrations/150_*.sql` (gerada do inventário aprovado) + linha no livro-razão (criada, não aplicada) + este documento. Criação da PR e aplicação seguem autorizações separadas e independentes; nenhuma das duas foi dada.
+Diff da PR #911, delimitado: `backend/migrations/150_*.sql` (revogações geradas do catálogo na transação, hashes aprovados fornecidos na sessão de aplicação) + linha no livro-razão (criada, não aplicada) + este documento. Merge e aplicação seguem autorizações separadas e independentes; nenhuma das duas foi dada.
 
 ### R3.7 Ressalva estratégica registrada
 A migration 150 reduz a superfície de acesso direto, mas não valida as permissões funcionais do backend: com `service_role`, a segurança de cada endpoint depende das verificações de identidade, empresa, papel e autorização da aplicação. Validação endpoint a endpoint (nenhum confia só no `service_role`) é etapa própria, obrigatória antes de ampliar o piloto — não entra no escopo da PR-2.
