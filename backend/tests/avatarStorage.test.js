@@ -36,7 +36,7 @@ test('path novo <uid>/profile_<ts>.<ext>; legado mantém prefixo avatars/', () =
 
 test('fallback legado só para bucket inexistente', () => {
   assert.equal(bucketInexistente(new Error('Bucket not found')), true);
-  assert.equal(bucketInexistente({ message: 'x', statusCode: '404' }), true);
+  assert.equal(bucketInexistente({ message: 'Object not found', statusCode: '404' }), false);
   assert.equal(bucketInexistente(new Error('permission denied')), false);
   assert.equal(bucketInexistente(null), false);
 });

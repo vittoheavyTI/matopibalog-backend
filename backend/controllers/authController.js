@@ -819,24 +819,26 @@ exports.uploadFotoPerfil = async (req, res) => {
     // `comprovantes` (documento financeiro a privatizar). Filename único
     // por upload evita cache congelado; extensão vem do MIME validado,
     // nunca do nome original.
+    if (avatarStorage.detectarMimeAvatar(file.buffer) !== file.mimetype) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
     const agora = Date.now();
+    const sufixo = require('node:crypto').randomUUID();
     let bucket = avatarStorage.BUCKET_AVATARS;
-    let fileName = avatarStorage.pathAvatar(req.user.uid, file.mimetype, agora);
+    let fileName = avatarStorage.pathAvatar(req.user.uid, file.mimetype, agora, sufixo);
     if (!fileName) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
 
     let { error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: true });
+      .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: false });
 
-    if (uploadError && avatarStorage.bucketInexistente(uploadError)) {
+    if (uploadError && avatarStorage.bucketInexistente(uploadError) && process.env.AVATAR_BUCKET_MIGRADO !== 'true') {
       // Código subiu antes da migration 151: caminho legado, sem quebrar
       // a foto. Remover este fallback após 151 aplicada + legado copiado.
       console.error('[uploadFotoPerfil] bucket avatars ausente (migration 151 pendente); usando legado comprovantes/avatars');
       bucket = avatarStorage.BUCKET_LEGADO;
-      fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora);
+      fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora, sufixo);
       ({ error: uploadError } = await supabase.storage
         .from(bucket)
-        .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: true }));
+        .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: false }));
     }
 
     if (uploadError) {
@@ -846,13 +848,28 @@ exports.uploadFotoPerfil = async (req, res) => {
 
     const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName);
     const publicUrl = urlData.publicUrl;
+    // Bucket privado/divergente gera URL pública morta: só grava se ler.
+    try {
+      const leitura = await fetch(publicUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+      if (!leitura.ok) throw new Error(`leitura pública ${leitura.status}`);
+    } catch (leituraErr) {
+      try { await supabase.storage.from(bucket).remove([fileName]); } catch (_) {}
+      console.error('[uploadFotoPerfil] URL pública do avatar não lê:', leituraErr.message);
+      return res.status(500).json({ message: 'Erro ao salvar foto no storage.' });
+    }
 
-    const { error: dbError } = await supabase
+    const { data: atualizado, error: dbError } = await supabase
       .from('usuarios')
       .update({ foto_url: publicUrl })
-      .eq('id', req.user.uid);
+      .eq('id', req.user.uid)
+      .select('id');
 
-    if (dbError) {
+    if (dbError || !Array.isArray(atualizado) || atualizado.length !== 1) {
+      // Não deixa objeto órfão apontado por ninguém; limpeza best-effort
+      // apenas do objeto recém-criado por esta requisição.
+      try { const { error: removeErr } = await supabase.storage.from(bucket).remove([fileName]); if (removeErr) console.error('[uploadFotoPerfil] órfão não removido:', removeErr.message); } catch (_) {}
+      if (!dbError) console.error('[uploadFotoPerfil] foto_url não atualizou exatamente 1 registro.');
+      else
       console.error('[uploadFotoPerfil] Erro ao atualizar foto_url no banco:', dbError.message);
       return res.status(500).json({ message: 'Foto salva no storage mas erro ao atualizar perfil.' });
     }

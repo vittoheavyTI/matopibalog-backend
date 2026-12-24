@@ -1,92 +1,45 @@
-// Copia avatares legados comprovantes/avatars/<uid>/<arq> para o bucket
-// público `avatars` (<uid>/<arq>) e regrava usuarios.foto_url.
-//
-// NÃO roda sozinho: dry-run é o padrão. Aplicar exige --apply explícito,
-// depois da migration 151 aplicada e com gate de Jordão (janela Storage).
-// Idempotente: objeto já copiado é pulado (upsert no mesmo path) e
-// foto_url já apontando para o bucket novo não é tocada. Não apaga nada
-// do bucket legado — a limpeza é etapa posterior, após o flip privado.
-//
-// Uso:
-//   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
-//     node scripts/migrar_avatars_legado.mjs          # dry-run
-//   ... node scripts/migrar_avatars_legado.mjs --apply
-//
-// Saída só com contagens (sem listar uid/URL/PII).
-
+// Migração legada de avatares: dry-run padrão, sem PII nos logs.
+// --apply exige gate operacional, migration 151 aplicada e projeto esperado.
 import { createClient } from '@supabase/supabase-js';
-
-const APPLY = process.argv.includes('--apply');
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { executarMigracao, listarPaginado } = require('../services/avatarMigracaoLegado.js');
+const args=process.argv.slice(2);
+if(args.some(a=>a!=='--apply')||args.filter(a=>a==='--apply').length>1){console.error('Uso: migrar_avatars_legado.mjs [--apply]');process.exit(2);}
+const APPLY = args.includes('--apply');
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!url || !key) {
-  console.error('Defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY (nunca no código/chat).');
-  process.exit(2);
-}
+const projectRef = process.env.MATOPIBA_SUPABASE_PROJECT_REF;
+if (!url || !key || !projectRef) { console.error('Defina SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e MATOPIBA_SUPABASE_PROJECT_REF.'); process.exit(2); }
+let host; try { host = new URL(url).host; } catch { console.error('SUPABASE_URL inválida.'); process.exit(2); }
+if (host !== `${projectRef}.supabase.co`) { console.error('Projeto Supabase divergente do esperado; execução recusada.'); process.exit(2); }
 const supabase = createClient(url, key, { auth: { persistSession: false } });
-
-async function listarPastas(bucket, prefixo) {
-  const { data, error } = await supabase.storage.from(bucket).list(prefixo, { limit: 1000 });
-  if (error) throw new Error(`list ${bucket}/${prefixo}: ${error.message}`);
-  return data || [];
+const storage = {
+  list: (bucket, prefixo, { limit, offset }) => supabase.storage.from(bucket).list(prefixo, { limit, offset, sortBy: { column: 'name', order: 'asc' } }),
+  download: (bucket, path) => supabase.storage.from(bucket).download(path),
+  upload: (bucket, path, bytes, opts) => supabase.storage.from(bucket).upload(path, bytes, opts),
+  getPublicUrl: (bucket, path) => supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl,
+};
+const db = {
+  listarUsuarios: () => listarPaginado(({ limit, offset }) => supabase.from('usuarios')
+    .select('id, foto_url').not('foto_url', 'is', null).order('id', { ascending: true })
+    .range(offset, offset + limit - 1), 1000),
+  atualizarFotoUrl: ({ id, fotoUrlAntiga, fotoUrlNova }) => supabase.from('usuarios')
+    .update({ foto_url: fotoUrlNova }).eq('id', id).eq('foto_url', fotoUrlAntiga).select('id'),
+};
+async function precheck() {
+  const origem = await supabase.storage.getBucket('comprovantes');
+  if (origem.error || !origem.data) return { ok: false, motivo: 'bucket_origem_indisponivel' };
+  const destino = await supabase.storage.getBucket('avatars');
+  if (destino.error || !destino.data) return { ok: false, motivo: 'migration151_nao_aplicada' };
+  const d = destino.data;
+  const mimes = [...(d.allowed_mime_types || [])].sort().join(',');
+  if (d.public !== true || Number(d.file_size_limit) !== 10485760 || mimes !== 'image/jpeg,image/png,image/webp')
+    return { ok: false, motivo: 'bucket_destino_configuracao_divergente' };
+  const leitura = await supabase.from('usuarios').select('id').limit(1);
+  if (leitura.error) return { ok: false, motivo: 'sem_permissao_leitura_referencias' };
+  return { ok: true };
 }
-
-async function main() {
-  // 1) Inventário legado: comprovantes/avatars/<uid>/<arquivo>
-  const pastas = await listarPastas('comprovantes', 'avatars');
-  let objetos = 0;
-  const copias = [];
-  for (const pasta of pastas) {
-    if (pasta.id) continue; // arquivo solto na raiz de avatars/, sem uid: ignorar e contar à parte
-    const arquivos = await listarPastas('comprovantes', `avatars/${pasta.name}`);
-    for (const arq of arquivos) {
-      if (!arq.id) continue;
-      objetos += 1;
-      copias.push({ de: `avatars/${pasta.name}/${arq.name}`, para: `${pasta.name}/${arq.name}` });
-    }
-  }
-
-  // 2) foto_url legadas apontando para comprovantes/avatars/
-  const { data: usuarios, error } = await supabase
-    .from('usuarios')
-    .select('id, foto_url')
-    .like('foto_url', '%/object/public/comprovantes/avatars/%');
-  if (error) throw new Error(`usuarios: ${error.message}`);
-
-  console.log(JSON.stringify({
-    modo: APPLY ? 'apply' : 'dry-run',
-    objetos_legados: objetos,
-    usuarios_foto_legada: (usuarios || []).length,
-  }));
-  if (!APPLY) {
-    console.log('Dry-run: nada copiado nem regravado. Reexecute com --apply na janela aprovada.');
-    return;
-  }
-
-  // 3) Copiar (download legado -> upload novo, mesmo path relativo)
-  let copiados = 0;
-  for (const { de, para } of copias) {
-    const { data: blob, error: dlErr } = await supabase.storage.from('comprovantes').download(de);
-    if (dlErr) throw new Error(`download legado falhou (${copiados}/${copias.length}): ${dlErr.message}`);
-    const { error: upErr } = await supabase.storage.from('avatars')
-      .upload(para, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
-    if (upErr) throw new Error(`upload avatars falhou (${copiados}/${copias.length}): ${upErr.message}`);
-    copiados += 1;
-  }
-
-  // 4) Regravar foto_url só de quem ainda aponta para o legado
-  let regravados = 0;
-  for (const u of usuarios || []) {
-    const m = String(u.foto_url).match(/\/object\/public\/comprovantes\/avatars\/(.+)$/);
-    if (!m) continue;
-    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(decodeURIComponent(m[1]));
-    const { error: upErr } = await supabase.from('usuarios')
-      .update({ foto_url: urlData.publicUrl }).eq('id', u.id)
-      .like('foto_url', '%/object/public/comprovantes/avatars/%');
-    if (upErr) throw new Error(`update foto_url falhou (${regravados}): ${upErr.message}`);
-    regravados += 1;
-  }
-  console.log(JSON.stringify({ copiados, foto_url_regravados: regravados }));
-}
-
-main().catch((e) => { console.error(e.message); process.exit(1); });
+const relatorio = await executarMigracao({ storage, db, apply: APPLY, pageSize: 100, hostEsperado: host, precheck });
+console.log(JSON.stringify(relatorio, null, 2));
+if (relatorio.resultado === 'bloqueado' || relatorio.resultado === 'concluido_com_excecoes') process.exit(1);

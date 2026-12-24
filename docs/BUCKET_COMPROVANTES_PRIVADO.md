@@ -69,3 +69,36 @@ Não executei o flip porque, hoje, ele quebraria:
 - Signed URL de 1h em tela aberta por mais tempo: recarregar a lista renova.
 - `foto_url` com path puro em relatórios/PDF gerados fora da API: quem lê o
   banco direto precisa assinar (hoje nenhum fluxo conhecido faz isso).
+
+## PR #912 endurecida — procedimento operacional (ainda NÃO executado)
+
+Matriz resumida: paginação completa (raiz/pastas/referências) · validação
+origem→cópia→destino por tamanho+SHA-256+MIME magic bytes antes de
+`foto_url` · destino idêntico pula, diferente é conflito sem sobrescrita
+(`upsert:false`) · MIME nunca assumido · URL via parser (query/fragmento/
+percent-encoding/host) · soltos/vazias/sem-referência/sem-objeto/inválidos
+reportados sem PII · dry-run padrão sem escrita · `--apply` exige
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `MATOPIBA_SUPABASE_PROJECT_REF`
+conferindo o host, bucket destino com a configuração exata da 151 e leitura
+de referências · update condicional `id + foto_url antiga` afetando
+exatamente 1 linha · retomada reconcilia destino idêntico e referências já
+migradas, sem rollback destrutivo e sem apagar o legado.
+
+Sequência: (1) inventário somente leitura e backup Storage conferido;
+(2) gate e aplicação da 151 — se `avatars` já existir divergente ou houver
+policy de escrita anon/authenticated, a migration aborta para inventário;
+(3) dry-run e relatório `seguro_para_execucao` (qualquer bloqueio = parar);
+(4) gate `--apply`; (5) dry-run de reconciliação (0 cópias/0 atualizações
+pendentes, exceções zeradas ou decididas); (6) validar avatar legado e novo
+painel/app; (7) só então janela separada do flip de `comprovantes`, com
+verificação URL antiga 400/403 + signed URL + upload e rollback
+`public=true`. Falha parcial: preservar origem/destino, corrigir causa e
+reexecutar — a idempotência retoma sem duplicar nem sobrescrever.
+
+Escopo/resíduos declarados: a reconciliação cobre objetos em
+`comprovantes/avatars/` e referências em `usuarios.foto_url`; antes do flip
+é obrigatório varrer outras tabelas/campos por URLs legadas. Cópia é byte a
+byte (EXIF preservado) e avatares antigos/órfãos seguem públicos até etapa
+de retenção própria — não declarar revogação. Após 151+flip, definir
+`AVATAR_BUCKET_MIGRADO=true` no backend para desligar o fallback legado;
+upload só grava `foto_url` após HEAD público 200 na URL final.
