@@ -29,7 +29,7 @@ Regras:
 Projeto Supabase: `rjahjogidyndphdxevom` (`vittoheavyTI's Project`),
 região `sa-east-1`.
 
-## Estado conhecido (2026-12-19)
+## Estado conhecido (2026-12-24)
 
 | Migration | Estado | Método | Evidência |
 |---|---|---|---|
@@ -90,6 +90,42 @@ mesmo dia, sem aplicar nenhuma migration neste registro. Lacunas que
 continuam abertas: SQL exato da 130 irrecuperável (acima), resíduo de
 default privileges de `supabase_admin`, e histórico padrão
 `supabase_migrations` sem linhas retroativas por decisão deste livro.
+
+| 133 `chamada_sem_motoristas` | **Não aplicada** | — | Evidência documental (arquivo no repo) + registro consolidado de 2026-12-22; código tolerante à ausência. Aplicar só com autorização específica, pré/pós-checagem e registro aqui |
+| 134 `rastreabilidade_telemetria` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; código tolerante à ausência. Idem 133 |
+| 135 `mapa_vivo_estradas_agro` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; mapa vivo responde vazio controlado sem ela. Idem 133 |
+| 136 `offline_anti_fraude` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; offline segue sem a persistência dela. Idem 133 |
+| 137 `poda_gestor_comercial` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; poda vigente é por código/permissão efetiva. Idem 133 |
+| 138 `permissoes_flexibilidade_empresa` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; liberação no perfil só vale na leitura após ela, exceção individual já libera. Idem 133 |
+| 139 `disponibilidade_motorista` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; disponibilidade não filtra no backend sem ela. Idem 133 |
+| 140 `aprovacao_gestor_frete` | Aplicada, fora do histórico padrão | SQL Editor manual (janela de 2026-12-21/22) | Evidência de execução: aprovação do gestor configurável em produção e validada por Jordão (empresa teste ligada, padrão desligado). Confirmação independente objeto a objeto **não registrada** neste livro — conferir objetos antes de qualquer reaplicação. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 141 `conector_jack_monitoramento` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-21) | Evidência de execução: conector de monitoramento provisionado na empresa teste; falta o token no Railway/cofre para leitura autenticada plena. Confirmação independente objeto a objeto **não registrada** neste livro. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 142 `observacoes_aprovacao_frete` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-22) | Evidência de execução: card do Gestor com observações dos dois lados em produção, validado por Jordão. Confirmação independente objeto a objeto **não registrada** neste livro. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 143 `cliente_contratante_frete` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-22) | Evidência de execução: cliente/embarcador contratante opcional na Mesa/Novo Frete/chamada em produção. Confirmação independente objeto a objeto **não registrada** neste livro. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+| 144 `email_fio_frete` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; código tolerante (raiz do fio determinística sem ela). Aplicar só com autorização específica, pré/pós-checagem e registro aqui |
+| 145 `rechamada_insercao_manual` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; ligação entre tentativas viaja em marcador sem a coluna estruturada. Idem 144 |
+| 146 `perfil_embarcador_externo` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; código tolerante à ausência. Idem 144 |
+| 147 `integridade_operacional_casos` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; esclarecer/arquivar/reabrir da Central só persistem após ela. Idem 144 |
+| 148 `embarcador_coordenadas` | **Não aplicada** | — | Evidência documental + registro consolidado de 2026-12-22; código tolera ausência das coordenadas. Idem 144 |
+| 149 `portal_documento_hash_limite_transacional` | Aplicada e verificada, fora do histórico padrão | SQL Editor manual com autorização de Jordão (2026-12-23) | Evidência de execução **e confirmação independente no banco**: coluna `public.shipper_request_documents.conteudo_sha256`, constraint `shipper_request_documents_conteudo_sha256_check`, índice único `shipper_request_documents_client_request_key` e função `public.shipper_register_request_document` SECURITY DEFINER com EXECUTE só para `service_role` (fora o owner), conferidos no Supabase de produção após aplicar. SQL aplicado idêntico ao da `main` de então: 124 linhas, SHA-256 `d1134076762cf57945a2328b25b3e5108510db437c6b37e7dd163b63a7f862f7`. Validação funcional controlada de documentos do Portal (envio, idempotência, conflito 409, limite 10, isolamento A/B) aprovada em produção sem modo `legacy`. O cabeçalho do arquivo ainda diz "NÃO aplicada por este PR (gate de Jordão)" (texto anterior à aplicação, mantido para o SQL versionado continuar idêntico ao aplicado); este livro prevalece. **Não reaplicar**; não inserir linha retroativa no histórico padrão |
+
+Registro das linhas 133–149 feito em 2026-12-24 (PR documental
+isolada, sem aplicar nenhuma migration e sem alterar arquivo SQL),
+reconciliando arquivo no repo, registro consolidado de 2026-12-22,
+relatórios de 2026-12-23/24 e a introspecção somente leitura do
+Supabase de produção de 2026-12-24. Distinção mantida por linha:
+evidência documental (arquivo existe), evidência de execução
+(relato/validação em produção) e confirmação independente no banco
+(objetos conferidos) — só a 149 tem as três registradas aqui; 140–143
+têm execução relatada sem pós-checagem objeto a objeto neste livro.
+Cabeçalhos desatualizados conhecidos: 128 ("PROPOSTA — NÃO APLICADA") e
+149 ("NÃO aplicada por este PR") — ambos anteriores à aplicação e
+preservados para o SQL versionado seguir idêntico ao aplicado; em caso
+de divergência, este livro prevalece. Lacunas que continuam abertas:
+SQL exato da 130 irrecuperável, resíduo de default privileges de
+`supabase_admin`, confirmação objeto a objeto de 140–143 e histórico
+padrão `supabase_migrations` sem linhas retroativas por decisão deste
+livro.
 
 ## Ao aplicar qualquer próxima migration
 
