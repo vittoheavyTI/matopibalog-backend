@@ -51,18 +51,33 @@ Não executei o flip porque, hoje, ele quebraria:
 
 ### Passos seguros, nesta ordem
 
-1. Deploy da fase 1 e conferência em produção: criar lançamento com foto,
-   listar no painel, baixar comprovante (signed URL), abrir lançamento antigo
-   com URL pública legada (deve vir assinado).
-2. Aplicar a migration 151 (gate de Jordão), rodar
-   `migrar_avatars_legado.mjs` em dry-run, conferir contagens, rodar
-   com `--apply` e validar avatar no painel/app (novo e legado).
-3. Janela combinada: `UPDATE storage.buckets SET public = false WHERE id = 'comprovantes';`
+1. Inventário somente leitura, backup Storage conferido e varredura de
+   outras tabelas/campos por URLs legadas. Conferir também a fase 1 em
+   produção: lançamento com foto, signed URL e lançamento antigo assinado.
+2. Merge/deploy do código da PR #912 (gate futuro) **antes** da migration
+   151. Sem o bucket, o fallback evidenciado mantém o upload legado sem
+   quebrar a foto. Confirmar propagação, health e que nenhuma instância
+   antiga continua escrevendo avatar em `comprovantes/avatars/`.
+3. Aplicar a migration 151 (gate de Jordão) e validar bucket/configuração.
+   A partir daí, o código novo grava avatar em `avatars/`; aguardar drenar
+   uploads em andamento e qualquer instância antiga antes de migrar.
+4. Rodar `migrar_avatars_legado.mjs` em dry-run; só com
+   `seguro_para_execucao`, rodar `--apply` em gate próprio. Depois, dry-run
+   de reconciliação com 0 cópias/0 atualizações pendentes e validar avatar
+   legado e novo no painel/app.
+5. Definir `AVATAR_BUCKET_MIGRADO=true`, reiniciar/reimplantar o backend e
+   validar novo upload. Isso desliga o fallback **antes** do flip.
+6. Janela separada: `UPDATE storage.buckets SET public = false WHERE id = 'comprovantes';`
    (ou painel do Supabase → Storage → comprovantes → Make private).
-4. Conferir: URL pública antiga de comprovante responde 400/403; API segue
-   entregando signed URL; upload novo funciona (service_role ignora RLS).
-5. Rollback imediato se algo quebrar: `public = true` de volta — nenhum dado
+7. Conferir: URL pública antiga de comprovante responde 400/403; API segue
+   entregando signed URL; avatar e upload novo funcionam.
+8. Rollback imediato se algo quebrar: `public = true` de volta — nenhum dado
    muda de lugar, a fase 1 funciona nos dois estados.
+
+Se a 151 for aplicada antes do deploy por contingência, o dry-run/`--apply`
+precisa ser repetido depois que o código novo estiver propagado e as
+instâncias antigas tiverem drenado; caso contrário, upload do código antigo
+pode criar referência legada depois da migração.
 
 ### Riscos residuais
 
@@ -84,21 +99,28 @@ de referências · update condicional `id + foto_url antiga` afetando
 exatamente 1 linha · retomada reconcilia destino idêntico e referências já
 migradas, sem rollback destrutivo e sem apagar o legado.
 
-Sequência: (1) inventário somente leitura e backup Storage conferido;
-(2) gate e aplicação da 151 — se `avatars` já existir divergente ou houver
+Sequência: (1) inventário somente leitura, backup Storage conferido e
+varredura de outras tabelas/campos; (2) merge/deploy do código (gate
+futuro) antes da 151, usando o fallback evidenciado enquanto o bucket não
+existe, e confirmação de propagação/sem instância antiga escrevendo legado;
+(3) gate e aplicação da 151 — se `avatars` já existir divergente ou houver
 policy de escrita anon/authenticated, a migration aborta para inventário;
-(3) dry-run e relatório `seguro_para_execucao` (qualquer bloqueio = parar);
-(4) gate `--apply`; (5) dry-run de reconciliação (0 cópias/0 atualizações
-pendentes, exceções zeradas ou decididas); (6) validar avatar legado e novo
-painel/app; (7) só então janela separada do flip de `comprovantes`, com
-verificação URL antiga 400/403 + signed URL + upload e rollback
-`public=true`. Falha parcial: preservar origem/destino, corrigir causa e
-reexecutar — a idempotência retoma sem duplicar nem sobrescrever.
+(4) aguardar drenar uploads/instâncias antigas, dry-run e relatório
+`seguro_para_execucao` (qualquer bloqueio = parar); (5) gate `--apply`;
+(6) dry-run de reconciliação (0 cópias/0 atualizações pendentes, exceções
+zeradas ou decididas) e validar avatar legado e novo painel/app;
+(7) `AVATAR_BUCKET_MIGRADO=true` + reinício/redeploy e novo upload validado;
+(8) só então janela separada do flip de `comprovantes`, com verificação URL
+antiga 400/403 + signed URL + avatar/upload e rollback `public=true`.
+Falha parcial: preservar origem/destino, corrigir causa e reexecutar — a
+idempotência retoma sem duplicar nem sobrescrever. Se a 151 anteceder o
+deploy, repetir dry-run/`--apply` após propagação e drenagem.
 
 Escopo/resíduos declarados: a reconciliação cobre objetos em
 `comprovantes/avatars/` e referências em `usuarios.foto_url`; antes do flip
 é obrigatório varrer outras tabelas/campos por URLs legadas. Cópia é byte a
 byte (EXIF preservado) e avatares antigos/órfãos seguem públicos até etapa
-de retenção própria — não declarar revogação. Após 151+flip, definir
+de retenção própria — não declarar revogação. Após 151, migração reconciliada
+e validação painel/app — e **antes** do flip — definir
 `AVATAR_BUCKET_MIGRADO=true` no backend para desligar o fallback legado;
 upload só grava `foto_url` após HEAD público 200 na URL final.
