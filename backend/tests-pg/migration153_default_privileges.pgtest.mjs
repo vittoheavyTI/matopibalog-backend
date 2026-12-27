@@ -13,8 +13,11 @@
 //     global do owner da plataforma — decisão de Jordão, ver migration);
 //  3. schema interno não é tocado (default dele continua concedendo);
 //  4. objeto existente não muda (sem retroatividade);
-//  5. rollback (re-grant do pré-voo) restaura o nascimento anterior e
-//     reaplicar a migration fecha de novo (idempotência).
+//  5. rollback gerado pela consulta do doc (extraída de
+//     docs/DB_DEFAULT_PRIVILEGES_153.md, sem cópia divergente): geração
+//     sem erro de GROUP BY e EXECUÇÃO dos comandos gerados restauram o
+//     nascimento anterior dos dois owners; reaplicar fecha de novo
+//     (idempotência).
 // Fixtures sintéticas; pula sem DATABASE_URL; recusa host Supabase.
 // Limpeza restaura defaults p/ não contaminar os demais pgtests do CI.
 
@@ -29,6 +32,17 @@ const CONN = process.env.DATABASE_URL;
 const migration = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations',
     '153_default_privileges_public_seletivo.sql'), 'utf8');
+// Consulta geradora do rollback extraída do próprio documento (fonte única:
+// se o doc voltar a agrupar pela expressão agregada, este teste quebra).
+const doc153 = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs',
+    'DB_DEFAULT_PRIVILEGES_153.md'), 'utf8');
+const consultaGeradoraRollback = [...doc153.matchAll(/```sql\n([\s\S]*?)```/g)]
+  .map((m) => m[1])
+  .find((b) => b.includes('comando_rollback'));
+if (!consultaGeradoraRollback) {
+  throw new Error('consulta geradora do rollback não encontrada em docs/DB_DEFAULT_PRIVILEGES_153.md');
+}
 
 if (!CONN) {
   test('migration 153 default privileges PG (pulado: sem DATABASE_URL)', { skip: true }, () => {});
@@ -41,6 +55,7 @@ if (!CONN) {
 function registrar() {
   const pool = new pg.Pool({ connectionString: CONN, max: 2 });
   let criouSupabaseAdmin = false;
+  let comandosRollback = [];
 
   async function privilegiosTabela(tabela) {
     const { rows } = await pool.query(`
@@ -74,6 +89,9 @@ function registrar() {
         GRANT ALL ON SEQUENCES TO service_role;
       ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
         GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+      -- Grant explícito a PUBLIC (cobre o ramo grantee=0 da geradora):
+      ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+        GRANT USAGE ON SEQUENCES TO PUBLIC;
       ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
         GRANT ALL ON TABLES TO anon, authenticated, service_role;
       ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
@@ -86,6 +104,10 @@ function registrar() {
         GRANT SELECT ON TABLES TO anon;
       CREATE TABLE public.probe153_existente (id int);
     `);
+    // Pré-voo simulado: gerar o rollback ANTES de aplicar a migration,
+    // com a consulta exata do documento.
+    const { rows } = await pool.query(consultaGeradoraRollback);
+    comandosRollback = rows.map((r) => r.comando_rollback);
   });
 
   after(async () => {
@@ -94,9 +116,12 @@ function registrar() {
       DROP TABLE IF EXISTS public.probe153_pg_tabela;
       DROP TABLE IF EXISTS public.probe153_sa_tabela;
       DROP TABLE IF EXISTS public.probe153_rollback;
+      DROP TABLE IF EXISTS public.probe153_sa_rollback;
       DROP TABLE IF EXISTS public.probe153_refechada;
       DROP SEQUENCE IF EXISTS public.probe153_pg_seq;
       DROP SEQUENCE IF EXISTS public.probe153_sa_seq;
+      DROP SEQUENCE IF EXISTS public.probe153_rollback_seq;
+      DROP SEQUENCE IF EXISTS public.probe153_refechada_seq;
       DROP FUNCTION IF EXISTS public.probe153_pg_fn();
       DROP FUNCTION IF EXISTS public.probe153_sa_fn();
       DROP FUNCTION IF EXISTS public.probe153_rollback_fn();
@@ -199,31 +224,74 @@ function registrar() {
       'RESÍDUO DECLARADO: função supabase_admin ainda executável via PUBLIC');
   });
 
-  test('153 rollback restaura nascimento anterior; reaplicar fecha de novo', async () => {
+  test('153 rollback gerado pela consulta do doc: geração e execução restauram; reaplicar fecha', async () => {
+    // Geração (capturada no pré-voo simulado, antes da migration):
+    assert.ok(comandosRollback.length >= 8,
+      `geradora retornou comandos p/ os dois owners (${comandosRollback.length})`);
+    assert.ok(comandosRollback.some((c) =>
+      /for role postgres in schema public grant SELECT on tables to anon;/.test(c)),
+      'geradora: SELECT em tabelas futuras p/ anon (postgres)');
+    assert.ok(comandosRollback.some((c) =>
+      /for role postgres in schema public grant SELECT on tables to authenticated;/.test(c)),
+      'geradora: SELECT em tabelas futuras p/ authenticated (postgres)');
+    assert.ok(comandosRollback.some((c) =>
+      /for role postgres in schema public grant USAGE on sequences to public;/.test(c)),
+      'geradora: USAGE em sequências p/ PUBLIC (grantee=0)');
+    assert.ok(comandosRollback.some((c) =>
+      /for role supabase_admin in schema public grant .*SELECT.* on tables to anon;/.test(c)),
+      'geradora: tabelas de supabase_admin p/ anon');
+    assert.ok(comandosRollback.some((c) =>
+      /for role supabase_admin in schema public grant EXECUTE on functions to authenticated;/.test(c)),
+      'geradora: EXECUTE em funções de supabase_admin p/ authenticated');
+    assert.ok(comandosRollback.every((c) => !/service_role/.test(c)),
+      'geradora: service_role fora do rollback (migration não o toca)');
+
+    // Execução dos comandos gerados (+ linha global condicional do doc):
+    for (const comando of comandosRollback) {
+      await pool.query(comando);
+    }
     await pool.query(`
-      ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-        GRANT SELECT ON TABLES TO anon, authenticated;
       ALTER DEFAULT PRIVILEGES FOR ROLE postgres
         GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
       CREATE TABLE public.probe153_rollback (id int);
+      CREATE SEQUENCE public.probe153_rollback_seq;
       CREATE FUNCTION public.probe153_rollback_fn() RETURNS int
         LANGUAGE sql AS 'SELECT 1';
     `);
+    const client = await pool.connect();
+    try {
+      await client.query('SET ROLE supabase_admin');
+      await client.query('CREATE TABLE public.probe153_sa_rollback (id int)');
+      await client.query('RESET ROLE');
+    } finally {
+      client.release();
+    }
     const t = await privilegiosTabela('public.probe153_rollback');
     assert.deepEqual([t.anon_select, t.auth_select], [true, true],
-      'rollback: tabela volta a nascer com SELECT p/ anon/authenticated');
-    const { rows } = await pool.query(
-      `SELECT has_function_privilege('anon','public.probe153_rollback_fn()','execute') AS fn_anon`);
-    assert.equal(rows[0].fn_anon, true, 'rollback: função volta a PUBLIC');
+      'rollback executado: tabela postgres volta a nascer com SELECT p/ anon/authenticated');
+    const tSa = await privilegiosTabela('public.probe153_sa_rollback');
+    assert.deepEqual([tSa.anon_select, tSa.auth_select], [true, true],
+      'rollback executado: tabela supabase_admin volta a nascer aberta');
+    const { rows } = await pool.query(`
+      SELECT has_function_privilege('anon','public.probe153_rollback_fn()','execute') AS fn_anon,
+             has_sequence_privilege('anon','public.probe153_rollback_seq','usage') AS seq_anon`);
+    assert.equal(rows[0].fn_anon, true, 'rollback executado: função volta a PUBLIC');
+    assert.equal(rows[0].seq_anon, true,
+      'rollback executado: sequência volta a USAGE p/ PUBLIC');
 
     await pool.query(migration);
     await pool.query(`
       CREATE TABLE public.probe153_refechada (id int);
+      CREATE SEQUENCE public.probe153_refechada_seq;
       CREATE FUNCTION public.probe153_refechada_fn() RETURNS int
         LANGUAGE sql AS 'SELECT 1';
     `);
     const t2 = await privilegiosTabela('public.probe153_refechada');
     assert.deepEqual([t2.anon_select, t2.auth_select, t2.sr_select],
       [false, false, true], 'reaplicada: fechada de novo, service_role preservado');
+    const { rows: rows2 } = await pool.query(
+      `SELECT has_sequence_privilege('anon','public.probe153_refechada_seq','usage') AS seq_anon`);
+    assert.equal(rows2[0].seq_anon, false,
+      'reaplicada: sequência sem USAGE p/ PUBLIC');
   });
 }

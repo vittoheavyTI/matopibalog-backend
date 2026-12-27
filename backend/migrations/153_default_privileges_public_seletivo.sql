@@ -27,15 +27,17 @@
 -- (2) grant global soma ao de schema (revoke de schema não vence global).
 -- Por isso, e só para o owner postgres (via principal: migrations manuais
 -- rodam como postgres), esta migration também revoga EXECUTE de funções
--- de PUBLIC/anon/authenticated na regra GLOBAL desse owner. Efeito fora de
--- public, declarado: função futura criada por postgres em outro schema
--- também nasce sem EXECUTE público (service_role intocado). Para
--- supabase_admin NÃO se faz o revoke global (blast radius na plataforma:
--- funções internas futuras da plataforma poderiam perder EXECUTE) — o
--- resíduo "função criada por supabase_admin em public ainda nasce com
--- EXECUTE a PUBLIC" fica registrado como decisão de Jordão (opções no
--- doc docs/DB_DEFAULT_PRIVILEGES_153.md), com controle compensatório de
--- REVOKE explícito por função + introspecção recorrente.
+-- de PUBLIC/anon/authenticated na regra GLOBAL desse owner. EFEITO GLOBAL
+-- declarado: fora de public, função futura criada por postgres em qualquer
+-- outro schema também nasce sem EXECUTE p/ PUBLIC/anon/authenticated
+-- (service_role intocado; EXECUTE público futuro só com grant explícito
+-- por objeto). Para supabase_admin NÃO se faz o revoke global (blast
+-- radius na plataforma: funções internas futuras da plataforma poderiam
+-- perder EXECUTE) — o resíduo "função criada por supabase_admin em public
+-- ainda nasce com EXECUTE a PUBLIC" fica registrado como DECISÃO PENDENTE
+-- de Jordão (opções no doc docs/DB_DEFAULT_PRIVILEGES_153.md), com
+-- controle compensatório de REVOKE explícito por função + introspecção
+-- recorrente. Esta migration, sozinha, não fecha esse nascimento.
 -- Types/domains: fora do escopo (USAGE implícito do PostgreSQL permanece).
 --
 -- ── PRÉ-VOO OBRIGATÓRIO (somente leitura, arquivar saída datada) ─────────
@@ -52,6 +54,12 @@
 -- concedendo a PUBLIC/anon/authenticated (correção só-schema não venceria
 -- o global — decisão de Jordão, não contorno silencioso) e avisa
 -- (WARNING) se não puder alterar a regra de supabase_admin.
+-- WARNING NÃO É PROVA DE CORREÇÃO: WARNING de membership/role inexistente/
+-- sessão que não é postgres significa que os defaults DAQUELE owner NÃO
+-- foram alterados (correção parcial, resíduo aberto). A pós-checagem só
+-- cobre owners que a sessão pode alterar. Fechar exige reaplicar com
+-- sessão membro daquele owner e reler pg_default_acl. Sucesso com WARNING
+-- nunca relatar como "defaults de supabase_admin corrigidos".
 --
 -- ── ROLLBACK (gerado do pré-voo arquivado, nunca presumido) ──────────────
 -- Para cada regra alterada, restaurar os privilégios EXATOS do pré-voo:
@@ -62,7 +70,9 @@
 --     grant execute on functions to public;  -- se era o estado anterior
 -- Confirmado a restaurar no mínimo (fato vivo): SELECT em tabelas futuras
 -- p/ anon/authenticated na regra de postgres em public. Query geradora do
--- rollback a partir do inventário: docs/DB_DEFAULT_PRIVILEGES_153.md.
+-- rollback a partir do inventário: docs/DB_DEFAULT_PRIVILEGES_153.md
+-- (agrupamento explícito por owner/tipo/grantee; geração e execução dos
+-- comandos gerados testadas em PG isolado no pgtest da 153).
 -- Rollback não altera objetos existentes, só o nascimento futuro.
 
 BEGIN;
@@ -97,7 +107,9 @@ BEGIN
     IF current_user <> v_owner
        AND NOT pg_has_role(current_user, v_owner, 'member') THEN
       -- Sem membership não há como alterar a regra de outra role.
-      -- Não contornar: registrar o resíduo (gate decide).
+      -- Não contornar: registrar o resíduo (gate decide). Este WARNING
+      -- não é prova de correção dos defaults deste owner — é o oposto:
+      -- eles NÃO foram alterados nesta execução.
       RAISE WARNING '153: sessão % sem membership em % — default privileges de % em public NÃO alterados (resíduo registrado)', current_user, v_owner, v_owner;
       CONTINUE;
     END IF;
