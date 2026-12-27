@@ -65,8 +65,12 @@ de `configuracoes`. Decisão de Jordão se isso é o desenho ou resíduo.
 
 ## Comportamento da migration
 
-- Função existente (produção): corpo preservado; só reafirma
-  `search_path`/grants da 083. Retorno divergente de uuid/boolean aborta.
+- Função existente (produção): corpo preservado **só se conferir** com
+  o E2 (retorno, linguagem, SECURITY DEFINER, STABLE, strict/paralelismo
+  e corpo com CRLF normalizado); só reafirma `search_path`/grants da
+  083. Divergente aborta para revisão — nunca preserva em silêncio um
+  critério outro, nem substitui o corpo vivo. Owner ≠ `postgres` gera
+  WARNING (conferir no pré-voo).
 - Função ausente (ambiente novo/restore): cria com o corpo vivo do E2
   (LF no lugar de CRLF; demais atributos idênticos, owner = quem aplica).
 - Idempotente. Rollback: nenhum se já existiam; `DROP FUNCTION` só em
@@ -87,6 +91,7 @@ re-revisar antes de aplicar; nunca aplicar por cima de critério outro.
 `backend/tests-pg/migration152_helpers_legados.pgtest.mjs` (PG isolado):
 atributos campo a campo × E2, critério vivo positivo/negativo com
 divergência × `rls_is_super_admin()` nos dois sentidos, as 6 policies
-literais de `configuracoes`, aborto por retorno divergente, preservação
-de corpos sentinela e idempotência. Nada aqui prova produção: a fonte
+literais de `configuracoes`, aborto por retorno/corpo divergente
+(existente com corpo E2 em CRLF passa; sentinela aborta sem ser
+substituída) e idempotência. Nada aqui prova produção: a fonte
 viva é a exportação E2/E2b/E2c de 2026-12-27.

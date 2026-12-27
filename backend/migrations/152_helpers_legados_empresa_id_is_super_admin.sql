@@ -44,10 +44,12 @@
 --
 -- ── PRESERVAÇÃO DE COMPORTAMENTO ──────────────────────────────────────────
 -- Se a função já existe (caso de produção), esta migration NÃO substitui
--- o corpo: só reafirma search_path e grants do contrato da 083. O corpo
--- versionado (critério vivo acima) só é criado se a função estiver
--- ausente (ambiente novo/restore). Retorno divergente de uuid/boolean
--- aborta sem corrigir em silêncio.
+-- o corpo: só reafirma search_path e grants do contrato da 083 — e só
+-- preserva se retorno/linguagem/SECURITY DEFINER/STABLE/corpo (CRLF
+-- normalizado) conferirem com o E2 acima. Divergente aborta para
+-- revisão, sem corrigir nem preservar em silêncio. O corpo versionado
+-- (critério vivo acima) só é criado se a função estiver ausente
+-- (ambiente novo/restore).
 --
 -- ── PRÉ-VOO OBRIGATÓRIO (somente leitura, arquivar saída datada) ─────────
 -- Pacote SELECT byte-preservante (base64/hex + sha256 no servidor) em
@@ -62,19 +64,20 @@
 
 BEGIN;
 
+-- Existente só é preservada se conferir com a definição viva E2 (retorno,
+-- linguagem, SECURITY DEFINER, STABLE, strict/paralelismo e corpo com
+-- CRLF normalizado). Divergente ABORTA para revisão — nunca preservar em
+-- silêncio um critério outro, nem substituir o corpo vivo.
 DO $$
 DECLARE
-  v_ret text;
+  r record;
+  v record;
 BEGIN
-  IF to_regprocedure('public.empresa_id()') IS NOT NULL THEN
-    SELECT format_type(prorettype, NULL) INTO v_ret
-    FROM pg_proc WHERE oid = to_regprocedure('public.empresa_id()');
-    IF v_ret <> 'uuid' THEN
-      RAISE EXCEPTION '152 abortada: public.empresa_id() retorna % (esperado uuid); conferir definição viva no pré-voo', v_ret;
-    END IF;
-    RAISE NOTICE '152: public.empresa_id() já existe — corpo preservado, só search_path/grants reafirmados';
-  ELSE
-    EXECUTE $create$
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('empresa_id', 'uuid',
+       E'\n  SELECT empresa_id FROM public.usuarios WHERE id = auth.uid();\n',
+       $create$
       CREATE FUNCTION public.empresa_id()
       RETURNS uuid
       LANGUAGE sql
@@ -83,19 +86,10 @@ BEGIN
       AS $body$
   SELECT empresa_id FROM public.usuarios WHERE id = auth.uid();
 $body$
-    $create$;
-    RAISE NOTICE '152: public.empresa_id() criada com o corpo vivo confirmado (E2)';
-  END IF;
-
-  IF to_regprocedure('public.is_super_admin()') IS NOT NULL THEN
-    SELECT format_type(prorettype, NULL) INTO v_ret
-    FROM pg_proc WHERE oid = to_regprocedure('public.is_super_admin()');
-    IF v_ret <> 'boolean' THEN
-      RAISE EXCEPTION '152 abortada: public.is_super_admin() retorna % (esperado boolean); conferir definição viva no pré-voo', v_ret;
-    END IF;
-    RAISE NOTICE '152: public.is_super_admin() já existe — corpo preservado, só search_path/grants reafirmados';
-  ELSE
-    EXECUTE $create$
+    $create$),
+      ('is_super_admin', 'boolean',
+       E'\n  SELECT EXISTS (\n    SELECT 1 FROM public.usuarios\n    WHERE id = auth.uid() AND tipo = ''admin'' AND empresa_id IS NULL\n  );\n',
+       $create$
       CREATE FUNCTION public.is_super_admin()
       RETURNS boolean
       LANGUAGE sql
@@ -107,9 +101,38 @@ $body$
     WHERE id = auth.uid() AND tipo = 'admin' AND empresa_id IS NULL
   );
 $body$
-    $create$;
-    RAISE NOTICE '152: public.is_super_admin() criada com o critério vivo tipo=admin AND empresa_id IS NULL (E2)';
-  END IF;
+    $create$)
+    ) AS t(nome, retorno, corpo, ddl)
+  LOOP
+    IF to_regprocedure(format('public.%I()', r.nome)) IS NOT NULL THEN
+      SELECT format_type(p.prorettype, NULL) AS retorno,
+             l.lanname AS linguagem, p.prosecdef, p.provolatile,
+             p.proisstrict, p.proparallel, p.proretset,
+             pg_get_userbyid(p.proowner) AS owner,
+             replace(p.prosrc, chr(13), '') AS corpo_norm
+        INTO v
+      FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+      WHERE p.oid = to_regprocedure(format('public.%I()', r.nome));
+      IF v.retorno <> r.retorno THEN
+        RAISE EXCEPTION '152 abortada: public.%() retorna % (esperado %); conferir definição viva no pré-voo',
+          r.nome, v.retorno, r.retorno;
+      END IF;
+      IF v.linguagem <> 'sql' OR NOT v.prosecdef OR v.provolatile <> 's'
+         OR v.proisstrict OR v.proparallel <> 'u' OR v.proretset
+         OR v.corpo_norm <> r.corpo THEN
+        RAISE EXCEPTION '152 abortada: public.%() diverge da definição viva E2 (linguagem/security definer/volatilidade/corpo); corrigir a migration e re-revisar antes de aplicar',
+          r.nome;
+      END IF;
+      IF v.owner <> 'postgres' THEN
+        RAISE WARNING '152: public.%() owner % (vivo E2: postgres) — conferir no pré-voo',
+          r.nome, v.owner;
+      END IF;
+      RAISE NOTICE '152: public.%() já existe e confere com o E2 — corpo preservado, só search_path/grants reafirmados', r.nome;
+    ELSE
+      EXECUTE r.ddl;
+      RAISE NOTICE '152: public.%() criada com a definição viva confirmada (E2)', r.nome;
+    END IF;
+  END LOOP;
 END $$;
 
 -- Contrato da 083 reafirmado (idempotente), idêntico à ACL viva do E2:

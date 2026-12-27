@@ -22,8 +22,8 @@
 //     não-admin sem empresa=false mesmo com coluna true; tipo NULL,
 //     inexistente e uid NULL=false) e divergência × rls_is_super_admin();
 //  3. compatibilidade com as 6 policies literais de configuracoes;
-//  4. idempotência, aborto por retorno divergente e preservação de corpo
-//     pré-existente divergente (migration não substitui corpo vivo).
+//  4. idempotência, aborto por retorno/corpo divergente (existente só é
+//     preservada se conferir com o E2, CRLF normalizado; nunca substitui).
 //
 // Fixtures sintéticas; pula sem DATABASE_URL; recusa host Supabase.
 // usuarios ganha policy de leitura da própria linha no fixture: a policy
@@ -388,21 +388,17 @@ function registrar() {
     await pool.query(migration); // restaura p/ o próximo teste
   });
 
-  test('152 preserva corpos pré-existentes divergentes (não substitui o vivo)', async () => {
+  test('152 existente: corpo E2 com CRLF passa; divergente aborta sem substituir', async () => {
+    // Corpo vivo tem CRLF no banco: normalizado, confere e é preservado.
     await pool.query(`${dropPolicies}
       DROP FUNCTION public.empresa_id();
-      DROP FUNCTION public.is_super_admin();
-      CREATE FUNCTION public.empresa_id() RETURNS uuid
+      DROP FUNCTION public.is_super_admin();`);
+    await pool.query(
+      `CREATE FUNCTION public.empresa_id() RETURNS uuid
         LANGUAGE sql STABLE SECURITY DEFINER
-        AS $$ SELECT '${EMP_B}'::uuid $$;
-      CREATE FUNCTION public.is_super_admin() RETURNS boolean
-        LANGUAGE sql STABLE SECURITY DEFINER
-        AS $$ SELECT true $$;`);
-    await pool.query(migration);
-    const { rows } = await pool.query(
-      'SELECT public.empresa_id() AS emp, public.is_super_admin() AS sup');
-    assert.equal(rows[0].emp, EMP_B, 'corpo sentinela empresa_id preservado');
-    assert.equal(rows[0].sup, true, 'corpo sentinela is_super_admin preservado');
+        SET search_path TO 'public', 'pg_catalog'
+        AS $body$\r\n  SELECT empresa_id FROM public.usuarios WHERE id = auth.uid();\r\n$body$`);
+    await pool.query(migration); // cria is_super_admin, preserva empresa_id CRLF
     const g = await pool.query(
       `SELECT has_function_privilege('authenticated',
                 'public.empresa_id()', 'execute') AS authenticated,
@@ -416,5 +412,24 @@ function registrar() {
       [g.rows[0].authenticated, g.rows[0].anon,
        g.rows[0].authenticated_super, g.rows[0].anon_super],
       [true, false, true, false]);
+
+    // Corpo sentinela divergente: aborta p/ revisão, nunca preserva em
+    // silêncio nem substitui o existente.
+    await pool.query(`${dropPolicies}
+      DROP FUNCTION public.empresa_id();
+      CREATE FUNCTION public.empresa_id() RETURNS uuid
+        LANGUAGE sql STABLE SECURITY DEFINER
+        AS $$ SELECT '${EMP_B}'::uuid $$;`);
+    const client = await pool.connect();
+    try {
+      await assert.rejects(client.query(migration),
+        /diverge da definição viva E2/);
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+    const { rows } = await pool.query('SELECT public.empresa_id() AS emp');
+    assert.equal(rows[0].emp, EMP_B,
+      'corpo divergente não foi substituído pelo aborto');
   });
 }
