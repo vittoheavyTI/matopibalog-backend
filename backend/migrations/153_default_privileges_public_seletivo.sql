@@ -33,11 +33,12 @@
 -- (service_role intocado; EXECUTE público futuro só com grant explícito
 -- por objeto). Para supabase_admin NÃO se faz o revoke global (blast
 -- radius na plataforma: funções internas futuras da plataforma poderiam
--- perder EXECUTE) — o resíduo "função criada por supabase_admin em public
--- ainda nasce com EXECUTE a PUBLIC" fica registrado como DECISÃO PENDENTE
--- de Jordão (opções no doc docs/DB_DEFAULT_PRIVILEGES_153.md), com
--- controle compensatório de REVOKE explícito por função + introspecção
--- recorrente. Esta migration, sozinha, não fecha esse nascimento.
+-- perder EXECUTE) — o resíduo "objeto criado por supabase_admin em public
+-- ainda nasce amplo" é tratado pela decisão A+C de Jordão (2026-12-27):
+-- extensão sempre WITH SCHEMA extensions + guard de CI/monitoramento
+-- (docs/DB_DEFAULT_PRIVILEGES_153.md). B (revoke dele) não foi escolhida:
+-- só via Supabase Support. Esta migration, sozinha, não fecha esse
+-- nascimento — aplicada sem membership, pula supabase_admin com WARNING.
 -- Types/domains: fora do escopo (USAGE implícito do PostgreSQL permanece).
 --
 -- ── PRÉ-VOO OBRIGATÓRIO (somente leitura, arquivar saída datada) ─────────
