@@ -205,13 +205,20 @@ async function criarEmpresaCompleta(opts) {
     // lançar não é compensação feita.
     const comp = await compensarIdentidade(supabase, {
       contexto: 'empresaService-provisionamento', apagarAuth: false, empresaId: empresa.id,
+      // A empresa nasceu NESTA requisição (insert acima): prova que
+      // autoriza apagar também templates/overrides provisionados (M2).
+      empresaCriadaNestaRequisicao: true,
     });
     return {
       empresa: null,
       error: mensagemComCompensacao(
         'Não foi possível concluir o provisionamento de permissões da empresa. Tente novamente.', comp),
       status: 500,
-      ...camposCompensacaoIncompleta(comp),
+      // Contrato INTERNO do service (M3): flag + ids de recuperação
+      // para o chamador logar/propagar. Chamador público NUNCA repassa
+      // `recuperacao` ao cliente não autenticado — só a flag; chamador
+      // autenticado (painel-admin) pode incluir os ids na resposta.
+      ...camposCompensacaoIncompleta(comp, { incluirIds: true }),
     };
   }
 

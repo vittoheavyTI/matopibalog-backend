@@ -49,15 +49,72 @@ async function executarCompensacao(contexto, passos, opcoes = {}) {
   return { completa: falhas.length === 0, falhas };
 }
 
+// Templates/overrides da empresa compensada (M2): `permission_templates.
+// empresa_id` e `user_permission_overrides.empresa_id` são NOT NULL SEM
+// FK para `empresas` (migration 072) — apagar a empresa recém-criada
+// deixava templates provisionados órfãos e a compensação se declarava
+// completa. `permission_template_permissions` tem FK ON DELETE CASCADE
+// para o template, então some junto. Ownership: cada linha de template/
+// override pertence a UMA empresa (empresa_id NOT NULL, UNIQUE
+// (empresa_id, stable_key)); não é compartilhada entre empresas.
+// `permission_change_events` é append-only (trigger da 072) e NÃO é
+// apagado: é trilha de auditoria, resíduo intencional.
+//
+// Só apaga com PROVA explícita de nascimento nesta requisição
+// (`empresaCriadaNestaRequisicao === true`, declarado por quem criou a
+// empresa no mesmo fluxo) e sem referência viva: se algum `usuarios`
+// ainda aponta para um template da empresa (usuário preexistente,
+// concorrente ou cuja exclusão compensatória falhou), NÃO apaga —
+// registra falha para reconciliação. Sem prova, idem: registra, não
+// apaga, e a compensação não se declara completa.
+//
+// Ordem: templates/overrides DEPOIS da empresa. Se a exclusão da
+// empresa falhar, eles ficam ligados à empresa sobrevivente (estado
+// consistente p/ retry da reconciliação) em vez de a empresa viva
+// perder os templates provisionados.
+async function apagarTemplatesDaEmpresaCompensada(supabase, empresaId) {
+  const { data: templates, error: erroLeitura } = await supabase
+    .from('permission_templates')
+    .select('id')
+    .eq('empresa_id', empresaId);
+  if (erroLeitura) return { error: erroLeitura };
+  const ids = (templates || []).map((t) => t.id).filter(Boolean);
+  if (ids.length > 0) {
+    const { data: referenciando, error: erroRef } = await supabase
+      .from('usuarios')
+      .select('id, empresa_id')
+      .in('permission_template_id', ids);
+    if (erroRef) return { error: erroRef };
+    if ((referenciando || []).length > 0) {
+      return {
+        error: {
+          message: 'templates ainda referenciados por usuarios existentes; '
+            + 'preservados para reconciliação (não apagar referência viva)',
+        },
+      };
+    }
+  }
+  const { error } = await supabase
+    .from('permission_templates')
+    .delete()
+    .eq('empresa_id', empresaId);
+  return { error: error || null };
+}
+
 // Compensação padrão de identidade recém-criada, na ordem segura de FK:
-// motoristas -> usuarios -> Auth -> empresa (empresa por último: as
-// linhas acima referenciam a empresa). `tabelas` lista as tabelas de
-// domínio a apagar para o uid (subconjunto de ['motoristas','usuarios']
-// conforme o que o fluxo já tinha criado); `empresaId` só quando a
-// empresa nasceu NESTA requisição (nunca apagar empresa preexistente).
+// motoristas -> usuarios -> Auth -> empresa -> templates/overrides da
+// empresa (empresa depois das linhas que a referenciam; templates sem
+// FK, por último — ver acima). `tabelas` lista as tabelas de domínio a
+// apagar para o uid (subconjunto de ['motoristas','usuarios'] conforme
+// o que o fluxo já tinha criado); `empresaId` só quando a empresa
+// nasceu NESTA requisição (nunca apagar empresa preexistente), e
+// `empresaCriadaNestaRequisicao` é a prova que autoriza apagar também
+// os templates/overrides provisionados para ela.
 async function compensarIdentidade(supabase, {
-  contexto, uid = null, tabelas = [], apagarAuth = true, empresaId = null, logger,
+  contexto, uid = null, tabelas = [], apagarAuth = true, empresaId = null,
+  empresaCriadaNestaRequisicao = false, logger,
 } = {}) {
+  const log = logger || console;
   const passos = [];
   for (const tabela of tabelas) {
     if (uid) {
@@ -82,7 +139,59 @@ async function compensarIdentidade(supabase, {
       executar: () => supabase.from('empresas').delete().eq('id', empresaId),
     });
   }
-  return executarCompensacao(contexto, passos, { logger });
+  const resultado = await executarCompensacao(contexto, passos, { logger });
+  if (!empresaId) return resultado;
+
+  const empresaRemovida = !resultado.falhas.some((f) => f.etapa === 'empresas');
+  if (!empresaRemovida) {
+    // Empresa sobreviveu: templates/overrides seguem ligados a ela.
+    // A falha da etapa 'empresas' já marca incompleta e vai p/ a
+    // reconciliação, que repete a compensação inteira.
+    log.error(
+      `[compensacao:${contexto}] empresa não removida id=${empresaId}; `
+      + 'templates/overrides preservados junto dela para reconciliação');
+    return resultado;
+  }
+  if (!empresaCriadaNestaRequisicao) {
+    // Sem prova de nascimento nesta requisição: não apaga template nem
+    // override (podem ser de empresa preexistente/compartilhados por
+    // erro de chamador) — registra p/ reconciliação e não declara
+    // rollback completo.
+    const semProva = [
+      { etapa: 'permission_templates', id: empresaId },
+      { etapa: 'user_permission_overrides', id: empresaId },
+    ];
+    for (const falha of semProva) {
+      log.error(
+        `[compensacao:${contexto}] etapa=${falha.etapa} id=${empresaId}: `
+        + 'sem prova de nascimento da empresa nesta requisição; '
+        + 'preservado para reconciliação (não apagado)');
+    }
+    return {
+      completa: false,
+      falhas: [
+        ...resultado.falhas,
+        ...semProva.map((f) => ({ ...f, erro: 'sem_prova_nascimento_empresa' })),
+      ],
+    };
+  }
+  const resultadoTemplates = await executarCompensacao(contexto, [
+    {
+      etapa: 'permission_templates',
+      id: empresaId,
+      executar: () => apagarTemplatesDaEmpresaCompensada(supabase, empresaId),
+    },
+    {
+      etapa: 'user_permission_overrides',
+      id: empresaId,
+      executar: () => supabase
+        .from('user_permission_overrides').delete().eq('empresa_id', empresaId),
+    },
+  ], { logger });
+  return {
+    completa: resultado.completa && resultadoTemplates.completa,
+    falhas: [...resultado.falhas, ...resultadoTemplates.falhas],
+  };
 }
 
 // Campos para mesclar na resposta de erro quando a compensação não foi

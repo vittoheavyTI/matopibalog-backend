@@ -47,6 +47,13 @@ function novoEstado() {
     excecaoDeleteAuth: false,
     erroUpdateFotoUrl: null,
     headFalha: false,
+    erroRevogacao: null, // objeto httpStatus lançado pela revogação
+    excecaoEmailCadastro: false, // falha síncrona pós-foto (createMotorista)
+    membershipAutorizacao: null, // membership devolvido pela autorização
+    membershipFalha: false, // aplicarMembershipEscopo lança
+    erroRestauracaoPerfil: null, // { error } no update de restauração (M1)
+    excecaoUpdateFotoUrl: false,
+    excecaoRestauracaoPerfil: false,
   };
   return estado;
 }
@@ -93,6 +100,14 @@ function resolver(q, modo) {
     if (estado.erroUpdateFotoUrl && 'foto_url' in q.payload) {
       return { data: null, error: estado.erroUpdateFotoUrl };
     }
+    if (estado.excecaoUpdateFotoUrl && 'foto_url' in q.payload) {
+      throw new Error('update foto_url excepcionou');
+    }
+    if ('permission_template_id' in q.payload && q.payload.permission_template_id === null
+      || 'permission_template_id' in q.payload && 'tipo' in q.payload) {
+      if (estado.excecaoRestauracaoPerfil) throw new Error('restauração excepcionou');
+      if (estado.erroRestauracaoPerfil) return { data: null, error: estado.erroRestauracaoPerfil };
+    }
     const alvo = aplicarFiltros(linhas(q.table), q.filtros);
     for (const row of alvo) Object.assign(row, q.payload);
     return { data: q.selectCols ? alvo.map((r) => ({ id: r.id })) : null, error: null };
@@ -109,13 +124,15 @@ function resolver(q, modo) {
     return { data: null, error: null };
   }
   const rows = aplicarFiltros(linhas(q.table), q.filtros);
+  // Cópias, como o banco real: quem lê não vê mutações posteriores na
+  // mesma referência (o snapshot do perfil anterior em M1 depende disso).
   if (modo === 'single') {
     return rows[0]
-      ? { data: rows[0], error: null }
+      ? { data: { ...rows[0] }, error: null }
       : { data: null, error: { code: 'PGRST116', message: 'not found' } };
   }
-  if (modo === 'maybeSingle') return { data: rows[0] || null, error: null };
-  return { data: rows, error: null };
+  if (modo === 'maybeSingle') return { data: rows[0] ? { ...rows[0] } : null, error: null };
+  return { data: rows.map((r) => ({ ...r })), error: null };
 }
 
 const supabaseMock = {
@@ -125,6 +142,15 @@ const supabaseMock = {
     estado.eventos.push(`rpc:${nome}`);
     if (estado.erroRpc) return { data: null, error: estado.erroRpc };
     const row = estado.usuarios.get(args.p_usuario_id);
+    if (nome === 'atribuir_template_guardando_ultimo_admin') {
+      // Espelha a RPC real (072): recusa template null e sobrescreve tipo.
+      if (!args.p_template_id) return { data: null, error: { message: 'guarda_admin_payload_invalido' } };
+      if (row) {
+        row.permission_template_id = args.p_template_id;
+        row.tipo = args.p_template_id === 't-administrador' ? 'admin' : 'operador';
+      }
+      return { data: row || null, error: null };
+    }
     if (row) Object.assign(row, args.p_updates);
     return { data: row || null, error: null };
   },
@@ -195,7 +221,20 @@ Module._load = function (request, parent, isMain) {
   switch (request) {
     case '../config/supabase': return supabaseMock;
     case '../services/auth/sessionRevocationEvents':
-      return { revogarSessoesDoUsuarioSeSec1: async () => {}, responderErroRevogacao: () => {} };
+      return {
+        revogarSessoesDoUsuarioSeSec1: async () => {
+          if (estado.erroRevogacao) throw estado.erroRevogacao;
+        },
+        // Espelha o helper real (testado à parte em
+        // sessionRevocationEvents.test.js): status/corpo originais +
+        // extras mesclados.
+        responderErroRevogacao: (res, error, extras = {}) => {
+          if (error && typeof error.httpStatus === 'number' && typeof error.toPublic === 'function') {
+            return res.status(error.httpStatus).json({ ...error.toPublic(), ...extras });
+          }
+          return res.status(500).json({ message: 'Erro ao revogar sessoes do usuario.', ...extras });
+        },
+      };
     case '../middlewares/requirePermission':
       return { ensureEffective: async () => ({ permissions: { 'users.manage': true } }) };
     case '../services/notificacaoService':
@@ -203,7 +242,12 @@ Module._load = function (request, parent, isMain) {
     case '../services/planoLimiteService':
       return { avaliarLimiteMotoristas: async () => ({ ok: true }), montarErroLimiteMotoristas: () => ({}) };
     case '../services/motoristaCadastroEmailService':
-      return { enviarEmailCadastroMotorista: async () => ({ enviado: true, confirmacao_enviada: true }) };
+      return {
+        enviarEmailCadastroMotorista: () => {
+          if (estado.excecaoEmailCadastro) throw new Error('email excepcionou pós-foto');
+          return Promise.resolve({ enviado: true, confirmacao_enviada: true });
+        },
+      };
     case '../services/operationalScopeService':
       return {
         resolverEscopoOperacional: async () => ({ mode: 'FULL' }),
@@ -224,9 +268,15 @@ Module._load = function (request, parent, isMain) {
         autorizarAtribuicao: async () => ({
           ok: true,
           template: { id: 't1', stable_key: 'administrador' },
-          membership: null,
+          membership: estado.membershipAutorizacao,
           escopo_rotulo: null,
         }),
+      };
+    case '../services/permissions/perfilPlanoEstrutura':
+      return {
+        aplicarMembershipEscopo: async () => {
+          if (estado.membershipFalha) throw new Error('vínculo de escopo falhou');
+        },
       };
     default:
       return originalLoad.call(this, request, parent, isMain);
@@ -716,4 +766,206 @@ test('updateUsuario super-admin: foto nova publica e grava URL; grandfather sem 
   assert.equal(res.code, 200, JSON.stringify(res.body));
   assert.equal(estado.objetos.length, 1);
   assert.equal(estado.usuarios.get('u1').foto_url, urlAtual);
+});
+
+// ─── M1: alterarPerfilDeAcesso restaura estado anterior real ─────────────
+function semearAlvoPerfil({ templateAnterior, tipoAnterior }) {
+  novoEstado();
+  estado.usuarios.set('u1', {
+    id: 'u1', nome: 'Alvo', email: 'u1@e.test', tipo: tipoAnterior,
+    status: 'ativo', empresa_id: 'e1', foto_url: null,
+    is_super_admin: false, permission_template_id: templateAnterior,
+  });
+  estado.membershipAutorizacao = { scope_level: 'filial' };
+  estado.membershipFalha = true;
+}
+const reqPerfil = () => reqAdmin(
+  { perfil_acesso_id: 't-operador', escopo: {} }, { params: { id: 'u1' } });
+
+test('M1: vínculo falha e anterior era null -> restaura permission_template_id=null e tipo', async () => {
+  semearAlvoPerfil({ templateAnterior: null, tipoAnterior: 'admin' });
+  const res = mockRes();
+  await admin.alterarPerfilDeAcesso(reqPerfil(), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.match(res.body.message, /perfil anterior foi mantido/);
+  assert.equal(res.body.compensacao_incompleta, undefined);
+  const alvo = estado.usuarios.get('u1');
+  assert.equal(alvo.permission_template_id, null, 'template novo não permanece');
+  assert.equal(alvo.tipo, 'admin', 'tipo sobrescrito pela RPC também volta');
+});
+
+test('M1: vínculo falha e anterior tinha template -> restaura template e tipo anteriores', async () => {
+  semearAlvoPerfil({ templateAnterior: 't-administrador', tipoAnterior: 'admin' });
+  const res = mockRes();
+  await admin.alterarPerfilDeAcesso(reqPerfil(), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.equal(res.body.compensacao_incompleta, undefined);
+  const alvo = estado.usuarios.get('u1');
+  assert.equal(alvo.permission_template_id, 't-administrador');
+  assert.equal(alvo.tipo, 'admin');
+});
+
+test('M1: restauração retorna { error } -> compensação incompleta, sem declarar mantido', async () => {
+  semearAlvoPerfil({ templateAnterior: null, tipoAnterior: 'admin' });
+  estado.erroRestauracaoPerfil = { message: 'update recusado' };
+  const res = mockRes();
+  await admin.alterarPerfilDeAcesso(reqPerfil(), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, [{ etapa: 'perfil_anterior', id: 'u1' }]);
+  assert.match(res.body.message, /nem restaurar o perfil anterior/);
+});
+
+test('M1: restauração excepciona -> compensação incompleta', async () => {
+  semearAlvoPerfil({ templateAnterior: null, tipoAnterior: 'admin' });
+  estado.excecaoRestauracaoPerfil = true;
+  const res = mockRes();
+  await admin.alterarPerfilDeAcesso(reqPerfil(), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, [{ etapa: 'perfil_anterior', id: 'u1' }]);
+});
+
+// ─── M4: exceção depois de publicar a foto no cadastro ───────────────────
+test('M4: createMotorista excepciona pós-foto -> objeto removido e cadastro desfeito', async () => {
+  novoEstado();
+  estado.excecaoEmailCadastro = true;
+  // Objeto preexistente de outro usuário: nunca é tocado.
+  estado.objetos.push({ bucket: 'avatars', path: 'outro/profile_0.jpg', buffer: Buffer.from('x') });
+  const res = mockRes();
+  await admin.createMotorista(reqAdmin({
+    nome: 'Mot', email: 'mot@e.test', senha: 'abc12345', cpf: '12345678901',
+    placa_veiculo: 'ABC1D23', paga_comissao: false,
+    foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.equal(res.body.compensacao_incompleta, undefined, 'compensação integral');
+  assert.equal(estado.objetos.length, 1, 'só resta o objeto preexistente');
+  assert.equal(estado.objetos[0].path, 'outro/profile_0.jpg');
+  assert.equal(estado.usuarios.size, 0);
+  assert.deepEqual(estado.authDeletados, ['uid-1']);
+});
+
+test('M4: createMotorista pós-foto + remove { error } -> órfão registrado p/ reconciliação', async () => {
+  novoEstado();
+  estado.excecaoEmailCadastro = true;
+  estado.erroRemove = { message: 'remove recusado' };
+  const res = mockRes();
+  await admin.createMotorista(reqAdmin({
+    nome: 'Mot', email: 'mot@e.test', senha: 'abc12345', cpf: '12345678901',
+    placa_veiculo: 'ABC1D23', paga_comissao: false,
+    foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.match(res.body.recuperacao[0].id, /^avatars\/uid-1\/profile_/);
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
+});
+
+test('M4: createUsuario excepciona pós-foto + remove excepciona -> órfão registrado', async () => {
+  novoEstado();
+  estado.excecaoRemove = true;
+  let primeiraResposta = true;
+  const res = {
+    code: null, body: null,
+    status(c) { this.code = c; return this; },
+    json(b) {
+      if (primeiraResposta) { primeiraResposta = false; throw new Error('resposta excepcionou pós-foto'); }
+      this.body = b; return this;
+    },
+  };
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.match(res.body.recuperacao[0].id, /^avatars\/uid-1\/profile_/);
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
+  assert.equal(estado.usuarios.size, 0, 'cadastro desfeito');
+});
+
+// ─── M5: updateUsuario catch específico + geral ──────────────────────────
+test('M5: revogação falha DEPOIS da escrita -> foto nova vigente não é removida, erro preservado', async () => {
+  novoEstado();
+  const fotoAntiga = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_0.jpg`;
+  semearUsuario('u1', fotoAntiga);
+  estado.erroRevogacao = {
+    httpStatus: 503, message: 'revogacao indisponivel',
+    toPublic: () => ({ message: 'Sessões não revogadas.' }),
+  };
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ status: 'inativo', foto_url: await fotoComExifDataUrl() },
+      { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 503, JSON.stringify(res.body));
+  assert.equal(res.body.message, 'Sessões não revogadas.', 'erro original não mascarado');
+  assert.equal(res.body.compensacao_incompleta, undefined, 'sem órfão: escrita concluiu');
+  assert.equal(estado.objetos.length, 1, 'foto nova NÃO removida');
+  assert.equal(estado.objetosRemovidos.length, 0);
+  assert.match(estado.usuarios.get('u1').foto_url, /avatars\/u1\/profile_/);
+  assert.equal(estado.usuarios.get('u1').status, 'inativo');
+});
+
+test('M5: update recusado 409 (último admin) pós-foto + remove { error } -> flag preservada', async () => {
+  novoEstado();
+  const fotoAntiga = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_0.jpg`;
+  semearUsuario('u1', fotoAntiga);
+  estado.erroRpc = { message: 'ultimo_admin_da_empresa' };
+  estado.erroRemove = { message: 'remove recusado' };
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ nome: 'X', foto_url: await fotoComExifDataUrl() },
+      { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 409, JSON.stringify(res.body));
+  assert.match(res.body.message, /último administrador/);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.equal(estado.usuarios.get('u1').foto_url, fotoAntiga);
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
+});
+
+test('M5: catch geral com remove { error } -> flag + recuperação (sem exceção)', async () => {
+  novoEstado();
+  const fotoAntiga = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_0.jpg`;
+  semearUsuario('u1', fotoAntiga);
+  estado.erroRpc = { message: 'falha qualquer' };
+  estado.erroRemove = { message: 'remove recusado' };
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ nome: 'X', foto_url: await fotoComExifDataUrl() },
+      { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.match(res.body.recuperacao[0].id, /^avatars\/u1\/profile_/);
+  assert.equal(estado.usuarios.get('u1').foto_url, fotoAntiga);
+});
+
+test('M4: gravar foto_url excepciona (não { error }) -> objeto removido/registrado', async () => {
+  novoEstado();
+  estado.excecaoUpdateFotoUrl = true;
+  let res = mockRes();
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.equal(estado.objetos.length, 0, 'objeto recém-publicado removido');
+  assert.equal(estado.usuarios.size, 0, 'cadastro desfeito');
+
+  novoEstado();
+  estado.excecaoUpdateFotoUrl = true;
+  estado.erroRemove = { message: 'remove recusado' };
+  res = mockRes();
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
 });

@@ -642,7 +642,7 @@ router.post('/empresas', async (req, res) => {
       if (incompat) return res.status(incompat.status).json({ message: incompat.message });
       planoIdValidado = r.plano_id;
     }
-    const { empresa, error, status } = await criarEmpresaCompleta({
+    const resultadoEmpresa = await criarEmpresaCompleta({
       nome: req.body.nome,
       cnpj: req.body.cnpj,
       email_contato: req.body.email,
@@ -656,10 +656,25 @@ router.post('/empresas', async (req, res) => {
       // Antes nascia legada com trial correndo desde a criação.
       commercialFlowV2: true,
     });
+    const { empresa, error, status } = resultadoEmpresa;
     if (error || !empresa) {
       // Status vindo do serviço tem precedência (409 = documento duplicado).
       // Sem status: erros de plano saem como 400; o resto como 500.
       const httpStatus = status || (/plano/i.test(error || '') ? 400 : 500);
+      // M3: compensação incompleta do empresaService não desaparece —
+      // flag + ids de recuperação na resposta (rota só de super-admin
+      // autenticado: router.use(verifyToken, isSuperAdmin)) e no log.
+      if (resultadoEmpresa.compensacao_incompleta) {
+        console.error(
+          '[painel-admin POST /empresas] compensação do empresaService incompleta; '
+          + `recuperação=${JSON.stringify(resultadoEmpresa.recuperacao || [])} `
+          + '— preservar para reconciliação');
+        return res.status(httpStatus).json({
+          message: error || 'Erro ao criar empresa.',
+          compensacao_incompleta: true,
+          recuperacao: resultadoEmpresa.recuperacao || [],
+        });
+      }
       return res.status(httpStatus).json({ message: error || 'Erro ao criar empresa.' });
     }
     res.status(201).json(empresa);

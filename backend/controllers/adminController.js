@@ -21,6 +21,24 @@ function responderFalhaCadastro(res, status, message, compensacao, extras = {}) 
     ...camposCompensacaoIncompleta(compensacao, { incluirIds: true }),
   });
 }
+
+// Foto recém-publicada NESTA requisição (objeto novo, nunca preexistente)
+// cuja operação falhou depois: tenta remover e mescla o resultado na
+// compensação — se a remoção falhar ({ error } ou exceção, tratados em
+// removerFotoPublicada), o órfão fica registrado etapa='storage' com
+// bucket/path para reconciliação, sem declarar rollback completo.
+async function compensarFotoPublicada(fotoPublicada, compensacao) {
+  if (!fotoPublicada) return compensacao;
+  const remocao = await removerFotoPublicada(supabase, fotoPublicada);
+  if (remocao.ok) return compensacao;
+  return {
+    completa: false,
+    falhas: [
+      ...((compensacao && compensacao.falhas) || []),
+      { etapa: 'storage', id: `${fotoPublicada.bucket}/${fotoPublicada.path}` },
+    ],
+  };
+}
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
@@ -457,6 +475,9 @@ exports.createMotorista = async (req, res) => {
   }
 
   let uid = null;
+  // Fora do try (M4): exceção DEPOIS de publicar a foto também remove/
+  // registra o objeto recém-publicado no catch geral.
+  let fotoPublicada = null;
   try {
     // 1. Criar no Supabase Auth
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
@@ -580,7 +601,7 @@ exports.createMotorista = async (req, res) => {
     // cadastro não nasce sem a foto em silêncio nem com foto crua.
     if (fotoPreparada.acao === 'publicar') {
       try {
-        await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
+        fotoPublicada = await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
       } catch (fotoErr) {
         console.error('[adminController:createMotorista] falha ao publicar foto, revertendo:', fotoErr.message);
         const comp = await compensarIdentidade(supabase, {
@@ -615,7 +636,8 @@ exports.createMotorista = async (req, res) => {
         contexto: 'createMotorista', uid, tabelas: ['motoristas', 'usuarios'],
       })
       : null;
-    return responderFalhaCadastro(res, 500, 'Erro inesperado ao cadastrar motorista.', comp);
+    const compFoto = await compensarFotoPublicada(fotoPublicada, comp);
+    return responderFalhaCadastro(res, 500, 'Erro inesperado ao cadastrar motorista.', compFoto);
   }
 };
 
@@ -1136,7 +1158,7 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
     // chegaria à RPC — que também recusa, mas a negativa correta é aqui.
     const { data: alvo } = await supabase
       .from('usuarios')
-      .select('id, empresa_id, is_super_admin, permission_template_id')
+      .select('id, empresa_id, is_super_admin, permission_template_id, tipo')
       .eq('id', id).eq('empresa_id', req.empresa_id).maybeSingle();
     if (!alvo) return res.status(404).json({ message: 'Usuário não encontrado.' });
     // Nome distinto do `escopo` do corpo: antes o sombreamento fazia a
@@ -1195,19 +1217,40 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
         });
       } catch (membershipError) {
         console.error('[adminController:alterarPerfilDeAcesso] vínculo de escopo falhou:', membershipError?.message || membershipError);
+        // Restaura o estado anterior REAL (M1), inclusive sem template:
+        // a RPC recusa p_template_id null (guarda_admin_payload_invalido),
+        // então o anterior null volta por update direto; e a RPC também
+        // sobrescreveu `tipo` com o stable_key novo, que volta ao tipo
+        // anterior. Update condicional ao template que ESTA requisição
+        // gravou (ou ao anterior já restaurado pela RPC): se outra
+        // operação mudou o perfil no meio, não sobrescreve — registra
+        // compensação incompleta para reconciliação.
         let comp = null;
-        if (alvo.permission_template_id) {
-          try {
+        try {
+          if (alvo.permission_template_id) {
             const { error: rollbackError } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
               p_usuario_id: id, p_empresa_id: req.empresa_id,
               p_template_id: alvo.permission_template_id, p_actor_user_id: req.user?.uid || null,
             });
             if (rollbackError) throw rollbackError;
-          } catch (rollbackErr) {
-            console.error(`[adminController:alterarPerfilDeAcesso] restauração do perfil anterior falhou id=${id}:`,
-              rollbackErr?.message || rollbackErr, '— preservar para recuperação');
-            comp = { completa: false, falhas: [{ etapa: 'perfil_anterior', id }] };
           }
+          const restauracao = { permission_template_id: alvo.permission_template_id ?? null };
+          if (alvo.tipo !== undefined && alvo.tipo !== null) restauracao.tipo = alvo.tipo;
+          const { data: restaurado, error: erroRestaurar } = await supabase
+            .from('usuarios')
+            .update(restauracao)
+            .eq('id', id)
+            .eq('empresa_id', req.empresa_id)
+            .eq('permission_template_id', alvo.permission_template_id || perfil_acesso_id)
+            .select('id');
+          if (erroRestaurar) throw erroRestaurar;
+          if (!Array.isArray(restaurado) || restaurado.length !== 1) {
+            throw new Error('restauração do perfil anterior não afetou exatamente 1 registro');
+          }
+        } catch (rollbackErr) {
+          console.error(`[adminController:alterarPerfilDeAcesso] restauração do perfil anterior falhou id=${id}:`,
+            rollbackErr?.message || rollbackErr, '— preservar para recuperação');
+          comp = { completa: false, falhas: [{ etapa: 'perfil_anterior', id }] };
         }
         return responderFalhaCadastro(res, 500, comp
           ? 'Não foi possível vincular o escopo nem restaurar o perfil anterior automaticamente.'
@@ -1388,6 +1431,7 @@ exports.createUsuario = async (req, res) => {
   // Fora do try: exceção depois de criar a identidade também compensa
   // (antes, o catch geral não desfazia nada e sobrava órfão).
   let uidCriado = null;
+  let fotoPublicada = null;
   try {
     // 1. Criar no Supabase Auth
     console.log('[adminController:createUsuario] Criando no Supabase Auth...');
@@ -1504,7 +1548,7 @@ exports.createUsuario = async (req, res) => {
     // demais etapas atômicas deste fluxo.
     if (fotoPreparada.acao === 'publicar') {
       try {
-        await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
+        fotoPublicada = await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
       } catch (fotoErr) {
         console.error('[adminController:createUsuario] falha ao publicar foto, revertendo:', fotoErr.message);
         const comp = await compensarIdentidade(supabase, {
@@ -1532,7 +1576,8 @@ exports.createUsuario = async (req, res) => {
         contexto: 'createUsuario', uid: uidCriado, tabelas: ['usuarios'],
       })
       : null;
-    return responderFalhaCadastro(res, 500, 'Erro inesperado ao criar administrador.', comp);
+    const compFoto = await compensarFotoPublicada(fotoPublicada, comp);
+    return responderFalhaCadastro(res, 500, 'Erro inesperado ao criar administrador.', compFoto);
   }
 };
 
@@ -1603,8 +1648,11 @@ exports.updateUsuario = async (req, res) => {
   const { nome, telefone, cep, endereco, bairro, cidade, foto_url, permissoes, status, tipo } = req.body;
   console.log(`[adminController:updateUsuario] Atualizando usuário ${id}:`, { status, tipo });
   // Fora do try: o catch precisa remover o objeto se o update falhar
-  // depois da publicação da foto nova.
+  // depois da publicação da foto nova. Se a escrita JÁ concluiu (ex.:
+  // revogação de sessão falhou depois), a foto nova é a vigente e NÃO
+  // é removida — remover quebraria o foto_url recém-gravado (M5).
   let fotoPublicada = null;
+  let escritaConcluida = false;
 
   try {
     // Validar ownership (super-admin pula)
@@ -1693,7 +1741,19 @@ exports.updateUsuario = async (req, res) => {
           try {
             fotoPublicada = await publicarFotoPainel(supabase, id, fotoPreparada);
           } catch (fotoErr) {
-            if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+            if (fotoErr instanceof ErroFotoPainel) {
+              const compFoto = fotoErr.compensacaoIncompleta
+                ? {
+                  completa: false,
+                  falhas: [{
+                    etapa: 'storage',
+                    id: fotoErr.objetoOrfao
+                      ? `${fotoErr.objetoOrfao.bucket}/${fotoErr.objetoOrfao.path}` : id,
+                  }],
+                }
+                : null;
+              return responderFalhaCadastro(res, fotoErr.status, fotoErr.message, compFoto);
+            }
             throw fotoErr;
           }
           fotoUrlFinal = fotoPublicada.url;
@@ -1739,16 +1799,19 @@ exports.updateUsuario = async (req, res) => {
       if (error) {
         const msg = String(error.message || '').toLowerCase();
         if (msg.includes('ultimo_admin')) {
-          return res.status(409).json({
-            message: 'Não é possível remover as permissões do último administrador da empresa. Delegue a administração a outro usuário antes de continuar.',
-          });
+          const comp = await compensarFotoPublicada(fotoPublicada, null);
+          return responderFalhaCadastro(res, 409,
+            'Não é possível remover as permissões do último administrador da empresa. Delegue a administração a outro usuário antes de continuar.',
+            comp);
         }
         if (msg.includes('usuario_nao_encontrado')) {
-          return res.status(404).json({ message: 'Usuário não encontrado.' });
+          const comp = await compensarFotoPublicada(fotoPublicada, null);
+          return responderFalhaCadastro(res, 404, 'Usuário não encontrado.', comp);
         }
         throw error;
       }
     }
+    escritaConcluida = true;
 
     const statusDesabilita = status !== undefined && String(status || '').toLowerCase() !== 'ativo';
     const tipoMudou = tipo !== undefined && (!usuarioAtual || String(tipo) !== String(usuarioAtual.tipo));
@@ -1764,18 +1827,22 @@ exports.updateUsuario = async (req, res) => {
     // Foto nova publicada mas update recusado/falho: não deixa objeto
     // órfão no Storage (o foto_url antigo segue valendo). Se a remoção
     // compensatória falhar ({ error } ou exceção), informa
-    // compensacao_incompleta com o identificador do órfão.
-    let comp = null;
-    if (fotoPublicada) {
-      const remocao = await removerFotoPublicada(supabase, fotoPublicada);
-      if (!remocao.ok) {
-        comp = {
-          completa: false,
-          falhas: [{ etapa: 'storage', id: `${fotoPublicada.bucket}/${fotoPublicada.path}` }],
-        };
+    // compensacao_incompleta com o identificador do órfão — inclusive
+    // no catch específico de revogação (M5), sem mascarar o erro
+    // original. Escrita já concluída: foto nova é a vigente, não remove.
+    const comp = escritaConcluida
+      ? null
+      : await compensarFotoPublicada(fotoPublicada, null);
+    if (error && typeof error.httpStatus === 'number') {
+      console.error('[adminController:updateUsuario] erro de revogação:', error?.message || error);
+      const campos = camposCompensacaoIncompleta(comp, { incluirIds: true });
+      if (campos.compensacao_incompleta) {
+        const publico = typeof error.toPublic === 'function' ? error.toPublic() : {};
+        campos.message = mensagemComCompensacao(
+          publico.message || 'Erro ao revogar sessoes do usuario.', comp);
       }
+      return responderErroRevogacao(res, error, campos);
     }
-    if (error && typeof error.httpStatus === 'number') return responderErroRevogacao(res, error);
     console.error('[adminController:updateUsuario] Erro detalhado ao atualizar admin:', error);
     return responderFalhaCadastro(res, 500, 'Erro ao atualizar administrador.', comp);
   }

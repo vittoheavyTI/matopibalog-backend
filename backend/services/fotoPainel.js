@@ -186,9 +186,19 @@ async function publicarFotoPainel(supabase, uid, preparada, opcoes = {}) {
   let path = avatarStorage.pathAvatar(uid, preparada.mime, agora, sufixo);
   if (!path) throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
 
-  let { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(path, preparada.buffer, { contentType: preparada.mime, upsert: false });
+  let uploadError;
+  try {
+    ({ error: uploadError } = await supabase.storage
+      .from(bucket)
+      .upload(path, preparada.buffer, { contentType: preparada.mime, upsert: false }));
+  } catch (uploadErr) {
+    const remocao = await removerFotoPublicada(supabase, { bucket, path });
+    console.error('[fotoPainel] upload excepcionou:', uploadErr && uploadErr.message);
+    throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.', {
+      compensacaoIncompleta: !remocao.ok,
+      objetoOrfao: remocao.ok ? null : { bucket, path },
+    });
+  }
 
   if (uploadError && avatarStorage.bucketInexistente(uploadError)
     && process.env.AVATAR_BUCKET_MIGRADO !== 'true') {
@@ -198,9 +208,18 @@ async function publicarFotoPainel(supabase, uid, preparada, opcoes = {}) {
     console.error('[fotoPainel] bucket avatars ausente (migration 151 pendente); usando legado comprovantes/avatars');
     bucket = avatarStorage.BUCKET_LEGADO;
     path = avatarStorage.pathAvatarLegado(uid, preparada.mime, agora, sufixo);
-    ({ error: uploadError } = await supabase.storage
-      .from(bucket)
-      .upload(path, preparada.buffer, { contentType: preparada.mime, upsert: false }));
+    try {
+      ({ error: uploadError } = await supabase.storage
+        .from(bucket)
+        .upload(path, preparada.buffer, { contentType: preparada.mime, upsert: false }));
+    } catch (uploadErr) {
+      const remocao = await removerFotoPublicada(supabase, { bucket, path });
+      console.error('[fotoPainel] upload legado excepcionou:', uploadErr && uploadErr.message);
+      throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.', {
+        compensacaoIncompleta: !remocao.ok,
+        objetoOrfao: remocao.ok ? null : { bucket, path },
+      });
+    }
   }
 
   if (uploadError) {
@@ -256,11 +275,21 @@ async function removerFotoPublicada(supabase, publicada) {
 // nem com foto não sanitizada).
 async function publicarEGravarFotoPainel(supabase, uid, preparada, opcoes = {}) {
   const publicada = await publicarFotoPainel(supabase, uid, preparada, opcoes);
-  const { data: atualizado, error: dbError } = await supabase
-    .from('usuarios')
-    .update({ foto_url: publicada.url })
-    .eq('id', uid)
-    .select('id');
+  let atualizado; let dbError;
+  try {
+    ({ data: atualizado, error: dbError } = await supabase
+      .from('usuarios')
+      .update({ foto_url: publicada.url })
+      .eq('id', uid)
+      .select('id'));
+  } catch (dbErr) {
+    const remocao = await removerFotoPublicada(supabase, publicada);
+    console.error('[fotoPainel] gravar foto_url excepcionou:', dbErr && dbErr.message);
+    throw new ErroFotoPainel(500, 'Erro ao salvar foto. Tente novamente.', {
+      compensacaoIncompleta: !remocao.ok,
+      objetoOrfao: remocao.ok ? null : { bucket: publicada.bucket, path: publicada.path },
+    });
+  }
   if (dbError || !Array.isArray(atualizado) || atualizado.length !== 1) {
     const remocao = await removerFotoPublicada(supabase, publicada);
     console.error('[fotoPainel] foto_url não atualizou exatamente 1 registro:',

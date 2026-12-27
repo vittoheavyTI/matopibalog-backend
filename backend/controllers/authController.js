@@ -36,6 +36,21 @@ function corpoFalhaCadastro(message, compensacao, extras = {}) {
   };
 }
 
+// Erro vindo do empresaService (M3): a flag compensacao_incompleta não
+// pode desaparecer no controller — vai na resposta pública (sem ids) e
+// os ids de recuperação vão só para o log do servidor. A mensagem do
+// service já traz o aviso de reversão incompleta; não duplicar.
+function corpoErroEmpresaService(message, resultadoEmpresa, contexto) {
+  if (!resultadoEmpresa || !resultadoEmpresa.compensacao_incompleta) {
+    return { message };
+  }
+  console.error(
+    `[${contexto}] compensação do empresaService incompleta; `
+    + `recuperação=${JSON.stringify(resultadoEmpresa.recuperacao || [])} `
+    + '— preservar para reconciliação');
+  return { message, compensacao_incompleta: true };
+}
+
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
 // atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
 function monitorarAuth(entrada) {
@@ -293,6 +308,7 @@ async function rollbackEmpresaAutonoma(empresaId) {
   if (!empresaId) return { completa: true, falhas: [] };
   return compensarIdentidade(supabase, {
     contexto: 'register-empresa-autonoma', apagarAuth: false, empresaId,
+    empresaCriadaNestaRequisicao: true,
   });
 }
 
@@ -447,7 +463,7 @@ exports.register = async (req, res) => {
       }
 
       // Criacao da conta autonoma com documento de billing para Asaas.
-      const { empresa: novaEmpresa, error: empresaError, status: empresaStatus } = await criarEmpresaCompleta({
+      const resultadoEmpresa = await criarEmpresaCompleta({
         nome: `${nome} (Autonomo)`,
         cnpj: documentoBilling,
         email_contato: email,
@@ -457,8 +473,10 @@ exports.register = async (req, res) => {
         // login valido e aceite de Termos de Uso/Privacidade.
         commercialFlowV2: true,
       });
+      const { empresa: novaEmpresa, error: empresaError, status: empresaStatus } = resultadoEmpresa;
       if (empresaError || !novaEmpresa) {
-        return res.status(empresaStatus || 500).json({ message: empresaError || 'Erro ao criar perfil autônomo. Tente novamente.' });
+        return res.status(empresaStatus || 500).json(corpoErroEmpresaService(
+          empresaError || 'Erro ao criar perfil autônomo. Tente novamente.', resultadoEmpresa, 'register'));
       }
 
       empresa_id = novaEmpresa.id;
@@ -513,6 +531,7 @@ exports.register = async (req, res) => {
       console.error('[register] Falha ao inserir em usuarios, revertendo Auth:', insertError.message);
       const comp = await compensarIdentidade(supabase, {
         contexto: 'register', uid: authData.user.id, empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
       });
       return res.status(500).json(corpoFalhaCadastro('Erro ao criar perfil. Tente novamente.', comp));
     }
@@ -531,6 +550,7 @@ exports.register = async (req, res) => {
       const comp = await compensarIdentidade(supabase, {
         contexto: 'register', uid: authData.user.id, tabelas: ['usuarios'],
         empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
       });
       // 23502 = not_null_violation em motoristas.cpf (banco pré-migration 100,
       // que torna o CPF opcional como o painel/app já assumem): mensagem
@@ -626,6 +646,7 @@ exports.register = async (req, res) => {
         contexto: 'register', uid: uidCriado,
         tabelas: uidCriado ? ['motoristas', 'usuarios'] : [],
         empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
       })
       : null;
     res.status(500).json(corpoFalhaCadastro(
@@ -1266,7 +1287,7 @@ exports.registerEmpresa = async (req, res) => {
 
     // 1. Criar empresa via helper (gera código, trial automático). plano_id tem
     // precedência sobre o alias legado dentro do criarEmpresaCompleta.
-    const { empresa: empresaData, error: empresaError, status: empresaStatus } = await criarEmpresaCompleta({
+    const resultadoEmpresa = await criarEmpresaCompleta({
       nome: empresa,
       cnpj,
       email_contato: email,
@@ -1280,10 +1301,12 @@ exports.registerEmpresa = async (req, res) => {
       commercialFlowV2: true,
     });
 
+    const { empresa: empresaData, error: empresaError, status: empresaStatus } = resultadoEmpresa;
     if (empresaError || !empresaData) {
       // Respeita o status do service (ex.: 409 CNPJ duplicado), como o
       // fluxo autônomo já fazia; 500 só para falha de infra.
-      return res.status(empresaStatus || 500).json({ message: empresaError || 'Erro ao criar empresa.' });
+      return res.status(empresaStatus || 500).json(corpoErroEmpresaService(
+        empresaError || 'Erro ao criar empresa.', resultadoEmpresa, 'registerEmpresa'));
     }
     empresaCriadaId = empresaData.id;
 
@@ -1299,6 +1322,7 @@ exports.registerEmpresa = async (req, res) => {
     if (authError) {
       const comp = await compensarIdentidade(supabase, {
         contexto: 'registerEmpresa', apagarAuth: false, empresaId: empresaData.id,
+        empresaCriadaNestaRequisicao: true,
       });
       const authMsg = (authError.message || '').toLowerCase();
       const mensagem = authMsg.includes('already') || authMsg.includes('registered')
@@ -1327,6 +1351,7 @@ exports.registerEmpresa = async (req, res) => {
       console.error('[registerEmpresa] Erro ao inserir usuario admin:', userError);
       const comp = await compensarIdentidade(supabase, {
         contexto: 'registerEmpresa', uid: authData.user.id, empresaId: empresaData.id,
+        empresaCriadaNestaRequisicao: true,
       });
       return res.status(500).json(corpoFalhaCadastro('Erro ao salvar dados do usuário.', comp));
     }
@@ -1339,7 +1364,7 @@ exports.registerEmpresa = async (req, res) => {
       console.error('[registerEmpresa] Falha ao atribuir template administrador — rollback do cadastro.');
       const comp = await compensarIdentidade(supabase, {
         contexto: 'registerEmpresa', uid: authData.user.id, tabelas: ['usuarios'],
-        empresaId: empresaData.id,
+        empresaId: empresaData.id, empresaCriadaNestaRequisicao: true,
       });
       return res.status(500).json(corpoFalhaCadastro(
         'Erro ao liberar as permissões do administrador. Tente novamente.', comp));
@@ -1397,6 +1422,7 @@ exports.registerEmpresa = async (req, res) => {
       ? await compensarIdentidade(supabase, {
         contexto: 'registerEmpresa', uid: uidCriado,
         tabelas: uidCriado ? ['usuarios'] : [], empresaId: empresaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaCriadaId),
       })
       : null;
     res.status(500).json(corpoFalhaCadastro('Erro ao realizar cadastro.', comp));
