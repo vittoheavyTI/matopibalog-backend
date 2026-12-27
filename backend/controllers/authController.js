@@ -832,6 +832,11 @@ exports.uploadFotoPerfil = async (req, res) => {
       fotoPublicar = (await sanitizarAvatar(file.buffer, file.mimetype)).buffer;
     } catch (sanitizarErr) {
       console.error('[uploadFotoPerfil] imagem não sanitizável:', sanitizarErr.codigo || sanitizarErr.message);
+      // Fila do Sharp cheia/timeout: imagem válida, serviço ocupado —
+      // 503 p/ o cliente tentar de novo, não 415 de formato.
+      if (sanitizarErr.codigo === 'imagem_fila_cheia' || sanitizarErr.codigo === 'imagem_fila_timeout') {
+        return res.status(503).json({ message: 'Serviço ocupado processando fotos. Tente novamente em instantes.', codigo: sanitizarErr.codigo });
+      }
       if (sanitizarErr.codigo) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
       return res.status(500).json({ message: 'Erro ao enviar foto de perfil.' });
     }

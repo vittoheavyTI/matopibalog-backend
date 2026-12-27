@@ -18,6 +18,20 @@
 // identidade na cópia legada (avatarMigracaoLegado) — trocar a versão
 // muda os bytes esperados e destinos já copiados viram conflito
 // reportado (nunca sobrescrita), exigindo decisão manual.
+//
+// Parâmetros operacionais (Frente B, 2026-12-27; medição local em regime,
+// processo de teste — NÃO é medição de produção): sem resize, 2×64 MP
+// simultâneos picaram 1.186 MiB de RSS local (retenção de arenas do
+// malloc da glibc, não vazamento: heap/cache planos, platô estável).
+// Com resize p/ ≤1024 px o mesmo pior caso caiu p/ ~169 MiB (JPEG,
+// shrink-on-load) e ~0,27 s. Por isso: resize ≤1024 px no maior lado
+// (sem ampliar), 1 decodificação por vez, fila de espera com teto e
+// timeout (excedente falha fechado, sem segurar buffer de até 10 MiB
+// sem limite) e log de RSS/fila por operação p/ monitoramento.
+// ATENÇÃO: resize ALTERA os bytes publicados e o SHA-256 esperado na
+// cópia legada. A decisão de Jordão sobre estes parâmetros tem de
+// anteceder a cópia legada (docs/BUCKET_COMPROVANTES_PRIVADO.md); se o
+// tamanho mudar depois de copiado, destinos viram conflito reportado.
 
 const sharp = require('sharp');
 
@@ -45,6 +59,10 @@ const LIMITE_PIXELS = 64_000_000;
 // Mesmo teto do bucket/middleware (10 MiB): recodificação que estoura o
 // limite falha fechado em vez de publicar objeto que o bucket recusaria.
 const LIMITE_BYTES_SAIDA = 10 * 1024 * 1024;
+// Maior lado publicado: avatar não precisa de resolução integral e o
+// resize derruba o pico de memória (ver cabeçalho). Sem ampliação:
+// imagem menor que o teto sai no tamanho original.
+const LIMITE_DIMENSAO = 1024;
 
 const OPCOES_SAIDA = {
   jpeg: { quality: 90 },
@@ -64,24 +82,93 @@ class ErroImagemAvatar extends Error {
 // por magic bytes por quem chama; aqui o formato decodificado precisa
 // conferir com ele. Retorna { buffer, mime, largura, altura,
 // orientacaoOriginal, tinhaMetadados } ou lança ErroImagemAvatar.
-// No máximo 2 decodificações simultâneas: cada foto grande ocupa dezenas
-// de MB no libvips e uploads em paralelo não podem multiplicar a memória
-// do processo sem teto. Excedentes aguardam na fila (ordem de chegada).
-const MAX_SIMULTANEAS = 2;
+// No máximo 1 decodificação por vez (antes 2): com resize o pico local
+// do pior caso já é baixo, e serializar corta o pico pela metade sem
+// custo perceptível num upload de avatar (~0,3 s no pior caso medido).
+// Fila de espera com teto e timeout: quem espera segura o buffer do
+// upload (até 10 MiB) na memória do processo; sem teto, N uploads
+// simultâneos seguram N×10 MiB além do pico do Sharp. Fila cheia ou
+// espera vencida falha fechado com código próprio (503 no controller,
+// não 415: a imagem não é inválida, é o serviço que está ocupado).
+const MAX_SIMULTANEAS = 1;
+const MAX_FILA = 8;
+const TIMEOUT_FILA_MS = 30_000;
 let emAndamento = 0;
 const fila = [];
-async function comLimite(fn) {
-  if (emAndamento >= MAX_SIMULTANEAS) await new Promise((r) => fila.push(r));
-  emAndamento++;
-  try { return await fn(); } finally {
-    emAndamento--;
+
+function metricasAvatar() {
+  const uso = process.memoryUsage();
+  return {
+    emAndamento,
+    aguardando: fila.length,
+    rssMb: Math.round(uso.rss / 1048576),
+    heapUsedMb: Math.round(uso.heapUsed / 1048576),
+    externalMb: Math.round(uso.external / 1048576),
+  };
+}
+
+// Monitoramento: uma linha por operação (sem dado pessoal, sem bytes):
+// RSS/heap/externa antes e depois + fila + duração. É a evidência p/
+// conferir em produção se o patamar pós-upload estabiliza (retenção de
+// alocador) ou cresce (vazamento) — local não prova produção.
+function registrarOperacao(evento, dados) {
+  console.info(`[avatarImagem] ${JSON.stringify({ evento, ...dados, ...metricasAvatar() })}`);
+}
+
+async function comLimite(fn, timeoutFilaMs = TIMEOUT_FILA_MS) {
+  let vagaTransferida = false;
+  if (emAndamento >= MAX_SIMULTANEAS) {
+    if (fila.length >= MAX_FILA) {
+      registrarOperacao('fila_cheia', {});
+      throw new ErroImagemAvatar('imagem_fila_cheia');
+    }
+    vagaTransferida = await new Promise((resolve, reject) => {
+      const entrada = { resolve, timer: null };
+      entrada.timer = setTimeout(() => {
+        const i = fila.indexOf(entrada);
+        if (i >= 0) fila.splice(i, 1);
+        registrarOperacao('fila_timeout', { timeoutFilaMs });
+        reject(new ErroImagemAvatar('imagem_fila_timeout'));
+      }, timeoutFilaMs);
+      if (entrada.timer.unref) entrada.timer.unref();
+      fila.push(entrada);
+    });
+  }
+  // Vaga transferida de quem terminou já conta em emAndamento; só
+  // incrementa quem entrou direto, senão um upload novo furaria o teto
+  // no intervalo entre liberar a vaga e o próximo da fila acordar.
+  if (!vagaTransferida) emAndamento++;
+  const inicio = Date.now();
+  try {
+    const resultado = await fn();
+    registrarOperacao('sanitizada', {
+      duracaoMs: Date.now() - inicio,
+      largura: resultado.largura,
+      altura: resultado.altura,
+      bytesSaida: resultado.buffer.length,
+    });
+    return resultado;
+  } catch (erro) {
+    registrarOperacao('falha', {
+      duracaoMs: Date.now() - inicio,
+      codigo: erro.codigo || 'erro_sem_codigo',
+    });
+    throw erro;
+  } finally {
     const proximo = fila.shift();
-    if (proximo) proximo();
+    if (proximo) {
+      clearTimeout(proximo.timer);
+      proximo.resolve(true); // transfere a vaga, sem decrementar
+    } else {
+      emAndamento--;
+    }
   }
 }
 
-async function sanitizarAvatar(buffer, mime) {
-  return comLimite(() => sanitizarAvatarInterno(buffer, mime));
+async function sanitizarAvatar(buffer, mime, opcoes = {}) {
+  const timeout = Number.isFinite(opcoes.timeoutFilaMs)
+    ? opcoes.timeoutFilaMs : TIMEOUT_FILA_MS;
+  return comLimite(() => sanitizarAvatarInterno(buffer, mime), timeout);
 }
 
 async function sanitizarAvatarInterno(buffer, mime) {
@@ -109,6 +196,12 @@ async function sanitizarAvatarInterno(buffer, mime) {
       sequentialRead: true,
     })
       .rotate()
+      .resize({
+        width: LIMITE_DIMENSAO,
+        height: LIMITE_DIMENSAO,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
       [formato](OPCOES_SAIDA[formato])
       .toBuffer();
   } catch (_) {
@@ -128,6 +221,7 @@ async function sanitizarAvatarInterno(buffer, mime) {
   }
   if (
     metaSaida.format !== formato ||
+    metaSaida.width > LIMITE_DIMENSAO || metaSaida.height > LIMITE_DIMENSAO ||
     metaSaida.exif || metaSaida.xmp || metaSaida.iptc || metaSaida.icc ||
     (metaSaida.orientation && metaSaida.orientation !== 1)
   ) {
@@ -144,4 +238,8 @@ async function sanitizarAvatarInterno(buffer, mime) {
   };
 }
 
-module.exports = { sanitizarAvatar, ErroImagemAvatar, LIMITE_PIXELS, LIMITE_BYTES_SAIDA };
+module.exports = {
+  sanitizarAvatar, ErroImagemAvatar, metricasAvatar,
+  LIMITE_PIXELS, LIMITE_BYTES_SAIDA, LIMITE_DIMENSAO,
+  MAX_SIMULTANEAS, MAX_FILA, TIMEOUT_FILA_MS,
+};
