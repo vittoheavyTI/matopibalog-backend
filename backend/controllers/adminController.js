@@ -2,6 +2,7 @@ const supabase = require('../config/supabase');
 const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const crypto = require('crypto');
 const planoLimiteService = require('../services/planoLimiteService');
+const { validarFotoUrl } = require('../services/fotoUrlValidacao');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
@@ -409,6 +410,8 @@ exports.createMotorista = async (req, res) => {
   if (!senhaValida(senha)) {
     return res.status(400).json({ message: MENSAGEM_SENHA });
   }
+  const validacaoFoto = validarFotoUrl(foto_url);
+  if (!validacaoFoto.ok) return res.status(400).json({ message: validacaoFoto.erro });
   const cpfDigitos = cpf ? String(cpf).replace(/\D/g, '') : '';
   if (cpfDigitos && cpfDigitos.length !== 11) {
     return res.status(400).json({ message: 'Informe um CPF válido com 11 dígitos ou deixe o campo em branco.' });
@@ -1186,6 +1189,8 @@ exports.createUsuario = async (req, res) => {
   if (senha && !senhaValida(senha)) {
     return res.status(400).json({ message: MENSAGEM_SENHA });
   }
+  const validacaoFoto = validarFotoUrl(foto_url);
+  if (!validacaoFoto.ok) return res.status(400).json({ message: validacaoFoto.erro });
   // Defense-in-depth: este fluxo genérico cria apenas usuários administrativos. Motorista
   // exige linha correspondente em `motoristas` (placa, comissão, etc.), criada só pelo fluxo
   // próprio (createMotorista). Aceitar tipo='motorista' aqui geraria "motorista fantasma".
@@ -1538,6 +1543,23 @@ exports.updateUsuario = async (req, res) => {
 
     if (tipoProtegidoSolicitado && tipo !== usuarioAtual.tipo) {
       return res.status(400).json({ message: 'Não é permitido alterar o tipo do usuário para motorista ou operador.' });
+    }
+
+    // foto_url novo só entra pela allowlist (data URL de imagem do painel
+    // ou URL pública de avatar do Storage do próprio projeto). Valor já
+    // gravado fora da allowlist repetido sem alteração passa (grandfather):
+    // editar nome/telefone não pode quebrar por uma foto antiga, e o painel
+    // devolve o foto_url atual no round-trip da edição.
+    if (foto_url !== undefined && !validarFotoUrl(foto_url).ok) {
+      const { data: atual, error: atualError } = await supabase
+        .from('usuarios')
+        .select('foto_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (atualError) throw atualError;
+      if (!atual || atual.foto_url !== foto_url) {
+        return res.status(400).json({ message: validarFotoUrl(foto_url).erro });
+      }
     }
 
     const updateData = {};
