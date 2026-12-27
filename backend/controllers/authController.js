@@ -23,7 +23,7 @@ const avatarStorage = require('../services/avatarStorage');
 const shipperOnboarding = require('../services/shipperPortal/shipperOnboardingService');
 const {
   compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
-  registrarEmailDuplicadoParaReconciliacao,
+  registrarEmailDuplicadoParaReconciliacao, ehEmailJaCadastradoAuth,
 } = require('../services/compensacaoCadastro');
 
 // Falha de cadastro público após compensação: informa
@@ -238,8 +238,7 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
       email_confirm: true,
     });
     if (adminAuthError || !adminAuth?.user) {
-      const msg = (adminAuthError?.message || '').toLowerCase();
-      if (adminAuthError?.status === 422 || msg.includes('already') || msg.includes('registered')) {
+      if (ehEmailJaCadastradoAuth(adminAuthError)) {
         return { criado: false, motivo: 'Este e-mail de administrador já está cadastrado. Adicione o administrador pelo painel.' };
       }
       return { criado: false, motivo: 'Não foi possível criar o administrador. Adicione pelo painel.' };
@@ -500,8 +499,7 @@ exports.register = async (req, res) => {
       // empresa é pré-existente e nunca é apagada aqui.
       const comp = await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
       // E-mail já cadastrado no Auth → mensagem específica (não vazar texto cru em inglês).
-      const authMsg = (authError.message || '').toLowerCase();
-      if (authError.status === 422 || authMsg.includes('already') || authMsg.includes('registered')) {
+      if (ehEmailJaCadastradoAuth(authError)) {
         // B3: pode ser conta completa OU órfão de compensação
         // incompleta (Auth sem perfil), caso em que login/senha não
         // resolvem. Protocolo citável + classificação só no log; a
@@ -915,67 +913,53 @@ exports.uploadFotoPerfil = async (req, res) => {
       fotoPublicar = (await sanitizarAvatar(file.buffer, file.mimetype)).buffer;
     } catch (sanitizarErr) {
       console.error('[uploadFotoPerfil] imagem não sanitizável:', sanitizarErr.codigo || sanitizarErr.message);
+      if (sanitizarErr.codigo === 'imagem_fila_cheia') return res.status(429).json({ message: 'Muitas fotos sendo processadas agora. Tente novamente em instantes.' });
       if (sanitizarErr.codigo) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
       return res.status(500).json({ message: 'Erro ao enviar foto de perfil.' });
     }
-    const agora = Date.now();
-    const sufixo = require('node:crypto').randomUUID();
-    let bucket = avatarStorage.BUCKET_AVATARS;
-    let fileName = avatarStorage.pathAvatar(req.user.uid, file.mimetype, agora, sufixo);
-    if (!fileName) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
-
-    let { error: uploadError } = await supabase.storage
-      .from(bucket)
-      .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false });
-
-    if (uploadError && avatarStorage.bucketInexistente(uploadError) && process.env.AVATAR_BUCKET_MIGRADO !== 'true') {
-      // Código subiu antes da migration 151: caminho legado, sem quebrar
-      // a foto. Remover este fallback após 151 aplicada + legado copiado.
-      console.error('[uploadFotoPerfil] bucket avatars ausente (migration 151 pendente); usando legado comprovantes/avatars');
-      bucket = avatarStorage.BUCKET_LEGADO;
-      fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora, sufixo);
-      ({ error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false }));
-    }
-
-    if (uploadError) {
-      console.error('[uploadFotoPerfil] Erro Supabase Storage:', uploadError.message);
-      return res.status(500).json({ message: 'Erro ao salvar foto no storage.' });
-    }
-
-    const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName);
-    const publicUrl = urlData.publicUrl;
-    // Bucket privado/divergente gera URL pública morta: só grava se ler.
+    // Publicação pelo MESMO caminho do painel (fotoPainel): upload com
+    // fallback legado, HEAD sem redirect e remoção do objeto recém-
+    // criado em qualquer falha — inclusive erro ambíguo de upload e
+    // exceção, que aqui antes viravam órfão silencioso no catch geral.
+    const { publicarFotoPainel, removerFotoPublicada, ErroFotoPainel } = require('../services/fotoPainel');
+    let publicada;
     try {
-      const leitura = await fetch(publicUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
-      if (!leitura.ok) throw new Error(`leitura pública ${leitura.status}`);
-    } catch (leituraErr) {
-      const { removerFotoPublicada } = require('../services/fotoPainel');
-      const remocao = await removerFotoPublicada(supabase, { bucket, path: fileName });
-      console.error('[uploadFotoPerfil] URL pública do avatar não lê:', leituraErr.message);
-      return res.status(500).json(corpoFalhaCadastro('Erro ao salvar foto no storage.',
-        remocao.ok ? null : { completa: false, falhas: [{ etapa: 'storage', id: fileName }] }));
+      publicada = await publicarFotoPainel(supabase, req.user.uid, {
+        buffer: fotoPublicar, mime: file.mimetype,
+      });
+    } catch (fotoErr) {
+      if (fotoErr instanceof ErroFotoPainel) {
+        return res.status(500).json(corpoFalhaCadastro('Erro ao salvar foto no storage.',
+          fotoErr.compensacaoIncompleta
+            ? { completa: false, falhas: [{ etapa: 'storage', id: fotoErr.objetoOrfao?.path || req.user.uid }] }
+            : null));
+      }
+      throw fotoErr;
     }
+    const publicUrl = publicada.url;
 
-    const { data: atualizado, error: dbError } = await supabase
-      .from('usuarios')
-      .update({ foto_url: publicUrl })
-      .eq('id', req.user.uid)
-      .select('id');
+    let atualizado; let dbError;
+    try {
+      ({ data: atualizado, error: dbError } = await supabase
+        .from('usuarios')
+        .update({ foto_url: publicUrl })
+        .eq('id', req.user.uid)
+        .select('id'));
+    } catch (dbErr) {
+      dbError = dbErr;
+    }
 
     if (dbError || !Array.isArray(atualizado) || atualizado.length !== 1) {
       // Não deixa objeto órfão apontado por ninguém; remoção apenas do
       // objeto recém-criado, verificando { error } e exceção — falha
       // vira compensacao_incompleta, nunca rollback integral declarado.
-      const { removerFotoPublicada } = require('../services/fotoPainel');
-      const remocao = await removerFotoPublicada(supabase, { bucket, path: fileName });
+      const remocao = await removerFotoPublicada(supabase, publicada);
       if (!dbError) console.error('[uploadFotoPerfil] foto_url não atualizou exatamente 1 registro.');
       else
       console.error('[uploadFotoPerfil] Erro ao atualizar foto_url no banco:', dbError.message);
       return res.status(500).json(corpoFalhaCadastro(
         'Erro ao atualizar perfil. A foto anterior foi mantida.',
-        remocao.ok ? null : { completa: false, falhas: [{ etapa: 'storage', id: fileName }] }));
+        remocao.ok ? null : { completa: false, falhas: [{ etapa: 'storage', id: publicada.path }] }));
     }
 
     res.status(200).json({ foto_url: publicUrl });
@@ -1337,7 +1321,7 @@ exports.registerEmpresa = async (req, res) => {
         empresaCriadaNestaRequisicao: true,
       });
       const authMsg = (authError.message || '').toLowerCase();
-      if (authMsg.includes('already') || authMsg.includes('registered')) {
+      if (ehEmailJaCadastradoAuth(authError)) {
         // B3: mesmo protocolo de reconciliação do register (ver lá).
         const { protocolo } = await registrarEmailDuplicadoParaReconciliacao(
           supabase, { contexto: 'registerEmpresa', email, protocolo: comp?.protocolo || null });

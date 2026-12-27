@@ -272,6 +272,20 @@ function mensagemComCompensacao(mensagem, resultado) {
 // a classificação não vaza para o chamador não autenticado (não vira
 // oráculo de existência de perfil). Nunca lança: falha na consulta só
 // degrada a classificação para 'desconhecida'.
+// Detecção de "e-mail já cadastrado" no erro do Auth, compartilhada por
+// register e registerEmpresa (antes assimétrica: um aceitava qualquer 422
+// — senha fraca também é 422 e virava "já cadastrado" — e o outro só
+// olhava a mensagem). O `code` do GoTrue é o sinal estável
+// (email_exists/user_already_exists); a mensagem é fallback p/ versões
+// sem code. Status sozinho NUNCA decide.
+function ehEmailJaCadastradoAuth(authError) {
+  if (!authError) return false;
+  const code = String(authError.code || '').toLowerCase();
+  if (code === 'email_exists' || code === 'user_already_exists') return true;
+  const msg = String(authError.message || '').toLowerCase();
+  return msg.includes('already') && (msg.includes('registered') || msg.includes('exists') || msg.includes('in use'));
+}
+
 async function registrarEmailDuplicadoParaReconciliacao(supabase, {
   contexto, email, logger, protocolo: protocoloExistente = null,
 } = {}) {
@@ -281,10 +295,17 @@ async function registrarEmailDuplicadoParaReconciliacao(supabase, {
   const protocolo = protocoloExistente || randomUUID();
   let classificacao = 'desconhecida';
   try {
+    // Caixa não pode misclassificar: o Auth normaliza o e-mail e
+    // `usuarios.email` guarda como foi digitado — eq exato classificaria
+    // conta completa como órfã. ilike com %/_/\\ escapados: sem escape,
+    // "_" do e-mail casaria qualquer caractere e classificaria órfão
+    // como conta com perfil.
+    const padrao = String(email || '').trim().toLowerCase()
+      .replace(/[\\%_]/g, '\\$&');
     const { data, error } = await supabase
       .from('usuarios')
       .select('id')
-      .eq('email', email)
+      .ilike('email', padrao)
       .limit(1);
     if (!error) {
       classificacao = Array.isArray(data) && data.length > 0
@@ -306,5 +327,6 @@ module.exports = {
   camposCompensacaoIncompleta,
   mensagemComCompensacao,
   registrarEmailDuplicadoParaReconciliacao,
+  ehEmailJaCadastradoAuth,
   MENSAGEM_COMPENSACAO_INCOMPLETA,
 };

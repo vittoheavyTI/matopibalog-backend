@@ -202,7 +202,7 @@ function supabaseUsuarios(rows, erro = null) {
     _chamadas: chamadas,
     from: (tabela) => ({
       select: () => ({
-        eq: () => ({
+        ilike: () => ({
           limit: async () => {
             chamadas.push(`select:${tabela}`);
             return { data: rows, error: erro };

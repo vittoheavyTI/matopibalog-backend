@@ -93,8 +93,9 @@ test('migration 151: guarda aborta escrita anon/authenticated/PUBLIC (INSERT/UPD
 test('authController grava avatar no bucket novo (único getPublicUrl restante)', () => {
   const src = fs.readFileSync(
     path.join(__dirname, '..', 'controllers', 'authController.js'), 'utf8');
-  assert.match(src, /avatarStorage\.BUCKET_AVATARS/);
-  assert.match(src, /avatarStorage\.pathAvatar\(/);
+  // Publicação reusada de fotoPainel (bucket novo + fallback legado +
+  // HEAD + remoção de órfão num caminho só, painel e perfil).
+  assert.match(src, /publicarFotoPainel\(supabase, req\.user\.uid/);
   assert.doesNotMatch(src, /from\('comprovantes'\)\.getPublicUrl/);
   assert.doesNotMatch(src, /path\.extname\(file\.originalname\)/);
   // Upload novo publica só bytes sanitizados (EXIF/GPS removido), nunca o

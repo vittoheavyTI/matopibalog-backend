@@ -68,10 +68,18 @@ class ErroImagemAvatar extends Error {
 // de MB no libvips e uploads em paralelo não podem multiplicar a memória
 // do processo sem teto. Excedentes aguardam na fila (ordem de chegada).
 const MAX_SIMULTANEAS = 2;
+// Fila também tem teto: sem ele, flood autenticado acumula buffers
+// (até 10 MiB cada) esperando na memória do processo. Excedente é
+// recusado com código próprio (429 em quem chama), nunca enfileirado
+// sem limite nem processado sem sanitizar.
+const MAX_FILA = 8;
 let emAndamento = 0;
 const fila = [];
 async function comLimite(fn) {
-  if (emAndamento >= MAX_SIMULTANEAS) await new Promise((r) => fila.push(r));
+  if (emAndamento >= MAX_SIMULTANEAS) {
+    if (fila.length >= MAX_FILA) throw new ErroImagemAvatar('imagem_fila_cheia');
+    await new Promise((r) => fila.push(r));
+  }
   emAndamento++;
   try { return await fn(); } finally {
     emAndamento--;
@@ -144,4 +152,4 @@ async function sanitizarAvatarInterno(buffer, mime) {
   };
 }
 
-module.exports = { sanitizarAvatar, ErroImagemAvatar, LIMITE_PIXELS, LIMITE_BYTES_SAIDA };
+module.exports = { sanitizarAvatar, ErroImagemAvatar, LIMITE_PIXELS, LIMITE_BYTES_SAIDA, MAX_SIMULTANEAS, MAX_FILA };

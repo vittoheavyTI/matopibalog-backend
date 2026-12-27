@@ -8,6 +8,7 @@ const {
 } = require('../services/fotoPainel');
 const {
   compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
+  ehEmailJaCadastradoAuth,
 } = require('../services/compensacaoCadastro');
 const {
   restaurarTemplateAnterior,
@@ -493,7 +494,7 @@ exports.createMotorista = async (req, res) => {
 
     if (authError) {
       console.error('[adminController:createMotorista] Erro no Supabase Auth:', authError.message);
-      if (authError.message?.toLowerCase().includes('already') || authError.status === 422) {
+      if (ehEmailJaCadastradoAuth(authError)) {
         return res.status(400).json({ message: 'Este e-mail já está cadastrado no sistema.' });
       }
       return res.status(500).json({ message: 'Erro ao criar motorista. Tente novamente.' });
@@ -1438,7 +1439,7 @@ exports.createUsuario = async (req, res) => {
 
     if (authError) {
       console.error('[adminController:createUsuario] Erro no Supabase Auth:', authError.message);
-      if (authError.message?.toLowerCase().includes('already') || authError.status === 422) {
+      if (ehEmailJaCadastradoAuth(authError)) {
         return res.status(400).json({ message: 'Este e-mail já está cadastrado no sistema.' });
       }
       return res.status(500).json({ message: 'Erro ao criar usuário. Tente novamente.' });
@@ -1779,11 +1780,17 @@ exports.updateUsuario = async (req, res) => {
       // updateData vazio = só round-trip idêntico (grandfather): nada a
       // gravar; update vazio no PostgREST é erro, não no-op.
       if (Object.keys(updateData).length > 0) {
-        const { error } = await supabase
+        const { data: atualizados, error } = await supabase
           .from('usuarios')
           .update(updateData)
-          .eq('id', id);
+          .eq('id', id)
+          .select('id');
         if (error) throw error;
+        // 0 linhas = alvo sumiu no meio (exclusão concorrente): sem
+        // isto, foto nova publicada virava órfã com 200 de sucesso.
+        if (!Array.isArray(atualizados) || atualizados.length !== 1) {
+          throw new Error('usuario_nao_encontrado_update');
+        }
       }
     } else {
       const { error } = await supabase.rpc('atualizar_usuario_guardando_ultimo_admin', {

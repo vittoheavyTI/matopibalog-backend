@@ -78,6 +78,9 @@ async function sanitizarBytes(buffer, mime, sanitizar) {
     // ErroImagemAvatar (codigo) = imagem do cliente inválida/grande.
     // Sem codigo = falha de infra (ex.: binário Sharp ausente) — 500,
     // nunca publicar o original como fallback.
+    if (err && err.codigo === 'imagem_fila_cheia') {
+      throw new ErroFotoPainel(429, 'Muitas fotos sendo processadas agora. Tente novamente em instantes.');
+    }
     if (err && err.codigo === 'imagem_sanitizada_excede_limite') {
       throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');
     }
@@ -223,15 +226,23 @@ async function publicarFotoPainel(supabase, uid, preparada, opcoes = {}) {
   }
 
   if (uploadError) {
+    // Erro de upload é ambíguo: o objeto pode ter sido gravado e a
+    // resposta se perdido. Path é único (UUID) e nosso — tenta remover
+    // para não deixar órfão silencioso; falha vira compensação
+    // incompleta declarada, como nos demais caminhos.
+    const remocao = await removerFotoPublicada(supabase, { bucket, path });
     console.error('[fotoPainel] Erro Supabase Storage:', uploadError.message);
-    throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.');
+    throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.', {
+      compensacaoIncompleta: !remocao.ok,
+      objetoOrfao: remocao.ok ? null : { bucket, path },
+    });
   }
 
   const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(path);
   const url = urlData.publicUrl;
   const fetchImpl = opcoes.fetchImpl || fetch;
   try {
-    const leitura = await fetchImpl(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+    const leitura = await fetchImpl(url, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(5000) });
     if (!leitura.ok) throw new Error(`leitura pública ${leitura.status}`);
   } catch (leituraErr) {
     const remocao = await removerFotoPublicada(supabase, { bucket, path });

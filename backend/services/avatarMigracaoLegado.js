@@ -28,12 +28,12 @@ function parseFotoUrl(fotoUrl,hostEsperado){
  if(bucket===BUCKET_DESTINO){
    if(dec.length!==7||!segmentoSeguro(dec[5])||!segmentoSeguro(dec[6]))return{tipo:'invalida',motivo:'path_destino_invalido'};
    if(hostEsperado&&u.host!==hostEsperado)return{tipo:'invalida',motivo:'host_divergente'};
-   return{tipo:'destino',pathDestino:`${dec[5]}/${dec[6]}`};
+   return{tipo:'destino',uid:dec[5],pathDestino:`${dec[5]}/${dec[6]}`};
  }
  if(bucket!==BUCKET_ORIGEM||dec[5]!==PREFIXO){ if(hostEsperado&&u.host===hostEsperado)return{tipo:'invalida',motivo:'url_storage_divergente'}; return {tipo:'externa'}; }
  if(hostEsperado&&u.host!==hostEsperado)return{tipo:'invalida',motivo:'host_divergente'};
  if(dec.length!==8||!segmentoSeguro(dec[6])||!segmentoSeguro(dec[7]))return{tipo:'invalida',motivo:'path_legado_invalido'};
- return{tipo:'legada',pathOrigem:`avatars/${dec[6]}/${dec[7]}`,pathDestino:`${dec[6]}/${dec[7]}`};
+ return{tipo:'legada',uid:dec[6],pathOrigem:`avatars/${dec[6]}/${dec[7]}`,pathDestino:`${dec[6]}/${dec[7]}`};
 }
 async function listarPaginado(listFn,pageSize=1000){
  if(!Number.isInteger(pageSize)||pageSize<1)throw new Error('pageSize inválido');
@@ -93,6 +93,10 @@ async function executarMigracao({storage,db,apply=false,pageSize=1000,hostEspera
   const p=parseFotoUrl(u.foto_url,hostEsperado);
   if(p.tipo==='externa'){rel.referencias_externas++;continue;}
   if(p.tipo==='invalida'){rel.arquivos_invalidos++;critico(p.motivo||'url_invalida');continue;}
+  // Referência apontando para objeto de OUTRO usuário: migrar
+  // perpetuaria foto alheia no perfil. Bloqueia p/ decisão manual,
+  // nunca copia nem reaponta em silêncio.
+  if((p.tipo==='destino'||p.tipo==='legada')&&p.uid!==String(u.id)){rel.arquivos_invalidos++;critico('referencia_uid_divergente');continue;}
   if(p.tipo==='destino'){rel.referencias_ja_migradas++;
     if(!invDestino.objetos.has(p.pathDestino)){rel.referencias_sem_objeto++;critico('referencia_destino_sem_objeto');}
     continue;}

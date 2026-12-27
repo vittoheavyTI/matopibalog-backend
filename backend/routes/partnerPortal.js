@@ -105,8 +105,17 @@ router.post('/ativar', async (req, res) => {
         // B5: mesmo protocolo de reconciliação do Portal do Embarcador;
         // identidade preservada, nenhuma exclusão automática.
         const protocolo = require('crypto').randomUUID();
+        // B5 paridade com o Portal do Embarcador: terminal = convite não
+        // aceita retry (identidade só reencontrada por convite novo, com
+        // prova de senha); retryável = mesmo convite pode concluir.
+        const terminal = [
+          'convite_indisponivel', 'convite_invalido',
+          'partner_invite_indisponivel', 'partner_invite_dados_invalidos',
+          'identidade_ausente',
+        ].includes(ativacaoErr?.code);
         console.error(
           `[partnerPortal] protocolo=${protocolo} ativação falhou após criar identidade Auth id=${auth.id} `
+          + `classificacao=${terminal ? 'terminal_convite_sem_retry' : 'retryavel_mesmo_convite'} `
           + `code=${ativacaoErr?.code || 'desconhecido'} — identidade preservada para nova tentativa (sem rollback):`,
           ativacaoErr?.message || ativacaoErr);
         if (ativacaoErr && typeof ativacaoErr === 'object') {
