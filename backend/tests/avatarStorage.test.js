@@ -67,27 +67,40 @@ test('migration 151: guarda aborta escrita anon/authenticated/PUBLIC (INSERT/UPD
   // Comando e papéis verificados diretamente — sem heurística de texto.
   assert.match(sql, /p\.permissive = 'PERMISSIVE'/);
   assert.match(sql, /p\.cmd IN \('INSERT','UPDATE','DELETE','ALL'\)/);
-  assert.match(sql, /p\.roles && ARRAY\['anon','authenticated','public'\]::name\[\]/);
+  // Papéis alcançáveis por anon/authenticated (herança inclusa) + PUBLIC;
+  // RLS desligado em storage.objects também aborta (policy não protege).
+  assert.match(sql, /pg_has_role\('anon', r\.role::text, 'member'\)/);
+  assert.match(sql, /pg_has_role\('authenticated', r\.role::text, 'member'\)/);
+  assert.match(sql, /c\.relrowsecurity/);
   assert.doesNotMatch(sql, /LIKE '%bucket_id%'/);
   assert.doesNotMatch(sql, /LIKE '%avatars%'/);
   // DDL de policy concorrente travado entre guarda e INSERT.
   assert.match(sql, /LOCK TABLE storage\.objects IN SHARE ROW EXCLUSIVE MODE/);
-  // Única exceção: expressão exata a outro bucket, por comando.
-  assert.match(sql, /WHEN 'INSERT' THEN[\s\S]*?p\.with_check/);
-  assert.match(sql, /WHEN 'DELETE' THEN[\s\S]*?p\.qual/);
+  // Única exceção: espinha AND nomeando outro bucket (scanner pg_temp,
+  // removido na própria migration), por comando. UPDATE/ALL sem WITH
+  // CHECK reutiliza o USING (COALESCE), como o PostgreSQL.
+  assert.match(sql, /CREATE OR REPLACE FUNCTION pg_temp\.matopiba_151_buckets_espinha/);
+  assert.match(sql, /DROP FUNCTION pg_temp\.matopiba_151_buckets_espinha\(text\)/);
+  assert.match(sql, /matopiba_151_buckets_espinha\(p\.qual\)/);
+  assert.match(sql, /matopiba_151_buckets_espinha\(COALESCE\(p\.with_check, p\.qual\)\)/);
+  assert.match(sql, /WHEN 'INSERT' THEN[\s\S]*?g\.b_check/);
+  assert.match(sql, /WHEN 'DELETE' THEN[\s\S]*?g\.b_qual/);
   assert.match(sql, /ELSE -- UPDATE \/ ALL/);
-  const m = sql.match(/~ '(\^\\\(bucket_id[^']*(?:''[^']*)*)'/);
-  assert.ok(m, 'regex de expressão exata presente');
+  assert.match(sql, /NOT \('avatars' = ANY \(g\.b_check\)\)/);
+  assert.match(sql, /NOT \('avatars' = ANY \(g\.b_qual\)\)/);
+  // Átomo aceito continua sendo só a igualdade exata de bucket; a prova
+  // comportamental (aceita AND legítimo, aborta OR/IN/NOT/forja em
+  // literal etc.) roda em PostgreSQL real:
+  // backend/tests-pg/migration151_guarda.pgtest.mjs
+  const m = sql.match(/regexp_match\(e, '(\^bucket_id[^']*(?:''[^']*)*)'\)/);
+  assert.ok(m, 'regex do átomo de bucket presente');
   const re = new RegExp(m[1].replace(/''/g, "'"));
-  assert.equal(re.test("(bucket_id = 'documentos'::text)"), true);
-  assert.equal(re.test("(bucket_id = 'avatars'::text)"), true); // barrado pelo <> 'avatars'
-  assert.match(sql, /<> 'avatars'/);
-  // Escapes que a heurística antiga deixava passar:
-  assert.equal(re.test("((bucket_id = 'documentos'::text) OR true)"), false);
-  assert.equal(re.test("((bucket_id = 'avatars'::text) AND (auth.uid() IS NOT NULL))"), false);
+  assert.equal(re.test("bucket_id = 'documentos'::text"), true);
+  assert.equal(re.test("bucket_id = 'avatars'::text"), true); // barrado pelo NOT avatars=ANY
+  assert.equal(re.test("bucket_id <> 'comprovantes'::text"), false);
+  assert.equal(re.test("bucket_id = 'documentos'::text OR true"), false);
   assert.equal(re.test('true'), false);
-  assert.equal(re.test("(bucket_id <> 'comprovantes'::text)"), false);
-  assert.equal(re.test(""), false);
+  assert.equal(re.test(''), false);
 });
 
 test('authController grava avatar no bucket novo (único getPublicUrl restante)', () => {
