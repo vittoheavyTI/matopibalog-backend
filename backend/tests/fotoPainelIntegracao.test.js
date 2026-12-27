@@ -56,6 +56,7 @@ function novoEstado() {
     excecaoRestauracaoPerfil: false,
     eventosAuditoria: [], // inserts em permission_change_events (M1 residual)
     erroEventoAuditoria: null, // { error } no insert do evento
+    rpcRestaurar154: 'ausente', // 'ausente' (pré-154) | 'ok' | { error }
   };
   return estado;
 }
@@ -149,6 +150,31 @@ const supabaseMock = {
     estado.eventos.push(`rpc:${nome}`);
     if (estado.erroRpc) return { data: null, error: estado.erroRpc };
     const row = estado.usuarios.get(args.p_usuario_id);
+    if (nome === 'restaurar_template_anterior_guardando_ultimo_admin') {
+      // Espelha o ambiente pré-154 por padrão: função inexistente no
+      // schema cache -> backend cai no fallback. 'ok' simula a RPC
+      // aplicada (restaura template+tipo e grava o evento na transação).
+      if (estado.rpcRestaurar154 === 'ausente') {
+        return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.restaurar_template_anterior_guardando_ultimo_admin in the schema cache' } };
+      }
+      if (estado.rpcRestaurar154 && estado.rpcRestaurar154.error) {
+        return { data: null, error: estado.rpcRestaurar154.error };
+      }
+      if (row) {
+        if (row.permission_template_id !== args.p_template_esperado) {
+          return { data: null, error: { message: 'restauracao_template_divergente' } };
+        }
+        row.permission_template_id = args.p_template_id;
+        if (args.p_tipo_anterior) row.tipo = args.p_tipo_anterior;
+        estado.eventosAuditoria.push({
+          action: 'user.template_changed',
+          before_value: args.p_template_esperado,
+          after_value: args.p_template_id,
+          metadata: { restauracao_compensatoria: true, motivo: args.p_motivo },
+        });
+      }
+      return { data: row || null, error: null };
+    }
     if (nome === 'atribuir_template_guardando_ultimo_admin') {
       // Espelha a RPC real (072): recusa template null e sobrescreve tipo.
       if (!args.p_template_id) return { data: null, error: { message: 'guarda_admin_payload_invalido' } };

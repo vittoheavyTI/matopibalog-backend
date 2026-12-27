@@ -35,6 +35,12 @@ function templateVisivelCliente(contexto, template) {
   return perfilPermitidoNaMatriz(contexto, template);
 }
 const {
+  restaurarTemplateAnterior,
+} = require('../services/permissions/restaurarTemplateAnterior');
+const {
+  camposCompensacaoIncompleta,
+} = require('../services/compensacaoCadastro');
+const {
   idsUsuariosPlataforma,
   usuarioAlvoEhPlataforma,
   idsTemplatesPlataforma,
@@ -408,8 +414,13 @@ exports.assignTemplate = async (req, res) => {
       if (!autorizacao.ok) return res.status(autorizacao.status).json({ message: autorizacao.message });
     }
 
-    const { data: alvoAntes } = await supabase.from('usuarios')
-      .select('permission_template_id').eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
+    // Snapshot anterior é a base da restauração compensatória: se a
+    // leitura falhar, NÃO gravar o template novo — restaurar a partir de
+    // um snapshot presumido (null) destruiria o estado real.
+    const { data: alvoAntes, error: erroAlvoAntes } = await supabase.from('usuarios')
+      .select('permission_template_id, tipo').eq('id', usuarioId).eq('empresa_id', empresaId).maybeSingle();
+    if (erroAlvoAntes) throw erroAlvoAntes;
+    if (!alvoAntes) return res.status(404).json({ message: 'Usuário não encontrado.' });
     const { data, error } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
       p_usuario_id: usuarioId, p_empresa_id: empresaId, p_template_id: template_id, p_actor_user_id: req.user?.uid || null,
     });
@@ -422,11 +433,35 @@ exports.assignTemplate = async (req, res) => {
         });
       } catch (membershipError) {
         console.error('[permissions.assignTemplate] vínculo de escopo falhou:', membershipError?.message || membershipError);
-        if (alvoAntes?.permission_template_id) {
-          await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
-            p_usuario_id: usuarioId, p_empresa_id: empresaId,
-            p_template_id: alvoAntes.permission_template_id, p_actor_user_id: req.user?.uid || null,
-          }).catch(() => {});
+        // M1 (gêmeo do adminController): restaura o estado anterior
+        // REAL — inclusive template null e o tipo sobrescrito pela RPC
+        // — pelo helper único (RPC 154 sob advisory lock; fallback
+        // pré-154). Antes: anterior null não restaurava, o { error } da
+        // restauração era engolido pelo .catch e a resposta declarava
+        // "perfil anterior foi mantido" sem prova. Agora recusa/falha
+        // vira compensacao_incompleta nomeando a etapa.
+        const restauracao = await restaurarTemplateAnterior(supabase, {
+          empresaId,
+          usuarioId,
+          actorId: req.user?.uid || null,
+          templateAnterior: alvoAntes?.permission_template_id ?? null,
+          tipoAnterior: alvoAntes?.tipo ?? null,
+          templateGravado: template_id,
+          motivo: 'vinculo_escopo_falhou',
+        });
+        if (!restauracao.ok) {
+          console.error(`[permissions.assignTemplate] restauração do perfil anterior falhou id=${usuarioId} via=${restauracao.via} etapa=${restauracao.etapa}:`,
+            restauracao.erro?.message || restauracao.erro, '— preservar para recuperação');
+          const comp = {
+            completa: false,
+            falhas: [{ etapa: restauracao.etapa, id: usuarioId }],
+          };
+          return res.status(500).json({
+            message: restauracao.etapa === 'perfil_anterior_auditoria'
+              ? 'Não foi possível vincular o escopo. O perfil anterior foi restaurado, mas o registro de auditoria da restauração falhou.'
+              : 'Não foi possível vincular o escopo nem restaurar o perfil anterior automaticamente.',
+            ...camposCompensacaoIncompleta(comp, { incluirIds: true }),
+          });
         }
         return res.status(500).json({ message: 'Não foi possível vincular o escopo. O perfil anterior foi mantido.' });
       }

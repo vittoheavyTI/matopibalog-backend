@@ -137,8 +137,11 @@ async function apagarTemplatesDaEmpresaCompensada(supabase, empresaId) {
 // apagar para o uid (subconjunto de ['motoristas','usuarios'] conforme
 // o que o fluxo já tinha criado); `empresaId` só quando a empresa
 // nasceu NESTA requisição (nunca apagar empresa preexistente), e
-// `empresaCriadaNestaRequisicao` é a prova que autoriza apagar também
-// os templates/overrides provisionados para ela.
+// `empresaCriadaNestaRequisicao` é a prova que autoriza apagar a
+// empresa E os templates/overrides provisionados para ela. Sem a
+// prova, nada da empresa é apagado — nem a linha de `empresas`
+// (defesa em profundidade: erro de chamador passando empresa
+// preexistente preserva tudo e declara compensação incompleta).
 async function compensarIdentidade(supabase, {
   contexto, uid = null, tabelas = [], apagarAuth = true, empresaId = null,
   empresaCriadaNestaRequisicao = false, logger,
@@ -161,7 +164,7 @@ async function compensarIdentidade(supabase, {
       executar: () => supabase.auth.admin.deleteUser(uid),
     });
   }
-  if (empresaId) {
+  if (empresaId && empresaCriadaNestaRequisicao) {
     passos.push({
       etapa: 'empresas',
       id: empresaId,
@@ -171,22 +174,14 @@ async function compensarIdentidade(supabase, {
   const resultado = await executarCompensacao(contexto, passos, { logger });
   if (!empresaId) return resultado;
 
-  const empresaRemovida = !resultado.falhas.some((f) => f.etapa === 'empresas');
-  if (!empresaRemovida) {
-    // Empresa sobreviveu: templates/overrides seguem ligados a ela.
-    // A falha da etapa 'empresas' já marca incompleta e vai p/ a
-    // reconciliação, que repete a compensação inteira.
-    log.error(
-      `[compensacao:${contexto}] empresa não removida id=${empresaId}; `
-      + 'templates/overrides preservados junto dela para reconciliação');
-    return resultado;
-  }
   if (!empresaCriadaNestaRequisicao) {
-    // Sem prova de nascimento nesta requisição: não apaga template nem
-    // override (podem ser de empresa preexistente/compartilhados por
-    // erro de chamador) — registra p/ reconciliação e não declara
-    // rollback completo.
+    // Sem prova de nascimento nesta requisição: não apaga empresa,
+    // template nem override (podem ser preexistentes por erro de
+    // chamador) — registra p/ reconciliação e não declara rollback
+    // completo. A identidade (uid/Auth) acima só é apagada porque o
+    // chamador a criou nesta requisição; empresa sem prova, nunca.
     const semProva = [
+      { etapa: 'empresas', id: empresaId },
       { etapa: 'permission_templates', id: empresaId },
       { etapa: 'user_permission_overrides', id: empresaId },
     ];
@@ -204,6 +199,16 @@ async function compensarIdentidade(supabase, {
         ...semProva.map((f) => ({ ...f, erro: 'sem_prova_nascimento_empresa' })),
       ],
     };
+  }
+  const empresaRemovida = !resultado.falhas.some((f) => f.etapa === 'empresas');
+  if (!empresaRemovida) {
+    // Empresa sobreviveu: templates/overrides seguem ligados a ela.
+    // A falha da etapa 'empresas' já marca incompleta e vai p/ a
+    // reconciliação, que repete a compensação inteira.
+    log.error(
+      `[compensacao:${contexto}] empresa não removida id=${empresaId}; `
+      + 'templates/overrides preservados junto dela para reconciliação');
+    return resultado;
   }
   const resultadoTemplates = await executarCompensacao(contexto, [
     {
@@ -252,10 +257,54 @@ function mensagemComCompensacao(mensagem, resultado) {
   return `${mensagem} ${MENSAGEM_COMPENSACAO_INCOMPLETA}`;
 }
 
+// B3 (estados assimétricos): compensação incompleta pode deixar
+// identidade Auth sem linha em `usuarios`; a nova tentativa de cadastro
+// bate em "e-mail já cadastrado", mas login/recuperação de senha não
+// criam o perfil que falta — o usuário fica preso entre os dois estados.
+// Retomada self-service (reaproveitar o Auth órfão pelo e-mail) NÃO é
+// feita aqui: sem prova de posse do e-mail, reaproveitar identidade
+// existente é caminho de tomada de conta (decisão de produto/gate).
+// O que este helper faz, sem apagar nem reaproveitar nada: registra a
+// ocorrência com protocolo citável e classifica INTERNAMENTE se existe
+// perfil em `usuarios` para o e-mail (conta completa × possível órfão de
+// compensação incompleta), para a reconciliação assistida encontrar o
+// caso pelo protocolo. A resposta pública é idêntica nos dois casos —
+// a classificação não vaza para o chamador não autenticado (não vira
+// oráculo de existência de perfil). Nunca lança: falha na consulta só
+// degrada a classificação para 'desconhecida'.
+async function registrarEmailDuplicadoParaReconciliacao(supabase, {
+  contexto, email, logger, protocolo: protocoloExistente = null,
+} = {}) {
+  const log = logger || console;
+  // Reusa o protocolo da compensação da mesma requisição quando ele já
+  // existe: mensagem, campo da resposta e linhas de log citam UM só.
+  const protocolo = protocoloExistente || randomUUID();
+  let classificacao = 'desconhecida';
+  try {
+    const { data, error } = await supabase
+      .from('usuarios')
+      .select('id')
+      .eq('email', email)
+      .limit(1);
+    if (!error) {
+      classificacao = Array.isArray(data) && data.length > 0
+        ? 'conta_com_perfil'
+        : 'sem_perfil_usuarios';
+    }
+  } catch (_) { /* classificação é diagnóstico, nunca bloqueia a resposta */ }
+  log.error(
+    `[compensacao:${contexto}] protocolo=${protocolo} cadastro recusado por `
+    + `e-mail já cadastrado classificacao=${classificacao} `
+    + '— se for órfão de compensação incompleta, reconciliar pelo protocolo '
+    + '(nenhuma identidade apagada ou reaproveitada automaticamente)');
+  return { protocolo, classificacao };
+}
+
 module.exports = {
   executarCompensacao,
   compensarIdentidade,
   camposCompensacaoIncompleta,
   mensagemComCompensacao,
+  registrarEmailDuplicadoParaReconciliacao,
   MENSAGEM_COMPENSACAO_INCOMPLETA,
 };

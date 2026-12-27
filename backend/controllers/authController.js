@@ -23,6 +23,7 @@ const avatarStorage = require('../services/avatarStorage');
 const shipperOnboarding = require('../services/shipperPortal/shipperOnboardingService');
 const {
   compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
+  registrarEmailDuplicadoParaReconciliacao,
 } = require('../services/compensacaoCadastro');
 
 // Falha de cadastro público após compensação: informa
@@ -501,9 +502,20 @@ exports.register = async (req, res) => {
       // E-mail já cadastrado no Auth → mensagem específica (não vazar texto cru em inglês).
       const authMsg = (authError.message || '').toLowerCase();
       if (authError.status === 422 || authMsg.includes('already') || authMsg.includes('registered')) {
-        return res.status(409).json(corpoFalhaCadastro(comConvite
+        // B3: pode ser conta completa OU órfão de compensação
+        // incompleta (Auth sem perfil), caso em que login/senha não
+        // resolvem. Protocolo citável + classificação só no log; a
+        // resposta é a mesma nos dois casos e nada é apagado ou
+        // reaproveitado automaticamente (retomada exige prova de posse
+        // do e-mail — decisão de produto, não correção de branch).
+        const { protocolo } = await registrarEmailDuplicadoParaReconciliacao(
+          supabase, { contexto: 'register', email, protocolo: comp?.protocolo || null });
+        const base = comConvite
           ? 'Este e-mail já está cadastrado. Se a empresa já cadastrou você, use "Tenho código da empresa" na tela de entrada.'
-          : 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".', comp));
+          : 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".';
+        return res.status(409).json(corpoFalhaCadastro(
+          `${base} Se você acabou de tentar se cadastrar e não consegue entrar, contate o suporte citando o protocolo ${protocolo}.`,
+          comp, { protocolo_compensacao: protocolo }));
       }
       return res.status(400).json(corpoFalhaCadastro(
         'Não foi possível criar a conta. Verifique o e-mail informado.', comp));
@@ -1325,11 +1337,18 @@ exports.registerEmpresa = async (req, res) => {
         empresaCriadaNestaRequisicao: true,
       });
       const authMsg = (authError.message || '').toLowerCase();
-      const mensagem = authMsg.includes('already') || authMsg.includes('registered')
-        ? 'Este e-mail já está cadastrado. Faça login ou recupere sua senha.'
-        : authMsg.includes('password')
-          ? 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'
-          : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
+      if (authMsg.includes('already') || authMsg.includes('registered')) {
+        // B3: mesmo protocolo de reconciliação do register (ver lá).
+        const { protocolo } = await registrarEmailDuplicadoParaReconciliacao(
+          supabase, { contexto: 'registerEmpresa', email, protocolo: comp?.protocolo || null });
+        return res.status(400).json(corpoFalhaCadastro(
+          'Este e-mail já está cadastrado. Faça login ou recupere sua senha. '
+          + `Se você acabou de tentar se cadastrar e não consegue entrar, contate o suporte citando o protocolo ${protocolo}.`,
+          comp, { protocolo_compensacao: protocolo }));
+      }
+      const mensagem = authMsg.includes('password')
+        ? 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'
+        : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
       return res.status(400).json(corpoFalhaCadastro(mensagem, comp));
     }
     uidCriado = authData.user.id;

@@ -9,6 +9,9 @@ const {
 const {
   compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
 } = require('../services/compensacaoCadastro');
+const {
+  restaurarTemplateAnterior,
+} = require('../services/permissions/restaurarTemplateAnterior');
 
 // Resposta de falha de cadastro após compensação: se a reversão não foi
 // integral ({ error } ou exceção em alguma exclusão compensatória), a
@@ -1218,72 +1221,27 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
       } catch (membershipError) {
         console.error('[adminController:alterarPerfilDeAcesso] vínculo de escopo falhou:', membershipError?.message || membershipError);
         // Restaura o estado anterior REAL (M1), inclusive sem template:
-        // a RPC recusa p_template_id null (guarda_admin_payload_invalido),
-        // então o anterior null volta por update direto; e a RPC também
-        // sobrescreveu `tipo` com o stable_key novo, que volta ao tipo
-        // anterior. Update condicional ao template que ESTA requisição
-        // gravou (ou ao anterior já restaurado pela RPC): se outra
-        // operação mudou o perfil no meio, não sobrescreve — registra
-        // compensação incompleta para reconciliação.
+        // helper único com a RPC da migration 154 (advisory lock +
+        // guarda + CAS + auditoria numa transação) e fallback pré-154
+        // enquanto ela não é aplicada (gate próprio). Recusa da RPC ou
+        // falha do fallback vira compensação incompleta declarada —
+        // nunca "perfil anterior mantido" sem prova.
+        const restauracao = await restaurarTemplateAnterior(supabase, {
+          empresaId: req.empresa_id,
+          usuarioId: id,
+          actorId: req.user?.uid || null,
+          templateAnterior: alvo.permission_template_id ?? null,
+          tipoAnterior: alvo.tipo ?? null,
+          templateGravado: perfil_acesso_id,
+          motivo: 'vinculo_escopo_falhou',
+        });
         let comp = null;
-        try {
-          if (alvo.permission_template_id) {
-            const { error: rollbackError } = await supabase.rpc('atribuir_template_guardando_ultimo_admin', {
-              p_usuario_id: id, p_empresa_id: req.empresa_id,
-              p_template_id: alvo.permission_template_id, p_actor_user_id: req.user?.uid || null,
-            });
-            if (rollbackError) throw rollbackError;
-          }
-          const restauracao = { permission_template_id: alvo.permission_template_id ?? null };
-          if (alvo.tipo !== undefined && alvo.tipo !== null) restauracao.tipo = alvo.tipo;
-          const { data: restaurado, error: erroRestaurar } = await supabase
-            .from('usuarios')
-            .update(restauracao)
-            .eq('id', id)
-            .eq('empresa_id', req.empresa_id)
-            .eq('permission_template_id', alvo.permission_template_id || perfil_acesso_id)
-            .select('id');
-          if (erroRestaurar) throw erroRestaurar;
-          if (!Array.isArray(restaurado) || restaurado.length !== 1) {
-            throw new Error('restauração do perfil anterior não afetou exatamente 1 registro');
-          }
-          // Trilha de auditoria da restauração (resíduo M1): com template
-          // anterior, a RPC já inseriu o evento; com anterior null, o
-          // update direto não insere — sem este insert, permission_
-          // change_events mostraria a atribuição nova sem a restauração.
-          // Action dentro do CHECK da migration 072. Falha aqui não desfaz
-          // a restauração, mas marca compensação incompleta (etapa
-          // própria) em vez de declarar trilha completa.
-          if (!alvo.permission_template_id) {
-            const { error: erroEvento } = await supabase
-              .from('permission_change_events')
-              .insert({
-                empresa_id: req.empresa_id,
-                action: 'user.template_changed',
-                actor_user_id: req.user?.uid || null,
-                target_type: 'user',
-                target_id: id,
-                before_value: perfil_acesso_id || null,
-                after_value: null,
-                metadata: {
-                  restauracao_compensatoria: true,
-                  motivo: 'vinculo_escopo_falhou',
-                  tipo_anterior: alvo.tipo ?? null,
-                },
-              });
-            if (erroEvento) {
-              const falhaEvento = new Error(
-                `evento de auditoria da restauração não gravado: ${erroEvento.message || erroEvento}`);
-              falhaEvento.etapaCompensacao = 'perfil_anterior_auditoria';
-              throw falhaEvento;
-            }
-          }
-        } catch (rollbackErr) {
-          console.error(`[adminController:alterarPerfilDeAcesso] restauração do perfil anterior falhou id=${id}:`,
-            rollbackErr?.message || rollbackErr, '— preservar para recuperação');
+        if (!restauracao.ok) {
+          console.error(`[adminController:alterarPerfilDeAcesso] restauração do perfil anterior falhou id=${id} via=${restauracao.via} etapa=${restauracao.etapa}:`,
+            restauracao.erro?.message || restauracao.erro, '— preservar para recuperação');
           comp = {
             completa: false,
-            falhas: [{ etapa: rollbackErr?.etapaCompensacao || 'perfil_anterior', id }],
+            falhas: [{ etapa: restauracao.etapa, id }],
           };
         }
         const soAuditoria = comp && comp.falhas[0].etapa === 'perfil_anterior_auditoria';

@@ -102,9 +102,22 @@ router.post('/ativar', async (req, res) => {
       // tentativa reencontrá-la; registra o id p/ recuperação e nunca
       // declara rollback.
       if (!auth.jaExistia) {
+        // B5: mesmo protocolo de reconciliação do Portal do Embarcador;
+        // identidade preservada, nenhuma exclusão automática.
+        const protocolo = require('crypto').randomUUID();
         console.error(
-          `[partnerPortal] ativação falhou após criar identidade Auth id=${auth.id} — identidade preservada para nova tentativa (sem rollback):`,
+          `[partnerPortal] protocolo=${protocolo} ativação falhou após criar identidade Auth id=${auth.id} `
+          + `code=${ativacaoErr?.code || 'desconhecido'} — identidade preservada para nova tentativa (sem rollback):`,
           ativacaoErr?.message || ativacaoErr);
+        if (ativacaoErr && typeof ativacaoErr === 'object') {
+          ativacaoErr.details = {
+            ...(ativacaoErr.details || {}), protocolo_compensacao: protocolo,
+          };
+          if (typeof ativacaoErr.message === 'string'
+            && !ativacaoErr.message.includes(protocolo)) {
+            ativacaoErr.message += ` Se o problema persistir, contate o suporte citando o protocolo ${protocolo}.`;
+          }
+        }
       }
       throw ativacaoErr;
     }

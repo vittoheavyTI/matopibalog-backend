@@ -138,16 +138,20 @@ test('M2: com prova de nascimento, apaga motoristas -> usuarios -> auth -> empre
   ]);
 });
 
-test('M2: sem prova de nascimento, NÃO apaga templates/overrides e registra incompleta', async () => {
+test('M2: sem prova de nascimento, NÃO apaga empresa nem templates/overrides e registra incompleta', async () => {
   const { supabase, ordem } = supabaseCompensacao({ templates: [{ id: 't1' }] });
   const resultado = await compensarIdentidade(supabase, {
     contexto: 'teste', uid: 'u1', tabelas: ['usuarios'], empresaId: 'e1',
     logger: loggerSilencioso,
   });
   assert.equal(resultado.completa, false);
-  assert.deepEqual(ordem, ['usuarios', 'auth', 'empresas'], 'templates/overrides preservados');
+  // Garantia de não exclusão (frente C): empresa preexistente passada por
+  // erro de chamador é preservada inteira — só a identidade criada na
+  // requisição é desfeita.
+  assert.deepEqual(ordem, ['usuarios', 'auth'], 'empresa/templates/overrides preservados');
   assert.deepEqual(resultado.falhas.map((f) => f.etapa),
-    ['permission_templates', 'user_permission_overrides']);
+    ['empresas', 'permission_templates', 'user_permission_overrides']);
+  assert.ok(resultado.protocolo, 'protocolo p/ reconciliação');
 });
 
 test('M2: template ainda referenciado por usuário existente não é apagado', async () => {
