@@ -94,3 +94,16 @@ motorista contido; sem grant, `permission denied`); aplicação +
 idempotência com as 5 restantes byte a byte; **depois** admin só própria
 empresa, super tudo, coluna `is_super_admin` não concede; guarda
 fail-closed nos três abortos. Resultados reais e CI no corpo da PR.
+
+## Numeração reconciliada (2026-12-27, Frente A)
+
+Conflito detectado: a PR #918 também trazia uma "migration 154" (RPC de
+restauração de template sob advisory lock). Resolução: **esta policy de
+segurança mantém o 154** (correção de vazamento cross-tenant, anterior na
+ordem lógica de aplicação) e a RPC da #918 foi **renumerada para 155**
+(arquivo, testes, referências de código e corpo da PR atualizados na branch
+dela). Sequência preparada, nenhuma aplicada: 151 (#913), 152 (#916),
+153 (#917), 154 (esta, #919), 155 (#918), 156/157 (ressalvas abaixo, PR
+própria). As 3 ressalvas registradas acima ganharam proposta na PR das
+migrations 156 (policy `Admin ve documentos da empresa`) e 157 (linha
+global `id=1` + `usuario_empresa_*`) — aplicar continua gate separado.
