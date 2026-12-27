@@ -12,6 +12,17 @@
 // adicional (ex.: bucket 'documentos' AND auth.uid() IS NOT NULL, forma da
 // policy real de upload) e UPDATE/ALL só com USING (with_check NULL).
 //
+// Complementação Frente A (2026-12-27): leitura viva de Jordão confirmou a
+// policy real `Empresa faz upload` em storage.objects limitada ao bucket
+// `documentos` com estrutura completa incluindo SELECT em `usuarios` pelo
+// auth.uid(). A expressão EXATA não está em nenhum documento do workspace
+// (só nome + forma resumida), por isso os casos abaixo reproduzem a família
+// estrutural completa compatível com o fato confirmado (EXISTS/IN/escalar
+// sobre usuarios, foldername × empresa, ordem trocada, nome real da policy)
+// e as variantes adversariais com usuarios que alcançariam `avatars`.
+// Ressalva: conferir a expressão viva em pg_policies continua gate de
+// aplicação da 151; família estrutural aceita não substitui essa leitura.
+//
 // Fixtures 100% sintéticas; schema storage/auth de mentira criado só se
 // ausente e removido ao fim. Pula sem DATABASE_URL; recusa host Supabase.
 
@@ -38,6 +49,7 @@ if (!CONN) {
 function registrar() {
   const pool = new pg.Pool({ connectionString: CONN, max: 2 });
   let criouStorage = false;
+  let criouUsuarios = false;
 
   before(async () => {
     const { rows } = await pool.query(
@@ -55,6 +67,14 @@ function registrar() {
         id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid);
       ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     `);
+    // usuarios mínima p/ a família estrutural da policy real (SELECT em
+    // usuarios). No CI ela já existe (00_bootstrap_pre.sql, mesmas colunas);
+    // só removemos no fim se fomos nós que criamos.
+    const u = await pool.query(`SELECT to_regclass('public.usuarios') AS t`);
+    criouUsuarios = !u.rows[0].t;
+    await pool.query(`CREATE TABLE IF NOT EXISTS public.usuarios (
+      id uuid PRIMARY KEY, empresa_id uuid, tipo text,
+      is_super_admin boolean NOT NULL DEFAULT false)`);
     const fn = await pool.query(
       `SELECT to_regprocedure('auth.uid()') AS uid,
               to_regprocedure('auth.role()') AS role,
@@ -76,6 +96,9 @@ function registrar() {
   after(async () => {
     await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects').catch(() => {});
     await pool.query(`DELETE FROM storage.buckets WHERE id = 'avatars'`).catch(() => {});
+    if (criouUsuarios) {
+      await pool.query('DROP TABLE IF EXISTS public.usuarios').catch(() => {});
+    }
     if (criouStorage) {
       await pool.query('DROP SCHEMA storage CASCADE').catch(() => {});
     }
@@ -131,6 +154,24 @@ function registrar() {
       `${P} AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (true)`],
     ['INSERT documentos AND CASE (AND com newline no deparse)',
       `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND (CASE WHEN owner IS NULL THEN true ELSE true END))`],
+    // Família estrutural da policy real `Empresa faz upload` (Frente A):
+    // bucket documentos + SELECT em usuarios pelo auth.uid().
+    ['INSERT documentos AND EXISTS usuarios por uid (família policy real)',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()))`],
+    ['INSERT documentos AND EXISTS usuarios empresa/tipo',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid() AND u.empresa_id IS NOT NULL AND u.tipo='admin'))`],
+    ['INSERT EXISTS usuarios AND documentos (ordem trocada)',
+      `${P} FOR INSERT TO authenticated WITH CHECK (EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()) AND bucket_id='documentos')`],
+    ['INSERT documentos AND foldername IN (SELECT empresa_id usuarios)',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND (storage.foldername(name))[1] IN (SELECT u.empresa_id::text FROM public.usuarios u WHERE u.id=auth.uid()))`],
+    ['INSERT documentos AND EXISTS usuarios foldername=empresa',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid() AND u.empresa_id::text=(storage.foldername(name))[1]))`],
+    ['INSERT documentos AND subquery escalar usuarios',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND (SELECT u.empresa_id FROM public.usuarios u WHERE u.id=auth.uid()) IS NOT NULL)`],
+    ['INSERT documentos AND uid AND EXISTS usuarios (três conjunções)',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND auth.uid() IS NOT NULL AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid() AND (u.tipo='admin' OR u.is_super_admin)))`],
+    ['ALL documentos AND EXISTS usuarios só USING',
+      `${P} FOR ALL TO authenticated USING (bucket_id='documentos' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()))`],
   ];
   const aborta = [
     ['INSERT documentos OR true', `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' OR true)`],
@@ -165,6 +206,15 @@ function registrar() {
       `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos'::character varying AND auth.uid() IS NOT NULL)`],
     ['INSERT documentos AND CASE ... OR true',
       `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND (CASE WHEN owner IS NULL THEN true ELSE true END) OR true)`],
+    // Adversariais com usuarios: subquery não salva policy que alcança avatars.
+    ['INSERT documentos OR EXISTS usuarios',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' OR EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()))`],
+    ['INSERT só EXISTS usuarios sem bucket',
+      `${P} FOR INSERT TO authenticated WITH CHECK (EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()))`],
+    ['INSERT avatars AND EXISTS usuarios',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='avatars' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid()))`],
+    ['INSERT (documentos AND EXISTS usuarios) OR true',
+      `${P} FOR INSERT TO authenticated WITH CHECK ((bucket_id='documentos' AND EXISTS (SELECT 1 FROM public.usuarios u WHERE u.id=auth.uid())) OR true)`],
   ];
 
   for (const [nome, ddl] of aceita) {
@@ -177,6 +227,35 @@ function registrar() {
       assert.equal(await aplicar(ddl), 'aborta');
     });
   }
+
+  test('151 aceita: policy com nome real "Empresa faz upload" (família estrutural)', async () => {
+    await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects');
+    await pool.query('DROP POLICY IF EXISTS "Empresa faz upload" ON storage.objects');
+    await pool.query(`DELETE FROM storage.buckets WHERE id = 'avatars'`);
+    await pool.query(`CREATE POLICY "Empresa faz upload" ON storage.objects
+      FOR INSERT TO authenticated
+      WITH CHECK (bucket_id='documentos' AND EXISTS (
+        SELECT 1 FROM public.usuarios u
+        WHERE u.id=auth.uid() AND u.empresa_id IS NOT NULL))`);
+    try {
+      // Forma decomposta que a guarda realmente lê (pg_get_expr via pg_policies):
+      const { rows } = await pool.query(
+        `SELECT with_check FROM pg_policies
+          WHERE schemaname='storage' AND tablename='objects'
+            AND policyname='Empresa faz upload'`);
+      assert.match(rows[0].with_check, /bucket_id = 'documentos'::text/);
+      assert.match(rows[0].with_check, /usuarios/);
+      assert.match(rows[0].with_check, /auth\.uid\(\)/);
+      const client = await pool.connect();
+      try {
+        await client.query(migration);
+        await client.query(migration); // idempotente com a policy presente
+      } finally { client.release(); }
+    } finally {
+      await pool.query('DROP POLICY IF EXISTS "Empresa faz upload" ON storage.objects')
+        .catch(() => {});
+    }
+  });
 
   test('151 aborta: bucket avatars pré-existente divergente', async () => {
     await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects');
