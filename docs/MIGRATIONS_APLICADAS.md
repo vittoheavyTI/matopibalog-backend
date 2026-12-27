@@ -112,7 +112,6 @@ default privileges de `supabase_admin`, e histórico padrão
 
 | 151 `bucket_avatars_publico` | **Não aplicada** | — | Criada em PR de preparação (2026-12-24) sem aplicar produção: bucket público `avatars` p/ foto de perfil sair de `comprovantes` e destravar o flip privado. Código tolerante (fallback legado com log se subir antes). Aplicar só com gate de Jordão, antes do flip de `comprovantes`, seguida de cópia do legado (`backend/scripts/migrar_avatars_legado.mjs`, dry-run primeiro) e validação de avatar painel/app |
 | 154 `configuracoes_remover_admin_global` | **Não aplicada** | — | Preparada em PR (2026-12-27, Frente A) sem aplicar produção: remove a policy legada `Admin pode tudo em configuracoes` (qualquer `tipo='admin'`, mesmo com empresa, alcançava todas as linhas — E2c), mantendo `usuario_empresa_*` (própria empresa) e `super_admin_tudo_configuracoes` (`is_super_admin()`). Guarda fail-closed pelo conjunto literal E2c; sem tocar grants/helpers/dados. Numeração: 152/153 nas PRs #916/#917; conflito com a RPC da #918 (também '154') resolvido em 2026-12-27 — esta policy mantém 154 e a RPC virou 155 na branch da #918; 156/157 propostas em PR própria (ressalvas Frente A), nenhuma aplicada. Aplicar só com gate de Jordão, pré-voo somente leitura arquivado e pós-voo registrados; ver `docs/CONFIGURACOES_POLICY_ADMIN_154.md` |
-| 155 `restaurar_template_anterior_guardando_ultimo_admin` | **Não aplicada** | — | Criada na PR #918 (2026-12-27, renumerada de 154 — o 154 ficou com a policy de `configuracoes` da #919) sem aplicar produção: RPC transacional de restauração do template anterior guardando o último admin (advisory lock). Código tolerante à ausência (fallback pré-155 ativo e testado, PGRST202). Aplicar só em janela separada, com gate de Jordão, pré-voo somente leitura e pós-voo registrados neste livro |
 
 Registro das linhas 133–149 feito em 2026-12-24 (PR documental
 isolada, sem aplicar nenhuma migration e sem alterar arquivo SQL),
@@ -138,3 +137,9 @@ Atualizar a linha correspondente com data, quem aplicou, resultado da
 pré-checagem, da aplicação única e da pós-checagem. Sem essa evidência,
 a migration continua "não aplicada" neste livro, mesmo com o código em
 produção.
+
+## Registro da migration 155 (PR #918, 2026-12-27)
+
+| Migration | Estado | Aplicação | Evidência/observações |
+|---|---|---|---|
+| 155 `restaurar_template_anterior_guardando_ultimo_admin` | **Não aplicada** | — | Criada na PR #918 (2026-12-27, renumerada de 154 — o 154 ficou com a policy de `configuracoes` da #919) sem aplicar produção: RPC transacional de restauração do template anterior guardando o último admin (advisory lock). Código tolerante à ausência (fallback pré-155 ativo e testado, PGRST202). Aplicar só em janela separada, com gate de Jordão, pré-voo somente leitura e pós-voo registrados neste livro |
