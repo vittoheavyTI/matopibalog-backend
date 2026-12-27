@@ -4,6 +4,15 @@ Frente A das complementações da auditoria (2026-12-27). PR separada da 152
 (risco, gate e rollback distintos; numeração 152→153 declara a ordem de
 aplicação). Sem merge, sem aplicação, nenhum privilégio vivo tocado.
 
+**Decisão de Jordão (2026-12-27): A+C.** (A) convenção de extensão sempre
+em `extensions` + (C) guard de CI e monitoramento por introspecção.
+Alternativa B (revoke dos defaults de `supabase_admin`, schema ou global)
+**não escolhida**: a sessão `postgres` não tem membership em
+`supabase_admin` e não pode obtê-la (reservada à plataforma) — B só seria
+executável via Supabase Support, com blast radius fora de `public` e
+rollback/recuperação também dependentes do suporte. Isolado ≠ produção:
+nenhum teste desta frente prova o estado vivo atual.
+
 ## Fatos e escopo
 
 - Vivo (Jordão, 2026-12-27): `postgres` concede SELECT automático em
@@ -25,17 +34,78 @@ aplicação). Sem merge, sem aplicação, nenhum privilégio vivo tocado.
   em qualquer outro schema também nasce sem EXECUTE p/ PUBLIC/anon/
   authenticated; `service_role` intocado. Quem precisar de EXECUTE público
   numa função futura de `postgres` concede explicitamente por objeto.
-- **Resíduo declarado, decisão pendente de Jordão:** para `supabase_admin`
-  não há revoke global (blast radius na plataforma). Função criada por
-  `supabase_admin` em `public` perde os grants explícitos
-  anon/authenticated, mas ainda nasce com EXECUTE a PUBLIC — a 153, sozinha,
-  **não fecha** esse nascimento. Opções p/ Jordão: (a) aceitar + controle compensatório
-  (REVOKE explícito por função nas migrations + introspecção recorrente de
-  `pg_default_acl`/grants novos); (b) autorizar revoke global de funções
-  também p/ `supabase_admin` em janela própria, ciente de funções internas
-  futuras da plataforma; (c) guard de CI pós-migration (decisão de
-  out/2026 sem evidência de implementação no repo). Recomendação: (a)+(c)
-  agora, (b) só com evidência de objeto de plataforma nascendo em `public`.
+- **Resíduo declarado (A+C):** aplicada pela sessão real (`postgres` sem
+  membership em `supabase_admin`, fato vivo `__10` de 2026-12-27), a 153
+  fecha o caminho `postgres` e **pula `supabase_admin` inteiro com
+  WARNING** — nem o revoke só-schema dele acontece. Objeto futuro dele em
+  `public` continua nascendo amplo (tabela/sequência ALL, função EXECUTE,
+  p/ anon/authenticated/service_role/postgres). Hoje o resíduo é teórico:
+  zero objetos dele em `public` no inventário vivo (164 tabelas, 118
+  funções, 3 sequências, 587 índices — todos `postgres`; views/matviews/
+  types não inventariados). O vetor real é extensão instalada em `public`
+  (a maioria das extensões é criada como `supabase_admin` mesmo rodando
+  como `postgres`; serviços Auth/Storage/Realtime usam schemas próprios).
+  A+C ataca o vetor (prevenção) e detecta o nascimento (monitoramento);
+  **não remedia**: REVOKE de não-dono em objeto dele é WARNING no-op e
+  `SET SCHEMA` mantém a ACL — remediação exigiria dono/suporte (B).
+
+## A+C — convenção, guard de CI e monitoramento
+
+**A — convenção obrigatória** em migration/SQL novo:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS extensions; -- no-op no Supabase (já existe)
+CREATE EXTENSION IF NOT EXISTS <nome> WITH SCHEMA extensions;
+```
+
+Em `extensions`, o default de `supabase_admin` concede só a `postgres`
+(com grant option; E3 vivo) — tabela/sequência nascem sem anon/
+authenticated e fora da Data API. Resíduo menor: função mantém EXECUTE a
+PUBLIC implícito do PostgreSQL (sem regra global dele) e `service_role`
+não recebe default lá — grant explícito por objeto se o backend precisar.
+Nunca instalar extensão pelo Dashboard sem conferir o schema escolhido.
+Legado: 26 migrations criam `pgcrypto` sem schema (014…136) e 4 já são
+conformes (061 `pg_trgm`, 068/084/085 `pgcrypto`, WITH SCHEMA extensions).
+O legado **não é reescrito** (histórico aplicado); em ambiente novo/
+restore, pré-instalar a extensão em `extensions` antes de replayar o
+legado, senão o primeiro `CREATE EXTENSION` sem schema a cria em `public`.
+
+**C — guard de CI** `backend/tests/extensoesSchemaGuard.test.js` (roda no
+backend-ci existente, `node --test tests/*.test.js`, sem workflow novo):
+varre `backend/migrations/*.sql` + `backend/sql/*.sql` e falha o CI se
+houver `CREATE EXTENSION` sem schema ou com schema ≠ `extensions`,
+`ALTER EXTENSION ... SET SCHEMA public`, ou ocorrência além do legado
+congelado (allowlist por arquivo+contagem; arquivo legado que some, muda
+de contagem ou é corrigido exige atualizar a lista no mesmo PR). Exceção
+(extensão não-relocável/schema próprio da plataforma) só com decisão
+registrada de Jordão e entrada explícita no guard. O guard **não** enxerga
+Dashboard/SQL Editor manual, DDL por concatenação de strings nem
+instalação pela plataforma — e CI vermelho só bloqueia merge se a
+proteção de branch o exigir (não verificado).
+
+**C — monitoramento (detecção, somente leitura, fora do CI):** rodar no
+pré-voo da 153, após qualquer instalação de extensão e na vigília
+periódica; qualquer linha = resíduo materializado, escalar p/ decisão
+(não tentar REVOKE como `postgres`: é no-op).
+
+```sql
+-- extensões fora de extensions/pg_catalog e objetos de supabase_admin em public
+select e.extname, n.nspname as schema_extensao, pg_get_userbyid(e.extowner) as owner
+from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+where n.nspname not in ('extensions','pg_catalog');
+select 'relacao' as tipo, c.relname as objeto, c.relkind::text as detalhe
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and pg_get_userbyid(c.relowner) = 'supabase_admin'
+union all
+select 'funcao', p.proname, pg_get_function_identity_arguments(p.oid)
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and pg_get_userbyid(p.proowner) = 'supabase_admin'
+union all
+select 'tipo', t.typname, t.typtype::text
+from pg_type t join pg_namespace n on n.oid = t.typnamespace
+where n.nspname = 'public' and pg_get_userbyid(t.typowner) = 'supabase_admin'
+  and t.typtype in ('e','d','r','m');
+```
 
 ## Pré-voo (somente leitura, arquivar datado)
 
@@ -51,7 +121,9 @@ select current_user,
        pg_has_role(current_user,'supabase_admin','member') as membro_supabase_admin;
 ```
 
-A migration aborta se houver regra global de tabelas/sequências concedendo
+Somar ao pré-voo a consulta de monitoramento acima (`pg_extension` +
+owners em `public` incl. views/matviews/types) — sem ela não está provado
+onde `pgcrypto`/`pg_trgm` vivem hoje. A migration aborta se houver regra global de tabelas/sequências concedendo
 a PUBLIC/anon/authenticated (só-schema não venceria) e emite WARNING se a
 sessão não puder alterar a regra de `supabase_admin` (resíduo registrado,
 nunca contornado). Pós-checagem embutida relê as regras de `public`.
@@ -123,3 +195,9 @@ tabela/sequência de `supabase_admin` fechadas, resíduo PUBLIC da função
 geração do rollback pela consulta deste documento (extraída do próprio
 doc, sem cópia divergente) **e execução** dos comandos gerados restaurando
 o nascimento anterior dos dois owners, e reaplicar fecha (idempotente).
+Atenção: o pgtest concede membership local em `supabase_admin`, logo prova
+a lógica com membership — **não** o comportamento da sessão de produção,
+que pula esse owner com WARNING (reproduzido em PG isolado sem membership
+na Frente B, 21/21; isolado ≠ produção).
+`backend/tests/extensoesSchemaGuard.test.js`: casos sintéticos conforme/
+não-conforme/ALTER + varredura do repo real contra o legado congelado.
