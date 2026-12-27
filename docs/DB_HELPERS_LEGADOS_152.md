@@ -1,50 +1,92 @@
 # Helpers legados `empresa_id()` / `is_super_admin()` — migration 152 (preparada, não aplicada)
 
-Frente A das complementações da auditoria (2026-12-27). PR sem merge;
+Frente A do complemento da auditoria (2026-12-27). PR #916 sem merge;
 aplicação é gate de Jordão. **EXECUTE de `authenticated` não é revogado.**
 
-## Confirmado × reconstrução
+## Correção desta rodada
 
-| Item | Estado |
-|---|---|
-| `empresa_id()` usada por 4 policies de `configuracoes`; `is_super_admin()` por 1 | confirmado (leitura viva de Jordão, 2026-12-27) |
-| Assinatura sem argumentos; `search_path=public, pg_catalog`; EXECUTE authenticated+service_role, sem PUBLIC/anon | confirmado (migration 083) |
-| SECURITY DEFINER legadas pré-015, sem `CREATE FUNCTION` no repo | confirmado (auditoria itens 2–3) |
-| Corpo `SELECT empresa_id FROM usuarios WHERE id = auth.uid()` / retorno `uuid` | **reconstrução** do uso + equivalência com `rls_empresa_id()` (015) |
-| Corpo `COALESCE((SELECT is_super_admin FROM usuarios WHERE id = auth.uid()), false)` / retorno `boolean` | **reconstrução** idem, × `rls_is_super_admin()` |
-| Critério de superadmin legado | **não confirmado**: pode ser a coluna `usuarios.is_super_admin` (como `rls_*`), `tipo='super_admin'`, ou ambos |
+A reconstrução anterior equivalia `is_super_admin()` a
+`rls_is_super_admin()` (coluna booleana `usuarios.is_super_admin`). A
+leitura viva E2 (2026-12-27, PostgreSQL 17.6) prova o contrário:
 
-## Equivalência e diferença de critério
+- `public.is_super_admin()` viva:
+  `EXISTS (SELECT 1 FROM public.usuarios WHERE id = auth.uid() AND tipo = 'admin' AND empresa_id IS NULL)`;
+- `public.rls_is_super_admin()` viva:
+  `COALESCE((SELECT is_super_admin FROM usuarios WHERE id = auth.uid()), false)`.
 
-Na reconstrução, os legados são semanticamente idênticos aos canônicos
-`rls_*` (provado em PG isolado para admin A, usuário B, super, sem empresa,
-uid inexistente e NULL). Se o critério vivo de `is_super_admin()` divergir
-(ex.: `tipo='super_admin'` sem a coluna, ou OR dos dois), ele **não** é
-equivalente a `rls_is_super_admin()` e unificar os helpers mudaria quem é
-super nas policies de `configuracoes` — por isso a 152 não substitui corpo
-existente e o pré-voo compara a definição viva antes de qualquer aplicação.
-Unificação futura (trocar policies p/ `rls_*` e aposentar legados) só depois
-dessa leitura, em migration própria.
+Divergem nos dois sentidos: admin sem empresa com coluna `false` é
+super pelo helper legado e não pelo `rls_*`; não-admin (ou admin com
+empresa) com coluna `true` é super pelo `rls_*` e não pelo legado.
+Unificar os helpers mudaria quem é super nas policies de
+`configuracoes` — só com decisão própria, fora desta migration.
+Aplicar a 152 em produção não mudaria o corpo vivo (ela não substitui
+função existente); o risco corrigido era ambiente novo/restore nascer
+com o critério errado.
 
-## Pré-voo (somente leitura, arquivar datado)
+## As 5 funções vivas (E2, campo a campo)
 
-Queries no cabeçalho da migration. Gate: definição viva divergente da
-reconstrução ⇒ corrigir a migration para a definição real e re-revisar;
-nunca aplicar a reconstrução por cima.
+Todas: schema `public`, sem argumentos, `LANGUAGE sql`, `STABLE`,
+`SECURITY DEFINER`, owner `postgres`, `search_path=public, pg_catalog`,
+`strict=false`, paralelismo `u`, não retornam conjunto, sem ACL
+implícita de PUBLIC, EXECUTE `anon=false`, `authenticated=true`,
+`service_role=true`. ACL bruta das legadas:
+`{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`
+(nas `rls_*` a ordem service_role/authenticated inverte; mesmo conjunto).
+
+| Função | Retorno | Corpo vivo (`prosrc`, CRLF no banco) |
+|---|---|---|
+| `empresa_id()` | `uuid` | `SELECT empresa_id FROM public.usuarios WHERE id = auth.uid();` |
+| `is_super_admin()` | `boolean` | `SELECT EXISTS (SELECT 1 FROM public.usuarios WHERE id = auth.uid() AND tipo = 'admin' AND empresa_id IS NULL);` |
+| `rls_empresa_id()` | `uuid` | `SELECT empresa_id FROM usuarios WHERE id = auth.uid();` |
+| `rls_is_company_admin()` | `boolean` | `SELECT COALESCE((SELECT tipo = 'admin' FROM usuarios WHERE id = auth.uid()), false);` |
+| `rls_is_super_admin()` | `boolean` | `SELECT COALESCE((SELECT is_super_admin FROM usuarios WHERE id = auth.uid()), false);` |
+
+`empresa_id()` ≡ `rls_empresa_id()` em comportamento (qualificação
+`public.` a mais na legada, mesmo `search_path` fixo). A 152 versiona
+só as duas legadas; as `rls_*` já estão na migration 015.
+
+Ressalva de bytes: `definicao_sha256` do E2 **reproduz** do CSV quando
+o parse preserva o CRLF do corpo (verificado localmente nas 5,
+2026-12-27); normalizar CRLF→LF — Excel, editores, `git autocrlf`,
+leitura em modo texto universal — muda o hash sem mudar a semântica.
+Por isso a migration grava o corpo com LF (tokens idênticos) e a
+conferência byte-preservante usa o pacote SELECT abaixo, não o CSV.
+
+## Dependências: `configuracoes` (E2b/E2c)
+
+6 policies PERMISSIVE para `authenticated`: `super_admin_tudo_configuracoes`
+(ALL, `is_super_admin()` nos dois lados), as 4
+`usuario_empresa_{select,insert,update,delete}_configuracoes`
+(`empresa_id = empresa_id()`) e `Admin pode tudo em configuracoes`
+(ALL, subquery `tipo='admin'`, `with_check` NULL — não chama helper).
+Achado registrado, não corrigido aqui: por essa última, qualquer
+`tipo='admin'`, mesmo vinculado a uma empresa, alcança todas as linhas
+de `configuracoes`. Decisão de Jordão se isso é o desenho ou resíduo.
 
 ## Comportamento da migration
 
 - Função existente (produção): corpo preservado; só reafirma
   `search_path`/grants da 083. Retorno divergente de uuid/boolean aborta.
-- Função ausente (ambiente novo/restore): cria a partir da reconstrução.
+- Função ausente (ambiente novo/restore): cria com o corpo vivo do E2
+  (LF no lugar de CRLF; demais atributos idênticos, owner = quem aplica).
 - Idempotente. Rollback: nenhum se já existiam; `DROP FUNCTION` só em
   ambiente onde a 152 as criou e nenhuma policy as referencia.
+
+## Pré-voo byte-preservante (somente leitura)
+
+Pacote SELECT com base64/hex de `pg_get_functiondef` e `prosrc`,
+sha256 calculado no servidor e metadados completos das 5 funções:
+arquivo datado da frente A em
+`workspace/goals/matopiba-log-development/files/` (pacote SQL
+2026-12-27), para Jordão/o pai executar no SQL Editor e arquivar a
+saída. Gate: divergência × tabela acima ⇒ corrigir a migration e
+re-revisar antes de aplicar; nunca aplicar por cima de critério outro.
 
 ## Evidência
 
 `backend/tests-pg/migration152_helpers_legados.pgtest.mjs` (PG isolado):
-criação+contrato, equivalência × `rls_*`, regressão das 5 policies
-reconstruídas de `configuracoes` (4 tenant com `empresa_id()` + 1 super com
-`is_super_admin()`; A×B×super×sem-empresa×anon), preservação de corpo
-divergente sentinela. Ressalva: policies/corpos do teste são reconstrução
-do uso confirmado, não das expressões vivas.
+atributos campo a campo × E2, critério vivo positivo/negativo com
+divergência × `rls_is_super_admin()` nos dois sentidos, as 6 policies
+literais de `configuracoes`, aborto por retorno divergente, preservação
+de corpos sentinela e idempotência. Nada aqui prova produção: a fonte
+viva é a exportação E2/E2b/E2c de 2026-12-27.
