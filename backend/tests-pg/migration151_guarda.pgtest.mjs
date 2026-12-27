@@ -12,16 +12,14 @@
 // adicional (ex.: bucket 'documentos' AND auth.uid() IS NOT NULL, forma da
 // policy real de upload) e UPDATE/ALL só com USING (with_check NULL).
 //
-// Complementação Frente A (2026-12-27): leitura viva de Jordão confirmou a
-// policy real `Empresa faz upload` em storage.objects limitada ao bucket
-// `documentos` com estrutura completa incluindo SELECT em `usuarios` pelo
-// auth.uid(). A expressão EXATA não está em nenhum documento do workspace
-// (só nome + forma resumida), por isso os casos abaixo reproduzem a família
-// estrutural completa compatível com o fato confirmado (EXISTS/IN/escalar
-// sobre usuarios, foldername × empresa, ordem trocada, nome real da policy)
-// e as variantes adversariais com usuarios que alcançariam `avatars`.
-// Ressalva: conferir a expressão viva em pg_policies continua gate de
-// aplicação da 151; família estrutural aceita não substitui essa leitura.
+// Complementação Frente A (2026-12-27): a exportação viva E1/E1b traz a
+// expressão LITERAL de `Empresa faz upload` e o conjunto completo das 4
+// policies de storage.objects (todas limitadas a `documentos`). A fixture
+// ao fim deste arquivo reproduz o conjunto E1b literalmente (nome, cmd,
+// roles, qual/with_check byte a byte em pg_policies) e variantes da
+// literal que alcançariam `avatars` (troca de bucket, OR, NOT, IN,
+// remoção da conjunção) — todas abortam. Os casos de família estrutural
+// abaixo permanecem como cobertura adicional do scanner.
 //
 // Fixtures 100% sintéticas; schema storage/auth de mentira criado só se
 // ausente e removido ao fim. Pula sem DATABASE_URL; recusa host Supabase.
@@ -60,6 +58,7 @@ function registrar() {
       CREATE SCHEMA IF NOT EXISTS auth;
       DO $$ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       DO $$ BEGIN CREATE ROLE authenticated NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE service_role NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       CREATE TABLE IF NOT EXISTS storage.buckets (
         id text PRIMARY KEY, name text, public boolean,
         file_size_limit bigint, allowed_mime_types text[]);
@@ -131,6 +130,8 @@ function registrar() {
   const aceita = [
     ['sem policy', null],
     ['INSERT documentos nu', `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos')`],
+    ['INSERT comprovantes nu (não alcança avatars; fora do escopo da guarda)',
+      `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='comprovantes')`],
     ['INSERT documentos AND uid (forma da policy real de upload)',
       `${P} FOR INSERT TO authenticated WITH CHECK (bucket_id='documentos' AND auth.uid() IS NOT NULL)`],
     ['INSERT documentos AND role AND foldername',
@@ -228,32 +229,126 @@ function registrar() {
     });
   }
 
-  test('151 aceita: policy com nome real "Empresa faz upload" (família estrutural)', async () => {
+  // ── Fixture literal E1/E1b (leitura viva 2026-12-27) ──────────────────
+  // Expressões exatamente como pg_policies as devolve em produção.
+  const LITERAL_UPLOAD = "((bucket_id = 'documentos'::text) AND ((storage.foldername(name))[1] = ( SELECT (usuarios.empresa_id)::text AS empresa_id\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid()))))";
+  const CONJUNTO_E1B = [
+    ['Admin ve documentos da empresa', 'SELECT', '{authenticated}',
+      "((bucket_id = 'documentos'::text) AND ((( SELECT usuarios.tipo\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid())) = 'admin'::text) OR ((storage.foldername(name))[1] = ( SELECT (usuarios.empresa_id)::text AS empresa_id\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid())))))", null],
+    ['Backend service upload', 'INSERT', '{service_role}',
+      null, "(bucket_id = 'documentos'::text)"],
+    ['Empresa faz upload', 'INSERT', '{authenticated}', null, LITERAL_UPLOAD],
+    ['Empresa ve seus documentos', 'SELECT', '{authenticated}',
+      "((bucket_id = 'documentos'::text) AND ((storage.foldername(name))[1] = ( SELECT (usuarios.empresa_id)::text AS empresa_id\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid()))))", null],
+  ];
+  const dropConjunto = CONJUNTO_E1B
+    .map(([nome]) => `DROP POLICY IF EXISTS "${nome}" ON storage.objects;`).join('\n');
+
+  async function criarConjuntoE1B() {
     await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects');
-    await pool.query('DROP POLICY IF EXISTS "Empresa faz upload" ON storage.objects');
+    await pool.query(dropConjunto);
     await pool.query(`DELETE FROM storage.buckets WHERE id = 'avatars'`);
-    await pool.query(`CREATE POLICY "Empresa faz upload" ON storage.objects
-      FOR INSERT TO authenticated
-      WITH CHECK (bucket_id='documentos' AND EXISTS (
-        SELECT 1 FROM public.usuarios u
-        WHERE u.id=auth.uid() AND u.empresa_id IS NOT NULL))`);
+    for (const [nome, cmd, roles, qual, check] of CONJUNTO_E1B) {
+      const role = roles.replace(/[{}]/g, '');
+      const clausula = cmd === 'INSERT' ? `WITH CHECK ${check}` : `USING ${qual}`;
+      await pool.query(
+        `CREATE POLICY "${nome}" ON storage.objects FOR ${cmd} TO ${role} ${clausula}`);
+    }
+  }
+
+  test('151 aceita: conjunto literal E1b (4 policies, todas documentos)', async () => {
+    await criarConjuntoE1B();
     try {
-      // Forma decomposta que a guarda realmente lê (pg_get_expr via pg_policies):
+      // O conjunto em pg_policies é byte a byte o da exportação viva.
       const { rows } = await pool.query(
-        `SELECT with_check FROM pg_policies
+        `SELECT policyname, permissive, roles, cmd, qual, with_check
+           FROM pg_policies
           WHERE schemaname='storage' AND tablename='objects'
-            AND policyname='Empresa faz upload'`);
-      assert.match(rows[0].with_check, /bucket_id = 'documentos'::text/);
-      assert.match(rows[0].with_check, /usuarios/);
-      assert.match(rows[0].with_check, /auth\.uid\(\)/);
+          ORDER BY policyname`);
+      assert.equal(rows.length, 4);
+      for (const [i, [nome, cmd, roles, qual, check]] of CONJUNTO_E1B.entries()) {
+        assert.equal(rows[i].policyname, nome);
+        assert.equal(rows[i].permissive, 'PERMISSIVE');
+        assert.equal(String(rows[i].roles), roles);
+        assert.equal(rows[i].cmd, cmd);
+        assert.equal(rows[i].qual, qual, `${nome} qual literal`);
+        assert.equal(rows[i].with_check, check, `${nome} with_check literal`);
+      }
       const client = await pool.connect();
       try {
         await client.query(migration);
-        await client.query(migration); // idempotente com a policy presente
+        await client.query(migration); // idempotente com o conjunto presente
+        const { rows: b } = await client.query(
+          `SELECT count(*)::int AS c FROM storage.buckets
+            WHERE id = 'avatars' AND public AND file_size_limit = 10485760`);
+        assert.equal(b[0].c, 1, 'bucket avatars criado com o conjunto E1b presente');
       } finally { client.release(); }
     } finally {
-      await pool.query('DROP POLICY IF EXISTS "Empresa faz upload" ON storage.objects')
+      await pool.query(dropConjunto).catch(() => {});
+    }
+  });
+
+  // Variantes da literal que alcançariam avatars: a guarda aborta em todas,
+  // mesmo com o restante do conjunto E1b intacto.
+  const variantesAborta = [
+    ['bucket trocado p/ avatars',
+      LITERAL_UPLOAD.replace("'documentos'", "'avatars'")],
+    ['OR true ao fim da literal', `(${LITERAL_UPLOAD} OR true)`],
+    ['OR bucket avatars', `(${LITERAL_UPLOAD} OR (bucket_id = 'avatars'::text))`],
+    ['OR bucket comprovantes sem conjunção documentos',
+      "((bucket_id = 'comprovantes'::text) OR ((storage.foldername(name))[1] = ( SELECT (usuarios.empresa_id)::text AS empresa_id\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid()))))"],
+    ['NOT sobre a literal', `(NOT ${LITERAL_UPLOAD})`],
+    ['IN (documentos, avatars) no lugar da igualdade',
+      LITERAL_UPLOAD.replace("(bucket_id = 'documentos'::text)",
+        "(bucket_id IN ('documentos'::text, 'avatars'::text))")],
+    ['sem a conjunção de bucket (só foldername × empresa)',
+      "((storage.foldername(name))[1] = ( SELECT (usuarios.empresa_id)::text AS empresa_id\n   FROM usuarios\n  WHERE (usuarios.id = auth.uid())))"],
+    ['<> documentos no lugar da igualdade',
+      LITERAL_UPLOAD.replace("(bucket_id = 'documentos'::text)",
+        "(bucket_id <> 'documentos'::text)")],
+    ['documentos AND avatars (fail-closed)',
+      `(${LITERAL_UPLOAD} AND (bucket_id = 'avatars'::text))`],
+  ];
+  for (const [nome, expr] of variantesAborta) {
+    test(`151 aborta: variante da literal E1 — ${nome}`, async () => {
+      await criarConjuntoE1B();
+      try {
+        await pool.query('DROP POLICY "Empresa faz upload" ON storage.objects');
+        await pool.query(
+          `CREATE POLICY "Empresa faz upload" ON storage.objects
+             FOR INSERT TO authenticated WITH CHECK ${expr}`);
+        const client = await pool.connect();
+        try {
+          await assert.rejects(client.query(migration),
+            /sem prova de não alcançar o bucket avatars/);
+        } finally {
+          await client.query('ROLLBACK').catch(() => {});
+          client.release();
+        }
+      } finally {
+        await pool.query(dropConjunto).catch(() => {});
+      }
+    });
+  }
+
+  test('151 aborta: 5ª policy de escrita alcançando avatars sobre o conjunto E1b', async () => {
+    await criarConjuntoE1B();
+    try {
+      await pool.query(
+        `CREATE POLICY p151_guarda_test ON storage.objects
+           FOR INSERT TO authenticated WITH CHECK (bucket_id='avatars')`);
+      const client = await pool.connect();
+      try {
+        await assert.rejects(client.query(migration),
+          /sem prova de não alcançar o bucket avatars/);
+      } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+      }
+    } finally {
+      await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects')
         .catch(() => {});
+      await pool.query(dropConjunto).catch(() => {});
     }
   });
 
