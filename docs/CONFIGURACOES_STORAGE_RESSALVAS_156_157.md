@@ -3,8 +3,8 @@
 Ordem de Jordão, 2026-12-27 ("realise as correções necessárias" + varredura
 adversarial). **Sem merge, deploy, migration aplicada ou alteração de
 produção/Storage/grants/policies de produção.** Evidência: ARQUIVO (E1b/E2c
-e CSVs de leitura viva de 27/12), CÓDIGO (`main` `81b13036`), ISOLADO
-(PGlite local + CI Postgres 16 no head da PR).
+e CSVs de leitura viva de 27/12), CÓDIGO (branch sobre `main` pós-#919,
+merge `b1ce0057`), ISOLADO (PGlite local + CI Postgres 16 no head da PR).
 
 ## Numeração reconciliada
 
@@ -33,12 +33,20 @@ todas. A policy é redundante p/ o legítimo (`Empresa ve seus documentos`
 cobre a própria pasta; backend é `service_role`).
 
 Correção: DROP só dela, guarda fail-closed pelo conjunto literal E1b
-(inesperada/divergente/sem-restante aborta; policy permissiva
-anon/authenticated/PUBLIC sem restrição de bucket aborta; restrita a outro
-bucket não bloqueia nem é tocada; idempotente; sem `storage.objects` =
-no-op). Demonstração isolada no pgtest da 156 (antes cross-tenant,
+(inesperada/divergente/sem-restante aborta; idempotente; sem
+`storage.objects` = no-op). Fora do conjunto literal, nada de heurística
+de texto (a guarda anterior, por LIKE, era contornável por
+`bucket_id<>'comprovantes'`, `OR true`, cast `::character varying` e
+role custom herdada): qualquer policy permissiva alcançável por
+anon/authenticated/PUBLIC/role herdada (`pg_has_role`) só passa com
+prova de outro bucket na espinha AND da expressão relevante — mesmo
+scanner da 151/PR #913 — e aborta sem prova, inclusive sem o conjunto
+E1b presente. Herança anon→authenticated/service_role ou
+authenticated→service_role e RLS desligado com o conjunto presente
+também abortam. Policy com prova de outro bucket não bloqueia nem é
+tocada. Demonstração isolada no pgtest da 156 (antes cross-tenant,
 depois só própria pasta, upload legítimo intacto, superadmin sem leitura
-direta).
+direta, bypasses abortando).
 
 ## 157 — linha global `id=1` + `usuario_empresa_*` sem papel
 
@@ -65,6 +73,10 @@ global ainda existir, se houver linha `id<>1`, inesperada, parcial ou sem
 empresa_id=NULL` (dados intactos), DROP das 4 `usuario_empresa_*`.
 Código nesta PR tolera os dois estados (preserva dono pré-157, preserva
 NULL pós-157, nunca reatribui; 23502 pré-157 vira 400/etapa conhecida).
+Falha de leitura nos dois escritores (`configController.update`,
+`upsertConfigGlobal`) aborta sem gravar: `error` do `maybeSingle` não é
+"linha inexistente" — gravar reatribuiria a linha global e apagaria o
+merge com o blob atual.
 
 ## Varredura adversarial das superfícies relacionadas
 
@@ -92,10 +104,10 @@ NULL pós-157, nunca reatribui; 23502 pré-157 vira 400/etapa conhecida).
 | ID | Requisito | Estado |
 |---|---|---|
 | FA-01 | Renumerar 154 conflitante (154 policy, 155 RPC) nas duas branches | validado (push + CI nos heads) |
-| FA-02 | Auditoria + demo isolada + correção 156 com guarda literal | validado isolado (pgtest 6/6) |
+| FA-02 | Auditoria + demo isolada + correção 156 com guarda literal + espinha AND | validado isolado (pgtest 7/7, bypasses inclusos) |
 | FA-03 | Linha global id=1: impacto + proposta sem tocar produção | validado código + pgtest 157 |
 | FA-04 | `usuario_empresa_*` papel: defeito, correção + testes | validado isolado (pgtest 5/5) |
-| FA-05 | Código tolerante pré/pós-157 | validado unitário 5/5 |
+| FA-05 | Código tolerante pré/pós-157 + falha de leitura sem gravar | validado unitário comportamental 8/8 |
 | FA-06 | Sem merge/deploy/aplicação/produção | cumprido |
 
 ## Aguardando Jordão

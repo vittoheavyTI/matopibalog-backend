@@ -214,22 +214,27 @@ exports.update = async (req, res) => {
     // uma empresa "dona" (empresa_id NOT NULL legado) e o dono é preservado;
     // depois da 157, empresa_id é NULL de propósito e continua NULL — nunca
     // reatribuir a linha à empresa de quem salva.
-    const { data: current } = await supabase
+    const { data: current, error: erroLeitura } = await supabase
       .from('configuracoes')
       .select('empresa_id, dados')
       .eq('id', 1)
       .maybeSingle();
+    // Falha de leitura NÃO é "linha inexistente": sem o estado atual, gravar
+    // reatribuiria a linha global à empresa de quem salva e apagaria o merge
+    // (dados atuais virariam {}). Aborta sem escrever.
+    if (erroLeitura) throw erroLeitura;
 
     let empresaId = current ? (current.empresa_id ?? null) : undefined;
 
     // Linha id=1 ainda não existe: empresa do usuário autenticado, se houver
     // (pré-157 a coluna é NOT NULL; pós-157 nasce sem dona).
     if (empresaId === undefined) {
-      const { data: usuario } = await supabase
+      const { data: usuario, error: erroUsuario } = await supabase
         .from('usuarios')
         .select('empresa_id')
         .eq('id', req.user.uid)
         .maybeSingle();
+      if (erroUsuario) throw erroUsuario;
       empresaId = usuario?.empresa_id ?? null;
     }
 

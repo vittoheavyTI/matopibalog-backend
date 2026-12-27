@@ -306,15 +306,19 @@ function sanitizarCustomizada(item) {
 // preservado; depois da 157, empresa_id é NULL de propósito e continua NULL
 // — nunca reatribuir a linha à empresa de quem salva. Por isso a existência
 // da linha é relida aqui: empresaIdAtual=null não distingue "linha sem dona"
-// de "linha inexistente". Marca a etapa da falha no erro (empresa_id/upsert)
+// de "linha inexistente". Marca a etapa da falha no erro (leitura/empresa_id/upsert)
 // para diagnóstico no log, sem expor segredos.
 async function upsertConfigGlobal(supabase, req, novosDados) {
-  const { data: atual } = await supabase
+  const { data: atual, error: erroLeitura } = await supabase
     .from('configuracoes').select('empresa_id').eq('id', 1).maybeSingle();
+  // Falha de leitura NÃO é "linha inexistente": sem o estado atual, gravar
+  // reatribuiria a linha global à empresa de quem salva. Aborta sem escrever.
+  if (erroLeitura) { erroLeitura.etapa = 'leitura'; throw erroLeitura; }
   let empresaId = atual ? (atual.empresa_id ?? null) : undefined;
   if (empresaId === undefined) {
-    const { data: usuario } = await supabase
+    const { data: usuario, error: erroUsuario } = await supabase
       .from('usuarios').select('empresa_id').eq('id', req.user.uid).maybeSingle();
+    if (erroUsuario) { erroUsuario.etapa = 'leitura'; throw erroUsuario; }
     empresaId = usuario?.empresa_id ?? null;
   }
   const { error } = await supabase
@@ -530,7 +534,7 @@ router.post('/salvar', verifyToken, isSuperAdmin, async (req, res) => {
     await upsertConfigGlobal(supabase, req, dadosAtualizados);
     res.json({ message: 'Configuração salva com sucesso.' });
   } catch (err) {
-    // Só a mensagem técnica + etapa (empresa_id/upsert) — nunca req.body/config (evita vazar segredo).
+    // Só a mensagem técnica + etapa (leitura/empresa_id/upsert) — nunca req.body/config (evita vazar segredo).
     console.error(`Erro ao salvar integração (etapa: ${err?.etapa || 'desconhecida'}):`, err.message);
     res.status(500).json({ message: 'Erro ao salvar integração' });
   }
@@ -770,3 +774,5 @@ router.delete('/customizadas/:servico', verifyToken, isSuperAdmin, async (req, r
 });
 
 module.exports = router;
+// Exportado só p/ teste comportamental (configGlobal157.test.js).
+module.exports.upsertConfigGlobal = upsertConfigGlobal;
