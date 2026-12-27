@@ -34,6 +34,11 @@ nenhum teste desta frente prova o estado vivo atual.
   em qualquer outro schema também nasce sem EXECUTE p/ PUBLIC/anon/
   authenticated; `service_role` intocado. Quem precisar de EXECUTE público
   numa função futura de `postgres` concede explicitamente por objeto.
+  Nuance: "preservado" é o grant **explícito** de `service_role`; se ele
+  dependia do EXECUTE implícito via PUBLIC numa função futura de
+  `postgres` (fora de `public`, sem default explícito), esse caminho
+  fecha junto — função nova que o backend chama precisa de grant
+  explícito a `service_role`, como já é o padrão das migrations.
 - **Resíduo declarado (A+C):** aplicada pela sessão real (`postgres` sem
   membership em `supabase_admin`, fato vivo `__10` de 2026-12-27), a 153
   fecha o caminho `postgres` e **pula `supabase_admin` inteiro com

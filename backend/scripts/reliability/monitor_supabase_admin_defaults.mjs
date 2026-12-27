@@ -39,8 +39,12 @@ export const CONSULTAS = {
     FROM pg_default_acl d
     LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN aclexplode(d.defaclacl) a
-    WHERE pg_get_userbyid(d.defaclrole) IN ('postgres', 'supabase_admin')
-      AND (n.nspname = 'public' OR d.defaclnamespace = 0)
+    -- public: qualquer owner (objeto futuro nasce amplo seja quem criar);
+    -- global: só postgres/supabase_admin (regra global de role interna da
+    -- plataforma não é, por si, exposição em public).
+    WHERE (n.nspname = 'public'
+           OR (d.defaclnamespace = 0
+               AND pg_get_userbyid(d.defaclrole) IN ('postgres', 'supabase_admin')))
       AND (a.grantee = 0
            OR pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
     ORDER BY 1, 2, 3, 4, 5`,
@@ -117,7 +121,7 @@ export function avaliar(retrato, baselineSha256 = null) {
   const conhecido = baselineSha256 !== null && !drift;
   for (const d of retrato.defaults) {
     const linha = `default ${d.owner}/${d.escopo}/${d.tipo} -> ${d.grantee} ${d.privilegio}`;
-    if (d.owner === 'postgres' && !conhecido) criticos.push(linha);
+    if (d.owner !== 'supabase_admin' && !conhecido) criticos.push(linha);
     else avisos.push(`${linha} (conhecido/declarado, A+C)`);
   }
   if (drift) {

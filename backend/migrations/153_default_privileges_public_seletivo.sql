@@ -138,13 +138,16 @@ BEGIN
   END IF;
 
   -- Pós-checagem embutida: nenhuma regra de public (tabelas/sequências/
-  -- funções) dos owners alteráveis pode conceder a PUBLIC/anon/authenticated.
+  -- funções) dos owners alteráveis pode conceder a PUBLIC/anon/authenticated,
+  -- nem a regra GLOBAL de funções do owner postgres (o desvio provado).
   SELECT string_agg(format('%s/%s: %s', pg_get_userbyid(d.defaclrole),
                            d.defaclobjtype, d.defaclacl::text), '; ')
     INTO v_global
   FROM pg_default_acl d
-  JOIN pg_namespace n ON n.oid = d.defaclnamespace AND n.nspname = 'public'
-  WHERE d.defaclobjtype IN ('r', 'S', 'f')
+  LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+  WHERE ((n.nspname = 'public' AND d.defaclobjtype IN ('r', 'S', 'f'))
+         OR (d.defaclnamespace = 0 AND d.defaclobjtype = 'f'
+             AND pg_get_userbyid(d.defaclrole) = 'postgres'))
     AND pg_get_userbyid(d.defaclrole) IN ('postgres', 'supabase_admin')
     AND (current_user = pg_get_userbyid(d.defaclrole)
          OR pg_has_role(current_user, pg_get_userbyid(d.defaclrole), 'member'))

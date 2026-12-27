@@ -165,6 +165,8 @@ function registrar() {
       CREATE FUNCTION public.probe153_pg_fn() RETURNS int
         LANGUAGE sql AS 'SELECT 1';
       CREATE TABLE interno153.probe_interno (id int);
+      CREATE FUNCTION interno153.probe_fn() RETURNS int
+        LANGUAGE sql AS 'SELECT 1';
     `);
     const t = await privilegiosTabela('public.probe153_pg_tabela');
     assert.deepEqual(
@@ -179,7 +181,9 @@ function registrar() {
              has_function_privilege('anon','public.probe153_pg_fn()','execute') AS fn_anon,
              has_function_privilege('authenticated','public.probe153_pg_fn()','execute') AS fn_auth,
              has_function_privilege('service_role','public.probe153_pg_fn()','execute') AS fn_sr,
-             has_table_privilege('anon','interno153.probe_interno','select') AS interno_anon`);
+             has_table_privilege('anon','interno153.probe_interno','select') AS interno_anon,
+             has_function_privilege('anon','interno153.probe_fn()','execute') AS interno_fn_anon,
+             has_function_privilege('service_role','interno153.probe_fn()','execute') AS interno_fn_sr`);
     assert.deepEqual(
       [rows[0].seq_anon, rows[0].seq_auth, rows[0].fn_anon, rows[0].fn_auth],
       [false, false, false, false],
@@ -188,6 +192,11 @@ function registrar() {
       'service_role preservado em sequência/função');
     assert.equal(rows[0].interno_anon, true,
       'schema interno não tocado (default dele continua)');
+    // Efeito global declarado: função futura de postgres fora de public
+    // também nasce sem EXECUTE implícito — inclusive p/ service_role sem
+    // grant explícito (preservado é o explícito, não o via PUBLIC).
+    assert.deepEqual([rows[0].interno_fn_anon, rows[0].interno_fn_sr],
+      [false, false], 'função postgres em outro schema sem EXECUTE implícito');
     const existente = await privilegiosTabela('public.probe153_existente');
     assert.equal(existente.anon_select, true,
       'objeto existente inalterado (sem retroatividade)');
