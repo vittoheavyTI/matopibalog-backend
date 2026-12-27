@@ -364,7 +364,26 @@ function registrar() {
       DROP FUNCTION public.empresa_id();
       CREATE FUNCTION public.empresa_id() RETURNS text
         LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT 'x'::text $$;`);
-    await assert.rejects(pool.query(migration), /retorna text \(esperado uuid\)/);
+    // Cliente dedicado + ROLLBACK explícito (mesmo padrão da guarda 151):
+    // a migration abre BEGIN e aborta dentro da transação; devolver o
+    // cliente ao pool sem encerrar a transação abortada envenena a
+    // próxima query (no socket PGlite, derruba a conexão — 4/5 local;
+    // em PG real o pool descarta, mas o teste não pode depender disso).
+    const client = await pool.connect();
+    try {
+      await assert.rejects(client.query(migration),
+        /retorna text \(esperado uuid\)/);
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+    // Aborto não corrigiu em silêncio nem tocou o outro helper.
+    const { rows } = await pool.query(`
+      SELECT format_type(p.prorettype, NULL) AS retorno
+      FROM pg_proc p
+      WHERE p.oid = to_regprocedure('public.empresa_id()')`);
+    assert.equal(rows[0].retorno, 'text',
+      'empresa_id() divergente preservada após o aborto');
     await pool.query(`DROP FUNCTION public.empresa_id();`);
     await pool.query(migration); // restaura p/ o próximo teste
   });
