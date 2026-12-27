@@ -78,8 +78,8 @@ async function sanitizarBytes(buffer, mime, sanitizar) {
     // ErroImagemAvatar (codigo) = imagem do cliente inválida/grande.
     // Sem codigo = falha de infra (ex.: binário Sharp ausente) — 500,
     // nunca publicar o original como fallback.
-    if (err && err.codigo === 'imagem_fila_cheia') {
-      throw new ErroFotoPainel(429, 'Muitas fotos sendo processadas agora. Tente novamente em instantes.');
+    if (err && (err.codigo === 'imagem_fila_cheia' || err.codigo === 'imagem_fila_timeout')) {
+      throw new ErroFotoPainel(503, 'Serviço ocupado processando fotos. Tente novamente em instantes.');
     }
     if (err && err.codigo === 'imagem_sanitizada_excede_limite') {
       throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');

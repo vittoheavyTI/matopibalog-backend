@@ -214,3 +214,51 @@ test('migração: origem não decodificável bloqueia sem publicar', async () =>
   assert.equal(m.chamadas.upload, 0);
   assert.equal(m.chamadas.update, 0);
 });
+
+// --- Parâmetros operacionais Frente B: resize/concorrência/fila ---
+const {
+  LIMITE_DIMENSAO, MAX_SIMULTANEAS, MAX_FILA, metricasAvatar,
+} = require('../services/avatarImagem');
+
+test('resize: maior lado ≤1024, proporção mantida, sem ampliação', async () => {
+  assert.equal(LIMITE_DIMENSAO, 1024);
+  const grande = await imagemComExif('jpeg', 1, 2048, 1024);
+  const r = await sanitizarAvatar(grande, 'image/jpeg');
+  assert.equal(r.largura, 1024);
+  assert.equal(r.altura, 512);
+  assert.equal((await sharp(r.buffer).metadata()).exif, undefined);
+  // Orientação 6 gira antes do resize: 2048x1024 -> 512x1024 publicados.
+  const girada = await sanitizarAvatar(await imagemComExif('jpeg', 6, 2048, 1024), 'image/jpeg');
+  assert.equal(girada.largura, 512);
+  assert.equal(girada.altura, 1024);
+  // Menor que o teto não amplia.
+  const pequena = await sanitizarAvatar(await imagemComExif('png', 1, 100, 50), 'image/png');
+  assert.equal(pequena.largura, 100);
+  assert.equal(pequena.altura, 50);
+});
+
+test('fila: concorrência 1, teto de espera e timeout falham fechado', async () => {
+  assert.equal(MAX_SIMULTANEAS, 1);
+  const grande = await imagemComExif('jpeg', 1, 3000, 3000);
+  // Mesmo tick: 1 executa, MAX_FILA aguardam, o excedente é recusado.
+  const promessas = [];
+  for (let i = 0; i < 1 + MAX_FILA + 1; i++) {
+    promessas.push(sanitizarAvatar(grande, 'image/jpeg'));
+  }
+  assert.equal(metricasAvatar().emAndamento, 1);
+  assert.equal(metricasAvatar().aguardando, MAX_FILA);
+  await assert.rejects(promessas[promessas.length - 1],
+    (e) => e.codigo === 'imagem_fila_cheia');
+  const resultados = await Promise.all(promessas.slice(0, -1));
+  assert.ok(resultados.every((r) => r.largura <= 1024 && r.altura <= 1024));
+  assert.equal(metricasAvatar().emAndamento, 0);
+  assert.equal(metricasAvatar().aguardando, 0);
+
+  // Timeout de espera: atrás de uma imagem grande, 1 ms não basta.
+  const primeira = sanitizarAvatar(grande, 'image/jpeg');
+  await assert.rejects(
+    sanitizarAvatar(grande, 'image/jpeg', { timeoutFilaMs: 1 }),
+    (e) => e.codigo === 'imagem_fila_timeout');
+  await primeira;
+  assert.equal(metricasAvatar().aguardando, 0, 'timeout sai da fila');
+});

@@ -130,7 +130,14 @@ EXIF/metadados (Sharp, decisão de Jordão em 2026-12-27): upload novo e
 cópia legada publicam só bytes sanitizados por
 `backend/services/avatarImagem.js` (orientação EXIF aplicada aos pixels,
 EXIF/GPS/XMP/IPTC/ICC removidos, recodificação no mesmo formato —
-JPEG/WebP q90, PNG lossless); os originais nunca são alterados. Na cópia,
+JPEG/WebP q90, PNG lossless, **resize p/ no máximo 1024 px no maior
+lado, sem ampliação**; 1 decodificação por vez, fila de espera máx. 8
+com timeout de 30 s — excedente falha fechado, 503 no upload); os
+originais nunca são alterados. **O resize altera os bytes publicados e
+o SHA-256 esperado: a decisão de Jordão sobre o tamanho (1024 px) tem
+de anteceder a cópia legada** — mudar o tamanho depois de copiado
+transforma destinos já copiados em conflito reportado (sem
+sobrescrita), exigindo decisão manual. Na cópia,
 o critério de destino-idêntico é o SHA-256 dos bytes transformados;
 destino pré-existente divergente (inclusive cópia antiga byte a byte com
 EXIF) é conflito reportado, sem sobrescrita. A versão do Sharp é fixada

@@ -1021,3 +1021,28 @@ test('M4: gravar foto_url excepciona (não { error }) -> objeto removido/registr
   assert.equal(res.body.recuperacao[0].etapa, 'storage');
   assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
 });
+
+// Mapeamento 503 da fila do Sharp (sequência #915/#918, 2026-12-27):
+// fila cheia/timeout é serviço ocupado, não imagem inválida — perfil e
+// painel respondem 503, nunca 415/429.
+test('fila Sharp cheia/timeout → 503 no painel e no perfil', async () => {
+  const { prepararFotoPainel, ErroFotoPainel } = require('../services/fotoPainel');
+  const dataUrl = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff]).toString('base64');
+  for (const codigo of ['imagem_fila_cheia', 'imagem_fila_timeout']) {
+    await assert.rejects(
+      prepararFotoPainel(dataUrl, {
+        sanitizar: async () => { const e = new Error(codigo); e.codigo = codigo; throw e; },
+      }),
+      (e) => e instanceof ErroFotoPainel && e.status === 503,
+      `painel: ${codigo} deve mapear 503`);
+  }
+  // Perfil: assert de fonte do mapeamento no handler real (mesmo padrão
+  // dos testes de fonte deste repo) — os dois códigos, status 503.
+  const fonte = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '..', 'controllers', 'authController.js'), 'utf8');
+  assert.match(fonte,
+    /imagem_fila_cheia' \|\| sanitizarErr\.codigo === 'imagem_fila_timeout'\) \{\s*\n\s*return res\.status\(503\)/,
+    'perfil: fila cheia/timeout deve mapear 503');
+  assert.doesNotMatch(fonte, /imagem_fila_cheia'\) return res\.status\(429\)/,
+    'perfil: 429 antigo da fila não pode voltar');
+});
