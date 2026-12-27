@@ -301,27 +301,30 @@ function sanitizarCustomizada(item) {
   };
 }
 
-// A tabela configuracoes exige empresa_id NOT NULL. A configuração é GLOBAL (todos os
-// reads usam id=1); ao gravar, preservamos o empresa_id dono da linha e, se ela ainda
-// não existir, usamos a empresa do super-admin autenticado — espelhando
-// configController.update. Nunca grava empresa_id nulo; marca a etapa da falha no erro
-// (empresa_id/upsert) para diagnóstico no log, sem expor segredos.
-async function upsertConfigGlobal(supabase, req, novosDados, empresaIdAtual) {
-  let empresaId = empresaIdAtual;
-  if (!empresaId) {
+// A configuração é GLOBAL (todos os reads usam id=1). Antes da migration 157
+// a linha tem uma empresa "dona" (empresa_id NOT NULL legado) e o dono é
+// preservado; depois da 157, empresa_id é NULL de propósito e continua NULL
+// — nunca reatribuir a linha à empresa de quem salva. Por isso a existência
+// da linha é relida aqui: empresaIdAtual=null não distingue "linha sem dona"
+// de "linha inexistente". Marca a etapa da falha no erro (empresa_id/upsert)
+// para diagnóstico no log, sem expor segredos.
+async function upsertConfigGlobal(supabase, req, novosDados) {
+  const { data: atual } = await supabase
+    .from('configuracoes').select('empresa_id').eq('id', 1).maybeSingle();
+  let empresaId = atual ? (atual.empresa_id ?? null) : undefined;
+  if (empresaId === undefined) {
     const { data: usuario } = await supabase
-      .from('usuarios').select('empresa_id').eq('id', req.user.uid).single();
-    empresaId = usuario?.empresa_id || null;
-  }
-  if (!empresaId) {
-    const erro = new Error('Nao foi possivel determinar empresa_id para salvar configuracoes.');
-    erro.etapa = 'empresa_id';
-    throw erro;
+      .from('usuarios').select('empresa_id').eq('id', req.user.uid).maybeSingle();
+    empresaId = usuario?.empresa_id ?? null;
   }
   const { error } = await supabase
     .from('configuracoes')
     .upsert({ id: 1, dados: novosDados, atualizado_em: new Date(), empresa_id: empresaId });
-  if (error) { error.etapa = 'upsert'; throw error; }
+  if (error) {
+    // Pré-157 sem empresa para a primeira linha: NOT NULL legado (23502).
+    error.etapa = error.code === '23502' ? 'empresa_id' : 'upsert';
+    throw error;
+  }
 }
 
 // Read-merge-write de configuracoes.dados.integracoes_ocultas, preservando as demais chaves.
@@ -333,7 +336,7 @@ async function atualizarOcultas(supabase, req, mutar) {
   const dados = atual?.dados || {};
   const ocultasAtuais = Array.isArray(dados.integracoes_ocultas) ? dados.integracoes_ocultas : [];
   const novaLista = mutar(ocultasAtuais);
-  await upsertConfigGlobal(supabase, req, { ...dados, integracoes_ocultas: novaLista }, atual?.empresa_id);
+  await upsertConfigGlobal(supabase, req, { ...dados, integracoes_ocultas: novaLista });
   return novaLista;
 }
 
@@ -524,7 +527,7 @@ router.post('/salvar', verifyToken, isSuperAdmin, async (req, res) => {
       [`integracao_${servicoNorm}`]: configCriptografado,
     };
 
-    await upsertConfigGlobal(supabase, req, dadosAtualizados, atual?.empresa_id);
+    await upsertConfigGlobal(supabase, req, dadosAtualizados);
     res.json({ message: 'Configuração salva com sucesso.' });
   } catch (err) {
     // Só a mensagem técnica + etapa (empresa_id/upsert) — nunca req.body/config (evita vazar segredo).
@@ -719,7 +722,7 @@ router.post('/customizadas', verifyToken, isSuperAdmin, async (req, res) => {
     }
 
     const novosDados = { ...dados, integracoes_customizadas: [...customizadas, novaIntegracao] };
-    await upsertConfigGlobal(supabase, req, novosDados, atual?.empresa_id);
+    await upsertConfigGlobal(supabase, req, novosDados);
 
     res.status(201).json({ message: 'Integração personalizada criada com sucesso', integracao: sanitizarCustomizada(novaIntegracao) });
   } catch (err) {
@@ -757,7 +760,7 @@ router.delete('/customizadas/:servico', verifyToken, isSuperAdmin, async (req, r
       novosDados.integracoes_ocultas = novosDados.integracoes_ocultas.filter(s => s !== servico);
     }
 
-    await upsertConfigGlobal(supabase, req, novosDados, atual?.empresa_id);
+    await upsertConfigGlobal(supabase, req, novosDados);
 
     res.json({ message: 'Integração personalizada excluída com sucesso', servico });
   } catch (err) {
