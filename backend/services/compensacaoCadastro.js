@@ -23,30 +23,58 @@
 const MENSAGEM_COMPENSACAO_INCOMPLETA =
   'A reversão do cadastro ficou incompleta; contate o suporte para reconciliar o registro antes de tentar de novo.';
 
+const { randomUUID } = require('crypto');
+
 // passos: [{ etapa, id, executar: async () => ({ error }) }]
-// Retorna { completa, falhas: [{ etapa, id, erro }] }.
+// Retorna { completa, falhas: [{ etapa, id, erro, tentativas }], protocolo? }.
+//
+// B1 (retry curto): cada passo é exclusão idempotente de id criado na
+// requisição; repetir em { error }/exceção transitória evita reconciliação
+// manual por falha momentânea. Máx. 3 tentativas, espera curta entre elas
+// (injetável p/ teste). Erro com `naoRepetir: true` (ex.: referência viva)
+// não repete. Delete que afeta 0 linhas conta como sucesso por desenho:
+// o objetivo é a AUSÊNCIA do registro (idempotência do retry manual);
+// provar existência prévia exigiria .select() em todos os passos, inclusive
+// Auth/Storage, sem mudar o estado final desejado.
+//
+// B2 (correlação): havendo falha, gera `protocolo` (UUID sem dado pessoal)
+// presente no log de cada falha e devolvido no resultado/resposta — o
+// usuário público cita o protocolo ao suporte sem expor ids internos.
 async function executarCompensacao(contexto, passos, opcoes = {}) {
   const log = opcoes.logger || console;
+  const maxTentativas = Math.max(1, opcoes.tentativas || 3);
+  const dormir = opcoes.dormir
+    || ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); }));
+  const protocolo = randomUUID();
   const falhas = [];
   for (const passo of passos || []) {
     if (!passo || !passo.id) continue;
-    try {
-      const resultado = await passo.executar();
-      const error = resultado && resultado.error;
-      if (error) {
-        const erro = error.message || String(error);
-        falhas.push({ etapa: passo.etapa, id: passo.id, erro });
-        log.error(
-          `[compensacao:${contexto}] exclusão compensatória falhou etapa=${passo.etapa} id=${passo.id}: ${erro} — preservar para recuperação`);
+    let ultimoErro = null;
+    let tentativas = 0;
+    while (tentativas < maxTentativas) {
+      tentativas += 1;
+      try {
+        const resultado = await passo.executar();
+        const error = resultado && resultado.error;
+        if (!error) { ultimoErro = null; break; }
+        ultimoErro = error;
+        if (error.naoRepetir) break;
+      } catch (e) {
+        ultimoErro = e;
+        if (e && e.naoRepetir) break;
       }
-    } catch (e) {
-      const erro = (e && e.message) || String(e);
-      falhas.push({ etapa: passo.etapa, id: passo.id, erro });
+      if (tentativas < maxTentativas) await dormir(100 * tentativas);
+    }
+    if (ultimoErro) {
+      const erro = ultimoErro.message || String(ultimoErro);
+      falhas.push({ etapa: passo.etapa, id: passo.id, erro, tentativas });
       log.error(
-        `[compensacao:${contexto}] exclusão compensatória excepcionou etapa=${passo.etapa} id=${passo.id}: ${erro} — preservar para recuperação`);
+        `[compensacao:${contexto}] protocolo=${protocolo} exclusão compensatória falhou etapa=${passo.etapa} id=${passo.id} tentativas=${tentativas}: ${erro} — preservar para recuperação`);
     }
   }
-  return { completa: falhas.length === 0, falhas };
+  const resultado = { completa: falhas.length === 0, falhas };
+  if (falhas.length > 0) resultado.protocolo = protocolo;
+  return resultado;
 }
 
 // Templates/overrides da empresa compensada (M2): `permission_templates.
@@ -88,6 +116,7 @@ async function apagarTemplatesDaEmpresaCompensada(supabase, empresaId) {
     if ((referenciando || []).length > 0) {
       return {
         error: {
+          naoRepetir: true,
           message: 'templates ainda referenciados por usuarios existentes; '
             + 'preservados para reconciliação (não apagar referência viva)',
         },
@@ -169,6 +198,7 @@ async function compensarIdentidade(supabase, {
     }
     return {
       completa: false,
+      protocolo: resultado.protocolo || randomUUID(),
       falhas: [
         ...resultado.falhas,
         ...semProva.map((f) => ({ ...f, erro: 'sem_prova_nascimento_empresa' })),
@@ -188,10 +218,15 @@ async function compensarIdentidade(supabase, {
         .from('user_permission_overrides').delete().eq('empresa_id', empresaId),
     },
   ], { logger });
-  return {
-    completa: resultado.completa && resultadoTemplates.completa,
+  const completa = resultado.completa && resultadoTemplates.completa;
+  const mesclado = {
+    completa,
     falhas: [...resultado.falhas, ...resultadoTemplates.falhas],
   };
+  if (!completa) {
+    mesclado.protocolo = resultado.protocolo || resultadoTemplates.protocolo;
+  }
+  return mesclado;
 }
 
 // Campos para mesclar na resposta de erro quando a compensação não foi
@@ -201,6 +236,9 @@ async function compensarIdentidade(supabase, {
 function camposCompensacaoIncompleta(resultado, { incluirIds = false } = {}) {
   if (!resultado || resultado.completa) return {};
   const campos = { compensacao_incompleta: true };
+  // Protocolo é citável em fluxo público (não carrega id interno) e liga
+  // a resposta às linhas [compensacao:...] do log (B2).
+  if (resultado.protocolo) campos.protocolo_compensacao = resultado.protocolo;
   if (incluirIds) {
     campos.recuperacao = resultado.falhas.map((f) => ({ etapa: f.etapa, id: f.id }));
   }

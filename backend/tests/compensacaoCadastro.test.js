@@ -19,6 +19,9 @@ const {
 } = require('../services/compensacaoCadastro');
 
 const loggerSilencioso = { error: () => {} };
+// B1: passo com falha permanente repete até 3x; a ORDEM dos passos é a
+// sequência sem repetições consecutivas.
+const ordemPassos = (lista) => lista.filter((v, i) => v !== lista[i - 1]);
 
 // ─── Helper ──────────────────────────────────────────────────────────────
 test('executarCompensacao detecta { error } e exceção, sem parar nos demais passos', async () => {
@@ -27,17 +30,61 @@ test('executarCompensacao detecta { error } e exceção, sem parar nos demais pa
     { etapa: 'usuarios', id: 'u1', executar: async () => { rodaram.push('usuarios'); return { error: { message: 'recusado' } }; } },
     { etapa: 'auth', id: 'u1', executar: async () => { rodaram.push('auth'); throw new Error('excepcionou'); } },
     { etapa: 'empresas', id: 'e1', executar: async () => { rodaram.push('empresas'); return { error: null }; } },
-  ], { logger: loggerSilencioso });
+  ], { logger: loggerSilencioso, tentativas: 1 });
   assert.deepEqual(rodaram, ['usuarios', 'auth', 'empresas']);
   assert.equal(resultado.completa, false);
   assert.deepEqual(resultado.falhas.map((f) => f.etapa), ['usuarios', 'auth']);
-  assert.deepEqual(camposCompensacaoIncompleta(resultado), { compensacao_incompleta: true });
+  // B2: protocolo citável na resposta pública, sem ids.
+  assert.match(resultado.protocolo, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(camposCompensacaoIncompleta(resultado),
+    { compensacao_incompleta: true, protocolo_compensacao: resultado.protocolo });
   assert.deepEqual(
     camposCompensacaoIncompleta(resultado, { incluirIds: true }).recuperacao,
     [{ etapa: 'usuarios', id: 'u1' }, { etapa: 'auth', id: 'u1' }]);
   assert.match(mensagemComCompensacao('Falhou.', resultado), /incompleta/);
   assert.equal(mensagemComCompensacao('Falhou.', { completa: true, falhas: [] }), 'Falhou.');
   assert.deepEqual(camposCompensacaoIncompleta({ completa: true, falhas: [] }), {});
+});
+
+test('B1: retry curto recupera falha transitória ({ error } e exceção); naoRepetir não repete', async () => {
+  let chamadasErro = 0;
+  let chamadasExcecao = 0;
+  let chamadasNaoRepetir = 0;
+  const resultado = await executarCompensacao('teste', [
+    { etapa: 'usuarios', id: 'u1', executar: async () => {
+      chamadasErro += 1;
+      return chamadasErro < 3 ? { error: { message: 'transitório' } } : { error: null };
+    } },
+    { etapa: 'auth', id: 'u1', executar: async () => {
+      chamadasExcecao += 1;
+      if (chamadasExcecao < 2) throw new Error('transitório');
+      return { error: null };
+    } },
+    { etapa: 'permission_templates', id: 'e1', executar: async () => {
+      chamadasNaoRepetir += 1;
+      return { error: { message: 'referência viva', naoRepetir: true } };
+    } },
+  ], { logger: loggerSilencioso, dormir: async () => {} });
+  assert.equal(chamadasErro, 3);
+  assert.equal(chamadasExcecao, 2);
+  assert.equal(chamadasNaoRepetir, 1);
+  assert.equal(resultado.completa, false);
+  assert.deepEqual(resultado.falhas.map((f) => [f.etapa, f.tentativas]),
+    [['permission_templates', 1]]);
+});
+
+test('B1: falha permanente esgota 3 tentativas e registra tentativas + protocolo no log', async () => {
+  const logs = [];
+  let chamadas = 0;
+  const resultado = await executarCompensacao('teste', [
+    { etapa: 'usuarios', id: 'u1', executar: async () => {
+      chamadas += 1; return { error: { message: 'recusado' } };
+    } },
+  ], { logger: { error: (m) => logs.push(m) }, dormir: async () => {} });
+  assert.equal(chamadas, 3);
+  assert.equal(resultado.falhas[0].tentativas, 3);
+  assert.match(logs[0], new RegExp(`protocolo=${resultado.protocolo}`));
+  assert.match(logs[0], /tentativas=3/);
 });
 
 // Mock genérico p/ compensarIdentidade: registra deletes na ordem e
@@ -128,7 +175,7 @@ test('M2: empresa não removida ({ error }) preserva templates junto dela', asyn
     empresaCriadaNestaRequisicao: true, logger: loggerSilencioso,
   });
   assert.equal(resultado.completa, false);
-  assert.deepEqual(ordem, ['empresas'], 'sem apagar templates de empresa sobrevivente');
+  assert.deepEqual(ordemPassos(ordem), ['empresas'], 'sem apagar templates de empresa sobrevivente');
   assert.deepEqual(resultado.falhas.map((f) => f.etapa), ['empresas']);
 });
 
@@ -267,9 +314,9 @@ test('register autônomo: compensação com { error } e exceção informa incomp
   assert.match(res.body.message, /incompleta/);
   assert.equal(res.body.recuperacao, undefined, 'fluxo público não expõe identificadores');
   // Todos os passos tentados, inclusive a empresa por último.
-  assert.deepEqual(chamadas.deletes.map((d) => d.tabela),
+  assert.deepEqual(ordemPassos(chamadas.deletes.map((d) => d.tabela)),
     ['usuarios', 'empresas', 'permission_templates', 'user_permission_overrides']);
-  assert.deepEqual(chamadas.deleteUsers, ['user-1']);
+  assert.deepEqual([...new Set(chamadas.deleteUsers)], ['user-1']);
 });
 
 test('M3: register autônomo propaga compensacao_incompleta do empresaService, sem ids', async () => {
@@ -323,9 +370,9 @@ test('registerEmpresa: template falha e delete Auth retorna { error } -> incompl
   }, res);
   assert.equal(res.statusCode, 500);
   assert.equal(res.body.compensacao_incompleta, true);
-  assert.deepEqual(chamadas.deletes.map((d) => d.tabela),
+  assert.deepEqual(ordemPassos(chamadas.deletes.map((d) => d.tabela)),
     ['usuarios', 'empresas', 'permission_templates', 'user_permission_overrides']);
-  assert.deepEqual(chamadas.deleteUsers, ['user-1']);
+  assert.deepEqual([...new Set(chamadas.deleteUsers)], ['user-1']);
 });
 
 async function fotoExifBuffer() {
@@ -527,7 +574,7 @@ test('empresaService: provisionamento falha e delete empresa { error } -> flag +
   assert.equal(resultado.compensacao_incompleta, true);
   assert.deepEqual(resultado.recuperacao, [{ etapa: 'empresas', id: 'empresa-1' }]);
   assert.match(resultado.error, /incompleta/);
-  assert.deepEqual(deletes, ['empresas'], 'templates preservados com a empresa sobrevivente');
+  assert.deepEqual(ordemPassos(deletes), ['empresas'], 'templates preservados com a empresa sobrevivente');
 });
 
 test('M2/M3 empresaService: empresa apagada mas templates { error } -> incompleta nomeando a etapa', async () => {
@@ -536,7 +583,7 @@ test('M2/M3 empresaService: empresa apagada mas templates { error } -> incomplet
   });
   assert.equal(resultado.compensacao_incompleta, true);
   assert.deepEqual(resultado.recuperacao, [{ etapa: 'permission_templates', id: 'empresa-1' }]);
-  assert.deepEqual(deletes, ['empresas', 'permission_templates', 'user_permission_overrides']);
+  assert.deepEqual(ordemPassos(deletes), ['empresas', 'permission_templates', 'user_permission_overrides']);
 });
 
 test('M2 empresaService: compensação integral (empresa+templates+overrides) sem flag', async () => {
@@ -545,7 +592,7 @@ test('M2 empresaService: compensação integral (empresa+templates+overrides) se
   assert.equal(resultado.compensacao_incompleta, undefined);
   assert.equal(resultado.recuperacao, undefined);
   assert.doesNotMatch(resultado.error, /incompleta/);
-  assert.deepEqual(deletes, ['empresas', 'permission_templates', 'user_permission_overrides']);
+  assert.deepEqual(ordemPassos(deletes), ['empresas', 'permission_templates', 'user_permission_overrides']);
 });
 
 // ─── M3: painel-admin (super-admin autenticado) ──────────────────────────

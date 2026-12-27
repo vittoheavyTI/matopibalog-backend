@@ -75,11 +75,23 @@ exports.confirmar=async(req,res)=>{
    resultados[i]={linha:x.linha,nome:d.nome,status:'criado',uid,erros:[],email_cadastro:emailCadastro};
   }catch(e){resultados[i]={linha:x.linha,nome:d.nome,status:'erro',erros:[mensagemErroLinha(e)],...(e&&e.code==='23505'?{code:'cpf_duplicado'}:{})};
    if(uid){const comp=await compensarIdentidade(supabase,{contexto:'importacaoMotoristas',uid,tabelas:['motoristas','usuarios']});
-    if(!comp.completa){resultados[i].compensacao_incompleta=true;resultados[i].recuperacao=comp.falhas.map(f=>({etapa:f.etapa,id:f.id}));}}}
+    if(!comp.completa){resultados[i].compensacao_incompleta=true;resultados[i].recuperacao=comp.falhas.map(f=>({etapa:f.etapa,id:f.id}));if(comp.protocolo)resultados[i].protocolo_compensacao=comp.protocolo;}}}
  }
  const resultado={lote_id:lote.id,criados:resultados.filter(x=>x.status==='criado').length,erros:resultados.filter(x=>x.status==='erro').length,resultados};
- const {error:resultadoErr}=await supabase.from('importacao_motoristas_lotes').update({resultado}).eq('id',lote.id);
- if(resultadoErr)console.error(`[importacaoMotoristas] resultado do lote não persistido lote_id=${lote.id}:`,resultadoErr.message||resultadoErr,'— preservar para recuperação');
+ // B4: persistir o resultado é o que preserva os ids de recuperação p/ o
+ // retry idempotente; falha transitória não pode perder isso em silêncio.
+ // Retry curto (update idempotente do mesmo payload) e, se ainda falhar,
+ // log explícito com lote + ids de recuperação + flag na resposta.
+ let resultadoErr=null;
+ for(let tentativa=1;tentativa<=3;tentativa++){
+  try{const r=await supabase.from('importacao_motoristas_lotes').update({resultado}).eq('id',lote.id);resultadoErr=r?.error||null;}
+  catch(e){resultadoErr=e;}
+  if(!resultadoErr)break;
+  if(tentativa<3)await new Promise(r=>setTimeout(r,100*tentativa));
+ }
+ if(resultadoErr){resultado.resultado_persistido=false;
+  const recuperacao=resultados.filter(x=>x.recuperacao).map(x=>({linha:x.linha,protocolo_compensacao:x.protocolo_compensacao||null,recuperacao:x.recuperacao}));
+  console.error(`[importacaoMotoristas] resultado do lote não persistido lote_id=${lote.id}:`,resultadoErr.message||resultadoErr,`recuperacao=${JSON.stringify(recuperacao)}`,'— preservar para recuperação');}
  try{await notificacaoService.criarParaUsuario(req.user.uid,{empresa_id:req.empresa_id,tipo:'importacao_motoristas_concluida',titulo:'Importação de motoristas concluída',mensagem:`${resultado.criados} criado(s) e ${resultado.erros} com erro para corrigir.`,entidade_tipo:'importacao_motoristas',entidade_id:lote.id,metadata:{link:'/motoristas'}});}catch(_){}
  return res.status(resultado.erros?207:201).json(resultado);
 };

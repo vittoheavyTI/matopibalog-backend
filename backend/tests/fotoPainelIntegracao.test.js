@@ -54,6 +54,8 @@ function novoEstado() {
     erroRestauracaoPerfil: null, // { error } no update de restauração (M1)
     excecaoUpdateFotoUrl: false,
     excecaoRestauracaoPerfil: false,
+    eventosAuditoria: [], // inserts em permission_change_events (M1 residual)
+    erroEventoAuditoria: null, // { error } no insert do evento
   };
   return estado;
 }
@@ -92,6 +94,11 @@ function resolver(q, modo) {
     : q.table === 'motoristas' ? estado.motoristas : null;
   if (q.op === 'insert') {
     estado.eventos.push(`insert:${q.table}`);
+    if (q.table === 'permission_change_events') {
+      if (estado.erroEventoAuditoria) return { data: null, error: estado.erroEventoAuditoria };
+      estado.eventosAuditoria.push({ ...q.payload });
+      return { data: null, error: null };
+    }
     if (mapa) mapa.set(q.payload.id, { ...q.payload });
     return { data: null, error: null };
   }
@@ -792,6 +799,25 @@ test('M1: vínculo falha e anterior era null -> restaura permission_template_id=
   const alvo = estado.usuarios.get('u1');
   assert.equal(alvo.permission_template_id, null, 'template novo não permanece');
   assert.equal(alvo.tipo, 'admin', 'tipo sobrescrito pela RPC também volta');
+  // M1 residual: restauração null grava evento de auditoria (a RPC não
+  // roda nesse caminho; sem isto a trilha só teria a atribuição nova).
+  assert.equal(estado.eventosAuditoria.length, 1);
+  assert.equal(estado.eventosAuditoria[0].action, 'user.template_changed');
+  assert.equal(estado.eventosAuditoria[0].before_value, 't-operador');
+  assert.equal(estado.eventosAuditoria[0].after_value, null);
+  assert.equal(estado.eventosAuditoria[0].metadata.restauracao_compensatoria, true);
+});
+
+test('M1 residual: evento de auditoria falha -> restaurado, mas compensação incompleta', async () => {
+  semearAlvoPerfil({ templateAnterior: null, tipoAnterior: 'admin' });
+  estado.erroEventoAuditoria = { message: 'insert recusado' };
+  const res = mockRes();
+  await admin.alterarPerfilDeAcesso(reqPerfil(), res);
+  assert.equal(res.code, 500, JSON.stringify(res.body));
+  assert.equal(estado.usuarios.get('u1').permission_template_id, null, 'restauração aconteceu');
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, [{ etapa: 'perfil_anterior_auditoria', id: 'u1' }]);
+  assert.match(res.body.message, /perfil anterior foi restaurado/);
 });
 
 test('M1: vínculo falha e anterior tinha template -> restaura template e tipo anteriores', async () => {

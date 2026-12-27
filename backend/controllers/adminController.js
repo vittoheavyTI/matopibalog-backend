@@ -1247,14 +1247,51 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
           if (!Array.isArray(restaurado) || restaurado.length !== 1) {
             throw new Error('restauração do perfil anterior não afetou exatamente 1 registro');
           }
+          // Trilha de auditoria da restauração (resíduo M1): com template
+          // anterior, a RPC já inseriu o evento; com anterior null, o
+          // update direto não insere — sem este insert, permission_
+          // change_events mostraria a atribuição nova sem a restauração.
+          // Action dentro do CHECK da migration 072. Falha aqui não desfaz
+          // a restauração, mas marca compensação incompleta (etapa
+          // própria) em vez de declarar trilha completa.
+          if (!alvo.permission_template_id) {
+            const { error: erroEvento } = await supabase
+              .from('permission_change_events')
+              .insert({
+                empresa_id: req.empresa_id,
+                action: 'user.template_changed',
+                actor_user_id: req.user?.uid || null,
+                target_type: 'user',
+                target_id: id,
+                before_value: perfil_acesso_id || null,
+                after_value: null,
+                metadata: {
+                  restauracao_compensatoria: true,
+                  motivo: 'vinculo_escopo_falhou',
+                  tipo_anterior: alvo.tipo ?? null,
+                },
+              });
+            if (erroEvento) {
+              const falhaEvento = new Error(
+                `evento de auditoria da restauração não gravado: ${erroEvento.message || erroEvento}`);
+              falhaEvento.etapaCompensacao = 'perfil_anterior_auditoria';
+              throw falhaEvento;
+            }
+          }
         } catch (rollbackErr) {
           console.error(`[adminController:alterarPerfilDeAcesso] restauração do perfil anterior falhou id=${id}:`,
             rollbackErr?.message || rollbackErr, '— preservar para recuperação');
-          comp = { completa: false, falhas: [{ etapa: 'perfil_anterior', id }] };
+          comp = {
+            completa: false,
+            falhas: [{ etapa: rollbackErr?.etapaCompensacao || 'perfil_anterior', id }],
+          };
         }
-        return responderFalhaCadastro(res, 500, comp
-          ? 'Não foi possível vincular o escopo nem restaurar o perfil anterior automaticamente.'
-          : 'Não foi possível vincular o escopo. O perfil anterior foi mantido.', comp);
+        const soAuditoria = comp && comp.falhas[0].etapa === 'perfil_anterior_auditoria';
+        return responderFalhaCadastro(res, 500, soAuditoria
+          ? 'Não foi possível vincular o escopo. O perfil anterior foi restaurado, mas o registro de auditoria da restauração falhou.'
+          : comp
+            ? 'Não foi possível vincular o escopo nem restaurar o perfil anterior automaticamente.'
+            : 'Não foi possível vincular o escopo. O perfil anterior foi mantido.', comp);
       }
     }
 
