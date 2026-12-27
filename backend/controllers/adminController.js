@@ -2,6 +2,10 @@ const supabase = require('../config/supabase');
 const { senhaValida, MENSAGEM_SENHA } = require('../utils/senha');
 const crypto = require('crypto');
 const planoLimiteService = require('../services/planoLimiteService');
+const {
+  ErroFotoPainel, prepararFotoPainel, publicarFotoPainel,
+  publicarEGravarFotoPainel, removerFotoPublicada,
+} = require('../services/fotoPainel');
 const { revogarSessoesDoUsuarioSeSec1, responderErroRevogacao } = require('../services/auth/sessionRevocationEvents');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { projetarMotorista, projetarUsuario } = require('../services/piiProjecao');
@@ -409,6 +413,16 @@ exports.createMotorista = async (req, res) => {
   if (!senhaValida(senha)) {
     return res.status(400).json({ message: MENSAGEM_SENHA });
   }
+  // Foto do painel: data URL é só transporte. Sanitiza (Sharp, EXIF/GPS
+  // fora) ANTES de qualquer escrita; o que se grava depois é a URL
+  // pública do Storage com os bytes sanitizados — nunca o data URL cru.
+  let fotoPreparada;
+  try {
+    fotoPreparada = await prepararFotoPainel(foto_url);
+  } catch (fotoErr) {
+    if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+    throw fotoErr;
+  }
   const cpfDigitos = cpf ? String(cpf).replace(/\D/g, '') : '';
   if (cpfDigitos && cpfDigitos.length !== 11) {
     return res.status(400).json({ message: 'Informe um CPF válido com 11 dígitos ou deixe o campo em branco.' });
@@ -464,7 +478,7 @@ exports.createMotorista = async (req, res) => {
         endereco: endereco || null,
         bairro: bairro || null,
         cidade: cidade || null,
-        foto_url: foto_url || null
+        foto_url: null
       });
 
     if (userError) {
@@ -536,6 +550,22 @@ exports.createMotorista = async (req, res) => {
         return res.status(409).json({ message: 'Este CPF já está cadastrado. Confira os dados ou contate o suporte.', code: 'cpf_duplicado' });
       }
       return res.status(500).json({ message: 'Erro ao salvar dados do motorista. Tente novamente.' });
+    }
+
+    // Foto sanitizada vai ao Storage e a URL pública é gravada. Se
+    // falhar, desfaz a criação inteira (motoristas + usuarios + Auth):
+    // cadastro não nasce sem a foto em silêncio nem com foto crua.
+    if (fotoPreparada.acao === 'publicar') {
+      try {
+        await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
+      } catch (fotoErr) {
+        console.error('[adminController:createMotorista] falha ao publicar foto, revertendo:', fotoErr.message);
+        try { await supabase.from('motoristas').delete().eq('id', uid); } catch (e) { console.error('[adminController:createMotorista] rollback motoristas falhou:', e); }
+        try { await supabase.from('usuarios').delete().eq('id', uid); } catch (e) { console.error('[adminController:createMotorista] rollback usuarios falhou:', e); }
+        try { await supabase.auth.admin.deleteUser(uid); } catch (e) { console.error('[adminController:createMotorista] rollback auth falhou:', e); }
+        if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+        return res.status(500).json({ message: 'Erro ao salvar foto do motorista. Tente novamente.' });
+      }
     }
 
     const emailCadastro = await enviarEmailCadastroMotorista(supabase, {
@@ -1186,6 +1216,16 @@ exports.createUsuario = async (req, res) => {
   if (senha && !senhaValida(senha)) {
     return res.status(400).json({ message: MENSAGEM_SENHA });
   }
+  // Foto do painel: data URL é só transporte. Sanitiza (Sharp, EXIF/GPS
+  // fora) ANTES de qualquer escrita; o que se grava depois é a URL
+  // pública do Storage com os bytes sanitizados — nunca o data URL cru.
+  let fotoPreparada;
+  try {
+    fotoPreparada = await prepararFotoPainel(foto_url);
+  } catch (fotoErr) {
+    if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+    throw fotoErr;
+  }
   // Defense-in-depth: este fluxo genérico cria apenas usuários administrativos. Motorista
   // exige linha correspondente em `motoristas` (placa, comissão, etc.), criada só pelo fluxo
   // próprio (createMotorista). Aceitar tipo='motorista' aqui geraria "motorista fantasma".
@@ -1359,7 +1399,7 @@ exports.createUsuario = async (req, res) => {
         endereco: endereco || null,
         bairro: bairro || null,
         cidade: cidade || null,
-        foto_url: foto_url || null,
+        foto_url: null,
         permissoes: permissoes || { dashboard: true, motoristas: true, relatorios: true, usuarios: false, configuracoes: false }
       });
 
@@ -1411,6 +1451,21 @@ exports.createUsuario = async (req, res) => {
         return res.status(500).json({
           message: 'Não foi possível concluir a criação com o vínculo de escopo. Nenhum acesso foi criado.',
         });
+      }
+    }
+
+    // Foto sanitizada vai ao Storage e a URL pública é gravada. Se
+    // falhar, desfaz a criação inteira (usuarios + Auth), como nas
+    // demais etapas atômicas deste fluxo.
+    if (fotoPreparada.acao === 'publicar') {
+      try {
+        await publicarEGravarFotoPainel(supabase, uid, fotoPreparada);
+      } catch (fotoErr) {
+        console.error('[adminController:createUsuario] falha ao publicar foto, revertendo:', fotoErr.message);
+        await supabase.from('usuarios').delete().eq('id', uid).catch(() => {});
+        await supabase.auth.admin.deleteUser(uid).catch(() => {});
+        if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+        return res.status(500).json({ message: 'Erro ao salvar foto do usuário. Tente novamente.' });
       }
     }
 
@@ -1491,6 +1546,9 @@ exports.updateUsuario = async (req, res) => {
   const { id } = req.params;
   const { nome, telefone, cep, endereco, bairro, cidade, foto_url, permissoes, status, tipo } = req.body;
   console.log(`[adminController:updateUsuario] Atualizando usuário ${id}:`, { status, tipo });
+  // Fora do try: o catch precisa remover o objeto se o update falhar
+  // depois da publicação da foto nova.
+  let fotoPublicada = null;
 
   try {
     // Validar ownership (super-admin pula)
@@ -1540,6 +1598,55 @@ exports.updateUsuario = async (req, res) => {
       return res.status(400).json({ message: 'Não é permitido alterar o tipo do usuário para motorista ou operador.' });
     }
 
+    // Foto (usuário ou motorista — a edição dos dois passa por aqui):
+    //  - valor idêntico ao já gravado = grandfather/round-trip do painel:
+    //    preserva como está, sem republicar nem apagar (foto antiga fora
+    //    do padrão não quebra editar nome/telefone, mas também não ganha
+    //    passe para valor NOVO contornar a sanitização);
+    //  - data URL novo = transporte: sanitiza com Sharp antes de
+    //    qualquer escrita e publica os bytes sanitizados no Storage;
+    //    foto_url gravado é só a URL pública resultante;
+    //  - referência https nova só se for avatar do próprio Storage E do
+    //    próprio usuário alvo (apontar para objeto alheio/legado com
+    //    EXIF seria contornar a sanitização por referência);
+    //  - ''/null = remover foto, como antes.
+    let fotoUrlFinal;
+    let fotoAlterada = false;
+    if (foto_url !== undefined) {
+      const { data: atual, error: atualError } = await supabase
+        .from('usuarios')
+        .select('foto_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (atualError) throw atualError;
+      if (!atual) {
+        return res.status(404).json({ message: 'Usuário não encontrado.' });
+      }
+      if (atual.foto_url !== foto_url) {
+        let fotoPreparada;
+        try {
+          fotoPreparada = await prepararFotoPainel(foto_url, { uidAlvo: id });
+        } catch (fotoErr) {
+          if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+          throw fotoErr;
+        }
+        if (fotoPreparada.acao === 'publicar') {
+          try {
+            fotoPublicada = await publicarFotoPainel(supabase, id, fotoPreparada);
+          } catch (fotoErr) {
+            if (fotoErr instanceof ErroFotoPainel) return res.status(fotoErr.status).json({ message: fotoErr.message });
+            throw fotoErr;
+          }
+          fotoUrlFinal = fotoPublicada.url;
+        } else if (fotoPreparada.acao === 'referencia') {
+          fotoUrlFinal = fotoPreparada.url;
+        } else {
+          fotoUrlFinal = foto_url; // '' ou null: remover foto
+        }
+        fotoAlterada = true;
+      }
+    }
+
     const updateData = {};
     if (nome !== undefined) updateData.nome = nome;
     if (telefone !== undefined) updateData.telefone = telefone;
@@ -1547,7 +1654,7 @@ exports.updateUsuario = async (req, res) => {
     if (endereco !== undefined) updateData.endereco = endereco;
     if (bairro !== undefined) updateData.bairro = bairro;
     if (cidade !== undefined) updateData.cidade = cidade;
-    if (foto_url !== undefined) updateData.foto_url = foto_url;
+    if (fotoAlterada) updateData.foto_url = fotoUrlFinal;
     if (permissoes !== undefined) updateData.permissoes = permissoes;
     if (status !== undefined) updateData.status = status;
     if (tipo !== undefined) updateData.tipo = tipo;
@@ -1557,11 +1664,15 @@ exports.updateUsuario = async (req, res) => {
     // RPC que serializa mudanças de autoridade do tenant e nega deixar a empresa
     // sem administrador válido (409).
     if (isSuperAdmin) {
-      const { error } = await supabase
-        .from('usuarios')
-        .update(updateData)
-        .eq('id', id);
-      if (error) throw error;
+      // updateData vazio = só round-trip idêntico (grandfather): nada a
+      // gravar; update vazio no PostgREST é erro, não no-op.
+      if (Object.keys(updateData).length > 0) {
+        const { error } = await supabase
+          .from('usuarios')
+          .update(updateData)
+          .eq('id', id);
+        if (error) throw error;
+      }
     } else {
       const { error } = await supabase.rpc('atualizar_usuario_guardando_ultimo_admin', {
         p_usuario_id: id,
@@ -1593,6 +1704,11 @@ exports.updateUsuario = async (req, res) => {
     console.log(`[adminController:updateUsuario] Usuário ${id} atualizado com sucesso.`);
     res.status(200).json({ message: 'Usuário atualizado com sucesso.' });
   } catch (error) {
+    // Foto nova publicada mas update recusado/falho: não deixa objeto
+    // órfão no Storage (o foto_url antigo segue valendo).
+    if (fotoPublicada) {
+      await removerFotoPublicada(supabase, fotoPublicada);
+    }
     if (error && typeof error.httpStatus === 'number') return responderErroRevogacao(res, error);
     console.error('[adminController:updateUsuario] Erro detalhado ao atualizar admin:', error);
     res.status(500).json({ message: 'Erro ao atualizar administrador.' });
