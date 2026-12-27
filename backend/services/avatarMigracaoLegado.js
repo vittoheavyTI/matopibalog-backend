@@ -1,5 +1,12 @@
 'use strict';
 const crypto = require('node:crypto');
+const { sanitizarAvatar } = require('./avatarImagem');
+// Cópia legada NÃO é mais byte a byte: os bytes publicados no destino são
+// os sanitizados pelo Sharp (orientação EXIF aplicada, metadados/GPS
+// removidos); a origem fica intacta. O critério de destino-idêntico é o
+// SHA-256 dos bytes TRANSFORMADOS — destino pré-existente divergente
+// (inclusive cópia antiga byte a byte com EXIF) é conflito reportado,
+// nunca sobrescrita (upsert:false mantido).
 const BUCKET_ORIGEM='comprovantes', BUCKET_DESTINO='avatars', PREFIXO='avatars';
 const MIME_EXT={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp'};
 function detectarMime(b){ if(!b||b.length<3)return null; const x=Buffer.from(b);
@@ -65,8 +72,10 @@ async function inventario(storage,bucket,prefixo,pageSize,rel,ehDestino){
 function novoRelatorio(apply){return{modo:apply?'apply':'dry-run',origem:{bucket:BUCKET_ORIGEM,prefixo:PREFIXO},destino:{bucket:BUCKET_DESTINO},
  pastas:0,pastas_vazias:0,objetos:0,referencias:0,referencias_legadas:0,referencias_ja_migradas:0,referencias_externas:0,
  arquivos_soltos:0,seriam_copiados:0,copiados:0,ja_existentes_validados:0,seriam_atualizadas:0,atualizadas:0,
- objetos_sem_referencia:0,referencias_sem_objeto:0,arquivos_invalidos:0,conflitos:0,excecoes:{},bloqueios:0,resultado:'bloqueado'};}
-async function executarMigracao({storage,db,apply=false,pageSize=1000,hostEsperado=null,precheck=null}){
+ objetos_sem_referencia:0,referencias_sem_objeto:0,arquivos_invalidos:0,conflitos:0,
+ metadados_removidos:0,orientacao_aplicada:0,bytes_origem_total:0,bytes_destino_total:0,
+ excecoes:{},bloqueios:0,resultado:'bloqueado'};}
+async function executarMigracao({storage,db,apply=false,pageSize=1000,hostEsperado=null,precheck=null,transformar=sanitizarAvatar}){
  const rel=novoRelatorio(apply); const critico=(tipo)=>{rel.excecoes[tipo]=(rel.excecoes[tipo]||0)+1;rel.bloqueios++;};
  if(precheck){let p;try{p=await precheck();}catch(e){critico('precheck_falhou');return rel;} if(p&&p.ok===false){critico(p.motivo||'precheck_falhou');return rel;}}
  let invOrigem,invDestino;
@@ -105,13 +114,21 @@ async function executarMigracao({storage,db,apply=false,pageSize=1000,hostEspera
   if(!mime||MIME_EXT[mime]!==ext&&!(mime==='image/jpeg'&&ext==='.jpeg')||(mimeMetaNorm&&mimeMetaNorm!==mime)
      ||bytes.length>10485760||(obj.metadata.size!=null&&Number(obj.metadata.size)!==bytes.length)){
     rel.arquivos_invalidos++;critico('mime_ou_extensao_invalida');continue;}
-  obj.mime=mime;obj.hash=sha256(bytes);obj.tamanho=bytes.length;
+  obj.mime=mime;obj.hashOrigem=sha256(bytes);obj.tamanhoOrigem=bytes.length;
+  let transformado;
+  try{transformado=await transformar(bytes,mime);
+   if(!transformado||!Buffer.isBuffer(transformado.buffer)||detectarMime(transformado.buffer)!==mime)throw new Error('transformacao_invalida');
+  }catch(e){rel.arquivos_invalidos++;critico('imagem_nao_sanitizavel');continue;}
+  obj.hashDestino=sha256(transformado.buffer);obj.tamanhoDestino=transformado.buffer.length;
+  if(transformado.tinhaMetadados)rel.metadados_removidos++;
+  if(transformado.orientacaoOriginal&&transformado.orientacaoOriginal!==1)rel.orientacao_aplicada++;
+  rel.bytes_origem_total+=obj.tamanhoOrigem;rel.bytes_destino_total+=obj.tamanhoDestino;
   const existente=invDestino.objetos.get(obj.pathDestino);
   if(existente){
    try{const r=await storage.download(BUCKET_DESTINO,obj.pathDestino); if(r.error)throw r.error;
      const dbts=await bytesDe(r.data); if(!dbts)throw new Error('download_destino_invalido');
      const mimeDest=existente.metadata.mimetype||existente.metadata.contentType||null; const mimeDestNorm=mimeDest==='image/jpg'?'image/jpeg':mimeDest;
-     if(dbts.length===bytes.length&&sha256(dbts)===obj.hash&&detectarMime(dbts)===mime&&(!mimeDestNorm||mimeDestNorm===mime)){rel.ja_existentes_validados++;validados.add(obj.pathDestino);}
+     if(dbts.length===obj.tamanhoDestino&&sha256(dbts)===obj.hashDestino&&detectarMime(dbts)===mime&&(!mimeDestNorm||mimeDestNorm===mime)){rel.ja_existentes_validados++;validados.add(obj.pathDestino);}
      else{rel.conflitos++;critico('destino_existente_diferente');}
    }catch(e){critico('falha_validacao_destino');}
    continue;
@@ -123,16 +140,19 @@ async function executarMigracao({storage,db,apply=false,pageSize=1000,hostEspera
  const bloqueadoInicial=rel.bloqueios>0;
  if(apply&&!bloqueadoInicial){
   for(const obj of pendentes){
-   let bytes;
+   let bytesPublicar;
    try{const r=await storage.download(BUCKET_ORIGEM,obj.pathOrigem); if(r.error)throw r.error;
-     bytes=await bytesDe(r.data);
-     if(!bytes||bytes.length!==obj.tamanho||sha256(bytes)!==obj.hash)throw new Error('origem_mudou');
+     const bytes=await bytesDe(r.data);
+     if(!bytes||bytes.length!==obj.tamanhoOrigem||sha256(bytes)!==obj.hashOrigem)throw new Error('origem_mudou');
+     const transformado=await transformar(bytes,obj.mime);
+     if(!transformado||!Buffer.isBuffer(transformado.buffer)||transformado.buffer.length!==obj.tamanhoDestino||sha256(transformado.buffer)!==obj.hashDestino)throw new Error('transformacao_divergente');
+     bytesPublicar=transformado.buffer;
    }catch(e){critico('falha_download_pre_upload');continue;}
-   try{const r=await storage.upload(BUCKET_DESTINO,obj.pathDestino,bytes,{contentType:obj.mime,upsert:false});
+   try{const r=await storage.upload(BUCKET_DESTINO,obj.pathDestino,bytesPublicar,{contentType:obj.mime,upsert:false});
     if(r.error)throw r.error;}catch(e){critico('falha_upload');continue;}
    try{const r=await storage.download(BUCKET_DESTINO,obj.pathDestino); if(r.error)throw r.error;
     const dbts=await bytesDe(r.data);
-    if(!dbts||dbts.length!==obj.tamanho||sha256(dbts)!==obj.hash||detectarMime(dbts)!==obj.mime)throw new Error('destino_divergente');
+    if(!dbts||dbts.length!==obj.tamanhoDestino||sha256(dbts)!==obj.hashDestino||detectarMime(dbts)!==obj.mime)throw new Error('destino_divergente');
     rel.copiados++;validados.add(obj.pathDestino);
    }catch(e){critico('falha_validacao_pos_upload');}
   }

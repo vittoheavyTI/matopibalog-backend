@@ -43,7 +43,11 @@ function mock({origem={},destino={},usuarios=[],falhas={}}={}){
  return{storage,db,buckets,chamadas};
 }
 const base=()=>mock({origem:{'avatars/u1/profile_1.jpg':jpg()},usuarios:[{id:'u1',foto_url:urlLegada('u1/profile_1.jpg')}]});
-const run=(m,apply=false,extra={})=>executarMigracao({storage:m.storage,db:m.db,apply,hostEsperado:HOST,...extra});
+// Estes testes usam bytes sintéticos não decodificáveis e exercitam a
+// lógica da migração com transformação identidade injetada; a sanitização
+// real (Sharp) é provada em avatarImagem.test.js com o padrão de produção.
+const identidade=async(bytes)=>({buffer:Buffer.from(bytes),tinhaMetadados:false,orientacaoOriginal:1});
+const run=(m,apply=false,extra={})=>executarMigracao({storage:m.storage,db:m.db,apply,hostEsperado:HOST,transformar:identidade,...extra});
 
 test('1 paginação acima de 1000',async()=>{const itens=Array.from({length:2501},(_,i)=>({name:String(i),id:String(i)}));
  const out=await listarPaginado(async({limit,offset})=>({data:itens.slice(offset,offset+limit),error:null}),1000);assert.equal(out.length,2501);});

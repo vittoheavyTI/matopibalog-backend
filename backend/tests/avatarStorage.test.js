@@ -97,4 +97,8 @@ test('authController grava avatar no bucket novo (único getPublicUrl restante)'
   assert.match(src, /avatarStorage\.pathAvatar\(/);
   assert.doesNotMatch(src, /from\('comprovantes'\)\.getPublicUrl/);
   assert.doesNotMatch(src, /path\.extname\(file\.originalname\)/);
+  // Upload novo publica só bytes sanitizados (EXIF/GPS removido), nunca o
+  // buffer original — inclusive no fallback legado.
+  assert.match(src, /sanitizarAvatar\(file\.buffer, file\.mimetype\)/);
+  assert.doesNotMatch(src, /\.upload\(fileName, file\.buffer/);
 });
