@@ -67,7 +67,11 @@ test('migration 151: guarda aborta escrita anon/authenticated/PUBLIC (INSERT/UPD
   // Comando e papéis verificados diretamente — sem heurística de texto.
   assert.match(sql, /p\.permissive = 'PERMISSIVE'/);
   assert.match(sql, /p\.cmd IN \('INSERT','UPDATE','DELETE','ALL'\)/);
-  assert.match(sql, /p\.roles && ARRAY\['anon','authenticated','public'\]::name\[\]/);
+  // Papéis alcançáveis por anon/authenticated (herança inclusa) + PUBLIC;
+  // RLS desligado em storage.objects também aborta (policy não protege).
+  assert.match(sql, /pg_has_role\('anon', r\.role::text, 'member'\)/);
+  assert.match(sql, /pg_has_role\('authenticated', r\.role::text, 'member'\)/);
+  assert.match(sql, /c\.relrowsecurity/);
   assert.doesNotMatch(sql, /LIKE '%bucket_id%'/);
   assert.doesNotMatch(sql, /LIKE '%avatars%'/);
   // DDL de policy concorrente travado entre guarda e INSERT.

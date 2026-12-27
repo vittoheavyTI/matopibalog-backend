@@ -119,7 +119,7 @@ function registrar() {
       return 'aceita';
     } catch (e) {
       await client.query('ROLLBACK').catch(() => {});
-      if (/sem prova de não alcançar o bucket avatars/.test(e.message)) return 'aborta';
+      if (/sem prova de não alcançar o bucket avatars|RLS desligado/.test(e.message)) return 'aborta';
       throw e;
     } finally {
       client.release();
@@ -363,6 +363,36 @@ function registrar() {
     } finally {
       await client.query('ROLLBACK').catch(() => {});
       client.release();
+    }
+  });
+
+  test('151 aborta: policy p/ role custom herdada por authenticated', async () => {
+    // GRANT papel TO authenticated: a policy não nomeia authenticated,
+    // mas quem herda o papel escreve — a guarda tem de enxergar.
+    await pool.query(`
+      DO $$ BEGIN CREATE ROLE papel151_test NOLOGIN;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      GRANT papel151_test TO authenticated;`);
+    try {
+      assert.equal(await aplicar(
+        `${P} FOR INSERT TO papel151_test WITH CHECK (true)`), 'aborta');
+      assert.equal(await aplicar(
+        `${P} FOR INSERT TO papel151_test WITH CHECK (bucket_id='documentos')`),
+        'aceita');
+    } finally {
+      await pool.query('DROP POLICY IF EXISTS p151_guarda_test ON storage.objects')
+        .catch(() => {});
+      await pool.query('REVOKE papel151_test FROM authenticated').catch(() => {});
+      await pool.query('DROP ROLE IF EXISTS papel151_test').catch(() => {});
+    }
+  });
+
+  test('151 aborta: RLS desligado em storage.objects', async () => {
+    await pool.query('ALTER TABLE storage.objects DISABLE ROW LEVEL SECURITY');
+    try {
+      assert.equal(await aplicar(null), 'aborta');
+    } finally {
+      await pool.query('ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY');
     }
   });
 

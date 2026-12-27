@@ -159,6 +159,14 @@ BEGIN
   -- e rejeitava policy legítima limitada a outro bucket com conjunção
   -- adicional — ex.: bucket 'documentos' AND auth.uid() IS NOT NULL —
   -- e UPDATE/ALL só com USING, cujo with_check é NULL em pg_policies.)
+  -- Sem RLS ligado em storage.objects, policy nenhuma protege: grant de
+  -- tabela decide e a guarda abaixo seria teatro. Fail-closed.
+  IF NOT EXISTS (SELECT 1 FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'storage' AND c.relname = 'objects'
+        AND c.relrowsecurity) THEN
+    RAISE EXCEPTION 'RLS desligado em storage.objects; revisar antes de aplicar 151';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM pg_policies p
     CROSS JOIN LATERAL (SELECT
@@ -168,7 +176,15 @@ BEGIN
     WHERE p.schemaname = 'storage' AND p.tablename = 'objects'
       AND p.permissive = 'PERMISSIVE'
       AND p.cmd IN ('INSERT','UPDATE','DELETE','ALL')
-      AND p.roles && ARRAY['anon','authenticated','public']::name[]
+      -- Role alcançável por anon/authenticated também conta: policy p/
+      -- role custom herdada (GRANT papel TO authenticated) concede a
+      -- quem herda, mesmo sem nomear authenticated. PUBLIC idem.
+      AND EXISTS (SELECT 1 FROM unnest(p.roles) AS r(role)
+        WHERE r.role = 'public'
+           OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+               AND pg_has_role('anon', r.role::text, 'member'))
+           OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated')
+               AND pg_has_role('authenticated', r.role::text, 'member')))
       AND NOT (
         CASE p.cmd
           WHEN 'INSERT' THEN

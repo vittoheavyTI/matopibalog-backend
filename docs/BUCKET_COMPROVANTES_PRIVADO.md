@@ -105,7 +105,7 @@ futuro) antes da 151, usando o fallback evidenciado enquanto o bucket não
 existe, e confirmação de propagação/sem instância antiga escrevendo legado;
 (3) gate e aplicação da 151 — se `avatars` já existir divergente ou houver
 policy permissiva de escrita (INSERT/UPDATE/DELETE/ALL) para
-anon/authenticated/PUBLIC em `storage.objects` cuja espinha AND não nomeie
+anon/authenticated/PUBLIC (incl. role custom herdada por eles; RLS desligado em `storage.objects` também aborta) cuja espinha AND não nomeie
 outro bucket em igualdade exata `(bucket_id = '<outro-bucket>'::text)`
 (conjunções adicionais como `auth.uid() IS NOT NULL` só estreitam e são
 aceitas; OR/NOT/IN no topo abortam), a migration aborta para inventário
