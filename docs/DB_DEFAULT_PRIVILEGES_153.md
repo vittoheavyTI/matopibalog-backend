@@ -107,6 +107,60 @@ where n.nspname = 'public' and pg_get_userbyid(t.typowner) = 'supabase_admin'
   and t.typtype in ('e','d','r','m');
 ```
 
+## Monitoramento agendado (desenho preparado, NÃO ativado)
+
+Guard preparado em
+`backend/scripts/reliability/monitor_supabase_admin_defaults.mjs`
+(teste puro `backend/tests/monitorSupabaseAdminDefaults.test.js`).
+Nada foi ativado: sem cron, sem workflow, sem secret, sem role nova e
+**sem leitura de produção** — o script recusa host Supabase (exit 3)
+salvo `MONITOR_153_PRODUCAO_AUTORIZADO=gate-jordao-153`, env que só pode
+ser definida depois do gate abaixo. A env sozinha não é autorização.
+
+**O que detecta** (uma coleta, transação `READ ONLY`, timeouts de
+5s/1s, só catálogo): (1) objeto de `supabase_admin` em `public`
+(relação/função/tipo) e extensão fora de `extensions`/`pg_catalog` —
+crítico, resíduo materializado; (2) linhas de `pg_default_acl` dos
+owners `postgres`/`supabase_admin` em `public`/global concedendo a
+PUBLIC/anon/authenticated (via `aclexplode`, com grant option) —
+default de `postgres` é crítico (pós-153, regressão), o de
+`supabase_admin` é o resíduo declarado A+C (aviso); (3) drift: hash
+SHA-256 canônico do retrato ≠ baseline arquivada
+(`MONITOR_153_BASELINE_SHA256`). Retrato idêntico à baseline = estado
+conhecido (inclusive pré-153), sem alerta repetido; baseline nunca
+legitima objeto/extensão materializado. Exit 0 limpo/conhecido,
+2 crítico/drift, 3 recusado/sem config. Saída JSON com hash, críticos,
+avisos e retrato — sem segredo, sem dado de tabela.
+
+**Frequência proposta:** diária + pós-evento (migration aplicada,
+instalação de extensão, mudança no Dashboard). Nascimento só muda com
+DDL; vigília de 15 min geraria custo/ruído sem ganho de detecção
+proporcional. **Onde roda (decisão de Jordão):** recomendado começar na
+vigília já existente do Jack (sem infra/custo novo, alerta no canal já
+usado, dedupe pelo hash — silêncio se igual à baseline); alternativas
+não escolhidas: cron no Railway (deploy/custo, gate), GitHub Actions
+agendado (secret de produção no CI — não recomendado), `pg_cron` no
+Supabase (extensão/DDL em produção + alerta externo difícil, gate).
+**Alerta:** crítico/drift escala para Jordão com o retrato e o hash;
+nunca remediar automaticamente (REVOKE de não-dono é no-op; remediação
+é decisão B/suporte). Falha de coleta (rede/credencial) também alerta
+— monitor cego não é monitor verde — com dedupe para não repetir o
+mesmo erro a cada ciclo.
+
+**Credencial (gate):** role dedicada só de leitura de catálogo, com
+CONNECT e nenhum grant em tabela (catálogo é legível por qualquer
+role); nunca `service_role`/`postgres`. Criar a role é DDL em produção
+e guardar a senha no cofre é segredo — ambos gate de Jordão.
+**Baseline (gate):** arquivar o hash do pré-voo datado antes da 153 e
+re-arquivar após aplicá-la (defaults de `postgres` têm de sumir; os de
+`supabase_admin` permanecem como aviso conhecido). Atualizar baseline
+só com retrato revisado — nunca para silenciar alerta sem explicação.
+**Ativação exige, nesta ordem:** Jordão aprova onde/frequência/canal →
+role+cofre → baseline arquivada → teste de alerta com drift sintético
+em isolado → ligar o agendamento. Até lá, o monitoramento é manual:
+pré-voo da 153, pós-extensão e na vigília periódica, com as consultas
+deste documento.
+
 ## Pré-voo (somente leitura, arquivar datado)
 
 ```sql
