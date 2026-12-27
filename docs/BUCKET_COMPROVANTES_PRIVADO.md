@@ -89,7 +89,8 @@ pode criar referência legada depois da migração.
 
 Matriz resumida: paginação completa (raiz/pastas/referências) · validação
 origem→cópia→destino por tamanho+SHA-256+MIME magic bytes antes de
-`foto_url` · destino idêntico pula, diferente é conflito sem sobrescrita
+`foto_url`, com o SHA-256 calculado dos bytes **transformados** (ver
+EXIF abaixo) · destino idêntico pula, diferente é conflito sem sobrescrita
 (`upsert:false`) · MIME nunca assumido · URL via parser (query/fragmento/
 percent-encoding/host) · soltos/vazias/sem-referência/sem-objeto/inválidos
 reportados sem PII · dry-run padrão sem escrita · `--apply` exige
@@ -121,9 +122,28 @@ deploy, repetir dry-run/`--apply` após propagação e drenagem.
 
 Escopo/resíduos declarados: a reconciliação cobre objetos em
 `comprovantes/avatars/` e referências em `usuarios.foto_url`; antes do flip
-é obrigatório varrer outras tabelas/campos por URLs legadas. Cópia é byte a
-byte (EXIF preservado) e avatares antigos/órfãos seguem públicos até etapa
-de retenção própria — não declarar revogação. Após 151, migração reconciliada
+é obrigatório varrer outras tabelas/campos por URLs legadas. Avatares
+antigos/órfãos seguem públicos até etapa de retenção própria — não
+declarar revogação.
+
+EXIF/metadados (Sharp, decisão de Jordão em 2026-12-27): upload novo e
+cópia legada publicam só bytes sanitizados por
+`backend/services/avatarImagem.js` (orientação EXIF aplicada aos pixels,
+EXIF/GPS/XMP/IPTC/ICC removidos, recodificação no mesmo formato —
+JPEG/WebP q90, PNG lossless, **resize p/ no máximo 1024 px no maior
+lado, sem ampliação**; 1 decodificação por vez, fila de espera máx. 8
+com timeout de 30 s — excedente falha fechado, 503 no upload); os
+originais nunca são alterados. **O resize altera os bytes publicados e
+o SHA-256 esperado: a decisão de Jordão sobre o tamanho (1024 px) tem
+de anteceder a cópia legada** — mudar o tamanho depois de copiado
+transforma destinos já copiados em conflito reportado (sem
+sobrescrita), exigindo decisão manual. Na cópia,
+o critério de destino-idêntico é o SHA-256 dos bytes transformados;
+destino pré-existente divergente (inclusive cópia antiga byte a byte com
+EXIF) é conflito reportado, sem sobrescrita. A versão do Sharp é fixada
+exata no `package.json` porque trocar a versão muda os bytes esperados.
+Resíduo: os originais em `comprovantes/avatars/*` seguem públicos com
+EXIF até o flip para privado. Após 151, migração reconciliada
 e validação painel/app — e **antes** do flip — definir
 `AVATAR_BUCKET_MIGRADO=true` no backend para desligar o fallback legado;
 upload só grava `foto_url` após HEAD público 200 na URL final.

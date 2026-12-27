@@ -820,6 +820,26 @@ exports.uploadFotoPerfil = async (req, res) => {
     // por upload evita cache congelado; extensão vem do MIME validado,
     // nunca do nome original.
     if (avatarStorage.detectarMimeAvatar(file.buffer) !== file.mimetype) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
+    // Só os bytes sanitizados são publicados (orientação EXIF aplicada,
+    // metadados/GPS removidos via Sharp): o bucket é público e a foto
+    // original de celular carrega geolocalização. Imagem que não decodifica
+    // falha fechado, sem gravar nada.
+    let fotoPublicar;
+    try {
+      // Require tardio: se o binário nativo do Sharp faltar no ambiente,
+      // só este upload falha — o backend inteiro não cai no boot.
+      const { sanitizarAvatar } = require('../services/avatarImagem');
+      fotoPublicar = (await sanitizarAvatar(file.buffer, file.mimetype)).buffer;
+    } catch (sanitizarErr) {
+      console.error('[uploadFotoPerfil] imagem não sanitizável:', sanitizarErr.codigo || sanitizarErr.message);
+      // Fila do Sharp cheia/timeout: imagem válida, serviço ocupado —
+      // 503 p/ o cliente tentar de novo, não 415 de formato.
+      if (sanitizarErr.codigo === 'imagem_fila_cheia' || sanitizarErr.codigo === 'imagem_fila_timeout') {
+        return res.status(503).json({ message: 'Serviço ocupado processando fotos. Tente novamente em instantes.', codigo: sanitizarErr.codigo });
+      }
+      if (sanitizarErr.codigo) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
+      return res.status(500).json({ message: 'Erro ao enviar foto de perfil.' });
+    }
     const agora = Date.now();
     const sufixo = require('node:crypto').randomUUID();
     let bucket = avatarStorage.BUCKET_AVATARS;
@@ -828,7 +848,7 @@ exports.uploadFotoPerfil = async (req, res) => {
 
     let { error: uploadError } = await supabase.storage
       .from(bucket)
-      .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: false });
+      .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false });
 
     if (uploadError && avatarStorage.bucketInexistente(uploadError) && process.env.AVATAR_BUCKET_MIGRADO !== 'true') {
       // Código subiu antes da migration 151: caminho legado, sem quebrar
@@ -838,7 +858,7 @@ exports.uploadFotoPerfil = async (req, res) => {
       fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora, sufixo);
       ({ error: uploadError } = await supabase.storage
         .from(bucket)
-        .upload(fileName, file.buffer, { contentType: file.mimetype, upsert: false }));
+        .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false }));
     }
 
     if (uploadError) {
