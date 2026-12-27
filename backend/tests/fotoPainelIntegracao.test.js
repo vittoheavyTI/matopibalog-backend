@@ -56,7 +56,7 @@ function novoEstado() {
     excecaoRestauracaoPerfil: false,
     eventosAuditoria: [], // inserts em permission_change_events (M1 residual)
     erroEventoAuditoria: null, // { error } no insert do evento
-    rpcRestaurar154: 'ausente', // 'ausente' (pré-154) | 'ok' | { error }
+    rpcRestaurar155: 'ausente', // 'ausente' (pré-155) | 'ok' | { error }
   };
   return estado;
 }
@@ -151,14 +151,14 @@ const supabaseMock = {
     if (estado.erroRpc) return { data: null, error: estado.erroRpc };
     const row = estado.usuarios.get(args.p_usuario_id);
     if (nome === 'restaurar_template_anterior_guardando_ultimo_admin') {
-      // Espelha o ambiente pré-154 por padrão: função inexistente no
+      // Espelha o ambiente pré-155 por padrão: função inexistente no
       // schema cache -> backend cai no fallback. 'ok' simula a RPC
       // aplicada (restaura template+tipo e grava o evento na transação).
-      if (estado.rpcRestaurar154 === 'ausente') {
+      if (estado.rpcRestaurar155 === 'ausente') {
         return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.restaurar_template_anterior_guardando_ultimo_admin in the schema cache' } };
       }
-      if (estado.rpcRestaurar154 && estado.rpcRestaurar154.error) {
-        return { data: null, error: estado.rpcRestaurar154.error };
+      if (estado.rpcRestaurar155 && estado.rpcRestaurar155.error) {
+        return { data: null, error: estado.rpcRestaurar155.error };
       }
       if (row) {
         if (row.permission_template_id !== args.p_template_esperado) {

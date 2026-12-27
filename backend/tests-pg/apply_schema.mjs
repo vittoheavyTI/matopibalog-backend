@@ -33,7 +33,7 @@ const arquivos = [
   join(migrations, '072_permissions_templates_overrides.sql'), // P2: permissões templates+overrides
   join(migrations, '084_erp_integration_hub_operational_core.sql'), // E3.7B: ERP persistent outbox + external identity
   join(migrations, '087_auth_sessions_per_client_idle.sql'), // R1B-B: server-authoritative per-client session idle
-  join(migrations, '154_restaurar_template_anterior_guardando_ultimo_admin.sql'), // M1/#918: restauração sob advisory lock (não aplicada em produção)
+  join(migrations, '155_restaurar_template_anterior_guardando_ultimo_admin.sql'), // M1/#918: restauração sob advisory lock (não aplicada em produção)
 ];
 
 const client = new pg.Client({ connectionString: CONN });
@@ -45,7 +45,7 @@ try {
     await client.query(sql);
     console.log('ok');
   }
-  console.log('Schema de teste aplicado (pré-bootstrap + 058 + 060 + 061 + 062 + 064 + 065 + 066 + 067 + 068 + 069 + 070 + 071 + 072 + 084 + 087 + 154).');
+  console.log('Schema de teste aplicado (pré-bootstrap + 058 + 060 + 061 + 062 + 064 + 065 + 066 + 067 + 068 + 069 + 070 + 071 + 072 + 084 + 087 + 155).');
 } finally {
   await client.end();
 }

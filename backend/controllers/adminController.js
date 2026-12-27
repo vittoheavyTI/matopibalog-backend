@@ -1221,8 +1221,8 @@ exports.alterarPerfilDeAcesso = async (req, res) => {
       } catch (membershipError) {
         console.error('[adminController:alterarPerfilDeAcesso] vínculo de escopo falhou:', membershipError?.message || membershipError);
         // Restaura o estado anterior REAL (M1), inclusive sem template:
-        // helper único com a RPC da migration 154 (advisory lock +
-        // guarda + CAS + auditoria numa transação) e fallback pré-154
+        // helper único com a RPC da migration 155 (advisory lock +
+        // guarda + CAS + auditoria numa transação) e fallback pré-155
         // enquanto ela não é aplicada (gate próprio). Recusa da RPC ou
         // falha do fallback vira compensação incompleta declarada —
         // nunca "perfil anterior mantido" sem prova.

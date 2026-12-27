@@ -435,8 +435,8 @@ exports.assignTemplate = async (req, res) => {
         console.error('[permissions.assignTemplate] vínculo de escopo falhou:', membershipError?.message || membershipError);
         // M1 (gêmeo do adminController): restaura o estado anterior
         // REAL — inclusive template null e o tipo sobrescrito pela RPC
-        // — pelo helper único (RPC 154 sob advisory lock; fallback
-        // pré-154). Antes: anterior null não restaurava, o { error } da
+        // — pelo helper único (RPC 155 sob advisory lock; fallback
+        // pré-155). Antes: anterior null não restaurava, o { error } da
         // restauração era engolido pelo .catch e a resposta declarava
         // "perfil anterior foi mantido" sem prova. Agora recusa/falha
         // vira compensacao_incompleta nomeando a etapa.

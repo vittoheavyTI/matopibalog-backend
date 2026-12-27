@@ -6,7 +6,7 @@
 // estado anterior real precisa voltar — inclusive template null e o
 // `tipo` que a RPC sobrescreveu com o stable_key novo.
 //
-// Caminho preferencial (migration 154, NÃO aplicada por esta PR): RPC
+// Caminho preferencial (migration 155, NÃO aplicada por esta PR): RPC
 // `restaurar_template_anterior_guardando_ultimo_admin`, que faz tudo numa
 // transação sob o MESMO advisory lock por empresa da guarda de último
 // admin ('guarda_ultimo_admin'): CAS no template gravado por esta
@@ -15,7 +15,7 @@
 // o PostgREST não permite adquirir advisory lock transacional pelo
 // cliente (cada chamada é uma transação própria).
 //
-// Fallback pré-154 (deploy do backend pode preceder a aplicação da
+// Fallback pré-155 (deploy do backend pode preceder a aplicação da
 // migration, que é gate próprio): SÓ quando a RPC está ausente
 // (PGRST202/42883 — função inexistente no schema cache/banco), reproduz
 // o caminho anterior da #918: template anterior não-null volta pela RPC
@@ -132,13 +132,13 @@ async function restaurarTemplateAnterior(supabase, {
   if (!rpcAusente(rpcError)) {
     return { ok: false, via: 'rpc', etapa: 'perfil_anterior', erro: rpcError };
   }
-  // Migration 154 ainda não aplicada neste ambiente: fallback fora do
+  // Migration 155 ainda não aplicada neste ambiente: fallback fora do
   // advisory lock (risco residual registrado na migration e no relatório
   // da frente). Log em nível de aviso para a ausência ser visível na
   // operação até a aplicação — nunca silenciosa.
   (logger.warn || logger.error || console.warn).call(logger,
     `[restaurarTemplateAnterior] RPC ${RPC_RESTAURAR} ausente `
-    + '(migration 154 não aplicada); restauração pelo fallback fora do '
+    + '(migration 155 não aplicada); restauração pelo fallback fora do '
     + `advisory lock empresa=${empresaId} usuario=${usuarioId}`);
   return restaurarViaFallback(supabase, {
     empresaId, usuarioId, actorId, templateAnterior, tipoAnterior,
