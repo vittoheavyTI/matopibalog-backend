@@ -137,3 +137,9 @@ Atualizar a linha correspondente com data, quem aplicou, resultado da
 pré-checagem, da aplicação única e da pós-checagem. Sem essa evidência,
 a migration continua "não aplicada" neste livro, mesmo com o código em
 produção.
+
+## Registro da migration 155 (PR #918, 2026-12-27)
+
+| Migration | Estado | Aplicação | Evidência/observações |
+|---|---|---|---|
+| 155 `restaurar_template_anterior_guardando_ultimo_admin` | **Não aplicada** | — | Criada na PR #918 (2026-12-27, renumerada de 154 — o 154 ficou com a policy de `configuracoes` da #919) sem aplicar produção: RPC transacional de restauração do template anterior guardando o último admin (advisory lock). Código tolerante à ausência (fallback pré-155 ativo e testado, PGRST202). Aplicar só em janela separada, com gate de Jordão, pré-voo somente leitura e pós-voo registrados neste livro |

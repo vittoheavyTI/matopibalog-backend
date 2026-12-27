@@ -248,6 +248,12 @@ app.use('/rede-parceiros', require('./routes/partnerNetwork'));
 // Tratamento de erros de upload (multer). Mapeia tamanho/MIME para respostas
 // JSON controladas; erros não relacionados seguem para o próximo handler.
 app.use((err, req, res, next) => {
+  // Corpo JSON acima de 2mb (ex.: foto do painel grande demais): 413 com
+  // mensagem clara, não 500 genérico. O teto da foto em si (1,4 MB
+  // decodificado) é do validador — ver services/fotoUrlValidacao.js.
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'Dados muito grandes. Se enviou uma foto, escolha uma imagem de até 1,4 MB.' });
+  }
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({ message: `Arquivo muito grande. Limite: ${upload.MAX_UPLOAD_SIZE_MB} MB.` });

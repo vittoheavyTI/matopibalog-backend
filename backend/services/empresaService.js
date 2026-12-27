@@ -2,6 +2,9 @@ const supabase = require('../config/supabase');
 const { gerarCodigoConvite } = require('../utils/codigoConvite');
 const { conflitoUnico } = require('../utils/pgError');
 const { documentoValido, apenasDigitos } = require('../utils/documento');
+const {
+  compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
+} = require('./compensacaoCadastro');
 
 
 // Aliases curtos vindos do formulário público → nome real do plano no catálogo
@@ -198,12 +201,25 @@ async function criarEmpresaCompleta(opts) {
     if (!prov?.ok) throw new Error(prov?.message || prov?.reason || 'provisionamento_falhou');
   } catch (e) {
     console.error('[empresaService] Provisionamento de templates FALHOU — compensando (delete empresa):', e.message || e);
-    try {
-      await supabase.from('empresas').delete().eq('id', empresa.id);
-    } catch (delErr) {
-      console.error('[empresaService] Falha na compensação (delete empresa) — estado a reconciliar:', delErr.message || delErr, 'empresa_id=', empresa.id);
-    }
-    return { empresa: null, error: 'Não foi possível concluir o provisionamento de permissões da empresa. Tente novamente.', status: 500 };
+    // Verifica { error } E exceção: delete que retorna { error } sem
+    // lançar não é compensação feita.
+    const comp = await compensarIdentidade(supabase, {
+      contexto: 'empresaService-provisionamento', apagarAuth: false, empresaId: empresa.id,
+      // A empresa nasceu NESTA requisição (insert acima): prova que
+      // autoriza apagar também templates/overrides provisionados (M2).
+      empresaCriadaNestaRequisicao: true,
+    });
+    return {
+      empresa: null,
+      error: mensagemComCompensacao(
+        'Não foi possível concluir o provisionamento de permissões da empresa. Tente novamente.', comp),
+      status: 500,
+      // Contrato INTERNO do service (M3): flag + ids de recuperação
+      // para o chamador logar/propagar. Chamador público NUNCA repassa
+      // `recuperacao` ao cliente não autenticado — só a flag; chamador
+      // autenticado (painel-admin) pode incluir os ids na resposta.
+      ...camposCompensacaoIncompleta(comp, { incluirIds: true }),
+    };
   }
 
   // Marca durável de "plano já utilizado" (base do critério de exclusão de plano
@@ -212,7 +228,8 @@ async function criarEmpresaCompleta(opts) {
   // por empresas cobre eventual dessincronia).
   if (plano?.id) {
     try {
-      await supabase.from('planos').update({ ja_utilizado: true }).eq('id', plano.id);
+      const { error: planoErr } = await supabase.from('planos').update({ ja_utilizado: true }).eq('id', plano.id);
+      if (planoErr) throw planoErr;
     } catch (e) {
       console.error('[empresaService] Falha ao marcar plano.ja_utilizado (não-fatal):', e.message || e);
     }

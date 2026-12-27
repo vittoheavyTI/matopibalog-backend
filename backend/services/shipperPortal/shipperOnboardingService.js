@@ -176,13 +176,49 @@ async function ativarConvite(supabase, { token, senha, nome, auth = null }) {
   });
 
   // Fase 2 — domínio, atômico.
-  const { data, error } = await supabase.rpc('shipper_invitation_activate', {
-    p_token_hash: tokenHash,
-    p_auth_user_id: identidade.id,
-    p_email: convite.email,
-    p_nome: nome || convite.nome_convidado || convite.email,
-  });
-  if (error) throw mapRpcError(error);
+  let data; let error;
+  try {
+    ({ data, error } = await supabase.rpc('shipper_invitation_activate', {
+      p_token_hash: tokenHash,
+      p_auth_user_id: identidade.id,
+      p_email: convite.email,
+      p_nome: nome || convite.nome_convidado || convite.email,
+    }));
+  } catch (rpcErr) {
+    error = rpcErr;
+  }
+  if (error) {
+    // Sem exclusão compensatória por desenho (ver acima): a identidade
+    // é preservada para a próxima tentativa reencontrá-la — inclusive
+    // quando o convite morreu no meio (expirado/revogado entre a
+    // leitura inicial e a RPC): apagar aqui poderia destruir a conta
+    // que uma tentativa gêmea concorrente já provou controlar, e um
+    // convite novo para o mesmo e-mail reencontra a identidade com
+    // prova de senha. Varredura/exclusão de órfão definitivo é job +
+    // regra de produto (gate), nunca automática nesta requisição.
+    // B5: o que muda é a rastreabilidade — classificação
+    // terminal × retryável e protocolo citável ligando resposta e log,
+    // para a reconciliação assistida não depender de busca por e-mail.
+    const mapeado = mapRpcError(error);
+    if (!identidade.jaExistia) {
+      const { randomUUID } = require('crypto');
+      const protocolo = randomUUID();
+      const terminal = [
+        'invitation_not_found', 'invitation_expired',
+        'invitation_already_used', 'invitation_not_pending',
+        'relationship_not_active', 'portal_user_other_org',
+        'portal_user_disabled',
+      ].includes(mapeado.code);
+      console.error(
+        `[shipperOnboarding] protocolo=${protocolo} ativação falhou após criar identidade Auth id=${identidade.id} `
+        + `classificacao=${terminal ? 'terminal_convite_sem_retry' : 'retryavel_mesmo_convite'} code=${mapeado.code} `
+        + '— identidade preservada (sem rollback, sem exclusão automática):',
+        error.message || error);
+      mapeado.message += ` Se o problema persistir, contate o suporte citando o protocolo ${protocolo}.`;
+      mapeado.details = { ...(mapeado.details || {}), protocolo_compensacao: protocolo };
+    }
+    throw mapeado;
+  }
   const portalUser = Array.isArray(data) ? data[0] : data;
 
   const contexto = await loadPortalContext(supabase, { portalUserId: portalUser.id });

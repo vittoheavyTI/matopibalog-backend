@@ -91,9 +91,45 @@ router.post('/ativar', async (req, res) => {
 
     // 4. Só agora o convite é consumido, atomicamente. A RPC revalida tudo de
     //    novo com a linha travada: o preflight acelera a recusa, não decide.
-    const ativado = await rede.ativarConvite(supabase, {
-      token, authUserId: auth.id, nome,
-    });
+    let ativado;
+    try {
+      ativado = await rede.ativarConvite(supabase, {
+        token, authUserId: auth.id, nome,
+      });
+    } catch (ativacaoErr) {
+      // Sem exclusão compensatória por desenho (mesma regra do Portal do
+      // Embarcador): identidade recém-criada é preservada para a próxima
+      // tentativa reencontrá-la; registra o id p/ recuperação e nunca
+      // declara rollback.
+      if (!auth.jaExistia) {
+        // B5: mesmo protocolo de reconciliação do Portal do Embarcador;
+        // identidade preservada, nenhuma exclusão automática.
+        const protocolo = require('crypto').randomUUID();
+        // B5 paridade com o Portal do Embarcador: terminal = convite não
+        // aceita retry (identidade só reencontrada por convite novo, com
+        // prova de senha); retryável = mesmo convite pode concluir.
+        const terminal = [
+          'convite_indisponivel', 'convite_invalido',
+          'partner_invite_indisponivel', 'partner_invite_dados_invalidos',
+          'identidade_ausente',
+        ].includes(ativacaoErr?.code);
+        console.error(
+          `[partnerPortal] protocolo=${protocolo} ativação falhou após criar identidade Auth id=${auth.id} `
+          + `classificacao=${terminal ? 'terminal_convite_sem_retry' : 'retryavel_mesmo_convite'} `
+          + `code=${ativacaoErr?.code || 'desconhecido'} — identidade preservada para nova tentativa (sem rollback):`,
+          ativacaoErr?.message || ativacaoErr);
+        if (ativacaoErr && typeof ativacaoErr === 'object') {
+          ativacaoErr.details = {
+            ...(ativacaoErr.details || {}), protocolo_compensacao: protocolo,
+          };
+          if (typeof ativacaoErr.message === 'string'
+            && !ativacaoErr.message.includes(protocolo)) {
+            ativacaoErr.message += ` Se o problema persistir, contate o suporte citando o protocolo ${protocolo}.`;
+          }
+        }
+      }
+      throw ativacaoErr;
+    }
 
     const sessao = emitirTokenParceiro({
       partnerUserId: ativado.partner_user_id,

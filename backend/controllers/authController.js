@@ -21,6 +21,36 @@ const { registrarEventoAuth } = require('../services/authMonitorService');
 const { sanitizarPerfil } = require('../utils/perfilContato');
 const avatarStorage = require('../services/avatarStorage');
 const shipperOnboarding = require('../services/shipperPortal/shipperOnboardingService');
+const {
+  compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
+  registrarEmailDuplicadoParaReconciliacao, ehEmailJaCadastradoAuth,
+} = require('../services/compensacaoCadastro');
+
+// Falha de cadastro público após compensação: informa
+// compensacao_incompleta sem expor identificadores ao chamador não
+// autenticado (ids ficam no log de compensacaoCadastro p/ recuperação).
+function corpoFalhaCadastro(message, compensacao, extras = {}) {
+  return {
+    ...extras,
+    message: mensagemComCompensacao(message, compensacao),
+    ...camposCompensacaoIncompleta(compensacao),
+  };
+}
+
+// Erro vindo do empresaService (M3): a flag compensacao_incompleta não
+// pode desaparecer no controller — vai na resposta pública (sem ids) e
+// os ids de recuperação vão só para o log do servidor. A mensagem do
+// service já traz o aviso de reversão incompleta; não duplicar.
+function corpoErroEmpresaService(message, resultadoEmpresa, contexto) {
+  if (!resultadoEmpresa || !resultadoEmpresa.compensacao_incompleta) {
+    return { message };
+  }
+  console.error(
+    `[${contexto}] compensação do empresaService incompleta; `
+    + `recuperação=${JSON.stringify(resultadoEmpresa.recuperacao || [])} `
+    + '— preservar para reconciliação');
+  return { message, compensacao_incompleta: true };
+}
 
 // Monitoramento de autenticação (Saúde da Operação): best-effort, nunca
 // atrasa nem derruba login/cadastro e nunca muda a resposta ao cliente.
@@ -208,8 +238,7 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
       email_confirm: true,
     });
     if (adminAuthError || !adminAuth?.user) {
-      const msg = (adminAuthError?.message || '').toLowerCase();
-      if (adminAuthError?.status === 422 || msg.includes('already') || msg.includes('registered')) {
+      if (ehEmailJaCadastradoAuth(adminAuthError)) {
         return { criado: false, motivo: 'Este e-mail de administrador já está cadastrado. Adicione o administrador pelo painel.' };
       }
       return { criado: false, motivo: 'Não foi possível criar o administrador. Adicione pelo painel.' };
@@ -229,25 +258,45 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
     });
     if (adminUserError) {
       // Rollback do Auth para não deixar admin órfão (sem linha em usuarios).
-      await supabase.auth.admin.deleteUser(adminUid).catch(() => {});
-      return { criado: false, motivo: 'Não foi possível vincular o administrador. Adicione pelo painel.' };
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'criarAdministradorAutonomo', uid: adminUid,
+      });
+      return {
+        criado: false,
+        motivo: mensagemComCompensacao(
+          'Não foi possível vincular o administrador. Adicione pelo painel.', comp),
+        ...camposCompensacaoIncompleta(comp),
+      };
     }
 
     // Sem template o admin nasce default-deny (403 em tudo): desfaz e orienta
     // adicionar pelo painel, em vez de entregar um acesso travado.
     if (!await atribuirTemplateAdministrador(adminUid, empresa_id)) {
-      await supabase.from('usuarios').delete().eq('id', adminUid);
-      await supabase.auth.admin.deleteUser(adminUid).catch(() => {});
-      return { criado: false, motivo: 'Não foi possível liberar as permissões do administrador. Adicione pelo painel.' };
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'criarAdministradorAutonomo', uid: adminUid, tabelas: ['usuarios'],
+      });
+      return {
+        criado: false,
+        motivo: mensagemComCompensacao(
+          'Não foi possível liberar as permissões do administrador. Adicione pelo painel.', comp),
+        ...camposCompensacaoIncompleta(comp),
+      };
     }
 
     return { criado: true, email: emailAdmin, senha_temporaria: senhaTemporaria };
   } catch (e) {
     console.error('[register] criarAdministradorAutonomo falhou (não-fatal):', e.message);
-    if (adminUid) {
-      await supabase.auth.admin.deleteUser(adminUid).catch(() => {});
-    }
-    return { criado: false, motivo: 'Não foi possível criar o administrador. Adicione pelo painel.' };
+    const comp = adminUid
+      ? await compensarIdentidade(supabase, {
+        contexto: 'criarAdministradorAutonomo', uid: adminUid, tabelas: ['usuarios'],
+      })
+      : null;
+    return {
+      criado: false,
+      motivo: mensagemComCompensacao(
+        'Não foi possível criar o administrador. Adicione pelo painel.', comp),
+      ...camposCompensacaoIncompleta(comp),
+    };
   }
 }
 
@@ -256,15 +305,11 @@ async function criarAdministradorAutonomo({ empresa_id, administrador, emailAuto
 // usuário, ocupando documento/código e poluindo billing-health. Best-effort
 // com log: falha do delete não mascara o erro original do cadastro.
 async function rollbackEmpresaAutonoma(empresaId) {
-  if (!empresaId) return;
-  try {
-    const { error } = await supabase.from('empresas').delete().eq('id', empresaId);
-    if (error) {
-      console.error('[register] Rollback da empresa autônoma falhou — reconciliar órfã:', error.message, 'empresa_id=', empresaId);
-    }
-  } catch (e) {
-    console.error('[register] Rollback da empresa autônoma excepcionou — reconciliar órfã:', e.message || e, 'empresa_id=', empresaId);
-  }
+  if (!empresaId) return { completa: true, falhas: [] };
+  return compensarIdentidade(supabase, {
+    contexto: 'register-empresa-autonoma', apagarAuth: false, empresaId,
+    empresaCriadaNestaRequisicao: true,
+  });
 }
 
 // Status de empresa que NÃO aceitam novo motorista por convite. 'suspenso'
@@ -293,6 +338,7 @@ exports.register = async (req, res) => {
   // marco de conclusão: após o motorista existir, a empresa não é mais órfã.
   let empresaAutonomaCriadaId = null;
   let cadastroConcluido = false;
+  let uidCriado = null;
   try {
     let empresa_id = null;
     const comConvite = Boolean(codigo_convite && codigo_convite.trim() !== '');
@@ -417,7 +463,7 @@ exports.register = async (req, res) => {
       }
 
       // Criacao da conta autonoma com documento de billing para Asaas.
-      const { empresa: novaEmpresa, error: empresaError, status: empresaStatus } = await criarEmpresaCompleta({
+      const resultadoEmpresa = await criarEmpresaCompleta({
         nome: `${nome} (Autonomo)`,
         cnpj: documentoBilling,
         email_contato: email,
@@ -427,8 +473,10 @@ exports.register = async (req, res) => {
         // login valido e aceite de Termos de Uso/Privacidade.
         commercialFlowV2: true,
       });
+      const { empresa: novaEmpresa, error: empresaError, status: empresaStatus } = resultadoEmpresa;
       if (empresaError || !novaEmpresa) {
-        return res.status(empresaStatus || 500).json({ message: empresaError || 'Erro ao criar perfil autônomo. Tente novamente.' });
+        return res.status(empresaStatus || 500).json(corpoErroEmpresaService(
+          empresaError || 'Erro ao criar perfil autônomo. Tente novamente.', resultadoEmpresa, 'register'));
       }
 
       empresa_id = novaEmpresa.id;
@@ -449,16 +497,28 @@ exports.register = async (req, res) => {
       // Empresa autônoma criada acima não pode sobrar órfã (ex.: e-mail já
       // cadastrado → 409): desfaz antes de responder. No fluxo convite a
       // empresa é pré-existente e nunca é apagada aqui.
-      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
+      const comp = await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
       // E-mail já cadastrado no Auth → mensagem específica (não vazar texto cru em inglês).
-      const authMsg = (authError.message || '').toLowerCase();
-      if (authError.status === 422 || authMsg.includes('already') || authMsg.includes('registered')) {
-        return res.status(409).json({ message: comConvite
+      if (ehEmailJaCadastradoAuth(authError)) {
+        // B3: pode ser conta completa OU órfão de compensação
+        // incompleta (Auth sem perfil), caso em que login/senha não
+        // resolvem. Protocolo citável + classificação só no log; a
+        // resposta é a mesma nos dois casos e nada é apagado ou
+        // reaproveitado automaticamente (retomada exige prova de posse
+        // do e-mail — decisão de produto, não correção de branch).
+        const { protocolo } = await registrarEmailDuplicadoParaReconciliacao(
+          supabase, { contexto: 'register', email, protocolo: comp?.protocolo || null });
+        const base = comConvite
           ? 'Este e-mail já está cadastrado. Se a empresa já cadastrou você, use "Tenho código da empresa" na tela de entrada.'
-          : 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".' });
+          : 'Este e-mail já está cadastrado. Faça login ou use "Esqueci minha senha".';
+        return res.status(409).json(corpoFalhaCadastro(
+          `${base} Se você acabou de tentar se cadastrar e não consegue entrar, contate o suporte citando o protocolo ${protocolo}.`,
+          comp, { protocolo_compensacao: protocolo }));
       }
-      return res.status(400).json({ message: 'Não foi possível criar a conta. Verifique o e-mail informado.' });
+      return res.status(400).json(corpoFalhaCadastro(
+        'Não foi possível criar a conta. Verifique o e-mail informado.', comp));
     }
+    uidCriado = authData.user.id;
 
     // Acesso imediato em ambos os fluxos:
     //  - Autônomo (sem convite): empresa própria em trial, nasce ativo/aprovado.
@@ -479,9 +539,11 @@ exports.register = async (req, res) => {
 
     if (insertError) {
       console.error('[register] Falha ao inserir em usuarios, revertendo Auth:', insertError.message);
-      await supabase.auth.admin.deleteUser(authData.user.id).catch(() => {});
-      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
-      return res.status(500).json({ message: 'Erro ao criar perfil. Tente novamente.' });
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'register', uid: authData.user.id, empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
+      });
+      return res.status(500).json(corpoFalhaCadastro('Erro ao criar perfil. Tente novamente.', comp));
     }
 
     // Criar registro na tabela motoristas (cpf vazio → null para não colidir no UNIQUE)
@@ -495,32 +557,39 @@ exports.register = async (req, res) => {
 
     if (motoristaError) {
       console.error('[register] Falha ao inserir em motoristas, revertendo:', motoristaError.message);
-      try {
-        await supabase.from('usuarios').delete().eq('id', authData.user.id);
-        await supabase.auth.admin.deleteUser(authData.user.id);
-      } catch (_) { /* rollback best-effort */ }
-      await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'register', uid: authData.user.id, tabelas: ['usuarios'],
+        empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
+      });
       // 23502 = not_null_violation em motoristas.cpf (banco pré-migration 100,
       // que torna o CPF opcional como o painel/app já assumem): mensagem
       // acionável em vez de 500 genérico.
       if (motoristaError.code === '23502') {
-        return res.status(400).json({ message: 'Informe o CPF do motorista para concluir o cadastro.' });
+        return res.status(400).json(corpoFalhaCadastro(
+          'Informe o CPF do motorista para concluir o cadastro.', comp));
       }
       // 23505 = unique_violation (Postgres) → CPF já cadastrado
       if (motoristaError.code === '23505' || (motoristaError.message || '').toLowerCase().includes('duplicate')) {
-        return res.status(409).json({ message: 'Este CPF já está cadastrado. Verifique os dados ou contate o suporte.', code: 'cpf_duplicado' });
+        return res.status(409).json(corpoFalhaCadastro(
+          'Este CPF já está cadastrado. Verifique os dados ou contate o suporte.', comp,
+          { code: 'cpf_duplicado' }));
       }
       // Frente #7: trigger legado de limite (corrida com o pré-check) → 409 amigável,
       // nunca 500 genérico.
       if (planoLimiteService.ehErroTriggerLimiteMotoristas(motoristaError)) {
         try {
           const avaliacao = await planoLimiteService.avaliarLimiteMotoristas(supabase, empresa_id);
-          return res.status(409).json(planoLimiteService.montarErroLimiteMotoristas(avaliacao));
+          const corpoLimite = planoLimiteService.montarErroLimiteMotoristas(avaliacao);
+          return res.status(409).json(corpoFalhaCadastro(corpoLimite.message, comp, corpoLimite));
         } catch (_) {
-          return res.status(409).json({ limiteMotoristasAtingido: true, message: 'Limite de motoristas do plano atingido. Contate a empresa para fazer upgrade do plano.' });
+          return res.status(409).json(corpoFalhaCadastro(
+            'Limite de motoristas do plano atingido. Contate a empresa para fazer upgrade do plano.',
+            comp, { limiteMotoristasAtingido: true }));
         }
       }
-      return res.status(500).json({ message: 'Não foi possível concluir o cadastro. Tente novamente.' });
+      return res.status(500).json(corpoFalhaCadastro(
+        'Não foi possível concluir o cadastro. Tente novamente.', comp));
     }
 
     cadastroConcluido = true;
@@ -578,8 +647,20 @@ exports.register = async (req, res) => {
     res.status(201).json(resposta);
   } catch (error) {
     console.error('Erro no registro:', error.message);
-    if (!cadastroConcluido) await rollbackEmpresaAutonoma(empresaAutonomaCriadaId);
-    res.status(500).json({ message: 'Erro ao cadastrar. Verifique os dados e tente novamente.' });
+    // Exceção antes de concluir: compensa identidade/linhas/empresa
+    // criadas nesta requisição (antes só a empresa era desfeita e a
+    // identidade Auth/usuarios sobrava órfã). Depois de concluído, a
+    // conta existe e não é desfeita por erro posterior.
+    const comp = !cadastroConcluido
+      ? await compensarIdentidade(supabase, {
+        contexto: 'register', uid: uidCriado,
+        tabelas: uidCriado ? ['motoristas', 'usuarios'] : [],
+        empresaId: empresaAutonomaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaAutonomaCriadaId),
+      })
+      : null;
+    res.status(500).json(corpoFalhaCadastro(
+      'Erro ao cadastrar. Verifique os dados e tente novamente.', comp));
   }
 };
 
@@ -840,58 +921,49 @@ exports.uploadFotoPerfil = async (req, res) => {
       if (sanitizarErr.codigo) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
       return res.status(500).json({ message: 'Erro ao enviar foto de perfil.' });
     }
-    const agora = Date.now();
-    const sufixo = require('node:crypto').randomUUID();
-    let bucket = avatarStorage.BUCKET_AVATARS;
-    let fileName = avatarStorage.pathAvatar(req.user.uid, file.mimetype, agora, sufixo);
-    if (!fileName) return res.status(415).json({ message: 'Formato de arquivo não permitido. Use JPEG, PNG ou WebP.' });
-
-    let { error: uploadError } = await supabase.storage
-      .from(bucket)
-      .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false });
-
-    if (uploadError && avatarStorage.bucketInexistente(uploadError) && process.env.AVATAR_BUCKET_MIGRADO !== 'true') {
-      // Código subiu antes da migration 151: caminho legado, sem quebrar
-      // a foto. Remover este fallback após 151 aplicada + legado copiado.
-      console.error('[uploadFotoPerfil] bucket avatars ausente (migration 151 pendente); usando legado comprovantes/avatars');
-      bucket = avatarStorage.BUCKET_LEGADO;
-      fileName = avatarStorage.pathAvatarLegado(req.user.uid, file.mimetype, agora, sufixo);
-      ({ error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(fileName, fotoPublicar, { contentType: file.mimetype, upsert: false }));
-    }
-
-    if (uploadError) {
-      console.error('[uploadFotoPerfil] Erro Supabase Storage:', uploadError.message);
-      return res.status(500).json({ message: 'Erro ao salvar foto no storage.' });
-    }
-
-    const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName);
-    const publicUrl = urlData.publicUrl;
-    // Bucket privado/divergente gera URL pública morta: só grava se ler.
+    // Publicação pelo MESMO caminho do painel (fotoPainel): upload com
+    // fallback legado, HEAD sem redirect e remoção do objeto recém-
+    // criado em qualquer falha — inclusive erro ambíguo de upload e
+    // exceção, que aqui antes viravam órfão silencioso no catch geral.
+    const { publicarFotoPainel, removerFotoPublicada, ErroFotoPainel } = require('../services/fotoPainel');
+    let publicada;
     try {
-      const leitura = await fetch(publicUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
-      if (!leitura.ok) throw new Error(`leitura pública ${leitura.status}`);
-    } catch (leituraErr) {
-      try { await supabase.storage.from(bucket).remove([fileName]); } catch (_) {}
-      console.error('[uploadFotoPerfil] URL pública do avatar não lê:', leituraErr.message);
-      return res.status(500).json({ message: 'Erro ao salvar foto no storage.' });
+      publicada = await publicarFotoPainel(supabase, req.user.uid, {
+        buffer: fotoPublicar, mime: file.mimetype,
+      });
+    } catch (fotoErr) {
+      if (fotoErr instanceof ErroFotoPainel) {
+        return res.status(500).json(corpoFalhaCadastro('Erro ao salvar foto no storage.',
+          fotoErr.compensacaoIncompleta
+            ? { completa: false, falhas: [{ etapa: 'storage', id: fotoErr.objetoOrfao?.path || req.user.uid }] }
+            : null));
+      }
+      throw fotoErr;
     }
+    const publicUrl = publicada.url;
 
-    const { data: atualizado, error: dbError } = await supabase
-      .from('usuarios')
-      .update({ foto_url: publicUrl })
-      .eq('id', req.user.uid)
-      .select('id');
+    let atualizado; let dbError;
+    try {
+      ({ data: atualizado, error: dbError } = await supabase
+        .from('usuarios')
+        .update({ foto_url: publicUrl })
+        .eq('id', req.user.uid)
+        .select('id'));
+    } catch (dbErr) {
+      dbError = dbErr;
+    }
 
     if (dbError || !Array.isArray(atualizado) || atualizado.length !== 1) {
-      // Não deixa objeto órfão apontado por ninguém; limpeza best-effort
-      // apenas do objeto recém-criado por esta requisição.
-      try { const { error: removeErr } = await supabase.storage.from(bucket).remove([fileName]); if (removeErr) console.error('[uploadFotoPerfil] órfão não removido:', removeErr.message); } catch (_) {}
+      // Não deixa objeto órfão apontado por ninguém; remoção apenas do
+      // objeto recém-criado, verificando { error } e exceção — falha
+      // vira compensacao_incompleta, nunca rollback integral declarado.
+      const remocao = await removerFotoPublicada(supabase, publicada);
       if (!dbError) console.error('[uploadFotoPerfil] foto_url não atualizou exatamente 1 registro.');
       else
       console.error('[uploadFotoPerfil] Erro ao atualizar foto_url no banco:', dbError.message);
-      return res.status(500).json({ message: 'Foto salva no storage mas erro ao atualizar perfil.' });
+      return res.status(500).json(corpoFalhaCadastro(
+        'Erro ao atualizar perfil. A foto anterior foi mantida.',
+        remocao.ok ? null : { completa: false, falhas: [{ etapa: 'storage', id: publicada.path }] }));
     }
 
     res.status(200).json({ foto_url: publicUrl });
@@ -1187,6 +1259,11 @@ exports.registerEmpresa = async (req, res) => {
     return res.status(400).json({ message: 'Campos obrigatórios: nome, email, senha, empresa.' });
   }
 
+  // Fora do try: exceção depois de criar empresa/identidade compensa
+  // (antes o catch geral não desfazia nada).
+  let empresaCriadaId = null;
+  let uidCriado = null;
+  let cadastroConcluido = false;
   try {
     // Se veio plano_id do catálogo público, exigir que exista e esteja ativo.
     // O alias legado (`plano`) continua aceito como fallback quando não há plano_id.
@@ -1210,7 +1287,7 @@ exports.registerEmpresa = async (req, res) => {
 
     // 1. Criar empresa via helper (gera código, trial automático). plano_id tem
     // precedência sobre o alias legado dentro do criarEmpresaCompleta.
-    const { empresa: empresaData, error: empresaError, status: empresaStatus } = await criarEmpresaCompleta({
+    const resultadoEmpresa = await criarEmpresaCompleta({
       nome: empresa,
       cnpj,
       email_contato: email,
@@ -1224,11 +1301,14 @@ exports.registerEmpresa = async (req, res) => {
       commercialFlowV2: true,
     });
 
+    const { empresa: empresaData, error: empresaError, status: empresaStatus } = resultadoEmpresa;
     if (empresaError || !empresaData) {
       // Respeita o status do service (ex.: 409 CNPJ duplicado), como o
       // fluxo autônomo já fazia; 500 só para falha de infra.
-      return res.status(empresaStatus || 500).json({ message: empresaError || 'Erro ao criar empresa.' });
+      return res.status(empresaStatus || 500).json(corpoErroEmpresaService(
+        empresaError || 'Erro ao criar empresa.', resultadoEmpresa, 'registerEmpresa'));
     }
+    empresaCriadaId = empresaData.id;
 
     // 2. Criar usuário admin no Supabase Auth.
     // Cadastro self-service da empresa → nasce NÃO confirmado; a confirmação do
@@ -1240,15 +1320,26 @@ exports.registerEmpresa = async (req, res) => {
     });
 
     if (authError) {
-      await supabase.from('empresas').delete().eq('id', empresaData.id);
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'registerEmpresa', apagarAuth: false, empresaId: empresaData.id,
+        empresaCriadaNestaRequisicao: true,
+      });
       const authMsg = (authError.message || '').toLowerCase();
-      const mensagem = authMsg.includes('already') || authMsg.includes('registered')
-        ? 'Este e-mail já está cadastrado. Faça login ou recupere sua senha.'
-        : authMsg.includes('password')
-          ? 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'
-          : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
-      return res.status(400).json({ message: mensagem });
+      if (ehEmailJaCadastradoAuth(authError)) {
+        // B3: mesmo protocolo de reconciliação do register (ver lá).
+        const { protocolo } = await registrarEmailDuplicadoParaReconciliacao(
+          supabase, { contexto: 'registerEmpresa', email, protocolo: comp?.protocolo || null });
+        return res.status(400).json(corpoFalhaCadastro(
+          'Este e-mail já está cadastrado. Faça login ou recupere sua senha. '
+          + `Se você acabou de tentar se cadastrar e não consegue entrar, contate o suporte citando o protocolo ${protocolo}.`,
+          comp, { protocolo_compensacao: protocolo }));
+      }
+      const mensagem = authMsg.includes('password')
+        ? 'Use uma senha com pelo menos 8 caracteres, com letras e números. Símbolo não é obrigatório.'
+        : 'Não foi possível criar o usuário. Confira os dados e tente novamente.';
+      return res.status(400).json(corpoFalhaCadastro(mensagem, comp));
     }
+    uidCriado = authData.user.id;
 
     // 3. Criar admin na tabela usuarios
     const { error: userError } = await supabase
@@ -1265,9 +1356,11 @@ exports.registerEmpresa = async (req, res) => {
 
     if (userError) {
       console.error('[registerEmpresa] Erro ao inserir usuario admin:', userError);
-      await supabase.auth.admin.deleteUser(authData.user.id).catch(() => { });
-      await supabase.from('empresas').delete().eq('id', empresaData.id);
-      return res.status(500).json({ message: 'Erro ao salvar dados do usuário.' });
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'registerEmpresa', uid: authData.user.id, empresaId: empresaData.id,
+        empresaCriadaNestaRequisicao: true,
+      });
+      return res.status(500).json(corpoFalhaCadastro('Erro ao salvar dados do usuário.', comp));
     }
 
     // Template 'administrador' é o que libera o painel do dono do tenant:
@@ -1276,11 +1369,14 @@ exports.registerEmpresa = async (req, res) => {
     // tenant limpo travado com 403 em todas as telas.
     if (!await atribuirTemplateAdministrador(authData.user.id, empresaData.id)) {
       console.error('[registerEmpresa] Falha ao atribuir template administrador — rollback do cadastro.');
-      await supabase.from('usuarios').delete().eq('id', authData.user.id);
-      await supabase.auth.admin.deleteUser(authData.user.id).catch(() => { });
-      await supabase.from('empresas').delete().eq('id', empresaData.id);
-      return res.status(500).json({ message: 'Erro ao liberar as permissões do administrador. Tente novamente.' });
+      const comp = await compensarIdentidade(supabase, {
+        contexto: 'registerEmpresa', uid: authData.user.id, tabelas: ['usuarios'],
+        empresaId: empresaData.id, empresaCriadaNestaRequisicao: true,
+      });
+      return res.status(500).json(corpoFalhaCadastro(
+        'Erro ao liberar as permissões do administrador. Tente novamente.', comp));
     }
+    cadastroConcluido = true;
 
     // Código promocional (mega-frente comercial): registra um RESGATE pendente
     // (fatura_id NULL) com o snapshot do preço promocional. É consumido quando a
@@ -1329,7 +1425,14 @@ exports.registerEmpresa = async (req, res) => {
     });
   } catch (err) {
     console.error('Erro no register-empresa:', err);
-    res.status(500).json({ message: 'Erro ao realizar cadastro.' });
+    const comp = !cadastroConcluido && (uidCriado || empresaCriadaId)
+      ? await compensarIdentidade(supabase, {
+        contexto: 'registerEmpresa', uid: uidCriado,
+        tabelas: uidCriado ? ['usuarios'] : [], empresaId: empresaCriadaId,
+        empresaCriadaNestaRequisicao: Boolean(empresaCriadaId),
+      })
+      : null;
+    res.status(500).json(corpoFalhaCadastro('Erro ao realizar cadastro.', comp));
   }
 };
 

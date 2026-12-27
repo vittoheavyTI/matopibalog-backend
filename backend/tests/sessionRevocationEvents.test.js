@@ -50,6 +50,25 @@ test('responderErroRevogacao preserva status tipado de infraestrutura', () => {
   assert.equal(res.body.error, 'SessionDependencyUnavailable');
 });
 
+test('M5: responderErroRevogacao mescla extras sem mascarar status/corpo original', () => {
+  const helper = carregarHelper({ cfg: { sessionsEnabled: true }, sessionService: null });
+  const extras = {
+    compensacao_incompleta: true,
+    recuperacao: [{ etapa: 'storage', id: 'avatars/u1/profile_0.jpg' }],
+  };
+  const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  helper.responderErroRevogacao(res, new E.SessionDependencyUnavailable('db down'), extras);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.error, 'SessionDependencyUnavailable');
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, extras.recuperacao);
+
+  const resGenerico = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  helper.responderErroRevogacao(resGenerico, new Error('boom'), extras);
+  assert.equal(resGenerico.statusCode, 500);
+  assert.equal(resGenerico.body.compensacao_incompleta, true);
+});
+
 test('controllers mantem revogacao SEC-1 em eventos sensiveis de senha/status/role', () => {
   const authController = fs.readFileSync(path.resolve(__dirname, '../controllers/authController.js'), 'utf8');
   const adminController = fs.readFileSync(path.resolve(__dirname, '../controllers/adminController.js'), 'utf8');

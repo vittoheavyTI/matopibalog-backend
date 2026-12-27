@@ -38,12 +38,21 @@ function responder(res, promessa) {
       if (status >= 500) {
         console.error('[shipperPortal]', err?.code || 'erro', err?.message || err);
       }
-      return res.status(status).json({
+      const corpo = {
         message: status >= 500
           ? 'Não foi possível concluir a operação agora. Tente novamente em instantes.'
           : (err?.message || 'Não foi possível concluir a operação.'),
         code: err?.code || 'shipper_portal_error',
-      });
+      };
+      // B5: protocolo de reconciliação é citável e não carrega id
+      // interno; details genérico continua fora da resposta.
+      if (err?.details?.protocolo_compensacao) {
+        corpo.protocolo_compensacao = err.details.protocolo_compensacao;
+        if (status >= 500) {
+          corpo.message += ` Se o problema persistir, contate o suporte citando o protocolo ${corpo.protocolo_compensacao}.`;
+        }
+      }
+      return res.status(status).json(corpo);
     },
   );
 }
