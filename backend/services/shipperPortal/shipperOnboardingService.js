@@ -176,13 +176,28 @@ async function ativarConvite(supabase, { token, senha, nome, auth = null }) {
   });
 
   // Fase 2 — domínio, atômico.
-  const { data, error } = await supabase.rpc('shipper_invitation_activate', {
-    p_token_hash: tokenHash,
-    p_auth_user_id: identidade.id,
-    p_email: convite.email,
-    p_nome: nome || convite.nome_convidado || convite.email,
-  });
-  if (error) throw mapRpcError(error);
+  let data; let error;
+  try {
+    ({ data, error } = await supabase.rpc('shipper_invitation_activate', {
+      p_token_hash: tokenHash,
+      p_auth_user_id: identidade.id,
+      p_email: convite.email,
+      p_nome: nome || convite.nome_convidado || convite.email,
+    }));
+  } catch (rpcErr) {
+    error = rpcErr;
+  }
+  if (error) {
+    // Sem exclusão compensatória por desenho (ver acima): a identidade
+    // é preservada para a próxima tentativa reencontrá-la. Registra o
+    // identificador para recuperação — nunca declarar rollback aqui.
+    if (!identidade.jaExistia) {
+      console.error(
+        `[shipperOnboarding] ativação falhou após criar identidade Auth id=${identidade.id} — identidade preservada para nova tentativa (sem rollback):`,
+        error.message || error);
+    }
+    throw mapRpcError(error);
+  }
   const portalUser = Array.isArray(data) ? data[0] : data;
 
   const contexto = await loadPortalContext(supabase, { portalUserId: portalUser.id });

@@ -14,6 +14,9 @@ const { verificarEmpresa } = require('../middlewares/tenant');
 const { ensureEffective } = require('../middlewares/requirePermission');
 const { enviarEmail } = require('../services/emailService');
 const {
+  compensarIdentidade, camposCompensacaoIncompleta, mensagemComCompensacao,
+} = require('../services/compensacaoCadastro');
+const {
   tokenValido, resumirChamados, resumirIncidentes,
   chamadoMinimo, incidenteMinimo, validarAcao, ABERTOS,
 } = require('../services/jackMonitorService');
@@ -167,6 +170,8 @@ router.post('/provisionar-usuario-jack', autenticar, async (req, res) => {
   const empresaId = String(req.body?.empresa_id || req.empresa_id || '');
   const email = String(req.body?.email || EMAIL_JACK_PADRAO).trim().toLowerCase();
   if (!empresaId) return res.status(422).json({ message: 'Informe a empresa-âncora do usuário de suporte.' });
+  let uidCriado = null;
+  let provisionado = false;
   try {
     const { data: template, error: erroTemplate } = await supabase.from('permission_templates')
       .select('id').eq('empresa_id', empresaId)
@@ -191,15 +196,14 @@ router.post('/provisionar-usuario-jack', autenticar, async (req, res) => {
     });
     if (authError) throw authError;
     const uid = authData.user.id;
+    uidCriado = uid;
     const { error: erroUsuario } = await supabase.from('usuarios').insert({
       id: uid, nome: NOME_JACK, email, tipo: 'admin', status: 'ativo',
       empresa_id: empresaId, permission_template_id: template.id,
       is_super_admin: false, senha_temporaria: true,
     });
-    if (erroUsuario) {
-      await supabase.auth.admin.deleteUser(uid).catch(() => {});
-      throw erroUsuario;
-    }
+    if (erroUsuario) throw erroUsuario;
+    provisionado = true;
     // Link de definição de senha só por e-mail, nunca na resposta.
     let emailEnviado = false;
     try {
@@ -221,7 +225,18 @@ router.post('/provisionar-usuario-jack', autenticar, async (req, res) => {
     });
   } catch (err) {
     console.error('[monitoramento-jack/provisionar]', err.message || err);
-    return res.status(500).json({ message: 'Erro ao provisionar o usuário Jack.' });
+    // Identidade criada mas linha não gravada (erro ou exceção):
+    // compensa verificando { error } e exceção; falha informa
+    // compensacao_incompleta com o id p/ recuperação (super-admin).
+    const comp = uidCriado && !provisionado
+      ? await compensarIdentidade(supabase, {
+        contexto: 'monitoramentoJack-provisionar', uid: uidCriado, tabelas: ['usuarios'],
+      })
+      : null;
+    return res.status(500).json({
+      message: mensagemComCompensacao('Erro ao provisionar o usuário Jack.', comp),
+      ...camposCompensacaoIncompleta(comp, { incluirIds: true }),
+    });
   }
 });
 

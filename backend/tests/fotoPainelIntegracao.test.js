@@ -37,6 +37,16 @@ function novoEstado() {
     bucketAvatarsAusente: false,
     erroUpload: null,
     erroRpc: null,
+    erroDownload: null, // { error } do storage.download
+    excecaoDownload: false,
+    erroRemove: null, // { error } do storage.remove
+    excecaoRemove: false,
+    erroDeleteTabela: {}, // tabela -> { error }
+    excecaoDeleteTabela: {}, // tabela -> true
+    erroDeleteAuth: null,
+    excecaoDeleteAuth: false,
+    erroUpdateFotoUrl: null,
+    headFalha: false,
   };
   return estado;
 }
@@ -63,9 +73,9 @@ function builder(table) {
     insert(payload) { q.op = 'insert'; q.payload = payload; return b; },
     update(payload) { q.op = 'update'; q.payload = payload; return b; },
     delete() { q.op = 'delete'; return b; },
-    single() { return Promise.resolve(resolver(q, 'single')); },
-    maybeSingle() { return Promise.resolve(resolver(q, 'maybeSingle')); },
-    then(f, r) { return Promise.resolve(resolver(q)).then(f, r); },
+    single() { return Promise.resolve().then(() => resolver(q, 'single')); },
+    maybeSingle() { return Promise.resolve().then(() => resolver(q, 'maybeSingle')); },
+    then(f, r) { return Promise.resolve().then(() => resolver(q)).then(f, r); },
   };
   return b;
 }
@@ -80,12 +90,19 @@ function resolver(q, modo) {
   }
   if (q.op === 'update') {
     estado.eventos.push(`update:${q.table}:${Object.keys(q.payload).join(',')}`);
+    if (estado.erroUpdateFotoUrl && 'foto_url' in q.payload) {
+      return { data: null, error: estado.erroUpdateFotoUrl };
+    }
     const alvo = aplicarFiltros(linhas(q.table), q.filtros);
     for (const row of alvo) Object.assign(row, q.payload);
     return { data: q.selectCols ? alvo.map((r) => ({ id: r.id })) : null, error: null };
   }
   if (q.op === 'delete') {
     estado.eventos.push(`delete:${q.table}`);
+    if (estado.excecaoDeleteTabela[q.table]) throw new Error(`delete ${q.table} excepcionou`);
+    if (estado.erroDeleteTabela[q.table]) {
+      return { data: null, error: estado.erroDeleteTabela[q.table] };
+    }
     for (const row of aplicarFiltros(linhas(q.table), q.filtros)) {
       if (mapa) mapa.delete(row.id);
     }
@@ -120,8 +137,10 @@ const supabaseMock = {
         return { data: { user: { id, email } }, error: null };
       },
       deleteUser: async (id) => {
-        estado.authDeletados.push(id);
         estado.eventos.push('auth:delete');
+        if (estado.excecaoDeleteAuth) throw new Error('deleteUser excepcionou');
+        if (estado.erroDeleteAuth) return { data: null, error: estado.erroDeleteAuth };
+        estado.authDeletados.push(id);
         return { data: null, error: null };
       },
     },
@@ -140,7 +159,18 @@ const supabaseMock = {
       getPublicUrl: (path) => ({
         data: { publicUrl: `https://${HOST}/storage/v1/object/public/${bucket}/${path}` },
       }),
+      download: async (path) => {
+        estado.eventos.push(`storage:download:${bucket}`);
+        if (estado.excecaoDownload) throw new Error('download excepcionou');
+        if (estado.erroDownload) return { data: null, error: estado.erroDownload };
+        const objeto = estado.objetos.find((o) => o.bucket === bucket && o.path === path);
+        if (!objeto) return { data: null, error: { message: 'Object not found' } };
+        return { data: new Blob([objeto.buffer]), error: null };
+      },
       remove: async (paths) => {
+        estado.eventos.push(`storage:remove:${bucket}`);
+        if (estado.excecaoRemove) throw new Error('remove excepcionou');
+        if (estado.erroRemove) return { data: null, error: estado.erroRemove };
         for (const path of paths) {
           estado.objetosRemovidos.push({ bucket, path });
           estado.objetos = estado.objetos.filter(
@@ -156,6 +186,7 @@ const supabaseMock = {
 // de gravar foto_url).
 global.fetch = async (url, opts) => {
   estado.eventos.push(`fetch:${opts && opts.method}`);
+  if (estado.headFalha) return { ok: false, status: 404 };
   return { ok: true, status: 200 };
 };
 
@@ -204,7 +235,7 @@ Module._load = function (request, parent, isMain) {
 const admin = require('../controllers/adminController');
 
 // ─── Fixtures / helpers ──────────────────────────────────────────────────
-async function fotoComExifDataUrl() {
+async function fotoComExifBuffer() {
   const base = await sharp({
     create: { width: 40, height: 20, channels: 3, background: { r: 180, g: 40, b: 40 } },
   }).jpeg().toBuffer();
@@ -222,7 +253,10 @@ async function fotoComExifDataUrl() {
     .jpeg()
     .toBuffer();
   assert.ok((await sharp(comExif).metadata()).exif, 'fixture precisa ter EXIF/GPS');
-  return `data:image/jpeg;base64,${comExif.toString('base64')}`;
+  return comExif;
+}
+async function fotoComExifDataUrl() {
+  return `data:image/jpeg;base64,${(await fotoComExifBuffer()).toString('base64')}`;
 }
 
 function mockRes() {
@@ -430,22 +464,198 @@ test('grandfather não vira contorno: valor novo inválido/alheio é recusado', 
   }
 });
 
-test('referência ao próprio avatar e remover foto seguem funcionando', async () => {
-  novoEstado();
-  const propria = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_1.jpg`;
-  semearUsuario('u1', null);
-  let res = mockRes();
-  await admin.updateUsuario(
-    reqAdmin({ foto_url: propria }, { params: { id: 'u1' } }), res);
-  assert.equal(res.code, 200, JSON.stringify(res.body));
-  assert.equal(estado.usuarios.get('u1').foto_url, propria);
-  assert.equal(estado.objetos.length, 0);
+test('referência NOVA ao próprio avatar (legado e novo): baixa, sanitiza e republica em objeto novo', async () => {
+  // Propriedade não prova ausência de metadados: objeto do próprio
+  // usuário com EXIF/GPS, referenciado como valor NOVO, não pode ser
+  // gravado como veio — baixa, sanitiza e republica; antigo intacto.
+  for (const [bucket, path, url] of [
+    ['comprovantes', 'avatars/u1/profile_1.jpg',
+      `https://${HOST}/storage/v1/object/public/comprovantes/avatars/u1/profile_1.jpg`],
+    ['avatars', 'u1/profile_1.jpg',
+      `https://${HOST}/storage/v1/object/public/avatars/u1/profile_1.jpg`],
+  ]) {
+    novoEstado();
+    const original = await fotoComExifBuffer();
+    estado.objetos.push({ bucket, path, buffer: original, contentType: 'image/jpeg' });
+    semearUsuario('u1', null);
+    const res = mockRes();
+    await admin.updateUsuario(
+      reqAdmin({ foto_url: url }, { params: { id: 'u1' } }), res);
+    assert.equal(res.code, 200, JSON.stringify(res.body));
+    assert.equal(estado.objetos.length, 2, 'objeto novo publicado, antigo preservado');
+    const antigo = estado.objetos.find((o) => o.bucket === bucket && o.path === path);
+    assert.ok(antigo.buffer.equals(original), 'objeto antigo não sobrescrito nem alterado');
+    const novoObjeto = estado.objetos.find((o) => o !== antigo);
+    assert.equal(novoObjeto.bucket, 'avatars');
+    assert.match(novoObjeto.path, /^u1\/profile_\d+_[0-9a-f-]+\.jpg$/);
+    assert.notEqual(novoObjeto.path, path);
+    await assertObjetoSanitizado(novoObjeto);
+    const fotoUrl = estado.usuarios.get('u1').foto_url;
+    assert.equal(fotoUrl,
+      `https://${HOST}/storage/v1/object/public/avatars/${novoObjeto.path}`);
+    assert.notEqual(fotoUrl, url, 'URL informada não é gravada como veio');
+    assert.ok(estado.eventos.includes(`storage:download:${bucket}`), 'baixou a referência');
+  }
+});
 
-  res = mockRes();
+test('grandfather de referência antiga idêntica: preserva sem baixar nem republicar', async () => {
+  novoEstado();
+  const antiga = `https://${HOST}/storage/v1/object/public/comprovantes/avatars/u1/profile_1.jpg`;
+  estado.objetos.push({
+    bucket: 'comprovantes', path: 'avatars/u1/profile_1.jpg',
+    buffer: await fotoComExifBuffer(), contentType: 'image/jpeg',
+  });
+  semearUsuario('u1', antiga);
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ nome: 'Só Nome', foto_url: antiga }, { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 200, JSON.stringify(res.body));
+  assert.equal(estado.usuarios.get('u1').foto_url, antiga);
+  assert.equal(estado.objetos.length, 1, 'sem republicação');
+  assert.ok(!estado.eventos.some((e) => e.startsWith('storage:download')),
+    'foto antiga não alterada nem é baixada');
+});
+
+test('remover foto segue funcionando', async () => {
+  novoEstado();
+  semearUsuario('u1', `https://${HOST}/storage/v1/object/public/avatars/u1/profile_1.jpg`);
+  const res = mockRes();
   await admin.updateUsuario(
     reqAdmin({ foto_url: '' }, { params: { id: 'u1' } }), res);
   assert.equal(res.code, 200);
   assert.equal(estado.usuarios.get('u1').foto_url, '');
+});
+
+test('referência nova inválida no processamento/download: recusa sem escrita', async () => {
+  const url = `https://${HOST}/storage/v1/object/public/comprovantes/avatars/u1/profile_1.jpg`;
+  // Objeto existe mas não decodifica (magic JPEG, corpo lixo).
+  novoEstado();
+  estado.objetos.push({
+    bucket: 'comprovantes', path: 'avatars/u1/profile_1.jpg',
+    buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x01]), contentType: 'image/jpeg',
+  });
+  semearUsuario('u1', null);
+  let res = mockRes();
+  await admin.updateUsuario(reqAdmin({ foto_url: url }, { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 400);
+  assert.equal(estado.objetos.length, 1, 'nada publicado');
+  assert.equal(estado.rpcCalls.length, 0, 'nenhuma escrita');
+
+  // Objeto inexistente ({ error } not found) -> 400.
+  novoEstado();
+  semearUsuario('u1', null);
+  res = mockRes();
+  await admin.updateUsuario(reqAdmin({ foto_url: url }, { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 400);
+  assert.equal(estado.rpcCalls.length, 0);
+
+  // Download excepciona (infra) -> 500, sem escrita nem fallback p/ URL crua.
+  novoEstado();
+  estado.excecaoDownload = true;
+  semearUsuario('u1', null);
+  res = mockRes();
+  await admin.updateUsuario(reqAdmin({ foto_url: url }, { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 500);
+  assert.equal(estado.usuarios.get('u1').foto_url, null);
+  assert.equal(estado.rpcCalls.length, 0);
+});
+
+test('falha de upload na edição: foto antiga preservada, nada gravado', async () => {
+  novoEstado();
+  const fotoAntiga = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_0.jpg`;
+  semearUsuario('u1', fotoAntiga);
+  estado.erroUpload = { message: 'storage indisponível' };
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ foto_url: await fotoComExifDataUrl() }, { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 500);
+  assert.equal(estado.usuarios.get('u1').foto_url, fotoAntiga);
+  assert.equal(estado.objetos.length, 0);
+  assert.equal(estado.rpcCalls.length, 0);
+});
+
+test('falha no banco ao gravar foto_url no cadastro: objeto removido e cadastro desfeito', async () => {
+  novoEstado();
+  estado.erroUpdateFotoUrl = { message: 'db indisponível' };
+  const res = mockRes();
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(estado.objetos.length, 0, 'objeto recém-publicado removido');
+  assert.equal(estado.objetosRemovidos.length, 1);
+  assert.equal(estado.usuarios.size, 0);
+  assert.deepEqual(estado.authDeletados, ['uid-1']);
+  assert.equal(res.body.compensacao_incompleta, undefined);
+});
+
+test('falha na compensação (objeto órfão): informa incompleta com identificador', async () => {
+  novoEstado();
+  estado.erroUpdateFotoUrl = { message: 'db indisponível' };
+  estado.erroRemove = { message: 'remove recusado' }; // { error }, sem exceção
+  const res = mockRes();
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.ok(res.body.recuperacao.some((r) => r.etapa === 'storage'),
+    JSON.stringify(res.body));
+  assert.match(res.body.message, /incompleta/);
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação, não some em silêncio');
+  assert.equal(estado.usuarios.size, 0);
+  assert.deepEqual(estado.authDeletados, ['uid-1']);
+});
+
+test('falha na compensação do cadastro: { error } e exceção são detectados', async () => {
+  // deleteUser retorna { error } (não lança): antes passava em silêncio.
+  novoEstado();
+  estado.erroUpload = { message: 'storage indisponível' };
+  estado.erroDeleteAuth = { message: 'auth delete recusado' };
+  let res = mockRes();
+  await admin.createMotorista(reqAdmin({
+    nome: 'Mot', email: 'mot@e.test', senha: 'abc12345', cpf: '12345678901',
+    paga_comissao: false, foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, [{ etapa: 'auth', id: 'uid-1' }]);
+  assert.equal(estado.usuarios.size, 0, 'demais passos da compensação rodaram');
+  assert.equal(estado.motoristas.size, 0);
+  assert.deepEqual(estado.authDeletados, [], 'identidade não foi apagada — e isso é informado');
+
+  // delete em usuarios excepciona: idem, demais passos rodam.
+  novoEstado();
+  estado.erroUpload = { message: 'storage indisponível' };
+  estado.excecaoDeleteTabela = { usuarios: true };
+  res = mockRes();
+  await admin.createUsuario(reqAdmin({
+    nome: 'Ana', email: 'ana@e.test', senha: 'abc12345',
+    perfil_acesso_id: 't1', foto_url: await fotoComExifDataUrl(),
+  }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.deepEqual(res.body.recuperacao, [{ etapa: 'usuarios', id: 'uid-1' }]);
+  assert.deepEqual(estado.authDeletados, ['uid-1'], 'Auth apagado apesar da falha anterior');
+});
+
+test('falha na compensação da edição (remove excepciona): informa incompleta', async () => {
+  novoEstado();
+  const fotoAntiga = `https://${HOST}/storage/v1/object/public/avatars/u1/profile_0.jpg`;
+  semearUsuario('u1', fotoAntiga);
+  estado.erroRpc = { message: 'falha qualquer' };
+  estado.excecaoRemove = true;
+  const res = mockRes();
+  await admin.updateUsuario(
+    reqAdmin({ nome: 'X', foto_url: await fotoComExifDataUrl() },
+      { params: { id: 'u1' } }), res);
+  assert.equal(res.code, 500);
+  assert.equal(res.body.compensacao_incompleta, true);
+  assert.equal(res.body.recuperacao[0].etapa, 'storage');
+  assert.equal(estado.usuarios.get('u1').foto_url, fotoAntiga, 'foto antiga preservada');
+  assert.equal(estado.objetos.length, 1, 'órfão preservado p/ recuperação');
 });
 
 test('update falha depois de publicar: objeto removido e foto antiga preservada', async () => {

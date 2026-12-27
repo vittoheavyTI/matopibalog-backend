@@ -18,7 +18,13 @@
 //  2. URL pública do Storage do próprio projeto, nos dois caminhos de
 //     avatar: .../object/public/avatars/<uid>/<arquivo> (bucket novo) e
 //     .../object/public/comprovantes/avatars/<uid>/<arquivo> (legado,
-//     enquanto a migration 151/cópia não concluem);
+//     enquanto a migration 151/cópia não concluem) — mas só a URL do
+//     objeto NOVO publicado por fotoPainel.js com bytes sanitizados.
+//     Referência NOVA informada no corpo (mesmo do próprio usuário) NÃO
+//     é gravada como veio: propriedade do objeto não prova ausência de
+//     EXIF/GPS (objeto legado pode ainda carregá-los); fotoPainel baixa,
+//     valida, sanitiza e republica em objeto novo, sem sobrescrever o
+//     antigo. Só o valor antigo repetido idêntico (item 3) é preservado;
 //  3. valor antigo já gravado, repetido idêntico no update (grandfather:
 //     editar nome/telefone não quebra por foto antiga; nada é apagado
 //     nem migrado por este caminho).
@@ -88,10 +94,12 @@ function extrairDataUrlFoto(valor) {
   return { mime, buffer };
 }
 
-// URL pública de avatar do próprio Storage -> { uid } dono do path, ou
-// null. Bucket novo: avatars/<uid>/<arquivo>; legado:
-// comprovantes/avatars/<uid>/<arquivo> — só o prefixo de avatar; URL
-// pública de comprovante financeiro NÃO é foto de perfil.
+// URL pública de avatar do próprio Storage -> { uid, bucket, path } do
+// objeto referenciado, ou null. Bucket novo: avatars/<uid>/<arquivo>;
+// legado: comprovantes/avatars/<uid>/<arquivo> — só o prefixo de
+// avatar; URL pública de comprovante financeiro NÃO é foto de perfil.
+// bucket/path permitem a fotoPainel baixar o objeto e sanitizar os
+// bytes antes de republicar (referência nova nunca é aceita crua).
 function analisarUrlAvatarStorage(valor, supabaseUrl) {
   if (typeof valor !== 'string' || valor.length > MAX_CARACTERES_URL) return null;
   let hostEsperado = null;
@@ -111,12 +119,12 @@ function analisarUrlAvatarStorage(valor, supabaseUrl) {
   if (!base.every((v, i) => dec[i] === v)) return null;
   if (dec[4] === 'avatars') {
     return dec.length === 7 && segmentoSeguro(dec[5]) && segmentoSeguro(dec[6])
-      ? { uid: dec[5] }
+      ? { uid: dec[5], bucket: 'avatars', path: `${dec[5]}/${dec[6]}` }
       : null;
   }
   if (dec[4] === 'comprovantes' && dec[5] === 'avatars') {
     return dec.length === 8 && segmentoSeguro(dec[6]) && segmentoSeguro(dec[7])
-      ? { uid: dec[6] }
+      ? { uid: dec[6], bucket: 'comprovantes', path: `avatars/${dec[6]}/${dec[7]}` }
       : null;
   }
   return null;

@@ -40,17 +40,17 @@ test('data URL de imagem do painel passa (JPEG/PNG/WebP com magic bytes); GIF n�
   assert.equal(ok(dataUrl('image/gif', gif)), false);
 });
 
-test('extrairDataUrlFoto devolve mime+bytes; analisarUrlAvatarStorage devolve o uid dono', () => {
+test('extrairDataUrlFoto devolve mime+bytes; analisarUrlAvatarStorage devolve uid+bucket+path', () => {
   const extraido = extrairDataUrlFoto(dataUrl('image/png', png));
   assert.equal(extraido.mime, 'image/png');
   assert.ok(extraido.buffer.equals(png));
   assert.ok(extrairDataUrlFoto(dataUrl('image/gif', gif)).erro);
   assert.deepEqual(
     analisarUrlAvatarStorage(`https://${HOST}/storage/v1/object/public/avatars/u1/a.jpg`, SUPABASE_URL),
-    { uid: 'u1' });
+    { uid: 'u1', bucket: 'avatars', path: 'u1/a.jpg' });
   assert.deepEqual(
     analisarUrlAvatarStorage(`https://${HOST}/storage/v1/object/public/comprovantes/avatars/u2/a.jpg`, SUPABASE_URL),
-    { uid: 'u2' });
+    { uid: 'u2', bucket: 'comprovantes', path: 'avatars/u2/a.jpg' });
   assert.equal(analisarUrlAvatarStorage('https://exemplo.com/a.jpg', SUPABASE_URL), null);
 });
 
@@ -122,7 +122,7 @@ test('adminController nunca grava o foto_url cru: sanitiza/publica nos três pon
   // createMotorista + createUsuario preparam (sanitizam) antes de escrever
   assert.equal((fonte.match(/fotoPreparada = await prepararFotoPainel\(foto_url\);/g) || []).length, 2);
   // updateUsuario prepara com o uid alvo e grandfather pelo valor idêntico
-  assert.match(fonte, /prepararFotoPainel\(foto_url, \{ uidAlvo: id \}\)/);
+  assert.match(fonte, /prepararFotoPainel\(foto_url, \{ uidAlvo: id, supabase \}\)/);
   assert.match(fonte, /atual\.foto_url !== foto_url/);
   // nenhum caminho grava o valor cru do corpo em foto_url
   assert.equal((fonte.match(/foto_url: foto_url/g) || []).length, 0);

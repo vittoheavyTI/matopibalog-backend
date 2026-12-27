@@ -28,14 +28,20 @@
 //  3. O controller grava em `usuarios.foto_url` apenas a URL pública
 //     devolvida. Data URL nunca é persistido nem publicado.
 //
-// Referência https já existente só é aceita se for avatar do próprio
-// Storage E do próprio usuário alvo (uid do path == id editado): apontar
-// o cadastro para o objeto legado de outra pessoa — possivelmente ainda
-// com EXIF, aguardando a cópia da #915 — seria contornar a sanitização
-// por referência. No criar, referência é sempre recusada (o uid ainda
-// não existe; foto nova entra como data URL e é sanitizada). Valor
-// antigo repetido idêntico no update segue pelo grandfather do
-// controller, sem republicar nem apagar.
+// Referência https NOVA (valor diferente do já gravado) nunca é aceita
+// como veio — nem a do próprio usuário: propriedade do objeto não prova
+// ausência de metadados (objeto legado em comprovantes/avatars, ou
+// publicado antes da sanitização, pode ainda carregar EXIF/GPS).
+// Referência nova só é aceita se for avatar do próprio Storage E do
+// próprio usuário alvo (uid do path == id editado; apontar para objeto
+// alheio seria copiar a foto de outra pessoa), e mesmo assim os bytes
+// são BAIXADOS, validados (magic bytes + teto), sanitizados com o mesmo
+// Sharp e republicados em objeto NOVO — o objeto antigo não é
+// sobrescrito nem apagado por este caminho. No criar, referência é
+// sempre recusada (o uid ainda não existe; foto nova entra como data
+// URL e é sanitizada). Valor antigo repetido idêntico no update segue
+// pelo grandfather do controller, sem baixar, republicar nem apagar:
+// foto antiga não alterada é preservada como está.
 
 const crypto = require('node:crypto');
 const avatarStorage = require('./avatarStorage');
@@ -46,18 +52,51 @@ const {
 } = require('./fotoUrlValidacao');
 
 class ErroFotoPainel extends Error {
-  constructor(status, message) {
+  constructor(status, message, extras = {}) {
     super(message);
     this.name = 'ErroFotoPainel';
     this.status = status;
+    // Compensação de objeto recém-publicado que falhou: o controller
+    // informa compensacao_incompleta em vez de declarar rollback
+    // integral; bucket/path ficam preservados para recuperação.
+    if (extras.compensacaoIncompleta) {
+      this.compensacaoIncompleta = true;
+      this.objetoOrfao = extras.objetoOrfao || null;
+    }
+  }
+}
+
+// Teto dos bytes baixados de uma referência nova: mesmo teto de saída
+// do sanitizador/bucket (10 MiB). Objeto maior não é avatar válido
+// deste fluxo e é recusado antes de decodificar.
+const MAX_BYTES_REFERENCIA = 10 * 1024 * 1024;
+
+async function sanitizarBytes(buffer, mime, sanitizar) {
+  try {
+    return await sanitizar(buffer, mime);
+  } catch (err) {
+    // ErroImagemAvatar (codigo) = imagem do cliente inválida/grande.
+    // Sem codigo = falha de infra (ex.: binário Sharp ausente) — 500,
+    // nunca publicar o original como fallback.
+    if (err && err.codigo === 'imagem_sanitizada_excede_limite') {
+      throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');
+    }
+    if (err && err.codigo) {
+      throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
+    }
+    console.error('[fotoPainel] sanitização indisponível:', err && err.message);
+    throw new ErroFotoPainel(500, 'Erro ao processar a foto. Tente novamente.');
   }
 }
 
 // fotoUrl: valor cru do corpo. opcoes: { supabaseUrl, uidAlvo (null no
-// criar), sanitizar (injeção p/ teste; padrão: Sharp real, require
-// tardio para o backend não cair no boot se o binário faltar) }.
-// Retorna { acao: 'nenhuma' } | { acao: 'referencia', url } |
-// { acao: 'publicar', buffer, mime } — buffer JÁ sanitizado.
+// criar), supabase (obrigatório para baixar referência nova), sanitizar
+// (injeção p/ teste; padrão: Sharp real, require tardio para o backend
+// não cair no boot se o binário faltar) }.
+// Retorna { acao: 'nenhuma' } | { acao: 'publicar', buffer, mime,
+// origemReferencia? } — buffer JÁ sanitizado, seja de data URL novo,
+// seja de referência nova baixada do Storage. Não existe mais ação
+// 'referencia' que grave a URL informada sem sanitizar os bytes.
 // Lança ErroFotoPainel com status HTTP pronto para o controller.
 async function prepararFotoPainel(fotoUrl, opcoes = {}) {
   if (fotoUrl === undefined || fotoUrl === null || fotoUrl === '') {
@@ -67,27 +106,13 @@ async function prepararFotoPainel(fotoUrl, opcoes = {}) {
     throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
   }
 
+  const sanitizar = opcoes.sanitizar
+    || require('./avatarImagem').sanitizarAvatar;
+
   if (fotoUrl.startsWith('data:')) {
     const extraido = extrairDataUrlFoto(fotoUrl);
     if (extraido.erro) throw new ErroFotoPainel(400, extraido.erro);
-    const sanitizar = opcoes.sanitizar
-      || require('./avatarImagem').sanitizarAvatar;
-    let sanitizada;
-    try {
-      sanitizada = await sanitizar(extraido.buffer, extraido.mime);
-    } catch (err) {
-      // ErroImagemAvatar (codigo) = imagem do cliente inválida/grande.
-      // Sem codigo = falha de infra (ex.: binário Sharp ausente) — 500,
-      // nunca publicar o original como fallback.
-      if (err && err.codigo === 'imagem_sanitizada_excede_limite') {
-        throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');
-      }
-      if (err && err.codigo) {
-        throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
-      }
-      console.error('[fotoPainel] sanitização indisponível:', err && err.message);
-      throw new ErroFotoPainel(500, 'Erro ao processar a foto. Tente novamente.');
-    }
+    const sanitizada = await sanitizarBytes(extraido.buffer, extraido.mime, sanitizar);
     return { acao: 'publicar', buffer: sanitizada.buffer, mime: sanitizada.mime };
   }
 
@@ -98,7 +123,56 @@ async function prepararFotoPainel(fotoUrl, opcoes = {}) {
   if (!referencia || !opcoes.uidAlvo || referencia.uid !== opcoes.uidAlvo) {
     throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
   }
-  return { acao: 'referencia', url: fotoUrl };
+  // Referência nova do próprio usuário: baixar, validar e sanitizar
+  // ANTES de qualquer escrita; republicar em objeto novo (publicar*).
+  // O objeto referenciado nunca é sobrescrito nem removido aqui.
+  if (!opcoes.supabase || !opcoes.supabase.storage) {
+    console.error('[fotoPainel] referência nova sem client de Storage para baixar/sanitizar');
+    throw new ErroFotoPainel(500, 'Erro ao processar a foto. Tente novamente.');
+  }
+  let baixado;
+  try {
+    const { data, error } = await opcoes.supabase.storage
+      .from(referencia.bucket)
+      .download(referencia.path);
+    if (error) {
+      const msg = String(error.message || error);
+      console.error(
+        `[fotoPainel] download da referência nova falhou bucket=${referencia.bucket} path=${referencia.path}: ${msg}`);
+      if (/not found|não encontrado/i.test(msg)) {
+        throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
+      }
+      throw new ErroFotoPainel(500, 'Erro ao processar a foto. Tente novamente.');
+    }
+    baixado = data;
+  } catch (err) {
+    if (err instanceof ErroFotoPainel) throw err;
+    console.error('[fotoPainel] download da referência nova excepcionou:', err && err.message);
+    throw new ErroFotoPainel(500, 'Erro ao processar a foto. Tente novamente.');
+  }
+  let buffer;
+  if (Buffer.isBuffer(baixado)) buffer = baixado;
+  else if (baixado && typeof baixado.arrayBuffer === 'function') {
+    if (typeof baixado.size === 'number' && baixado.size > MAX_BYTES_REFERENCIA) {
+      throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');
+    }
+    buffer = Buffer.from(await baixado.arrayBuffer());
+  } else if (baixado instanceof Uint8Array) buffer = Buffer.from(baixado);
+  if (!buffer || buffer.length === 0) {
+    throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
+  }
+  if (buffer.length > MAX_BYTES_REFERENCIA) {
+    throw new ErroFotoPainel(400, 'Foto muito grande: envie uma imagem menor.');
+  }
+  const mime = avatarStorage.detectarMimeAvatar(buffer);
+  if (!mime) throw new ErroFotoPainel(400, MENSAGEM_FOTO_URL_INVALIDA);
+  const sanitizada = await sanitizarBytes(buffer, mime, sanitizar);
+  return {
+    acao: 'publicar',
+    buffer: sanitizada.buffer,
+    mime: sanitizada.mime,
+    origemReferencia: { bucket: referencia.bucket, path: referencia.path },
+  };
 }
 
 // Publica os bytes sanitizados e devolve { url, bucket, path }.
@@ -141,22 +215,38 @@ async function publicarFotoPainel(supabase, uid, preparada, opcoes = {}) {
     const leitura = await fetchImpl(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
     if (!leitura.ok) throw new Error(`leitura pública ${leitura.status}`);
   } catch (leituraErr) {
-    await removerFotoPublicada(supabase, { bucket, path });
+    const remocao = await removerFotoPublicada(supabase, { bucket, path });
     console.error('[fotoPainel] URL pública do avatar não lê:', leituraErr.message);
-    throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.');
+    throw new ErroFotoPainel(500, 'Erro ao salvar foto no storage.', {
+      compensacaoIncompleta: !remocao.ok,
+      objetoOrfao: remocao.ok ? null : { bucket, path },
+    });
   }
 
   return { url, bucket, path };
 }
 
-// Limpeza best-effort do objeto recém-publicado quando a escrita no
-// banco falha depois (não deixa órfão apontado por ninguém).
+// Limpeza do objeto recém-publicado quando a escrita no banco falha
+// depois (não deixa órfão apontado por ninguém). Verifica { error } E
+// exceção — o cliente Supabase sinaliza falha de remove retornando
+// { error } sem lançar. Retorna { ok } para quem chama informar
+// compensação incompleta em vez de declarar rollback integral; o
+// identificador do órfão é registrado para recuperação.
 async function removerFotoPublicada(supabase, publicada) {
-  if (!publicada) return;
+  if (!publicada) return { ok: true };
   try {
     const { error } = await supabase.storage.from(publicada.bucket).remove([publicada.path]);
-    if (error) console.error('[fotoPainel] órfão não removido:', error.message);
-  } catch (_) { /* best-effort */ }
+    if (error) {
+      console.error(
+        `[fotoPainel] órfão não removido bucket=${publicada.bucket} path=${publicada.path}: ${error.message || error} — preservar para recuperação`);
+      return { ok: false, bucket: publicada.bucket, path: publicada.path };
+    }
+    return { ok: true };
+  } catch (e) {
+    console.error(
+      `[fotoPainel] remoção do órfão excepcionou bucket=${publicada.bucket} path=${publicada.path}: ${(e && e.message) || e} — preservar para recuperação`);
+    return { ok: false, bucket: publicada.bucket, path: publicada.path };
+  }
 }
 
 // Atalho dos fluxos de criação: publica e grava a URL em
@@ -172,16 +262,20 @@ async function publicarEGravarFotoPainel(supabase, uid, preparada, opcoes = {}) 
     .eq('id', uid)
     .select('id');
   if (dbError || !Array.isArray(atualizado) || atualizado.length !== 1) {
-    await removerFotoPublicada(supabase, publicada);
+    const remocao = await removerFotoPublicada(supabase, publicada);
     console.error('[fotoPainel] foto_url não atualizou exatamente 1 registro:',
       dbError ? dbError.message : '0 registros');
-    throw new ErroFotoPainel(500, 'Erro ao salvar foto. Tente novamente.');
+    throw new ErroFotoPainel(500, 'Erro ao salvar foto. Tente novamente.', {
+      compensacaoIncompleta: !remocao.ok,
+      objetoOrfao: remocao.ok ? null : { bucket: publicada.bucket, path: publicada.path },
+    });
   }
   return publicada;
 }
 
 module.exports = {
   ErroFotoPainel,
+  MAX_BYTES_REFERENCIA,
   prepararFotoPainel,
   publicarFotoPainel,
   publicarEGravarFotoPainel,

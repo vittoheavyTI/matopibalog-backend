@@ -91,9 +91,23 @@ router.post('/ativar', async (req, res) => {
 
     // 4. Só agora o convite é consumido, atomicamente. A RPC revalida tudo de
     //    novo com a linha travada: o preflight acelera a recusa, não decide.
-    const ativado = await rede.ativarConvite(supabase, {
-      token, authUserId: auth.id, nome,
-    });
+    let ativado;
+    try {
+      ativado = await rede.ativarConvite(supabase, {
+        token, authUserId: auth.id, nome,
+      });
+    } catch (ativacaoErr) {
+      // Sem exclusão compensatória por desenho (mesma regra do Portal do
+      // Embarcador): identidade recém-criada é preservada para a próxima
+      // tentativa reencontrá-la; registra o id p/ recuperação e nunca
+      // declara rollback.
+      if (!auth.jaExistia) {
+        console.error(
+          `[partnerPortal] ativação falhou após criar identidade Auth id=${auth.id} — identidade preservada para nova tentativa (sem rollback):`,
+          ativacaoErr?.message || ativacaoErr);
+      }
+      throw ativacaoErr;
+    }
 
     const sessao = emitirTokenParceiro({
       partnerUserId: ativado.partner_user_id,
