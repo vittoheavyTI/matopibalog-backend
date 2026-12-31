@@ -93,9 +93,9 @@ cron `infra/backup`, **desligado por padrão** (`STORAGE_BACKUP_ENABLED`); o
 **backup real ainda não foi executado** (habilitar/primeira coleta = gate de
 Jordão) — nenhum registro de coleta real existe até aqui.
 
-Pendentes (itens separados, ainda manuais): backup dos buckets de **Storage**
-(`comprovantes`, `fretes-documentos`, `fretes-evidencias`, `fretes-odometro`,
-`contratos-comerciais`, `support-tickets` — sem evidência de cópia no Drive em 2026-12-17)
+Pendentes (itens separados, ainda manuais): backup dos buckets vivos de
+**Storage** (inclui `avatars` desde a migration 151 — sem evidência de cópia
+no Drive em 2026-12-17; automatizado preparado/desligado em 2026-12-31)
 e exportação das **env vars do Railway** para o cofre. A rotina manual (checklist + verificação
 mensal) está em [backup_storage_env_vars.md](backup_storage_env_vars.md). A validação de restore
 em um **projeto Supabase separado** com Storage continua recomendada quando esses itens forem

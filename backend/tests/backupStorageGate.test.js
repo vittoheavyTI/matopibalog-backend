@@ -16,9 +16,9 @@ function rodar(comando, args) {
   return execFileSync(comando, args, { cwd: repo, env: envLimpo, encoding: 'utf8', timeout: 120000 });
 }
 
-test('backup: script v2 do Storage 16/16 sintetico isolado', () => {
+test('backup: script v2 do Storage 19/19 sintetico isolado', () => {
   const out = rodar(process.execPath, ['infra/backup/test-storage-backup.mjs']);
-  assert.match(out, /TOTAL 16 pass \/ 0 fail/);
+  assert.match(out, /TOTAL 19 pass \/ 0 fail/);
 });
 
 test('backup: wrapper desligado/habilitado/falha preserva banco (stubs)', () => {

@@ -95,9 +95,11 @@ por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
 
 Testes com stubs/fixture (sem banco/Drive/rede): `sh infra/backup/test-backup.sh`,
 `sh infra/backup/test-restore.sh` e `node infra/backup/test-storage-backup.mjs`
-(16 casos sintéticos do script v2). CI: gate em
+(19 casos sintéticos do script v2). CI: gate em
 `backend/tests/backupStorageGate.test.js` dentro do Backend CI (nenhum
 workflow cobre `infra/backup/**` e a integração GitHub atual não tem
-permissão p/ criar workflow novo — 403 confirmado em 2026-12-31). O `backup.sh` valida o formato do
+permissão p/ criar workflow novo — 403 confirmado em 2026-12-31; ressalva:
+o Backend CI filtra `paths: backend/**`, então PR futura só de
+`infra/backup/**` não dispara o gate — incluir o gate/teste ou rodar local). O `backup.sh` valida o formato do
 `AGE_RECIPIENT` (62 caracteres, logado por ser chave pública) e o TOC do dump
 (`pg_restore --list`) antes de criptografar.

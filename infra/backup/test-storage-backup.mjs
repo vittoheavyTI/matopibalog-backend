@@ -141,6 +141,19 @@ try {
   });
   check('apply domínio custom RECUSADO (fail-closed)', urlCustom.code === 2);
 
+  // Coleta vazia (chave sem visibilidade): recusada; escape explícito passa.
+  const fxVazia = path.join(raiz, 'fixture-vazia');
+  mkdirSync(fxVazia, { recursive: true });
+  const vazia = rodar(['--fixture', fxVazia, '--apply', '--dest', path.join(raiz, 'bv')]);
+  check('apply fixture vazia RECUSADO (piso anti-vazio)',
+    vazia.code === 2 && vazia.out.includes('coleta vazia recusada'));
+  const vaziaOk = rodar(['--fixture', fxVazia, '--apply', '--dest', path.join(raiz, 'bv2')],
+    { MATOPIBA_BACKUP_ALLOW_EMPTY: 'true' });
+  check('apply vazio com ALLOW_EMPTY explícito passa', vaziaOk.code === 0);
+  mkdirSync(path.join(dest, 'objetos', 'comprovantes', 'vazia'), { recursive: true });
+  check('verify detecta diretório extra vazio', rodar(['--verify', dest]).code === 1);
+  rmSync(path.join(dest, 'objetos', 'comprovantes', 'vazia'), { recursive: true });
+
   console.log(`\nTOTAL ${pass} pass / ${fail} fail (sintético isolado, sem rede)`);
   process.exit(fail ? 1 : 0);
 } finally {

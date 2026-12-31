@@ -55,11 +55,13 @@ redact_file() {
 
 TMP="$(mktemp -d)" || { log "ERRO etapa=mktemp"; exit 1; }
 DONE=0
+STORAGE_STARTED=0
+STORAGE_DONE=0
 cleanup() {
   code=$?
   rm -rf "$TMP"
-  if [ "$DONE" != "1" ] && [ "$code" != "0" ]; then
-    log "ERRO backup encerrado sem concluir codigo=$code"
+  if [ "$code" != "0" ] && { [ "$DONE" != "1" ] || { [ "$STORAGE_STARTED" = "1" ] && [ "$STORAGE_DONE" != "1" ]; }; }; then
+    log "ERRO backup encerrado sem concluir codigo=$code banco_ok=$DONE storage_iniciado=$STORAGE_STARTED storage_ok=$STORAGE_DONE"
   fi
 }
 trap cleanup EXIT
@@ -206,13 +208,14 @@ log "backup banco concluido arquivo=$NAME tamanho=${SIZE} bytes"
 # final e nao-zero (honesta) com alerta proprio.
 if [ "${STORAGE_BACKUP_ENABLED:-}" != "true" ]; then
   if [ -n "${STORAGE_BACKUP_ENABLED:-}" ] && [ "${STORAGE_BACKUP_ENABLED}" != "false" ]; then
-    log "aviso STORAGE_BACKUP_ENABLED='${STORAGE_BACKUP_ENABLED}' nao reconhecido; tratando como DESLIGADO (use exatamente true para habilitar)"
+    log "aviso STORAGE_BACKUP_ENABLED com valor nao reconhecido; tratando como DESLIGADO (use exatamente true para habilitar)"
   fi
   log "storage backup DESLIGADO (STORAGE_BACKUP_ENABLED!=true); nenhuma coleta do Storage executada"
   log "backup concluido arquivo=$NAME tamanho=${SIZE} bytes (somente banco)"
   exit 0
 fi
 
+STORAGE_STARTED=1
 storage_fail() {
   alert "STORAGE FALHOU etapa=$1 codigo=$2 (backup do banco ${NAME} ja enviado e preservado)"
   log "ERRO etapa=storage-$1 codigo=$2 (backup do banco ja enviado e preservado)"
@@ -288,13 +291,16 @@ run_step "storage-upload-checksum" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
   || storage_fail "upload-checksum" "$?"
 
 # Retencao escopada: subpasta propria + prefixo proprio; nunca toca dumps.
+STORAGE_RETENCAO="ok"
 if run_step "storage-retencao" 300 1 rclone delete "$STORAGE_REMOTE" \
     --min-age "${STORAGE_RETENTION_DAYS}d" --include 'matopiba-storage-*.tar.age*'; then
   :
 else
+  STORAGE_RETENCAO="FALHOU"
   log "aviso etapa=storage-retencao falhou (backup do Storage ja enviado, ok)"
 fi
 
-alert "STORAGE OK modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes), retencao ${STORAGE_RETENTION_DAYS}d"
+STORAGE_DONE=1
+alert "STORAGE OK modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes), retencao ${STORAGE_RETENTION_DAYS}d/${STORAGE_RETENCAO}"
 log "storage backup concluido modo=$STORAGE_MODE arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes"
 log "backup concluido banco=$NAME storage=$STORAGE_NAME"

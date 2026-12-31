@@ -294,14 +294,21 @@ async function verificarBackup(dir) {
   }
   // Arquivo extra no destino (não consta do manifesto) = falha: backup
   // com conteúdo não auditado não é íntegro p/ reconstrução.
+  const dirsEsperados = new Set();
+  for (const chave of esperados) {
+    const partes = chave.split('/');
+    for (let i = 1; i < partes.length; i++) dirsEsperados.add(partes.slice(0, i).join('/'));
+  }
   async function varrer(dirAtual, prefixo) {
     let entradas;
     try { entradas = await readdir(dirAtual, { withFileTypes: true }); }
     catch { return; }
     for (const e of entradas) {
       const rel = prefixo ? `${prefixo}/${e.name}` : e.name;
-      if (e.isDirectory()) await varrer(path.join(dirAtual, e.name), rel);
-      else if (!esperados.has(rel)) falhas.push(`${rel}: arquivo extra fora do manifesto`);
+      if (e.isDirectory()) {
+        if (!dirsEsperados.has(rel)) falhas.push(`${rel}/: diretório extra fora do manifesto`);
+        await varrer(path.join(dirAtual, e.name), rel);
+      } else if (!esperados.has(rel)) falhas.push(`${rel}: arquivo extra fora do manifesto`);
     }
   }
   await varrer(path.join(dir, 'objetos'), '');
@@ -391,6 +398,15 @@ async function main() {
     return;
   }
 
+  // Piso anti-vazio: chave sem visibilidade (ex.: anon/rotacionada) lista
+  // zero buckets/objetos e geraria backup vazio "OK" que a retenção usaria
+  // p/ apagar cópias boas. Fail-closed; escape explícito só se o Storage
+  // estiver legitimamente vazio (decisão registrada do operador).
+  if ((buckets.length === 0 || objetos.length === 0)
+      && process.env.MATOPIBA_BACKUP_ALLOW_EMPTY !== 'true') {
+    throw new Error(`coleta vazia recusada: buckets=${buckets.length} objetos=${objetos.length} `
+      + '(chave sem visibilidade?); MATOPIBA_BACKUP_ALLOW_EMPTY=true só com Storage legitimamente vazio');
+  }
   if (!args.dest) throw new Error('--apply exige --dest <diretório novo>');
   if (existsSync(path.join(args.dest, 'manifest.json'))) {
     throw new Error('destino já contém um backup (manifest.json) — use diretório novo, nunca sobrescreva.');
