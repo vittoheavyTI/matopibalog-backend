@@ -88,7 +88,12 @@ partir dessa cópia remota** continua pendente e é o critério de conclusão
 (`docs/INFRA_VPS_BACKUP_BACKLOG.md`). O painel Saúde da Operação ainda não
 recebe sinal automático de sucesso/falha do backup.
 
-Pendentes (itens separados, ainda manuais): backup dos seis buckets de **Storage**
+Em 2026-12-31 o backup automatizado do **Storage** foi preparado no serviço
+cron `infra/backup`, **desligado por padrão** (`STORAGE_BACKUP_ENABLED`); o
+**backup real ainda não foi executado** (habilitar/primeira coleta = gate de
+Jordão) — nenhum registro de coleta real existe até aqui.
+
+Pendentes (itens separados, ainda manuais): backup dos buckets de **Storage**
 (`comprovantes`, `fretes-documentos`, `fretes-evidencias`, `fretes-odometro`,
 `contratos-comerciais`, `support-tickets` — sem evidência de cópia no Drive em 2026-12-17)
 e exportação das **env vars do Railway** para o cofre. A rotina manual (checklist + verificação

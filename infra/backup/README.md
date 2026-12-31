@@ -27,6 +27,12 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
 | `RCLONE_CONFIG_GDRIVE_TOKEN` | token OAuth gerado no `rclone authorize` (segredo) |
 | `RETENTION_DAYS` | opcional, padrao 30 |
 | `ALERT_WEBHOOK_URL` | opcional (Discord/Slack/ntfy) |
+| `STORAGE_BACKUP_ENABLED` | **ausente/`false` = desligado (padrao)**; so `true` coleta o Storage |
+| `SUPABASE_URL` | so com Storage habilitado: `https://<project-ref>.supabase.co` (referencia ao backend) |
+| `SUPABASE_SERVICE_KEY` | so com Storage habilitado: referencia a variavel do backend, nunca copiar valor p/ repo/chat (script tambem aceita `SUPABASE_SERVICE_ROLE_KEY`) |
+| `STORAGE_RCLONE_REMOTE` | opcional; padrao `${RCLONE_REMOTE}/storage` |
+| `STORAGE_RETENTION_DAYS` | opcional; padrao `RETENTION_DAYS`, piso 7 |
+| `STORAGE_BACKUP_TIMEOUT_SECONDS` | opcional; padrao 1800 (coleta) |
 
 ## Deploy (quando o Drive for escolhido)
 1. Gerar par age local: `age-keygen -o matopiba-backup.key` (privada fora do Railway/repo).
@@ -41,11 +47,31 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
    passou, mas o restore da cópia real segue pendente da chave privada, que
    fica fora do Railway/repo com o Jordão — sem ela, ninguém descriptografa.
 
+## Backup do Storage (preparado, DESLIGADO — ainda não executado)
+Desde 2026-12-31 o mesmo serviço cron tem o backup do Storage **preparado e
+desligado por padrão** (`STORAGE_BACKUP_ENABLED` ausente/`false`): merge/deploy
+não coleta nada nem exige variável nova. O **backup real do Storage ainda não
+foi executado**; habilitar e a primeira coleta são gate de Jordão.
+
+Quando habilitado (`true`, após o backup do banco já enviado):
+`storage-backup.mjs --apply` lista os buckets **vivos** da Storage API (sem
+lista fixa; inclui o bucket `avatars` criado pela migration 151 e o prefixo
+legado `comprovantes/avatars/`), baixa os bytes originais p/ diretório
+temporário com manifesto v2 SHA-256, `--verify` confere 100% dos hashes e
+detecta extras, depois tar + `age` com o mesmo `AGE_RECIPIENT` + `.sha256`
+externo + upload rclone p/ subpasta própria (`${RCLONE_REMOTE}/storage` ou
+`STORAGE_RCLONE_REMOTE`) como `matopiba-storage-<stamp>.tar.age`, com retenção
+escopada só a esse prefixo. A confirmação exata amarrada ao project ref é
+derivada internamente só neste ramo habilitado; o script recusa URL de outro
+projeto e restore em produção. Falha do Storage não apaga nem invalida o
+backup do banco já enviado, mas a saída final é não-zero com alerta próprio.
+Restore continua fora do serviço: descriptografar fora, `--verify` e restore
+só em projeto descartável separado (nunca produção).
+
 ## Limites honestos
-- Cobre o banco PostgreSQL. Arquivos do Supabase Storage não entram neste dump
-  (6 buckets no código: `comprovantes` c/ prefixo `avatars/`, `fretes-documentos`,
-  `fretes-evidencias`, `fretes-odometro`, `contratos-comerciais`, `support-tickets`;
-  backup de Storage ainda manual/pendente — ver `docs/backup_storage_env_vars.md`).
+- O dump cobre o banco PostgreSQL; arquivos do Storage só entram com
+  `STORAGE_BACKUP_ENABLED=true` (acima). Enquanto desligado, o backup do
+  Storage segue manual/pendente — ver `docs/backup_storage_env_vars.md`.
 - Retenção: `RETENTION_DAYS` padrão 30, piso 7 no script; a limpeza só roda após
   upload com sucesso, então falha prolongada preserva a última cópia boa. Não há
   camadas semanal/mensal nem verificação pós-upload no Drive.
@@ -67,7 +93,8 @@ por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
 `PG_DUMP_ATTEMPTS` (3), `UPLOAD_TIMEOUT_SECONDS` (600), `UPLOAD_ATTEMPTS` (3),
 `BACKUP_RETRY_DELAY_SECONDS` (20), `PGCONNECT_TIMEOUT` (30).
 
-Testes com stubs (sem banco/Drive): `sh infra/backup/test-backup.sh` e
-`sh infra/backup/test-restore.sh`. O `backup.sh` valida o formato do
+Testes com stubs/fixture (sem banco/Drive/rede): `sh infra/backup/test-backup.sh`,
+`sh infra/backup/test-restore.sh` e `node infra/backup/test-storage-backup.mjs`
+(16 casos sintéticos do script v2). CI: `.github/workflows/backup-ci.yml`. O `backup.sh` valida o formato do
 `AGE_RECIPIENT` (62 caracteres, logado por ser chave pública) e o TOC do dump
 (`pg_restore --list`) antes de criptografar.

@@ -12,6 +12,7 @@
 #   sobrescreve o mesmo destino);
 # - saida nao-zero sempre vem acompanhada de linha "ERRO etapa=... codigo=...".
 set -u
+umask 077
 exec 2>&1
 
 log() { echo "[backup $(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
@@ -39,7 +40,7 @@ alert() {
 redact_file() {
   awk '
     BEGIN {
-      n = split("PGPASSWORD DATABASE_URL DATABASE_URL_PASSWORD RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET", keys, " ")
+      n = split("PGPASSWORD DATABASE_URL DATABASE_URL_PASSWORD RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY ALERT_WEBHOOK_URL", keys, " ")
       for (i = 1; i <= n; i++) { v = ENVIRON[keys[i]]; if (length(v) >= 4) secrets[++c] = v }
     }
     {
@@ -195,4 +196,105 @@ fi
 
 DONE=1
 alert "OK ${NAME} (${SIZE} bytes), retencao ${RETENTION_DAYS}d"
-log "backup concluido arquivo=$NAME tamanho=${SIZE} bytes"
+log "backup banco concluido arquivo=$NAME tamanho=${SIZE} bytes"
+
+# ── Backup do Storage (DESLIGADO por padrao) ────────────────────────────────
+# So coleta com STORAGE_BACKUP_ENABLED=true, decisao/gate do operador no
+# Railway apos aprovacao de Jordao. Ausente/false/outro valor = nao chama
+# rede, nao exige variavel nova e nao altera o backup do banco acima.
+# Falha aqui NAO apaga nem invalida o backup do banco ja enviado; a saida
+# final e nao-zero (honesta) com alerta proprio.
+if [ "${STORAGE_BACKUP_ENABLED:-}" != "true" ]; then
+  if [ -n "${STORAGE_BACKUP_ENABLED:-}" ] && [ "${STORAGE_BACKUP_ENABLED}" != "false" ]; then
+    log "aviso STORAGE_BACKUP_ENABLED='${STORAGE_BACKUP_ENABLED}' nao reconhecido; tratando como DESLIGADO (use exatamente true para habilitar)"
+  fi
+  log "storage backup DESLIGADO (STORAGE_BACKUP_ENABLED!=true); nenhuma coleta do Storage executada"
+  log "backup concluido arquivo=$NAME tamanho=${SIZE} bytes (somente banco)"
+  exit 0
+fi
+
+storage_fail() {
+  alert "STORAGE FALHOU etapa=$1 codigo=$2 (backup do banco ${NAME} ja enviado e preservado)"
+  log "ERRO etapa=storage-$1 codigo=$2 (backup do banco ja enviado e preservado)"
+  exit "$2"
+}
+
+STORAGE_SCRIPT="${STORAGE_BACKUP_SCRIPT:-/usr/local/bin/storage-backup.mjs}"
+if [ ! -f "$STORAGE_SCRIPT" ]; then
+  STORAGE_SCRIPT="$(dirname "$0")/storage-backup.mjs"
+fi
+[ -f "$STORAGE_SCRIPT" ] || storage_fail "script-ausente" 1
+command -v node >/dev/null 2>&1 || storage_fail "node-ausente" 1
+
+# Fixture e SOMENTE teste local: recusada se houver chave de servico no
+# ambiente (producao nunca coleta fixture por engano).
+STORAGE_MODE="producao"
+if [ -n "${STORAGE_BACKUP_FIXTURE_DIR:-}" ]; then
+  STORAGE_MODE="fixture-teste"
+  if [ "${STORAGE_BACKUP_ALLOW_FIXTURE:-}" != "true" ]; then
+    storage_fail "fixture-sem-allow-recusada" 1
+  fi
+  if [ -n "${SUPABASE_SERVICE_KEY:-}" ] || [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]; then
+    storage_fail "fixture-com-chave-recusada" 1
+  fi
+  log "aviso storage em modo FIXTURE local (teste, sem rede): ${STORAGE_BACKUP_FIXTURE_DIR}"
+else
+  [ -n "${SUPABASE_URL:-}" ] || storage_fail "config-SUPABASE_URL-ausente" 1
+  if [ -z "${SUPABASE_SERVICE_KEY:-}" ] && [ -z "${SUPABASE_SERVICE_ROLE_KEY:-}" ]; then
+    storage_fail "config-SUPABASE_SERVICE_KEY-ausente" 1
+  fi
+fi
+
+STORAGE_REMOTE="${STORAGE_RCLONE_REMOTE:-${RCLONE_REMOTE%/}/storage}"
+STORAGE_RETENTION_DAYS="$(pos_int "${STORAGE_RETENTION_DAYS:-}" "$RETENTION_DAYS")"
+if [ "$STORAGE_RETENTION_DAYS" -lt 7 ]; then
+  log "aviso STORAGE_RETENTION_DAYS=$STORAGE_RETENTION_DAYS abaixo do piso; usando 7"
+  STORAGE_RETENTION_DAYS=7
+fi
+STORAGE_TIMEOUT="$(pos_int "${STORAGE_BACKUP_TIMEOUT_SECONDS:-}" 1800)"
+STORAGE_DIR="$TMP/storage-coleta"
+STORAGE_NAME="matopiba-storage-${STAMP}.tar.age"
+log "storage backup HABILITADO modo=$STORAGE_MODE arquivo=$STORAGE_NAME destino=$STORAGE_REMOTE retencao=${STORAGE_RETENTION_DAYS}d"
+
+# Confirmacao exata derivada internamente SO neste ramo habilitado pelo
+# operador; o script ainda valida project ref/URL antes de qualquer rede.
+export MATOPIBA_BACKUP_CONFIRM="backup-storage-producao:rjahjogidyndphdxevom"
+if [ -n "${STORAGE_BACKUP_FIXTURE_DIR:-}" ]; then
+  run_step "storage-coleta" "$STORAGE_TIMEOUT" 1 \
+    node "$STORAGE_SCRIPT" --apply --dest "$STORAGE_DIR" --fixture "$STORAGE_BACKUP_FIXTURE_DIR" \
+    || storage_fail "coleta" "$?"
+else
+  run_step "storage-coleta" "$STORAGE_TIMEOUT" 1 \
+    node "$STORAGE_SCRIPT" --apply --dest "$STORAGE_DIR" \
+    || storage_fail "coleta" "$?"
+fi
+run_step "storage-verify" 600 1 node "$STORAGE_SCRIPT" --verify "$STORAGE_DIR" \
+  || storage_fail "verify" "$?"
+
+run_step "storage-tar" 600 1 tar -cf "$TMP/storage.tar" -C "$STORAGE_DIR" . \
+  || storage_fail "tar" "$?"
+run_step "storage-age" 600 1 age -r "$AGE_RECIPIENT" -o "$TMP/$STORAGE_NAME" "$TMP/storage.tar" \
+  || storage_fail "age" "$?"
+rm -rf "$STORAGE_DIR" "$TMP/storage.tar"
+( cd "$TMP" && sha256sum "$STORAGE_NAME" > "$STORAGE_NAME.sha256" ) || storage_fail "checksum" "$?"
+STORAGE_SIZE="$(wc -c < "$TMP/$STORAGE_NAME")"
+log "etapa=storage-checksum arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes"
+
+run_step "storage-upload" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
+  rclone copy "$TMP/$STORAGE_NAME" "$STORAGE_REMOTE" --contimeout 30s --timeout 120s --retries 1 \
+  || storage_fail "upload-rclone" "$?"
+run_step "storage-upload-checksum" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
+  rclone copy "$TMP/$STORAGE_NAME.sha256" "$STORAGE_REMOTE" --contimeout 30s --timeout 120s --retries 1 \
+  || storage_fail "upload-checksum" "$?"
+
+# Retencao escopada: subpasta propria + prefixo proprio; nunca toca dumps.
+if run_step "storage-retencao" 300 1 rclone delete "$STORAGE_REMOTE" \
+    --min-age "${STORAGE_RETENTION_DAYS}d" --include 'matopiba-storage-*.tar.age*'; then
+  :
+else
+  log "aviso etapa=storage-retencao falhou (backup do Storage ja enviado, ok)"
+fi
+
+alert "STORAGE OK modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes), retencao ${STORAGE_RETENTION_DAYS}d"
+log "storage backup concluido modo=$STORAGE_MODE arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes"
+log "backup concluido banco=$NAME storage=$STORAGE_NAME"

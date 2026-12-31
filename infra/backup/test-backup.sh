@@ -94,5 +94,95 @@ code="$(AGE_RECIPIENT="age1curta" run_backup "$WORK/log5")"
 check "recipient invalido sai nao-zero" test "$code" != "0"
 check "recipient invalido nomeia a etapa" contains "$WORK/log5" "config-AGE_RECIPIENT-formato"
 
+# ── Storage: desligado por padrao, habilitado so com true ───────────────────
+cat > "$BIN/pg_dump" <<'EOF'
+#!/bin/sh
+out=""; while [ $# -gt 0 ]; do case "$1" in -f) out="$2"; shift 2;; *) shift;; esac; done
+head -c 4096 /dev/zero > "$out"
+EOF
+chmod +x "$BIN/pg_dump"
+unset STORAGE_BACKUP_ENABLED STORAGE_BACKUP_FIXTURE_DIR SUPABASE_URL \
+  SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY STORAGE_BACKUP_SCRIPT \
+  STORAGE_RCLONE_REMOTE
+
+# 6) Desligado (ausente): node nunca e chamado, banco conclui.
+cat > "$BIN/node" <<'EOF'
+#!/bin/sh
+echo "node $*" >> "$NODE_LOG"
+exit 9
+EOF
+chmod +x "$BIN/node"
+export NODE_LOG="$WORK/node.log"; : > "$NODE_LOG"; : > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log6")"
+check "storage desligado conclui banco (codigo 0)" test "$code" = "0"
+check "storage desligado logado" contains "$WORK/log6" "storage backup DESLIGADO"
+check "desligado nao chama node/rede" test ! -s "$NODE_LOG"
+check "desligado nao sobe storage" not_contains "$WORK/rclone.log" "matopiba-storage-"
+rm -f "$BIN/node"
+
+# 6b) Valor invalido nao habilita (fail-closed) e avisa.
+export STORAGE_BACKUP_ENABLED="sim"
+code="$(run_backup "$WORK/log6b")"
+check "STORAGE_BACKUP_ENABLED=sim nao habilita" contains "$WORK/log6b" "tratando como DESLIGADO"
+check "valor invalido ainda conclui banco" test "$code" = "0"
+unset STORAGE_BACKUP_ENABLED
+
+# 7) Habilitado com fixture local (script real, sem rede): coleta, verify,
+# tar, age stub, checksum, upload p/ subpasta propria, retencao escopada.
+FX="$WORK/fixture"; mkdir -p "$FX/comprovantes" "$FX/avatars"
+head -c 200 /dev/zero > "$FX/comprovantes/doc.bin"
+head -c 100 /dev/zero > "$FX/avatars/foto.bin"
+export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" STORAGE_BACKUP_ALLOW_FIXTURE="true"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log7")"
+check "storage fixture conclui (codigo 0)" test "$code" = "0"
+check "coleta fixture logada" contains "$WORK/log7" "etapa=storage-coleta tentativa=1 ok"
+check "verify logado" contains "$WORK/log7" "etapa=storage-verify tentativa=1 ok"
+check "upload storage p/ subpasta propria" contains "$WORK/rclone.log" "gdrive:Teste/backups/storage"
+check "arquivo storage nomeado" contains "$WORK/rclone.log" "matopiba-storage-"
+check "checksum storage enviado" contains "$WORK/rclone.log" ".tar.age.sha256"
+check "retencao storage escopada ao prefixo" contains "$WORK/rclone.log" "delete gdrive:Teste/backups/storage --min-age 30d --include matopiba-storage-"
+check "retencao storage nao inclui dump" not_contains "$WORK/rclone.log" "delete gdrive:Teste/backups/storage --min-age 30d --include matopiba-\*"
+check "storage concluido logado" contains "$WORK/log7" "storage backup concluido"
+unset STORAGE_BACKUP_FIXTURE_DIR
+
+# 8) Falha da coleta: banco ja enviado e preservado, saida nao-zero honesta.
+export STORAGE_BACKUP_FIXTURE_DIR="$WORK/nao-existe" STORAGE_BACKUP_ALLOW_FIXTURE="true"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log8")"
+check "falha storage sai nao-zero" test "$code" != "0"
+check "falha storage nomeia etapa" contains "$WORK/log8" "ERRO etapa=storage-coleta"
+check "falha storage declara banco preservado" contains "$WORK/log8" "banco ja enviado e preservado"
+check "dump do banco subiu antes da falha" contains "$WORK/rclone.log" ".dump.age"
+check "nenhum storage subiu na falha" not_contains "$WORK/rclone.log" "matopiba-storage-"
+unset STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE STORAGE_BACKUP_ALLOW_FIXTURE
+
+# 9) Habilitado sem config: falha do Storage, banco preservado.
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log9")"
+check "habilitado sem SUPABASE_URL sai nao-zero" test "$code" != "0"
+check "config ausente nomeada" contains "$WORK/log9" "storage-config-SUPABASE_URL-ausente"
+check "banco subiu mesmo sem config storage" contains "$WORK/rclone.log" ".dump.age"
+
+# 10) Fixture com chave de servico presente: recusada (producao nao coleta fixture).
+export STORAGE_BACKUP_FIXTURE_DIR="$FX" STORAGE_BACKUP_ALLOW_FIXTURE="true" SUPABASE_SERVICE_KEY="chave-teste-nao-real"
+code="$(run_backup "$WORK/log10")"
+check "fixture com chave recusada" contains "$WORK/log10" "storage-fixture-com-chave-recusada"
+check "fixture recusada sai nao-zero" test "$code" != "0"
+unset STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE
+
+# 11) Segredo do Storage redigido do stderr da coleta.
+cat > "$WORK/stub-storage.mjs" <<'EOF'
+console.error("falha simulada chave=" + process.env.SUPABASE_SERVICE_KEY);
+process.exit(3);
+EOF
+export SUPABASE_URL="https://rjahjogidyndphdxevom.supabase.co" \
+  STORAGE_BACKUP_SCRIPT="$WORK/stub-storage.mjs"
+code="$(run_backup "$WORK/log11")"
+check "falha coleta propaga codigo 3" test "$code" = "3"
+check "chave storage redigida do log" not_contains "$WORK/log11" "chave-teste-nao-real"
+check "stderr coleta capturado" contains "$WORK/log11" "falha simulada"
+unset STORAGE_BACKUP_ENABLED SUPABASE_URL SUPABASE_SERVICE_KEY STORAGE_BACKUP_SCRIPT
+
 echo "---"
 if [ "$FAILURES" = "0" ]; then echo "todos os testes passaram"; else echo "$FAILURES teste(s) falharam"; exit 1; fi

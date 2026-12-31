@@ -1,7 +1,7 @@
 # Runbook de Backup e Restore — Matopiba Log
 
-> **Revisão:** 2026-12-17
-> **Versão:** 1.2
+> **Revisão:** 2026-12-31
+> **Versão:** 1.3
 > **Status:** existe uma evidência **histórica** de restore do banco, executada em
 > 2026-06-29 numa instância PostgreSQL 18 temporária. O restore do estado atual,
 > Supabase Auth, Storage e configurações **não está certificado**. Backup do banco
@@ -499,13 +499,30 @@ policies/ACLs atuais e restauração de `auth.users` — ver riscos na seção 9
   Railway/repo com o Jordão. Drill sintético descartável (sem dado real) passou
   em 2026-12-17: dump→age→sha256→decrypt→restore→integridade em ~2 s, incluindo
   o erro esperado `schema "extensions" already exists` sem perda de tabelas.
-- **Não cobre:** Storage (seis buckets), `auth.users`/senhas, env vars.
+- **Não cobre:** Storage enquanto desligado (ver 10.3), `auth.users`/senhas, env vars.
 
-### 10.3 O que ainda fica para automação futura
+### 10.3 Backup do Storage — preparado, DESLIGADO (2026-12-31)
+
+- Mesmo serviço cron (`infra/backup`): `storage-backup.mjs` (v2, manifesto
+  SHA-256, buckets vivos da API, travas de project ref/confirmação, `--verify`
+  com detecção de extras) + tar + `age` com o mesmo destinatário + checksum +
+  rclone p/ subpasta própria, retenção escopada ao prefixo do Storage.
+- **Desligado por padrão** (`STORAGE_BACKUP_ENABLED` ausente/`false`): merge/
+  deploy não coleta nada. **Backup real do Storage ainda não executado**;
+  habilitar (variáveis por referência no Railway: `SUPABASE_URL`,
+  `SUPABASE_SERVICE_KEY`) e a primeira coleta são gate de Jordão.
+- Falha do Storage não invalida o backup do banco já enviado; saída final
+  não-zero e alerta próprio. Restore só fora do serviço, em projeto
+  descartável separado, nunca produção.
+- Evidência até aqui: testes sintéticos isolados (fixture/stubs), sem rede.
+  Não declarar backup do Storage fechado antes da primeira coleta real
+  verificada e do restore descartável.
+
+### 10.4 O que ainda fica para automação futura
 
 | Item | Prioridade |
 |------|-----------|
-| Backup automatizado dos seis buckets de **Storage** | Alta |
+| Habilitar + primeira coleta real do backup de **Storage** (gate) | Alta |
 | Restore mensal da cópia real do Drive (com a chave privada, ambiente descartável) | Alta |
 | GitHub Action mensal de restore test | Média |
 | Migration runner automatizado | Média |
