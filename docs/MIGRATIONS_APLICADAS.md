@@ -48,7 +48,7 @@ região `sa-east-1`.
 | 103 `fretes_rota_estimativa` | Aplicada, fora do histórico padrão | SQL Editor manual | Evidência detalhada não registrada aqui; conferir objetos antes de reaplicar |
 | 104 `motoristas_paga_comissao` | Aplicada, fora do histórico padrão | SQL Editor manual | Coluna conferida (31 true, 0 false, 0 null) |
 | 105 `gerentes_paridade_operacional` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14, sequência 105→109) | Pré/pós-checagem; paridade gerencial em produção |
-| 106 `audit_view_financeiro_drivers` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem na sequência 105→109 |
+| 106 `audit_view_financeiro_drivers` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem na sequência 105→109. **Nunca reaplicar**: a 116 redefiniu a RPC de baseline com `conversations.view/manage` (administrador/gestor), que a 106 não tem — reaplicar a 106 regrediria a RPC (o "reaplicar é seguro" do cabeçalho da 106 valeu só até a 116). Prova histórica só em banco isolado de CI (`backend/tests-pg/migration106_audit_view.pgtest.mjs`) |
 | 107 `conversao_tipo_conta` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; segunda FK `empresas→planos` é dela |
 | 108 `torre_alertas` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; Torre em produção |
 | 109 `tickets_sla` | Aplicada, fora do histórico padrão | SQL Editor manual (2026-12-14) | Pré/pós-checagem; tickets/SLA em produção |
