@@ -14,6 +14,11 @@
 // caminhão). Sem score mágico (§56): ordenação estável por categoria objetiva.
 
 const { canAccessUnit } = require('../operationalScopeDomainService');
+const {
+  ehColuna139Ausente,
+  avaliarDisponibilidade,
+  SELECT_139,
+} = require('../freightCalls/disponibilidadeMotorista');
 const { CampaignError } = require('./campaignService');
 
 const ELIGIBILITY = Object.freeze({
@@ -89,6 +94,7 @@ function evaluateCandidate(candidate) {
     maintenanceActive = false,
     documents = [],
     operationalScope = null,
+    availability = null,
   } = candidate;
 
   const reasons = [];
@@ -106,6 +112,12 @@ function evaluateCandidate(candidate) {
 
   const assignment_status = activeAssignment ? 'ACTIVE' : 'MISSING';
   if (!activeAssignment) reasons.push('ASSIGNMENT_MISSING');
+
+  // Disponibilidade (migration 139): descansando/férias/fora do horário/
+  // pausa em viagem não recebe oferta de campanha nem designação direta.
+  // availability null = sem linha/sem 139 (sem preferência persistida):
+  // não bloqueia, mas listTripEligibility sinaliza schema_139_pendente.
+  if (availability && availability.disponivel === false) reasons.push('DRIVER_UNAVAILABLE');
 
   // --- Capacidade (§49): compara só se ambos conhecidos; nunca infere por tipo ---
   const capacityKg = resourceCapacityKg(resource, resourceType);
@@ -152,6 +164,8 @@ function evaluateCandidate(candidate) {
     maintenance_status,
     assignment_status,
     route_compatibility,
+    availability_status: availability ? availability.status : null,
+    availability_reason: availability ? availability.motivo : null,
   };
 }
 
@@ -242,7 +256,7 @@ async function listTripEligibility(supabase, {
   const assetIds = [...new Set((assignments || []).map((a) => a.asset_id).filter(Boolean))];
   const compositionIds = [...new Set((assignments || []).map((a) => a.composition_id).filter(Boolean))];
 
-  const [driversRes, assetsRes, compositionsRes] = await Promise.all([
+  const [driversRes, assetsRes, compositionsRes, motoristasRes, viagensRes] = await Promise.all([
     driverIds.length
       ? supabase.from('usuarios').select('id, empresa_id, status').eq('empresa_id', empresaId).in('id', driverIds)
       : Promise.resolve({ data: [], error: null }),
@@ -252,8 +266,20 @@ async function listTripEligibility(supabase, {
     compositionIds.length
       ? supabase.from('vehicle_compositions').select('id, empresa_id, status, unidade_operacional_id, metadata').eq('empresa_id', empresaId).in('id', compositionIds)
       : Promise.resolve({ data: [], error: null }),
+    driverIds.length
+      ? supabase.from('motoristas').select(`id, empresa_id, ${SELECT_139}`).eq('empresa_id', empresaId).in('id', driverIds)
+      : Promise.resolve({ data: [], error: null }),
+    driverIds.length
+      ? supabase.from('fretes').select('motorista_id').eq('status', 'ativo').in('motorista_id', driverIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  for (const r of [driversRes, assetsRes, compositionsRes]) throwDb(r.error);
+  for (const r of [driversRes, assetsRes, compositionsRes, viagensRes]) throwDb(r.error);
+  // Sem a 139: sem preferência persistida, disponibilidade não filtra e o
+  // resumo sinaliza — nunca sucesso simulado de conferência.
+  const schema139Pendente = ehColuna139Ausente(motoristasRes.error);
+  if (motoristasRes.error && !schema139Pendente) throwDb(motoristasRes.error);
+  const motoristasById = new Map((schema139Pendente ? [] : motoristasRes.data || []).map((m) => [m.id, m]));
+  const emViagemIds = new Set((viagensRes.data || []).map((f) => f.motorista_id));
 
   const driversById = new Map((driversRes.data || []).map((d) => [d.id, d]));
   const assetsById = new Map((assetsRes.data || []).map((a) => [a.id, a]));
@@ -296,6 +322,16 @@ async function listTripEligibility(supabase, {
       maintenanceActive: resourceKey ? maintenanceTargets.has(resourceKey) : false,
       documents: resourceType === 'asset' ? (docsByAsset.get(assignment.asset_id) || []) : [],
       operationalScope,
+      availability: (() => {
+        const linha = motoristasById.get(assignment.driver_id);
+        if (!linha) return null;
+        const avaliacao = avaliarDisponibilidade(linha, new Date(), emViagemIds.has(assignment.driver_id));
+        return {
+          disponivel: avaliacao.disponivel,
+          motivo: avaliacao.motivo,
+          status: linha.disponibilidade_status || 'disponivel',
+        };
+      })(),
     });
   });
 
@@ -322,6 +358,7 @@ async function listTripEligibility(supabase, {
       eligible_with_warnings: results.filter((r) => r.eligibility === ELIGIBILITY.ELIGIBLE_WITH_WARNINGS).length,
       ineligible: results.filter((r) => r.eligibility === ELIGIBILITY.INELIGIBLE).length,
       has_any_eligible: eligibleOrWarning.length > 0,
+      schema_139_pendente: schema139Pendente,
     },
     candidates: sorted.slice(0, topN),
     limit: topN,

@@ -59,7 +59,16 @@ function limparRegistros() {
   falharNotificacaoEmpresa = false;
 }
 
-function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
+const COLUNAS_139_FAKE = ['disponibilidade_status', 'disponibilidade_ate',
+  'horario_chamada_inicio_min', 'horario_chamada_fim_min', 'fuso_offset_min',
+  'pausa_automatica_descanso'];
+const ERRO_139_FAKE = {
+  code: 'PGRST204',
+  message: "Could not find the 'disponibilidade_status' column of 'motoristas' in the schema cache",
+  details: null, hint: null,
+};
+
+function makeSupabase(tabelas = {}, { tableErrors = {}, sem139 = false, erro139 = ERRO_139_FAKE } = {}) {
   const db = {
     motoristas: [], usuarios: [], fretes: [], driver_vehicle_assignments: [],
     fleet_assets: [], vehicle_compositions: [], vehicle_composition_members: [],
@@ -70,10 +79,15 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
   function builder(tabela) {
     const estado = {
       op: 'select', filtros: [], patch: null, linhas: null, limite: null, comSelect: false,
-      ordens: [],
+      ordens: [], colunasSelect: '',
     };
     const b = {
-      select() { estado.comSelect = true; return b; },
+      select(colunas) { estado.comSelect = true; estado.colunasSelect = String(colunas || ''); return b; },
+      ilike(col, padrao) {
+        const trecho = String(padrao).replace(/%/g, '');
+        estado.filtros.push((r) => String(r[col] || '').includes(trecho));
+        return b;
+      },
       eq(col, val) { estado.filtros.push((r) => r[col] === val); return b; },
       neq(col, val) { estado.filtros.push((r) => r[col] !== val); return b; },
       in(col, vals) { estado.filtros.push((r) => vals.includes(r[col])); return b; },
@@ -98,6 +112,11 @@ function makeSupabase(tabelas = {}, { tableErrors = {} } = {}) {
       delete() { estado.op = 'delete'; return b; },
       _executar() {
         if (tableErrors[tabela]) return { data: null, error: tableErrors[tabela] };
+        if (sem139 && tabela === 'motoristas') {
+          const toca139 = COLUNAS_139_FAKE.some((c) => estado.colunasSelect.includes(c))
+            || (estado.patch && COLUNAS_139_FAKE.some((c) => c in estado.patch));
+          if (toca139) return { data: null, error: erro139 };
+        }
         const rows = db[tabela] || (db[tabela] = []);
         const filtradas = () => rows.filter((r) => estado.filtros.every((f) => f(r)));
         if (estado.op === 'insert') {
@@ -266,6 +285,12 @@ function seedMotoristas(defs) {
       disponivel_desde: null,
       paga_comissao: def.paga_comissao ?? null,
       percentual_comissao: def.percentual_comissao ?? null,
+      disponibilidade_status: def.disponibilidade_status || 'disponivel',
+      disponibilidade_ate: def.disponibilidade_ate ?? null,
+      horario_chamada_inicio_min: def.horario_inicio_min ?? null,
+      horario_chamada_fim_min: def.horario_fim_min ?? null,
+      fuso_offset_min: def.fuso_offset_min ?? -180,
+      pausa_automatica_descanso: def.pausa_automatica_descanso !== false,
       empresas: { tipo: def.empresa_tipo || 'transportadora' },
     });
     usuarios.push({

@@ -162,3 +162,58 @@ test('listTripEligibility: limite/paginação (top-N determinístico)', async ()
   // Ordenação estável por capacidade desc.
   assert.ok(r.candidates[0].capacity_kg >= r.candidates[1].capacity_kg);
 });
+
+test('evaluateCandidate: descansando → INELIGIBLE DRIVER_UNAVAILABLE', () => {
+  const r = evaluateCandidate({
+    driver: { id: 'd1', status: 'ativo' },
+    resource: { id: 'a1', status: 'active', unidade_operacional_id: null, useful_capacity_kg: 30000 },
+    resourceType: 'asset',
+    activeAssignment: { driver_id: 'd1', asset_id: 'a1' },
+    requiredCapacityKg: 10000,
+    operationalScope: LEGACY,
+    availability: { disponivel: false, motivo: 'descansando', status: 'descansando' },
+  });
+  assert.equal(r.eligibility, ELIGIBILITY.INELIGIBLE);
+  assert.ok(r.reasons.includes('DRIVER_UNAVAILABLE'));
+  assert.equal(r.availability_reason, 'descansando');
+});
+
+test('listTripEligibility: motorista descansando (139) fica inelegível; sem 139 sinaliza pendente', async () => {
+  const com139 = baseData();
+  com139.motoristas = [{
+    id: 'd1', empresa_id: EMP, disponibilidade_status: 'descansando',
+    disponibilidade_ate: null, horario_chamada_inicio_min: null,
+    horario_chamada_fim_min: null, fuso_offset_min: -180,
+    pausa_automatica_descanso: true,
+  }];
+  com139.fretes = [];
+  const r = await listTripEligibility(makeSupabase(com139), {
+    empresaId: EMP, campaignId: 'c1', planId: 'p1', tripId: 't1', operationalScope: LEGACY,
+  });
+  assert.equal(r.summary.eligible, 0);
+  assert.equal(r.summary.ineligible, 1);
+  assert.equal(r.summary.schema_139_pendente, false);
+  assert.ok(r.candidates[0].reasons.includes('DRIVER_UNAVAILABLE'));
+
+  // Sem a 139 o select das colunas falha com fixture literal PGRST204:
+  // elegibilidade segue no padrão, mas o resumo sinaliza a pendência.
+  const sem139 = makeSupabase(baseData());
+  const originalFrom = sem139.from;
+  sem139.from = (tabela) => {
+    const b = originalFrom(tabela);
+    if (tabela !== 'motoristas') return b;
+    b.then = (resolve) => resolve({
+      data: null,
+      error: {
+        code: 'PGRST204',
+        message: "Could not find the 'disponibilidade_status' column of 'motoristas' in the schema cache",
+      },
+    });
+    return b;
+  };
+  const r2 = await listTripEligibility(sem139, {
+    empresaId: EMP, campaignId: 'c1', planId: 'p1', tripId: 't1', operationalScope: LEGACY,
+  });
+  assert.equal(r2.summary.schema_139_pendente, true);
+  assert.equal(r2.summary.eligible, 1);
+});

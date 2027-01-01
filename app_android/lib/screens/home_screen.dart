@@ -28,6 +28,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     AppLogger.action('screen_open', params: {'tela': 'home'});
+    // Reenvia preferência de disponibilidade pendente (ex.: salva sem a
+    // migration 139 ou sem conexão) e reconcilia com o servidor.
+    ApiService.sincronizarDisponibilidade();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<FinanceProvider>().loadData();

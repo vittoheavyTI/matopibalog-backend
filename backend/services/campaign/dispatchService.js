@@ -15,6 +15,10 @@ const { listTripEligibility } = require('./dispatchEligibilityService');
 const { materializeSingleTrip } = require('./campaignMaterializationService');
 const { publicarDispatchAtualizado } = require('./dispatchRealtimeSignal');
 const notificacaoService = require('../notificacaoService');
+const {
+  verificarDisponibilidadeMotorista,
+  textoMotivo: textoMotivoDisponibilidade,
+} = require('../freightCalls/disponibilidadeMotorista');
 
 const RPC_ERROR_MAP = {
   planned_trip_not_found: { status: 404, code: 'planned_trip_not_found', message: 'Viagem planejada não encontrada.' },
@@ -282,6 +286,31 @@ async function createOfferRound(supabase, {
 // Aceite atômico (§13/§26/§29): a decisão do vencedor é inteiramente da RPC; aqui só
 // convergimos o resultado já decidido para o Frete canônico e avisamos os demais.
 async function acceptOffer(supabase, { empresaId, campaignId, planId, offerId, driverId, user, operationalScope, correlation }) {
+  // Trava de disponibilidade no aceite de campanha (mesma regra da chamada
+  // de frete): só oferta PRÓPRIA e PENDENTE é conferida; replay ACCEPTED
+  // nunca bloqueia e oferta de outro/inexistente segue para a RPC decidir.
+  // 403 legível no app (409 vira mensagem genérica de vaga perdida).
+  const { data: ofertaPrevia, error: ofertaPreviaError } = await supabase
+    .from('dispatch_offers').select('id, driver_id, status')
+    .eq('id', offerId).eq('empresa_id', empresaId).maybeSingle();
+  if (ofertaPreviaError) throw mapRpcError(ofertaPreviaError);
+  if (ofertaPrevia && ofertaPrevia.driver_id === driverId && ofertaPrevia.status === 'PENDING') {
+    const disponibilidade = await verificarDisponibilidadeMotorista(supabase, {
+      motoristaId: driverId, empresaId,
+    });
+    if (disponibilidade.erroBanco) throw mapRpcError(disponibilidade.erroBanco);
+    if (!disponibilidade.ok) {
+      throw new CampaignError(
+        `Você está ${textoMotivoDisponibilidade(disponibilidade.motivo)} e não pode aceitar esta oferta agora. `
+        + 'Sua oferta continua pendente: se voltar a ficar disponível dentro do prazo, aceite de novo.',
+        {
+          status: 403,
+          code: 'driver_unavailable',
+          details: { motivo_indisponibilidade: disponibilidade.motivo },
+        },
+      );
+    }
+  }
   const offer = await callRpc(supabase, 'dispatch_offer_accept', {
     p_empresa_id: empresaId,
     p_offer_id: offerId,

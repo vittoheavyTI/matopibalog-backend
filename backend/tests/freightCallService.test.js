@@ -54,7 +54,24 @@ Module._load = originalLoad;
 // Postgres; aqui provamos o comportamento do service sobre essa semântica).
 // ---------------------------------------------------------------------------
 
-function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false } = {}) {
+// Fixtures LITERAIS de erro da migration 139 pendente (formas reais do
+// PostgREST e do Postgres) — a detecção é por código+coluna, não por regex
+// solta na mensagem.
+const ERRO_139_PGRST204 = {
+  code: 'PGRST204',
+  message: "Could not find the 'disponibilidade_status' column of 'motoristas' in the schema cache",
+  details: null, hint: null,
+};
+const ERRO_139_42703 = {
+  code: '42703',
+  message: 'column motoristas.disponibilidade_status does not exist',
+  details: null, hint: null,
+};
+const COLUNAS_139_TESTE = ['disponibilidade_status', 'disponibilidade_ate',
+  'horario_chamada_inicio_min', 'horario_chamada_fim_min', 'fuso_offset_min',
+  'pausa_automatica_descanso'];
+
+function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false, sem139 = false, erro139 = ERRO_139_PGRST204 } = {}) {
   const db = {
     motoristas: [], usuarios: [], fretes: [], driver_vehicle_assignments: [],
     fleet_assets: [], vehicle_compositions: [], vehicle_composition_members: [], freight_calls: [], freight_call_offers: [],
@@ -64,9 +81,15 @@ function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false } = {}) {
   function builder(tabela) {
     const estado = {
       op: 'select', filtros: [], patch: null, linhas: null, limite: null, comSelect: false,
+      colunasSelect: '',
     };
     const b = {
-      select() { estado.comSelect = true; return b; },
+      select(colunas) { estado.comSelect = true; estado.colunasSelect = String(colunas || ''); return b; },
+      ilike(col, padrao) {
+        const trecho = String(padrao).replace(/%/g, '');
+        estado.filtros.push((r) => String(r[col] || '').includes(trecho));
+        return b;
+      },
       eq(col, val) { estado.filtros.push((r) => r[col] === val); return b; },
       neq(col, val) { estado.filtros.push((r) => r[col] !== val); return b; },
       in(col, vals) { estado.filtros.push((r) => vals.includes(r[col])); return b; },
@@ -85,6 +108,11 @@ function makeSupabase(tabelas = {}, { tableErrors = {}, sem132 = false } = {}) {
       delete() { estado.op = 'delete'; return b; },
       _executar() {
         if (tableErrors[tabela]) return { data: null, error: tableErrors[tabela] };
+        if (sem139 && tabela === 'motoristas') {
+          const toca139 = COLUNAS_139_TESTE.some((c) => estado.colunasSelect.includes(c))
+            || (estado.patch && COLUNAS_139_TESTE.some((c) => c in estado.patch));
+          if (toca139) return { data: null, error: erro139 };
+        }
         const rows = db[tabela] || (db[tabela] = []);
         const filtradas = () => rows.filter((r) => estado.filtros.every((f) => f(r)));
         if (estado.op === 'insert') {
@@ -249,6 +277,12 @@ function seedMotoristas(defs) {
       disponivel_desde: def.disponivel ? '2026-12-19T08:00:00.000Z' : null,
       capacidade_carga_kg: def.capacidade_declarada ?? null,
       tipo_carreta: def.tipo_carreta_declarado ?? null,
+      disponibilidade_status: def.disponibilidade_status || 'disponivel',
+      disponibilidade_ate: def.disponibilidade_ate ?? null,
+      horario_chamada_inicio_min: def.horario_inicio_min ?? null,
+      horario_chamada_fim_min: def.horario_fim_min ?? null,
+      fuso_offset_min: def.fuso_offset_min ?? -180,
+      pausa_automatica_descanso: def.pausa_automatica_descanso !== false,
     });
     usuarios.push({
       id: def.id, empresa_id: EMPRESA, nome: def.nome || `Motorista ${def.id}`,
@@ -739,7 +773,7 @@ test('disponibilidade (compatibilidade): aprovado já nasce ativado; PUT do app 
   // GET devolve o estado real: ativado sem toggle, toneladas/tipo do
   // cadastro da carreta vinculada (não os declarados no app).
   assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
-    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null, schema_139_pendente: false });
 
   // PUT do app antigo tentando desligar e declarar capacidade/tipo: aceito
   // sem erro, nada é gravado e a resposta continua mostrando o estado real.
@@ -748,7 +782,7 @@ test('disponibilidade (compatibilidade): aprovado já nasce ativado; PUT do app 
     capacidadeCargaKg: 99999, tipoCarreta: 'Tanque',
   });
   assert.deepEqual(putAntigo,
-    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: 27000, tipo_carreta: 'Graneleiro', desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null, schema_139_pendente: false });
   const linha = supabase._db.motoristas.find((m) => m.id === 'm1');
   assert.equal(linha.disponivel_para_fretes, false); // intacto: ninguém depende dele
   assert.equal(linha.capacidade_carga_kg, 5000);
@@ -1035,7 +1069,7 @@ test('disponibilidade (compatibilidade): sem cadastro na carreta, capacidade/tip
     capacidade_declarada: 30000, tipo_carreta_declarado: 'Graneleiro',
   }]));
   assert.deepEqual(await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' }),
-    { disponivel: true, ativado: true, capacidade_carga_kg: null, tipo_carreta: null, desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null });
+    { disponivel: true, ativado: true, capacidade_carga_kg: null, tipo_carreta: null, desde: null, status: 'disponivel', ate: null, horario_inicio_min: null, horario_fim_min: null, pausa_automatica_descanso: true, pode_receber_chamada: true, motivo_indisponibilidade: null, schema_139_pendente: false });
 
   // Declarar pelo app antigo não cria capacidade/tipo para a chamada.
   const put = await service.atualizarDisponibilidade(supabase, {
@@ -1292,6 +1326,18 @@ test('ehSchemaAusente: permission denied (42501) na RPC NÃO é migration 129 au
 
 test('aceitarOferta: permission denied na RPC responde 500 com db_code, nunca 503 schema', async () => {
   const supabase = {
+    // Pré-checagem de disponibilidade lê a oferta; de outro motorista, ela
+    // não bloqueia e a RPC decide (aqui, permission denied).
+    from: () => {
+      const b = {
+        select: () => b, eq: () => b,
+        maybeSingle: async () => ({
+          data: { id: 'oferta-1', motorista_id: 'outro', call_id: 'c1', status: 'pendente', empresa_id: EMPRESA },
+          error: null,
+        }),
+      };
+      return b;
+    },
     rpc: async () => ({
       data: null,
       error: { code: '42501', message: 'permission denied for function freight_call_accept' },
@@ -1426,4 +1472,301 @@ test('listarChamadas: um card por cadeia, vigente com ações e histórico compl
   assert.equal(cortado.id, 'c4');
   assert.equal(cortado.total_tentativas, 4);
   assert.equal(cortado.historico_tentativas.length, 4);
+});
+
+// ---------------------------------------------------------------------------
+// Disponibilidade 139 (Frente 2, 2027-01-01): sem migration nunca simula
+// sucesso; distribuição/aceite/inserção manual respeitam a regra no servidor.
+// ---------------------------------------------------------------------------
+
+function janelaForaDeAgora() {
+  const local = new Date(Date.now() - 180 * 60000);
+  const min = local.getUTCHours() * 60 + local.getUTCMinutes();
+  return { horario_inicio_min: (min + 120) % 1440, horario_fim_min: (min + 180) % 1440 };
+}
+
+test('ehColuna139Ausente: código+coluna (fixtures literais), outro código não é migration pendente', () => {
+  assert.equal(service.ehColuna139Ausente(ERRO_139_PGRST204), true);
+  assert.equal(service.ehColuna139Ausente(ERRO_139_42703), true);
+  assert.equal(service.ehColuna139Ausente({ code: '42501', message: ERRO_139_42703.message }), false);
+  assert.equal(service.ehColuna139Ausente({
+    code: 'PGRST204',
+    message: "Could not find the 'coluna_qualquer' column of 'motoristas' in the schema cache",
+  }), false);
+  assert.equal(service.ehColuna139Ausente({ message: ERRO_139_42703.message }), false);
+  assert.equal(service.ehColuna139Ausente(null), false);
+});
+
+test('sem 139 (PGRST204): PUT novo é 503 explícito e nada grava; GET sinaliza; PUT só-legado é sucesso honesto', async () => {
+  const supabase = makeSupabase(
+    seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]),
+    { sem139: true },
+  );
+  await assert.rejects(
+    service.atualizarDisponibilidade(supabase, {
+      empresaId: EMPRESA, motoristaId: 'm1', status: 'descansando',
+    }),
+    (e) => e.status === 503 && e.code === 'freight_call_schema_139_missing'
+      && /migration 139/.test(e.message) && e.details.sincronizado === false,
+  );
+  assert.equal(supabase._db.motoristas[0].disponibilidade_status, 'disponivel');
+
+  const obtido = await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' });
+  assert.equal(obtido.schema_139_pendente, true);
+  assert.equal(obtido.status, 'disponivel'); // padrão, sinalizado — não preferência gravada
+
+  // Cliente antigo: payload só-legado não quebra e não finge gravar status.
+  const legado = await service.atualizarDisponibilidade(supabase, {
+    empresaId: EMPRESA, motoristaId: 'm1', disponivel: false, capacidadeCargaKg: 30000, tipoCarreta: 'Baú',
+  });
+  assert.equal(legado.schema_139_pendente, true);
+  assert.equal(legado.ativado, true);
+});
+
+test('sem 139 (42703): PUT de horário também é 503 migration pendente', async () => {
+  const supabase = makeSupabase(
+    seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]),
+    { sem139: true, erro139: ERRO_139_42703 },
+  );
+  await assert.rejects(
+    service.atualizarDisponibilidade(supabase, {
+      empresaId: EMPRESA, motoristaId: 'm1', horarioInicioMin: 360, horarioFimMin: 1320,
+    }),
+    (e) => e.status === 503 && e.code === 'freight_call_schema_139_missing',
+  );
+});
+
+test('com 139: PUT novo persiste e GET reflete (cliente novo sincronizado)', async () => {
+  const supabase = makeSupabase(seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]));
+  const put = await service.atualizarDisponibilidade(supabase, {
+    empresaId: EMPRESA, motoristaId: 'm1', status: 'ferias',
+    ate: '2027-02-01T00:00:00.000Z', horarioInicioMin: 360, horarioFimMin: 1320,
+    fusoOffsetMin: -180, pausaAutomaticaDescanso: false,
+  });
+  assert.equal(put.status, 'ferias');
+  assert.equal(put.schema_139_pendente, false);
+  assert.equal(put.pode_receber_chamada, false);
+  assert.equal(put.motivo_indisponibilidade, 'ferias');
+  const obtido = await service.obterDisponibilidade(supabase, { empresaId: EMPRESA, motoristaId: 'm1' });
+  assert.equal(obtido.status, 'ferias');
+  assert.equal(obtido.horario_inicio_min, 360);
+  assert.equal(obtido.pausa_automatica_descanso, false);
+});
+
+test('distribuição: descansando/férias vigentes/fora do horário ficam fora; férias vencidas volta', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+    { id: 'm2', disponivel: true, capacidade: 20000, disponibilidade_status: 'descansando' },
+    { id: 'm3', disponivel: true, capacidade: 20000, disponibilidade_status: 'ferias', disponibilidade_ate: '2999-01-01T00:00:00.000Z' },
+    { id: 'm4', disponivel: true, capacidade: 20000, ...janelaForaDeAgora() },
+    { id: 'm5', disponivel: true, capacidade: 20000, disponibilidade_status: 'ferias', disponibilidade_ate: '2000-01-01T00:00:00.000Z' },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000,
+  });
+  assert.deepEqual(chamada.ofertas.map((o) => o.motorista_id).sort(), ['m1', 'm5']);
+  assert.equal(chamada.schema_139_pendente, false);
+});
+
+test('incluir_em_viagem=true dispensa só a pausa em viagem, nunca descansando/fora do horário', async () => {
+  limparRegistros();
+  const supabase = makeSupabase({
+    ...seedMotoristas([
+      { id: 'm1', disponivel: true, capacidade: 20000 },
+      { id: 'm2', disponivel: true, capacidade: 20000, disponibilidade_status: 'descansando' },
+      { id: 'm3', disponivel: true, capacidade: 20000, ...janelaForaDeAgora() },
+      { id: 'm4', disponivel: true, capacidade: 20000, pausa_automatica_descanso: false },
+    ]),
+    fretes: ['m1', 'm2', 'm3', 'm4'].map((id) => ({
+      id: `f-${id}`, empresa_id: EMPRESA, motorista_id: id, status: 'ativo',
+    })),
+  });
+  const comIncluir = await service.listarCandidatos(supabase, { empresaId: EMPRESA, incluirEmViagem: true });
+  assert.deepEqual(comIncluir.map((c) => c.motorista_id).sort(), ['m1', 'm4']);
+  const semIncluir = await service.listarCandidatos(supabase, { empresaId: EMPRESA, incluirEmViagem: false });
+  assert.deepEqual(semIncluir, []);
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000, incluirEmViagem: true,
+  });
+  assert.deepEqual(chamada.ofertas.map((o) => o.motorista_id).sort(), ['m1', 'm4']);
+  assert.equal(supabase._db.freight_calls[0].aprovacao_incluir_em_viagem, true);
+});
+
+test('sem 139: distribuição segue no padrão mas sinaliza schema_139_pendente (preview e criação)', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(
+    seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]),
+    { sem139: true },
+  );
+  const preview = await service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 10000 });
+  assert.equal(preview.schema_139_pendente, true);
+  assert.deepEqual(preview.candidatos.map((c) => c.motorista_id), ['m1']);
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 10000, valorPorCaminhao: 4000,
+  });
+  assert.equal(chamada.schema_139_pendente, true);
+});
+
+test('distribuição: erro que não é 139 (42501 citando a coluna) propaga, não vira fallback', async () => {
+  const supabase = makeSupabase(
+    seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]),
+    { tableErrors: { motoristas: { code: '42501', message: 'permission denied for column disponibilidade_status' } } },
+  );
+  await assert.rejects(
+    service.preview(supabase, { empresaId: EMPRESA, pesoTotalKg: 10000 }),
+    (e) => e.status === 500 && e.code === 'freight_call_database_error',
+  );
+});
+
+test('aceite: descansando depois da oferta é 403 legível, oferta segue pendente e aceita ao voltar', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+    { id: 'm2', disponivel: true, capacidade: 20000 },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000,
+  });
+  const oferta = chamada.ofertas.find((o) => o.motorista_id === 'm1');
+  supabase._db.motoristas.find((m) => m.id === 'm1').disponibilidade_status = 'descansando';
+  await assert.rejects(
+    service.aceitarOferta(supabase, { empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1', user: { uid: 'm1' } }),
+    (e) => e.status === 403 && e.code === 'motorista_indisponivel'
+      && /descansando/.test(e.message) && e.details.motivo_indisponibilidade === 'descansando',
+  );
+  assert.equal(supabase._db.freight_call_offers.find((o) => o.id === oferta.id).status, 'pendente');
+  supabase._db.motoristas.find((m) => m.id === 'm1').disponibilidade_status = 'disponivel';
+  const aceite = await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  assert.ok(aceite.frete_id);
+});
+
+test('aceite: replay ja_aceita nunca é bloqueado por disponibilidade', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 10000, valorPorCaminhao: 4000,
+  });
+  const oferta = chamada.ofertas[0];
+  const aceite = await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  supabase._db.motoristas[0].disponibilidade_status = 'ferias';
+  const replay = await service.aceitarOferta(supabase, {
+    empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  assert.equal(replay.frete_id, aceite.frete_id);
+});
+
+test('aceite: autônomo externo é avaliado pela própria linha; descansando nem recebe oferta', async () => {
+  limparRegistros();
+  const seed = seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+    { id: 'ext1', disponivel: true, capacidade: 20000, disponibilidade_status: 'descansando' },
+  ]);
+  const externo = seed.motoristas.find((m) => m.id === 'ext1');
+  externo.empresa_id = 'empresa-autonomo';
+  externo.empresas = { tipo: 'autonomo' };
+  seed.usuarios.find((u) => u.id === 'ext1').empresa_id = 'empresa-autonomo';
+  const supabase = makeSupabase(seed);
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000, escopoMotoristas: 'frota_e_externo',
+  });
+  assert.deepEqual(chamada.ofertas.map((o) => o.motorista_id), ['m1']);
+  // Externo volta a ficar disponível, recebe oferta em nova chamada e então
+  // entra em férias: o aceite confere a linha dele, não a da chamadora.
+  externo.disponibilidade_status = 'disponivel';
+  const chamada2 = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000, escopoMotoristas: 'frota_e_externo',
+  });
+  const ofertaExt = chamada2.ofertas.find((o) => o.motorista_id === 'ext1');
+  assert.ok(ofertaExt);
+  externo.disponibilidade_status = 'ferias';
+  await assert.rejects(
+    service.aceitarOferta(supabase, { empresaId: EMPRESA, offerId: ofertaExt.id, motoristaId: 'ext1', user: { uid: 'ext1' } }),
+    (e) => e.status === 403 && e.code === 'motorista_indisponivel'
+      && e.details.motivo_indisponibilidade === 'ferias',
+  );
+});
+
+test('aceite em viagem: pausa bloqueia sem dispensa e incluir_em_viagem da chamada dispensa', async () => {
+  limparRegistros();
+  const supabase = makeSupabase(seedMotoristas([
+    { id: 'm1', disponivel: true, capacidade: 20000 },
+    { id: 'm2', disponivel: true, capacidade: 20000 },
+  ]));
+  const chamada = await service.criarChamada(supabase, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 15000, valorPorCaminhao: 4000,
+  });
+  const oferta = chamada.ofertas.find((o) => o.motorista_id === 'm1');
+  supabase._db.fretes.push({ id: 'f-ativo', empresa_id: EMPRESA, motorista_id: 'm1', status: 'ativo' });
+  await assert.rejects(
+    service.aceitarOferta(supabase, { empresaId: EMPRESA, offerId: oferta.id, motoristaId: 'm1', user: { uid: 'm1' } }),
+    (e) => e.status === 403 && e.details.motivo_indisponibilidade === 'em_viagem_descanso',
+  );
+
+  const supabase2 = makeSupabase({
+    ...seedMotoristas([{ id: 'm1', disponivel: true, capacidade: 20000 }]),
+    fretes: [{ id: 'f-ativo', empresa_id: EMPRESA, motorista_id: 'm1', status: 'ativo' }],
+  });
+  const chamada2 = await service.criarChamada(supabase2, {
+    empresaId: EMPRESA, user: GESTOR, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+    pesoTotalKg: 10000, valorPorCaminhao: 4000, incluirEmViagem: true,
+  });
+  const aceite = await service.aceitarOferta(supabase2, {
+    empresaId: EMPRESA, offerId: chamada2.ofertas[0].id, motoristaId: 'm1', user: { uid: 'm1' },
+  });
+  assert.ok(aceite.frete_id);
+});
+
+test('inserção manual: descansando bloqueia (409 legível); replay já registrado não bloqueia', async () => {
+  limparRegistros();
+  const base = {
+    ...seedMotoristas([
+      { id: 'm1', disponivel: true, capacidade: 20000, disponibilidade_status: 'descansando' },
+    ]),
+    freight_calls: [{
+      id: 'c1', empresa_id: EMPRESA, origem: 'Fazenda Boa Vista', destino: 'Porto Seco',
+      peso_total_kg: 20000, valor_por_caminhao: 4000, caminhoes_necessarios: 1,
+      status: 'expirada', expires_at: '2000-01-01T00:00:00.000Z', created_by: 'gestor-1',
+    }],
+    freight_call_offers: [{
+      id: 'o1', empresa_id: EMPRESA, call_id: 'c1', motorista_id: 'm1', status: 'expirada',
+    }],
+  };
+  const supabase = makeSupabase(base);
+  await assert.rejects(
+    service.proporInsercaoManual(supabase, {
+      empresaId: EMPRESA, callId: 'c1', user: GESTOR, motoristaId: 'm1',
+      motivo: 'Motorista conhecido da rota',
+    }),
+    (e) => e.status === 409 && e.code === 'motorista_indisponivel' && /descansando/.test(e.message),
+  );
+
+  const comReplay = makeSupabase({
+    ...base,
+    fretes: [{
+      id: 'frete-manual', empresa_id: EMPRESA, motorista_id: 'm1', status: 'ativo',
+      observacao_lancamento: '[insercao-manual chamada:c1 tentativas_expiradas:2 caminho:apos_duas_expiradas] Inserção manual',
+      aprovacao_status: 'aprovada',
+    }],
+  });
+  const replay = await service.proporInsercaoManual(comReplay, {
+    empresaId: EMPRESA, callId: 'c1', user: GESTOR, motoristaId: 'm1',
+    motivo: 'Motorista conhecido da rota',
+  });
+  assert.equal(replay.replay, true);
+  assert.equal(replay.frete.id, 'frete-manual');
 });

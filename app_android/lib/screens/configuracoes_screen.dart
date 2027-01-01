@@ -34,6 +34,8 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   bool _biometriaDisponivel = false;
   bool _temPin = false;
   Map<String, dynamic> _disp = {'status': 'disponivel', 'pausa_automatica_descanso': true};
+  bool _dispPendente = false;
+  String? _dispAviso;
 
   @override
   void initState() {
@@ -55,7 +57,15 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
     AppLockService.biometriaDisponivel().then((v) {
       if (mounted) setState(() => _biometriaDisponivel = v);
     });
-    DisponibilidadeService.ler().then((v) { if (mounted) setState(() => _disp = v); });
+    DisponibilidadeService.ler().then((v) {
+      if (mounted) {
+        setState(() {
+          _disp = v;
+          _dispPendente = v['pendente_sincronizacao'] == true;
+        });
+      }
+    });
+    _reconciliarDisp();
     AppLockService.temPin().then((v) {
       if (mounted) setState(() => _temPin = v);
     });
@@ -118,10 +128,56 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   }
 
   String _hora(int min) => '${(min ~/ 60).toString().padLeft(2, '0')}:${(min % 60).toString().padLeft(2, '0')}';
+
+  /// Ao abrir: confere o servidor (GET) e reenvia a preferência local
+  /// pendente. Se continuar sem sincronizar, o aviso fica visível na seção.
+  Future<void> _reconciliarDisp() async {
+    final resultado = await ApiService.sincronizarDisponibilidade();
+    if (!mounted) return;
+    setState(() {
+      _disp = resultado;
+      _dispPendente = resultado['sincronizado'] != true;
+      _dispAviso = _dispPendente ? '${resultado['mensagem'] ?? ''}' : null;
+    });
+  }
+
   Future<void> _salvarDisp(Map<String, dynamic> v) async {
     setState(() => _disp = v);
-    await DisponibilidadeService.salvar(v);
-    await ApiService.atualizarDisponibilidade(v);
+    // Salva local já como pendente: só deixa de ser pendente quando o
+    // servidor confirma o PUT. Sem confirmação, avisa claramente que a
+    // preferência vale só neste aparelho por enquanto.
+    await DisponibilidadeService.salvar(v, pendenteSincronizacao: true);
+    final resultado = await ApiService.atualizarDisponibilidade(v);
+    if (!mounted) return;
+    if (resultado['ok'] == true) {
+      await DisponibilidadeService.salvar(
+          resultado['dados'] as Map<String, dynamic>);
+      if (!mounted) return;
+      setState(() {
+        _disp = resultado['dados'] as Map<String, dynamic>;
+        _dispPendente = false;
+        _dispAviso = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Disponibilidade salva e sincronizada.')),
+      );
+    } else {
+      setState(() {
+        _dispPendente = true;
+        _dispAviso = '${resultado['mensagem'] ?? ''}';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text(
+            'Salvo neste aparelho, mas NÃO sincronizado com o servidor. '
+            '${resultado['mensagem'] ?? ''} '
+            'Até sincronizar, você pode continuar recebendo chamadas de '
+            'outras empresas/aparelhos. Tentaremos de novo ao abrir o app.',
+          ),
+        ),
+      );
+    }
   }
   Future<void> _definirHorario() async {
     final ini = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 6, minute: 0), helpText: 'Chamadas a partir de');
@@ -181,6 +237,24 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
           const Text('Descansando ou de férias, a chamada não toca. '
               'Fora do horário definido, também não. Em viagem, novas '
               'chamadas pausam automaticamente para seu descanso.'),
+          if (_dispPendente) ...[
+            const SizedBox(height: 8),
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: ListTile(
+                leading: const Icon(Icons.sync_problem_outlined),
+                title: const Text('Disponibilidade não sincronizada'),
+                subtitle: Text(
+                  'Sua escolha está salva só neste aparelho e ainda não vale '
+                  'no servidor. ${_dispAviso ?? ''}',
+                ),
+                trailing: TextButton(
+                  onPressed: _reconciliarDisp,
+                  child: const Text('Tentar agora'),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           SegmentedButton<String>(
             segments: const [
