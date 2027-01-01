@@ -24,6 +24,11 @@ EOF
 cat > "$BIN/rclone" <<'EOF'
 #!/bin/sh
 echo "rclone $*" >> "$RCLONE_LOG"
+if [ "$1" = "lsf" ] && [ -n "${RCLONE_LSF_FILE:-}" ] && [ -f "$RCLONE_LSF_FILE" ]; then
+  while IFS= read -r linha; do
+    case "$linha" in $4) echo "$linha";; esac
+  done < "$RCLONE_LSF_FILE"
+fi
 exit 0
 EOF
 cat > "$BIN/pg_restore" <<'EOF'
@@ -141,8 +146,12 @@ check "verify logado" contains "$WORK/log7" "etapa=storage-verify tentativa=1 ok
 check "upload storage p/ subpasta propria" contains "$WORK/rclone.log" "gdrive:Teste/backups/storage"
 check "arquivo storage nomeado" contains "$WORK/rclone.log" "matopiba-storage-"
 check "checksum storage enviado" contains "$WORK/rclone.log" ".tar.age.sha256"
-check "retencao storage escopada ao prefixo" contains "$WORK/rclone.log" "delete gdrive:Teste/backups/storage --min-age 30d --include matopiba-storage-"
-check "retencao storage nao inclui dump" not_contains "$WORK/rclone.log" "delete gdrive:Teste/backups/storage --min-age 30d --include matopiba-\*"
+check "retencao storage lista so subpasta/prefixo" contains "$WORK/rclone.log" "lsf gdrive:Teste/backups/storage --include"
+check "retencao storage sem copias antigas nao apaga" not_contains "$WORK/rclone.log" "deletefile"
+check "retencao preserva ultimas N logado" contains "$WORK/log7" "manter_ultimas=7"
+check "log storage sem nome de objeto/bucket/fixture" not_contains "$WORK/log7" "doc.bin"
+check "log storage sem bucket comprovantes" not_contains "$WORK/log7" "comprovantes"
+check "log storage sem caminho da fixture" not_contains "$WORK/log7" "$FX"
 check "storage concluido logado" contains "$WORK/log7" "storage backup concluido"
 unset STORAGE_BACKUP_FIXTURE_DIR
 
@@ -173,7 +182,9 @@ unset STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE
 
 # 11) Segredo do Storage redigido do stderr da coleta.
 cat > "$WORK/stub-storage.mjs" <<'EOF'
-console.error("falha simulada chave=" + process.env.SUPABASE_SERVICE_KEY);
+console.log("SENTINELA-STDOUT comprovantes/SENTINELA-doc.pdf");
+console.error("falha simulada chave=" + process.env.SUPABASE_SERVICE_KEY
+  + " SENTINELA-STDERR comprovantes/SENTINELA-doc.pdf");
 process.exit(3);
 EOF
 export SUPABASE_URL="https://rjahjogidyndphdxevom.supabase.co" \
@@ -181,8 +192,62 @@ export SUPABASE_URL="https://rjahjogidyndphdxevom.supabase.co" \
 code="$(run_backup "$WORK/log11")"
 check "falha coleta propaga codigo 3" test "$code" = "3"
 check "chave storage redigida do log" not_contains "$WORK/log11" "chave-teste-nao-real"
-check "stderr coleta capturado" contains "$WORK/log11" "falha simulada"
+check "stdout bruto storage nao vaza sentinela" not_contains "$WORK/log11" "SENTINELA-STDOUT"
+check "stderr bruto storage nao vaza sentinela" not_contains "$WORK/log11" "SENTINELA-STDERR"
+check "log sem caminho de objeto do stub" not_contains "$WORK/log11" "SENTINELA-doc.pdf"
+check "stderr storage omitido declarado" contains "$WORK/log11" "omitido por seguranca"
 unset STORAGE_BACKUP_ENABLED SUPABASE_URL SUPABASE_SERVICE_KEY STORAGE_BACKUP_SCRIPT
+
+
+# 12) Retencao: preserva ultimas N, apaga so antigas estritas, nunca dump/outro.
+# Stub de listagem hostil: devolve tambem dump e nomes fora do padrao.
+AGORA="$(date -u +%Y%m%dT%H%M%SZ)"
+cat > "$WORK/lsf.txt" <<EOF
+matopiba-storage-${AGORA}.tar.age
+matopiba-storage-${AGORA}.tar.age.sha256
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261231T000000Z.tar.age
+matopiba-storage-20200102T000000Z.tar.age
+matopiba-storage-20200102T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+matopiba-20200101T000000Z.dump.age
+matopiba-storage-invalido.tar.age
+outro-arquivo.tar.age
+EOF
+mkdir -p "$FX/comprovantes" "$FX/avatars"
+export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" \
+  STORAGE_BACKUP_ALLOW_FIXTURE="true" STORAGE_RETENTION_KEEP="2" \
+  RCLONE_LSF_FILE="$WORK/lsf.txt"
+unset SUPABASE_URL SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY STORAGE_BACKUP_SCRIPT
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log12")"
+check "retencao cenario conclui" test "$code" = "0"
+check "retencao apaga antiga alem das N" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200102T000000Z.tar.age"
+check "retencao apaga checksum da antiga" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age.sha256"
+check "retencao nunca apaga dump do banco" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-20200101T000000Z.dump.age"
+check "retencao nunca apaga nome fora do padrao" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-invalido"
+check "retencao nunca apaga outro arquivo" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/outro-arquivo"
+check "retencao preserva copia recente das N" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-${AGORA}"
+check "retencao preserva 2a copia das N" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20261230"
+check "retencao nao apaga par incompleto" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20261231"
+unset RCLONE_LSF_FILE STORAGE_RETENTION_KEEP
+
+# 13) Coleta vazia autorizada: wrapper nunca envia nem aciona retencao.
+FXV="$WORK/fixture-vazia"; mkdir -p "$FXV"
+export STORAGE_BACKUP_FIXTURE_DIR="$FXV" \
+  MATOPIBA_BACKUP_ALLOW_EMPTY="true" \
+  MATOPIBA_BACKUP_ALLOW_EMPTY_CONFIRM="coleta-vazia-autorizada:fixture-sintetica"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log13")"
+check "vazio autorizado sai nao-zero no wrapper" test "$code" != "0"
+check "vazio nomeia etapa sem upload/retencao" contains "$WORK/log13" "storage-coleta-vazia-sem-upload-retencao"
+check "vazio nao sobe storage" not_contains "$WORK/rclone.log" "matopiba-storage-"
+check "vazio nao lista/apaga retencao storage" not_contains "$WORK/rclone.log" "lsf gdrive:Teste/backups/storage"
+check "vazio preserva dump do banco" contains "$WORK/rclone.log" ".dump.age"
+unset STORAGE_BACKUP_ENABLED STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE \
+  MATOPIBA_BACKUP_ALLOW_EMPTY MATOPIBA_BACKUP_ALLOW_EMPTY_CONFIRM
 
 echo "---"
 if [ "$FAILURES" = "0" ]; then echo "todos os testes passaram"; else echo "$FAILURES teste(s) falharam"; exit 1; fi

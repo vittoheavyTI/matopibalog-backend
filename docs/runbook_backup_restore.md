@@ -505,18 +505,51 @@ policies/ACLs atuais e restauração de `auth.users` — ver riscos na seção 9
 
 - Mesmo serviço cron (`infra/backup`): `storage-backup.mjs` (v2, manifesto
   SHA-256, buckets vivos da API, travas de project ref/confirmação, `--verify`
-  com detecção de extras) + tar + `age` com o mesmo destinatário + checksum +
-  rclone p/ subpasta própria, retenção escopada ao prefixo do Storage.
+  com detecção de extras/duplicados/adulteração, reconciliação final do
+  inventário) + tar + `age` com o mesmo destinatário + checksum + rclone p/
+  subpasta própria, retenção escopada ao prefixo do Storage preservando as
+  últimas N cópias boas (`STORAGE_RETENTION_KEEP`, padrão 7).
 - **Desligado por padrão** (`STORAGE_BACKUP_ENABLED` ausente/`false`): merge/
   deploy não coleta nada. **Backup real do Storage ainda não executado**;
   habilitar (variáveis por referência no Railway: `SUPABASE_URL`,
-  `SUPABASE_SERVICE_KEY`) e a primeira coleta são gate de Jordão.
+  `SUPABASE_SERVICE_KEY`) e a primeira coleta são gate de Jordão. Antes de
+  habilitar: provar o build Docker da imagem (não provado no ambiente de
+  correção de 2026-12-31, sem Docker/podman/buildah nem rede p/ instalar) e
+  rodar dry-run conferindo contagens e campos `sem_etag`/`sem_updated_at`
+  (metadado ausente aborta a coleta na reconciliação, fail-closed).
+- Coleta vazia nunca é enviada nem aciona retenção, mesmo com a dupla
+  autorização de vazio do script. Piso absoluto
+  (`MATOPIBA_BACKUP_MIN_OBJECTS`/`_MIN_BYTES`) e queda brusca vs manifesto
+  anterior (`MATOPIBA_BACKUP_PREVIOUS_MANIFEST`, padrão de queda máxima 50%)
+  são opcionais; sem eles, parcial/queda não é detectável — limite explícito.
+  A Storage API não oferece snapshot transacional: a reconciliação detecta
+  mudança entre listagem inicial e final, não garante atomicidade.
+- Logs nunca contêm nome de bucket/caminho/objeto (só contagens e IDs
+  técnicos com sal por execução); nomes reais vivem só no manifesto dentro
+  do arquivo criptografado com `age`.
 - Falha do Storage não invalida o backup do banco já enviado; saída final
-  não-zero e alerta próprio. Restore só fora do serviço, em projeto
-  descartável separado, nunca produção.
-- Evidência até aqui: testes sintéticos isolados (fixture/stubs), sem rede.
-  Não declarar backup do Storage fechado antes da primeira coleta real
-  verificada e do restore descartável.
+  não-zero e alerta próprio. Evidência até aqui: testes sintéticos isolados
+  (fixture/stubs), sem rede. Não declarar backup do Storage fechado antes da
+  primeira coleta real verificada e do restore descartável.
+
+**Restore do Storage — automatizado × manual:**
+
+| Etapa | Automatizado (`storage-backup.mjs --restore`) | Manual (operador) |
+|---|---|---|
+| Verificar backup local | `--verify`: manifesto, hashes, extras, duplicados, totais | Descriptografar `.tar.age` fora do serviço, com a chave privada |
+| Projeto-alvo | Recusa produção (qualquer bucket), exige ref descartável + confirmação exata | Criar projeto Supabase descartável separado |
+| Bucket-alvo | Exige bucket **privado já existente**; recusa público/inexistente/nome da origem | Criar bucket privado descartável |
+| Objetos | Sobe bytes sob prefixo do bucket de origem, re-baixa e confere SHA-256; idempotente (íntegro mantido, divergente aborta sem sobrescrever) | — |
+| Buckets originais | Não recria | Recriar com nome, privacidade, limites e MIME do manifesto |
+| Policies/RLS do Storage | Não reaplica | Reaplicar das migrations e validar anon-deny/signed URLs |
+| Metadados | Registra MIME/cache/etag/datas no manifesto; restore usa o MIME | Conferir cache-control, `created_at`/`updated_at` (não restauráveis via API) e referências no banco |
+| Auth/usuários/env vars | Não cobre | Restore do banco + Auth + env vars (seções 5 e 9) |
+
+`restore-test.sh` é compatível com o backup v2 (`STORAGE_BACKUP_DIR` com
+`manifest.json`+`manifest.sha256`, conferido via `--verify`) e com o
+manifesto legado formato `sha256sum` (`STORAGE_MANIFEST`); o manifesto v2
+não deve ser passado como `STORAGE_MANIFEST` (formatos incompatíveis entre
+si, ambos aceitos pelo script de teste).
 
 ### 10.4 O que ainda fica para automação futura
 

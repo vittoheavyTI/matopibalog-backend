@@ -8,6 +8,7 @@ BIN="$WORK/bin"; mkdir -p "$BIN"
 FAILURES=0
 check() { desc="$1"; shift; if "$@"; then echo "ok - $desc"; else echo "FALHOU - $desc"; FAILURES=$((FAILURES+1)); fi; }
 contains() { grep -q "$2" "$1"; }
+not_contains() { ! grep -q "$2" "$1"; }
 
 # rclone stub: remoto falso com 2 dumps; o mais novo NAO tem .sha256.
 REMOTE="$WORK/remote"; mkdir -p "$REMOTE"
@@ -87,6 +88,22 @@ printf 'foto' > "$WORK/storage/comprovantes/avatars/u1.jpg"
 code="$(STORAGE_BACKUP_DIR="$WORK/storage" STORAGE_MANIFEST="$WORK/manifest.sha256" run_restore "$WORK/log6")"
 check "manifesto storage ok" test "$code" = "0"
 check "conta objetos storage" contains "$WORK/log6" "objetos storage conferidos: 1"
+
+
+check "manifesto legado sem caminho de objeto no log" not_contains "$WORK/log6" "u1.jpg"
+
+# 6) Manifesto v2 (storage-backup.mjs) via --verify, sem STORAGE_MANIFEST.
+FXR="$WORK/fixture-v2"; mkdir -p "$FXR/comprovantes"
+printf 'conteudo-sintetico' > "$FXR/comprovantes/SENTINELA-doc.pdf"
+node "$DIR/storage-backup.mjs" --fixture "$FXR" --apply --dest "$WORK/backup-v2" >/dev/null
+code="$(STORAGE_BACKUP_DIR="$WORK/backup-v2" run_restore "$WORK/log7")"
+check "manifesto v2 confere via verify" test "$code" = "0"
+check "manifesto v2 conta objetos" contains "$WORK/log7" "objetos storage conferidos: 1"
+check "manifesto v2 sem nome de objeto no log" not_contains "$WORK/log7" "SENTINELA-doc"
+printf 'adulterado-mesmo-tam' > "$WORK/backup-v2/objetos/comprovantes/SENTINELA-doc.pdf"
+code="$(STORAGE_BACKUP_DIR="$WORK/backup-v2" run_restore "$WORK/log8")"
+check "manifesto v2 adulterado reprova" test "$code" != "0"
+check "reprovacao v2 sem nome de objeto no log" not_contains "$WORK/log8" "SENTINELA-doc"
 
 echo "---"
 if [ "$FAILURES" = "0" ]; then echo "todos os testes passaram"; else echo "$FAILURES teste(s) falharam"; exit 1; fi

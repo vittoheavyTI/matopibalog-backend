@@ -33,6 +33,11 @@ do Supabase -> criptografia `age` (so a chave **publica** fica no Railway)
 | `STORAGE_RCLONE_REMOTE` | opcional; padrao `${RCLONE_REMOTE}/storage` |
 | `STORAGE_RETENTION_DAYS` | opcional; padrao `RETENTION_DAYS`, piso 7 |
 | `STORAGE_BACKUP_TIMEOUT_SECONDS` | opcional; padrao 1800 (coleta) |
+| `STORAGE_RETENTION_KEEP` | opcional; padrao 7 — ultimas copias boas do Storage sempre preservadas |
+| `MATOPIBA_BACKUP_MIN_OBJECTS` / `MATOPIBA_BACKUP_MIN_BYTES` | opcionais; piso absoluto anti-parcial da coleta |
+| `MATOPIBA_BACKUP_PREVIOUS_MANIFEST` | opcional; manifesto anterior p/ recusar queda brusca (ver runbook) |
+| `MATOPIBA_BACKUP_MAX_DROP_PERCENT` | opcional; padrao 50 (com manifesto anterior) |
+| `MATOPIBA_BACKUP_ALLOW_EMPTY` + `MATOPIBA_BACKUP_ALLOW_EMPTY_CONFIRM` | dupla autorizacao de coleta vazia; mesmo assim o wrapper nao envia vazio nem aciona retencao |
 
 ## Deploy (quando o Drive for escolhido)
 1. Gerar par age local: `age-keygen -o matopiba-backup.key` (privada fora do Railway/repo).
@@ -55,26 +60,56 @@ foi executado**; habilitar e a primeira coleta são gate de Jordão.
 
 Quando habilitado (`true`, após o backup do banco já enviado):
 `storage-backup.mjs --apply` lista os buckets **vivos** da Storage API (sem
-lista fixa; inclui o bucket `avatars` criado pela migration 151 e o prefixo
-legado `comprovantes/avatars/`), baixa os bytes originais p/ diretório
-temporário com manifesto v2 SHA-256, `--verify` confere 100% dos hashes e
-detecta extras, depois tar + `age` com o mesmo `AGE_RECIPIENT` + `.sha256`
-externo + upload rclone p/ subpasta própria (`${RCLONE_REMOTE}/storage` ou
-`STORAGE_RCLONE_REMOTE`) como `matopiba-storage-<stamp>.tar.age`, com retenção
-escopada só a esse prefixo. A confirmação exata amarrada ao project ref é
-derivada internamente só neste ramo habilitado; o script recusa URL de outro
-projeto e restore em produção. Falha do Storage não apaga nem invalida o
-backup do banco já enviado, mas a saída final é não-zero com alerta próprio.
+lista fixa), baixa os bytes originais p/ diretório temporário, **relista e
+reconcilia o inventário ao fim** (conjunto, tamanho, `etag`, `updated_at` e
+config de bucket; divergência ou metadado ausente aborta sem manifesto —
+a API não oferece snapshot transacional, então isto detecta mudança entre
+as duas listagens, não garante atomicidade), gera manifesto v2 SHA-256,
+`--verify` confere 100% dos hashes e detecta extras/duplicados/adulteração,
+depois tar + `age` com o mesmo `AGE_RECIPIENT` + `.sha256` externo + upload
+rclone p/ subpasta própria (`${RCLONE_REMOTE}/storage` ou
+`STORAGE_RCLONE_REMOTE`) como `matopiba-storage-<stamp>.tar.age`.
+
+Proteções: coleta vazia nunca é enviada nem aciona retenção (escape do script
+exige duas autorizações independentes e mesmo assim o wrapper barra o envio);
+piso absoluto opcional e recusa de queda brusca vs manifesto anterior quando
+configurados (sem manifesto anterior nem piso, queda brusca não é detectável
+— limite explícito); retenção só apaga nomes estritos
+`matopiba-storage-<stamp>.tar.age(+.sha256)` na subpasta própria, mais velhos
+que `STORAGE_RETENTION_DAYS` **e** além das últimas `STORAGE_RETENTION_KEEP`
+cópias boas — nunca dumps do banco nem outros nomes. Logs (stdout/stderr)
+nunca contêm nome de bucket/caminho/objeto: só contagens e IDs técnicos
+`obj_<hex>` com sal aleatório por execução; stdout/stderr bruto das etapas
+do Storage não é impresso pelo wrapper. A confirmação exata amarrada ao
+project ref é derivada internamente só neste ramo habilitado; o script recusa
+URL de outro projeto e restore em produção. Falha do Storage não apaga nem
+invalida o backup do banco já enviado, mas a saída final é não-zero com
+alerta próprio.
+
 Restore continua fora do serviço: descriptografar fora, `--verify` e restore
-só em projeto descartável separado (nunca produção).
+só em projeto descartável separado (nunca produção), em bucket-alvo
+**privado já existente**, de forma idempotente (já presente e íntegro é
+mantido; divergente aborta sem sobrescrever). O restore automatizado sobe
+os bytes sob prefixo do bucket de origem e re-baixa conferindo hash; recriar
+buckets com nome/privacidade/limites originais, policies/RLS, metadados
+(MIME/cache/created_at), Auth/usuários e env vars é **manual** — ver
+`docs/runbook_backup_restore.md` §10.3. `restore-test.sh` aceita o backup v2
+(`manifest.json`+`manifest.sha256` via `--verify`) e o manifesto legado
+formato `sha256sum`; o manifesto v2 **não** é formato `sha256sum`.
 
 ## Limites honestos
 - O dump cobre o banco PostgreSQL; arquivos do Storage só entram com
   `STORAGE_BACKUP_ENABLED=true` (acima). Enquanto desligado, o backup do
   Storage segue manual/pendente — ver `docs/backup_storage_env_vars.md`.
-- Retenção: `RETENTION_DAYS` padrão 30, piso 7 no script; a limpeza só roda após
-  upload com sucesso, então falha prolongada preserva a última cópia boa. Não há
-  camadas semanal/mensal nem verificação pós-upload no Drive.
+- Retenção do banco: `RETENTION_DAYS` padrão 30, piso 7 no script; a limpeza só
+  roda após upload com sucesso, então falha prolongada preserva a última cópia
+  boa. Retenção do Storage preserva sempre as últimas `STORAGE_RETENTION_KEEP`
+  cópias boas. Não há camadas semanal/mensal nem verificação pós-upload no Drive.
+- Build da imagem (`infra/backup/Dockerfile`, root `infra/backup` no Railway):
+  sem Docker/podman/buildah no ambiente de correção de 2026-12-31 e sem rede
+  p/ instalar — build **não provado** nesse ambiente; prova equivalente local
+  (sintaxe, layout de arquivos da imagem, suítes com stubs/fixture) registrada
+  na entrega da PR. Provar `docker build` antes de habilitar o Storage.
 - Custo Railway: execucao curta diaria, dentro do uso incluido do Hobby na
   pratica; acompanhar na fatura.
 - Ao assinar Supabase pago, manter este backup externo como segunda copia.
@@ -95,7 +130,7 @@ por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
 
 Testes com stubs/fixture (sem banco/Drive/rede): `sh infra/backup/test-backup.sh`,
 `sh infra/backup/test-restore.sh` e `node infra/backup/test-storage-backup.mjs`
-(19 casos sintéticos do script v2). CI: gate em
+(casos sintéticos do script v2: logs sem nome/caminho, reconciliação, pisos, restore privado/idempotente). CI: gate em
 `backend/tests/backupStorageGate.test.js` dentro do Backend CI (nenhum
 workflow cobre `infra/backup/**` e a integração GitHub atual não tem
 permissão p/ criar workflow novo — 403 confirmado em 2026-12-31; ressalva:

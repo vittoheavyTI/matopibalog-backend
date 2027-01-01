@@ -5,8 +5,10 @@
 # Observabilidade (correcao do crash silencioso de 2026-12-12 03:19 -03):
 # - stderr e stdout vao para o mesmo fluxo (logs do Railway capturam tudo);
 # - cada etapa loga inicio/fim com timestamp UTC, duracao e codigo de saida;
-# - stderr de cada comando e capturado em arquivo e impresso (redigido) em
-#   caso de falha, em vez de se perder se o processo for morto;
+# - stdout/stderr de cada comando sao capturados em arquivo e so chegam ao
+#   log redigidos; nas etapas storage-* o conteudo bruto NUNCA e impresso
+#   (pode conter nome/caminho de objeto): o log recebe so contagens e IDs
+#   tecnicos obj_/bucket_ extraidos, nunca nome/caminho/bucket de objeto;
 # - pg_dump e upload tem timeout e retry com backoff (operacoes idempotentes:
 #   dump vai para arquivo temporario novo a cada tentativa e rclone copy
 #   sobrescreve o mesmo destino);
@@ -40,7 +42,7 @@ alert() {
 redact_file() {
   awk '
     BEGIN {
-      n = split("PGPASSWORD DATABASE_URL DATABASE_URL_PASSWORD RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY ALERT_WEBHOOK_URL", keys, " ")
+      n = split("PGPASSWORD DATABASE_URL DATABASE_URL_PASSWORD RCLONE_CONFIG_GDRIVE_TOKEN RCLONE_CONFIG_GDRIVE_CLIENT_SECRET SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY ALERT_WEBHOOK_URL MATOPIBA_BACKUP_CONFIRM MATOPIBA_BACKUP_ALLOW_EMPTY_CONFIRM MATOPIBA_RESTORE_CONFIRM", keys, " ")
       for (i = 1; i <= n; i++) { v = ENVIRON[keys[i]]; if (length(v) >= 4) secrets[++c] = v }
     }
     {
@@ -74,6 +76,10 @@ fail() {
 }
 
 # run_step <etapa> <timeout_s> <tentativas> <comando...>
+# Stdout/stderr capturados: nada vai direto ao log. Etapas storage-* nunca
+# imprimem o conteudo bruto (nome/caminho de objeto): so contagens e IDs
+# tecnicos. Demais etapas imprimem stdout/stderr redigidos (segredos ***).
+LAST_STDOUT=""
 run_step() {
   etapa="$1"; limite="$2"; tentativas="$3"; shift 3
   tentativa=1
@@ -81,25 +87,48 @@ run_step() {
     inicio="$(date +%s)"
     log "etapa=$etapa tentativa=$tentativa/$tentativas timeout=${limite}s inicio"
     err="$TMP/${etapa}.stderr"
-    : > "$err"
+    out="$TMP/${etapa}.stdout"
+    : > "$err"; : > "$out"
     if command -v timeout >/dev/null 2>&1; then
-      timeout "$limite" "$@" 2>"$err"
+      timeout "$limite" "$@" >"$out" 2>"$err"
     else
-      "$@" 2>"$err"
+      "$@" >"$out" 2>"$err"
     fi
     code=$?
+    LAST_STDOUT="$out"
     duracao=$(( $(date +%s) - inicio ))
+    case "$etapa" in
+      storage-*)
+        # Resumo seguro: apenas numeros de campos conhecidos e IDs tecnicos.
+        resumo="$(grep -oE '"(objetos|bytes_baixados|bytes_listagem|hashes_conferidos|conferidos|enviados|ja_existentes)": [0-9]+' "$out" 2>/dev/null | tr -d '" ' | tr '\n' ' ')"
+        ids="$(cat "$out" "$err" 2>/dev/null | grep -oE '(obj|bucket|item)_[0-9a-f]{16}' | sort -u | head -n 20 | tr '\n' ' ')"
+        [ -n "$resumo" ] && log "etapa=$etapa resumo $resumo"
+        [ -n "$ids" ] && log "etapa=$etapa ids $ids"
+        ;;
+      *)
+        if [ -s "$out" ]; then
+          redact_file "$out" | tail -n 50 | while IFS= read -r linha; do log "  $linha"; done
+        fi
+        ;;
+    esac
     if [ "$code" = "0" ]; then
       log "etapa=$etapa tentativa=$tentativa ok duracao=${duracao}s"
       return 0
     fi
     log "etapa=$etapa tentativa=$tentativa FALHOU codigo=$code duracao=${duracao}s"
-    if [ -s "$err" ]; then
-      log "stderr etapa=$etapa (redigido, ultimas 50 linhas):"
-      redact_file "$err" | tail -n 50 | while IFS= read -r linha; do log "  $linha"; done
-    else
-      log "stderr etapa=$etapa vazio (processo morto sem mensagem? codigo=$code; 124=timeout, 137=SIGKILL/OOM, 143=SIGTERM)"
-    fi
+    case "$etapa" in
+      storage-*)
+        log "stderr etapa=$etapa omitido por seguranca (sem nome/caminho de objeto no log; codigo=$code; 124=timeout, 137=SIGKILL/OOM, 143=SIGTERM)"
+        ;;
+      *)
+        if [ -s "$err" ]; then
+          log "stderr etapa=$etapa (redigido, ultimas 50 linhas):"
+          redact_file "$err" | tail -n 50 | while IFS= read -r linha; do log "  $linha"; done
+        else
+          log "stderr etapa=$etapa vazio (processo morto sem mensagem? codigo=$code; 124=timeout, 137=SIGKILL/OOM, 143=SIGTERM)"
+        fi
+        ;;
+    esac
     if [ "$tentativa" -ge "$tentativas" ]; then
       return "$code"
     fi
@@ -240,7 +269,7 @@ if [ -n "${STORAGE_BACKUP_FIXTURE_DIR:-}" ]; then
   if [ -n "${SUPABASE_SERVICE_KEY:-}" ] || [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]; then
     storage_fail "fixture-com-chave-recusada" 1
   fi
-  log "aviso storage em modo FIXTURE local (teste, sem rede): ${STORAGE_BACKUP_FIXTURE_DIR}"
+  log "aviso storage em modo FIXTURE local (teste, sem rede; caminho omitido do log)"
 else
   [ -n "${SUPABASE_URL:-}" ] || storage_fail "config-SUPABASE_URL-ausente" 1
   if [ -z "${SUPABASE_SERVICE_KEY:-}" ] && [ -z "${SUPABASE_SERVICE_ROLE_KEY:-}" ]; then
@@ -255,6 +284,9 @@ if [ "$STORAGE_RETENTION_DAYS" -lt 7 ]; then
   STORAGE_RETENTION_DAYS=7
 fi
 STORAGE_TIMEOUT="$(pos_int "${STORAGE_BACKUP_TIMEOUT_SECONDS:-}" 1800)"
+# Retencao preserva sempre as ultimas N copias boas (pares .tar.age +
+# .sha256 ja enviados e verificados antes do upload), mesmo vencidas.
+STORAGE_RETENTION_KEEP="$(pos_int "${STORAGE_RETENTION_KEEP:-}" 7)"
 STORAGE_DIR="$TMP/storage-coleta"
 STORAGE_NAME="matopiba-storage-${STAMP}.tar.age"
 log "storage backup HABILITADO modo=$STORAGE_MODE arquivo=$STORAGE_NAME destino=$STORAGE_REMOTE retencao=${STORAGE_RETENTION_DAYS}d"
@@ -271,6 +303,16 @@ else
     node "$STORAGE_SCRIPT" --apply --dest "$STORAGE_DIR" \
     || storage_fail "coleta" "$?"
 fi
+# Coleta vazia NUNCA e enviada nem aciona retencao, mesmo com as duas
+# autorizacoes de vazio no script: sem objetos, nao ha copia boa nova e
+# apagar antigas destruiria a ultima protecao. Banco ja preservado.
+STORAGE_OBJETOS="$(sed -n 's/.*"objetos": \([0-9][0-9]*\).*/\1/p' "$LAST_STDOUT" 2>/dev/null | head -n 1)"
+case "$STORAGE_OBJETOS" in
+  ''|*[!0-9]*) storage_fail "coleta-sem-resumo" 1 ;;
+  0) log "ERRO coleta do Storage vazia: nenhum upload e nenhuma retencao serao executados"
+     storage_fail "coleta-vazia-sem-upload-retencao" 1 ;;
+esac
+log "storage coleta objetos=$STORAGE_OBJETOS"
 run_step "storage-verify" 600 1 node "$STORAGE_SCRIPT" --verify "$STORAGE_DIR" \
   || storage_fail "verify" "$?"
 
@@ -290,14 +332,59 @@ run_step "storage-upload-checksum" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
   rclone copy "$TMP/$STORAGE_NAME.sha256" "$STORAGE_REMOTE" --contimeout 30s --timeout 120s --retries 1 \
   || storage_fail "upload-checksum" "$?"
 
-# Retencao escopada: subpasta propria + prefixo proprio; nunca toca dumps.
+# Retencao escopada e conservadora: so arquivos com nome estrito
+# matopiba-storage-<stamp>.tar.age(+.sha256) na subpasta propria, mais
+# velhos que STORAGE_RETENTION_DAYS E alem das ultimas
+# STORAGE_RETENTION_KEEP copias boas. Dumps do banco e qualquer outro
+# nome nunca sao apagados aqui. Qualquer duvida (listagem/corte) preserva.
+storage_retention() {
+  inicio="$(date +%s)"
+  log "etapa=storage-retencao tentativa=1/1 inicio manter_ultimas=$STORAGE_RETENTION_KEEP retencao=${STORAGE_RETENTION_DAYS}d"
+  corte_epoch=$(( $(date +%s) - STORAGE_RETENTION_DAYS * 86400 ))
+  corte_stamp="$(date -u -d "@$corte_epoch" +%Y%m%dT%H%M%SZ 2>/dev/null)" || corte_stamp=""
+  case "$corte_stamp" in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) ;;
+    *) log "aviso etapa=storage-retencao sem corte confiavel; nada apagado"; return 1 ;;
+  esac
+  lista="$(rclone lsf "$STORAGE_REMOTE" --include 'matopiba-storage-*.tar.age' 2>"$TMP/storage-retencao.stderr")" || {
+    log "aviso etapa=storage-retencao listagem falhou; nada apagado"; return 1; }
+  lista_sha="$(rclone lsf "$STORAGE_REMOTE" --include 'matopiba-storage-*.tar.age.sha256' 2>>"$TMP/storage-retencao.stderr")" || {
+    log "aviso etapa=storage-retencao listagem de checksums falhou; nada apagado"; return 1; }
+  # Copia boa = par completo (.tar.age + .sha256). Par incompleto nao conta
+  # nas ultimas N nem e apagado aqui (preservado p/ inspecao manual).
+  nomes="$(printf '%s\n' "$lista" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age$' | sort -r)"
+  completos=""
+  for nome in $nomes; do
+    if printf '%s\n' "$lista_sha" | grep -Fxq "$nome.sha256"; then
+      completos="$completos $nome"
+    fi
+  done
+  nomes="$completos"
+  total=0; apagadas=0; falhas=0
+  for nome in $nomes; do
+    total=$((total + 1))
+    [ "$total" -le "$STORAGE_RETENTION_KEEP" ] && continue
+    stamp="$(printf '%s' "$nome" | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age$/\1/p')"
+    # So apaga estritamente mais velho que o corte (fronteira preservada).
+    if [ "$stamp" \< "$corte_stamp" ]; then
+      if rclone deletefile "$STORAGE_REMOTE/$nome" >>"$TMP/storage-retencao.stderr" 2>&1; then
+        apagadas=$((apagadas + 1))
+        rclone deletefile "$STORAGE_REMOTE/$nome.sha256" >>"$TMP/storage-retencao.stderr" 2>&1 || true
+      else
+        falhas=$((falhas + 1))
+      fi
+    fi
+  done
+  duracao=$(( $(date +%s) - inicio ))
+  log "etapa=storage-retencao copias=$total manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=$apagadas falhas=$falhas duracao=${duracao}s"
+  [ "$falhas" = "0" ]
+}
 STORAGE_RETENCAO="ok"
-if run_step "storage-retencao" 300 1 rclone delete "$STORAGE_REMOTE" \
-    --min-age "${STORAGE_RETENTION_DAYS}d" --include 'matopiba-storage-*.tar.age*'; then
+if storage_retention; then
   :
 else
   STORAGE_RETENCAO="FALHOU"
-  log "aviso etapa=storage-retencao falhou (backup do Storage ja enviado, ok)"
+  log "aviso etapa=storage-retencao falhou (backup do Storage ja enviado, ok; copias preservadas)"
 fi
 
 STORAGE_DONE=1

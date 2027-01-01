@@ -16,16 +16,20 @@ function rodar(comando, args) {
   return execFileSync(comando, args, { cwd: repo, env: envLimpo, encoding: 'utf8', timeout: 120000 });
 }
 
-test('backup: script v2 do Storage 19/19 sintetico isolado', () => {
+test('backup: script v2 do Storage sintetico isolado (logs/reconciliacao/pisos/restore)', () => {
   const out = rodar(process.execPath, ['infra/backup/test-storage-backup.mjs']);
-  assert.match(out, /TOTAL 19 pass \/ 0 fail/);
+  assert.match(out, /TOTAL \d+ pass \/ 0 fail/);
+  assert.match(out, /PASS ID de log nao e hash puro/);
+  assert.match(out, /PASS restore idempotente/);
 });
 
 test('backup: wrapper desligado/habilitado/falha preserva banco (stubs)', () => {
   const out = rodar('sh', ['infra/backup/test-backup.sh']);
   assert.match(out, /todos os testes passaram/);
   assert.match(out, /ok - desligado nao chama node\/rede/);
-  assert.match(out, /ok - retencao storage escopada ao prefixo/);
+  assert.match(out, /ok - retencao nunca apaga dump do banco/);
+  assert.match(out, /ok - vazio nao sobe storage/);
+  assert.match(out, /ok - stdout bruto storage nao vaza sentinela/);
 });
 
 test('backup: restore stubs', () => {
