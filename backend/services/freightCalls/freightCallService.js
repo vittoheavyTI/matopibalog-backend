@@ -43,6 +43,13 @@ const freteEmailFio = require('../fretes/freteEmailFioService');
 const { createFreight } = require('../freights/freightCreationService');
 const { ehSchemaAprovacaoAusente, AprovacaoSchemaError } = require('../freights/aprovacaoGestor');
 const rechamadaManual = require('./rechamadaManual');
+const {
+  ehColuna139Ausente,
+  avaliarDisponibilidade,
+  textoMotivo: textoMotivoDisponibilidade,
+  buscarMotoristaDisponibilidade,
+  verificarDisponibilidadeMotorista,
+} = require('./disponibilidadeMotorista');
 
 // SSE best-effort (mesmo bus do dispatchRealtimeSignal); ausência do módulo
 // nunca impede a chamada — polling/refresh do cliente cobrem.
@@ -130,6 +137,17 @@ function erroSchemaAusente() {
   );
 }
 
+function erroSchema139Ausente() {
+  return new FreightCallError(
+    'Sua disponibilidade ainda não pôde ser salva no servidor: a migration 139 (disponibilidade do motorista) ainda não foi aplicada. A preferência ficou só neste aparelho e será reenviada quando o servidor estiver pronto.',
+    {
+      status: 503,
+      code: 'freight_call_schema_139_missing',
+      details: { migration: 139, sincronizado: false },
+    },
+  );
+}
+
 function erroSchema132Ausente() {
   return new FreightCallError(
     'Valor por tonelada e autônomo externo ainda não ativados: a migration 132 ainda não foi aplicada. Chamada com valor fixo para a frota própria continua disponível.',
@@ -140,6 +158,7 @@ function erroSchema132Ausente() {
 function throwDb(error, contexto = 'processar a chamada de frete') {
   if (!error) return;
   logarErroDb(error, contexto);
+  if (ehColuna139Ausente(error)) throw erroSchema139Ausente();
   if (ehColuna132Ausente(error)) throw erroSchema132Ausente();
   if (ehSchemaAusente(error)) throw erroSchemaAusente();
   throw new FreightCallError(`Erro de banco ao ${contexto}.`, {
@@ -580,23 +599,9 @@ function pesoDasFracoes(fracoes) {
 
 // Disponibilidade: Descansando/Férias (até quando houver) e fora do horário
 // de chamada não recebe chamada nem toque. Em viagem, pausa automática
-// bloqueia novas chamadas sem afetar a viagem em curso.
-function avaliarDisponibilidade(m = {}, agora = new Date(), emViagem = false) {
-  if (emViagem && m.pausa_automatica_descanso !== false) return { disponivel: false, motivo: 'em_viagem_descanso' };
-  const status = m.disponibilidade_status || 'disponivel';
-  if (status !== 'disponivel') {
-    const ate = m.disponibilidade_ate ? new Date(m.disponibilidade_ate) : null;
-    if (!ate || Number.isNaN(ate.getTime()) || agora < ate) return { disponivel: false, motivo: status };
-  }
-  const ini = m.horario_chamada_inicio_min, fim = m.horario_chamada_fim_min;
-  if (Number.isInteger(ini) && Number.isInteger(fim) && ini !== fim) {
-    const local = new Date(agora.getTime() + (Number(m.fuso_offset_min ?? -180)) * 60000);
-    const min = local.getUTCHours() * 60 + local.getUTCMinutes();
-    const dentro = ini < fim ? (min >= ini && min < fim) : (min >= ini || min < fim);
-    if (!dentro) return { disponivel: false, motivo: 'fora_do_horario' };
-  }
-  return { disponivel: true, motivo: null };
-}
+// bloqueia novas chamadas sem afetar a viagem em curso. A regra pura vive em
+// disponibilidadeMotorista.js (autoridade única, também do dispatch de
+// campanha); o motivo prioritário é status/horário, nunca a pausa em viagem.
 
 function capacidadeDoRecurso(recurso, tipo) {
   if (!recurso) return null;
@@ -639,7 +644,15 @@ async function listarCandidatos(supabase, {
     .eq('status_cadastro', 'aprovado');
   if (escopo === 'frota_propria') motoristasQuery = motoristasQuery.eq('empresa_id', empresaId);
   let { data: motoristasBrutos, error: motoristasError } = await motoristasQuery;
-  if (motoristasError && /disponibilidade_|horario_chamada|pausa_automatica|fuso_offset/.test(motoristasError.message || '')) {
+  // Sem a migration 139 não há preferência persistida para respeitar: a
+  // distribuição segue com o padrão (todos disponíveis) MAS sinaliza
+  // schema_139_pendente em cada candidato/resposta — nunca finge que
+  // descansando/férias/horário foram conferidos. Só código+coluna da 139
+  // abre este fallback; outro erro (grant/RLS) propaga em throwDb abaixo.
+  let schema139Pendente = false;
+  if (motoristasError && ehColuna139Ausente(motoristasError)) {
+    schema139Pendente = true;
+    logarErroDb(motoristasError, 'listar motoristas candidatos (migration 139 pendente)');
     let q = supabase.from('motoristas').select('id, empresa_id, placa_veiculo, unidade_operacional_id, disponivel_desde, percentual_comissao, paga_comissao, empresas!left(tipo)').eq('status_cadastro', 'aprovado');
     if (escopo === 'frota_propria') q = q.eq('empresa_id', empresaId);
     ({ data: motoristasBrutos, error: motoristasError } = await q);
@@ -773,6 +786,7 @@ async function listarCandidatos(supabase, {
       disponivel: avaliarDisponibilidade(motorista, new Date(), emViagem.has(motorista.id)).disponivel,
       disponibilidade_motivo: avaliarDisponibilidade(motorista, new Date(), emViagem.has(motorista.id)).motivo,
       disponibilidade_status: motorista.disponibilidade_status || 'disponivel',
+      schema_139_pendente: schema139Pendente,
       ativado: true,
       disponivel_desde: motorista.disponivel_desde || null,
       em_viagem: emViagem.has(motorista.id),
@@ -792,8 +806,12 @@ async function listarCandidatos(supabase, {
 
   return candidatos.filter((c) => {
     if (!incluirEmViagem && c.em_viagem) return false;
-    if (!c.disponivel && !c.em_viagem) return false;
-    return true;
+    if (c.disponivel) return true;
+    // incluir_em_viagem dispensa SOMENTE a pausa automática em viagem.
+    // Descansando/férias/fora do horário ficam fora mesmo em viagem e mesmo
+    // com incluir_em_viagem=true (antes, qualquer indisponível em viagem
+    // passava — o gestor furava o descanso sem saber).
+    return incluirEmViagem && c.disponibilidade_motivo === 'em_viagem_descanso';
   });
 }
 
@@ -892,6 +910,7 @@ async function preview(supabase, {
   const exigir = exigirEquipamento === true && !!equipamentoPedido;
 
   let candidatos = await listarCandidatos(supabase, { empresaId, somenteDisponiveis, incluirEmViagem: true, escopoMotoristas: escopo, origemLatitude, origemLongitude });
+  const schema139Pendente = candidatos.some((c) => c.schema_139_pendente === true);
   // Quem está em viagem sai do cálculo, mas a prévia nomeia o excluído:
   // sem isso a Mesa dizia "nenhum candidato tem capacidade" para motorista
   // com capacidade cadastrada que só estava em frete ativo (caso Pedro).
@@ -932,6 +951,7 @@ async function preview(supabase, {
     peso_nao_distribuido_kg: pesoNaoDistribuidoKg,
     excluidos_equipamento: excluidosEquipamento,
     excluidos_em_viagem: excluidosEmViagem,
+    schema_139_pendente: schema139Pendente,
     candidatos: calculo.candidatos.map((c) => ({
       motorista_id: c.motorista_id,
       nome: c.nome,
@@ -1336,6 +1356,7 @@ async function criarChamada(supabase, {
   let destinatarios = await listarCandidatos(supabase, {
     empresaId, somenteDisponiveis, incluirEmViagem, escopoMotoristas: escopo, origemLatitude: latOrigem, origemLongitude: lngOrigem,
   });
+  const schema139Pendente = destinatarios.some((c) => c.schema_139_pendente === true);
   // Equipamento exigido filtra os destinatários (nunca chama carreta
   // incompatível em silêncio); os incompatíveis entram em excluidos para o
   // gestor ver quem ficou fora. Preferencial não filtra: só ordena
@@ -1405,11 +1426,14 @@ async function criarChamada(supabase, {
     origem_longitude: lngOrigem,
     caminhoes_necessarios: caminhoesNecessarios,
     status: aprovacaoStatus === 'aguardando' ? 'aguardando_aprovacao' : 'aberta',
+    // Gravado sempre (não só com aprovação): o aceite precisa saber se o
+    // gestor dispensou a pausa em viagem desta chamada. Pré-140 a coluna
+    // sai no laço de colunas opcionais abaixo.
+    aprovacao_incluir_em_viagem: incluirEmViagem === true,
     ...(aprovacaoStatus && aprovacaoStatus !== 'nao_exigida' ? {
       aprovacao_status: aprovacaoStatus,
       aprovacao_solicitada_por: aprovacaoSolicitadaPor || createdBy,
       aprovacao_exigir_equipamento: exigir,
-      aprovacao_incluir_em_viagem: incluirEmViagem === true,
       aprovacao_validade_minutos: validade,
       aprovacao_capacidade_minima_kg: capacidadeMinimaKg ?? null,
       aprovacao_distancia_maxima_km: distanciaMaximaKm ?? null,
@@ -1441,6 +1465,7 @@ async function criarChamada(supabase, {
     let linhaAtual = linhaChamada;
     for (let tentativaColuna = 0; tentativaColuna < 8 && chamadaError; tentativaColuna += 1) {
       const colunaAusente = ['cliente_contratante', 'observacao_lancamento',
+        'aprovacao_incluir_em_viagem',
         'tentativa_numero', 'chamada_anterior_id', 'rechamada_por', 'resultado_anterior']
         .find((coluna) => linhaAtual[coluna] !== undefined
           && (chamadaError.code === 'PGRST204' || chamadaError.code === '42703')
@@ -1514,6 +1539,7 @@ async function criarChamada(supabase, {
       excluidos,
       aprovacao_status: 'aguardando',
       schema_132_pendente: schema132Pendente,
+      schema_139_pendente: schema139Pendente,
     };
   }
 
@@ -1576,6 +1602,10 @@ async function criarChamada(supabase, {
     // true = gravada sem as colunas da migration 132 (ainda pendente);
     // o gestor vê que valor/comissão da oferta só existem após a 132.
     schema_132_pendente: schema132Pendente,
+    // true = distribuição sem conferir descansando/férias/horário (139
+    // pendente, sem preferência persistida) — o gestor vê, não é sucesso
+    // simulado de disponibilidade.
+    schema_139_pendente: schema139Pendente,
   };
   publicarRealtime(chamada, 'freight_call.created');
   for (const oferta of ofertas || []) notificarMotoristaOferta(oferta, chamada);
@@ -2037,6 +2067,49 @@ async function materializarFreteDoAceite(supabase, { oferta, chamada, user }) {
 }
 
 async function aceitarOferta(supabase, { empresaId, offerId, motoristaId, user } = {}) {
+  // Trava de disponibilidade no aceite: oferta distribuída quando ele estava
+  // disponível não pode ser aceita depois de entrar em descanso/férias/fora
+  // do horário. Pré-checagem ANTES da RPC, só para oferta PRÓPRIA e
+  // PENDENTE:
+  //  - replay de oferta já aceita (ja_aceita) nunca é bloqueado — a vaga já
+  //    é dele e a materialização precisa poder ser repetida;
+  //  - oferta inexistente/de outro motorista segue para a RPC, que é a
+  //    autoridade dos códigos 404/403 de ownership;
+  //  - autônomo externo é avaliado pela própria linha de motorista, não
+  //    pela empresa chamadora;
+  //  - incluir_em_viagem da chamada dispensa só a pausa em viagem.
+  // Status 403 (não 409): o app atual substitui qualquer 409 do aceite por
+  // "Outro motorista confirmou a última vaga ou a chamada foi encerrada",
+  // escondendo o motivo real; no 403 ele exibe a mensagem do servidor.
+  // Semanticamente também não é conflito da chamada: a oferta continua
+  // pendente e ele pode aceitar dentro da validade se voltar a ficar
+  // disponível. Janela residual: disponibilidade mudando entre esta
+  // checagem e a RPC só fecha com trava dentro da RPC (migration nova,
+  // fora deste escopo).
+  const { oferta: ofertaPrevia, chamada: chamadaPrevia } = await buscarOfertaEChamada(supabase, empresaId, offerId);
+  if (ofertaPrevia && ofertaPrevia.motorista_id === motoristaId && ofertaPrevia.status === 'pendente') {
+    const disponibilidade = await verificarDisponibilidadeMotorista(supabase, {
+      motoristaId,
+      incluirEmViagem: chamadaPrevia?.aprovacao_incluir_em_viagem === true,
+    });
+    if (disponibilidade.erroBanco) throwDb(disponibilidade.erroBanco, 'conferir sua disponibilidade');
+    if (!disponibilidade.ok) {
+      throw new FreightCallError(
+        `Você está ${textoMotivoDisponibilidade(disponibilidade.motivo)} e não pode aceitar esta chamada agora. `
+        + 'Sua oferta continua pendente: se voltar a ficar disponível dentro do prazo, aceite de novo. '
+        + 'Para mudar, ajuste sua disponibilidade em Configurações do aplicativo.',
+        {
+          status: 403,
+          code: 'motorista_indisponivel',
+          details: {
+            motivo_indisponibilidade: disponibilidade.motivo,
+            status: disponibilidade.motorista?.disponibilidade_status || null,
+            ate: disponibilidade.motorista?.disponibilidade_ate || null,
+          },
+        },
+      );
+    }
+  }
   const decisao = await chamarRpc(supabase, 'freight_call_accept', {
     p_offer_id: offerId,
     p_motorista_id: motoristaId,
@@ -2421,24 +2494,15 @@ async function proporInsercaoManual(supabase, {
   }
   // Motorista da própria empresa, aprovado (externo não entra manual:
   // inserção manual é exceção auditada da frota, não atalho de seleção).
-  const { data: motorista, error: motoristaError } = await supabase
-    .from('motoristas').select('id, empresa_id, status_cadastro, placa_veiculo')
-    .eq('id', motoristaId).maybeSingle();
+  const { motorista, error: motoristaError } = await buscarMotoristaDisponibilidade(supabase, {
+    motoristaId, colunasExtras: 'placa_veiculo',
+  });
   throwDb(motoristaError, 'conferir o motorista da inserção manual');
   if (!motorista || motorista.empresa_id !== empresaId) {
     throw new FreightCallError('Motorista não pertence a esta empresa.', { status: 422, code: 'motorista_outra_empresa' });
   }
   if (motorista.status_cadastro !== 'aprovado') {
     throw new FreightCallError('Motorista não aprovado para receber frete.', { status: 422, code: 'motorista_nao_aprovado' });
-  }
-  const { data: emViagem, error: viagemError } = await supabase
-    .from('fretes').select('id').eq('empresa_id', empresaId)
-    .eq('motorista_id', motoristaId).eq('status', 'ativo').limit(1);
-  throwDb(viagemError, 'conferir viagem ativa do motorista');
-  if (emViagem?.length) {
-    throw new FreightCallError('Motorista já está em viagem ativa e não pode ser inserido agora.', {
-      status: 409, code: 'motorista_em_viagem',
-    });
   }
   // Idempotência por chamada (clique duplo / repetição): inserção manual
   // pendente ou ativa já registrada para esta chamada é devolvida.
@@ -2456,6 +2520,39 @@ async function proporInsercaoManual(supabase, {
       tentativas_expiradas_sem_resposta: marcadorExistente?.tentativas_expiradas ?? null,
       aviso: 'Já existe inserção manual registrada para esta chamada.',
     };
+  }
+
+  const { data: emViagem, error: viagemError } = await supabase
+    .from('fretes').select('id').eq('empresa_id', empresaId)
+    .eq('motorista_id', motoristaId).eq('status', 'ativo').limit(1);
+  throwDb(viagemError, 'conferir viagem ativa do motorista');
+  if (emViagem?.length) {
+    throw new FreightCallError('Motorista já está em viagem ativa e não pode ser inserido agora.', {
+      status: 409, code: 'motorista_em_viagem',
+    });
+  }
+  // Disponibilidade também na inserção manual: exceção auditada do gestor
+  // não fura descanso/férias/horário do motorista. Sem a 139 não há
+  // preferência persistida para conferir (padrão disponível). Replay acima
+  // não é bloqueado: inserção já registrada é devolvida como está.
+  // 409 aqui é legível: o painel exibe a mensagem do servidor.
+  if (!motorista._semMigration139) {
+    const avaliacao = avaliarDisponibilidade(motorista, new Date(), false);
+    if (!avaliacao.disponivel) {
+      throw new FreightCallError(
+        `Motorista está ${textoMotivoDisponibilidade(avaliacao.motivo)} e não pode ser inserido manualmente agora. `
+        + 'A inserção manual não fura a disponibilidade definida pelo motorista.',
+        {
+          status: 409,
+          code: 'motorista_indisponivel',
+          details: {
+            motivo_indisponibilidade: avaliacao.motivo,
+            status: motorista.disponibilidade_status || null,
+            ate: motorista.disponibilidade_ate || null,
+          },
+        },
+      );
+    }
   }
 
   const cadeia = await buscarCadeiaTentativas(supabase, empresaId, chamada);
@@ -2583,25 +2680,16 @@ async function proporInsercaoManual(supabase, {
 // elegibilidade nem o cálculo. O app novo nem precisa chamar este endpoint.
 
 async function buscarMotoristaProprio(supabase, empresaId, motoristaId) {
-  const { data, error } = await supabase
-    .from('motoristas')
-    .select('id, status_cadastro, disponivel_desde, disponibilidade_status, disponibilidade_ate, horario_chamada_inicio_min, horario_chamada_fim_min, fuso_offset_min, pausa_automatica_descanso')
-    .eq('empresa_id', empresaId)
-    .eq('id', motoristaId)
-    .maybeSingle();
-  if (error && /disponibilidade_|horario_chamada|pausa_automatica|fuso_offset/.test(error.message || '')) {
-    const fb = await supabase.from('motoristas').select('id, status_cadastro, disponivel_desde').eq('empresa_id', empresaId).eq('id', motoristaId).maybeSingle();
-    throwDb(fb.error, 'buscar sua disponibilidade');
-    if (!fb.data) throw new FreightCallError('Cadastro de motorista não encontrado para o seu usuário.', { status: 404, code: 'motorista_nao_encontrado' });
-    return { ...fb.data, _semMigration139: true };
-  }
+  const { motorista, error } = await buscarMotoristaDisponibilidade(supabase, {
+    motoristaId, empresaId,
+  });
   throwDb(error, 'buscar sua disponibilidade');
-  if (!data) {
+  if (!motorista) {
     throw new FreightCallError('Cadastro de motorista não encontrado para o seu usuário.', {
       status: 404, code: 'motorista_nao_encontrado',
     });
   }
-  return data;
+  return motorista;
 }
 
 // Capacidade/tipo do cadastro da carreta/ativo/composição vinculado e ativo
@@ -2656,6 +2744,10 @@ function resumirDisponibilidade(motorista, vinculado = {}) {
     pausa_automatica_descanso: motorista.pausa_automatica_descanso !== false,
     pode_receber_chamada: ativado && avaliarDisponibilidade(motorista).disponivel,
     motivo_indisponibilidade: avaliarDisponibilidade(motorista).motivo,
+    // Honestidade sem a 139: status/horário acima são o PADRÃO, não uma
+    // preferência gravada. O app usa esta flag para não sobrescrever a
+    // preferência local pendente com o padrão do servidor.
+    schema_139_pendente: motorista._semMigration139 === true,
   };
 }
 
@@ -2687,6 +2779,35 @@ async function atualizarDisponibilidade(supabase, {
     }
   }
   void tipoCarreta;
+  if (status !== undefined && !['disponivel', 'descansando', 'ferias'].includes(status)) {
+    throw new FreightCallError('Status de disponibilidade inválido.', {
+      status: 422, code: 'status_disponibilidade_invalido',
+    });
+  }
+  for (const [valor, campo] of [[horarioInicioMin, 'horario_inicio_min'], [horarioFimMin, 'horario_fim_min']]) {
+    if (valor !== undefined && valor !== null
+      && (!Number.isInteger(valor) || valor < 0 || valor > 1439)) {
+      throw new FreightCallError('Horário de chamada inválido.', {
+        status: 422, code: 'horario_chamada_invalido', details: { campo },
+      });
+    }
+  }
+  if (fusoOffsetMin !== undefined
+    && (!Number.isInteger(fusoOffsetMin) || fusoOffsetMin < -720 || fusoOffsetMin > 840)) {
+    throw new FreightCallError('Fuso horário inválido.', {
+      status: 422, code: 'fuso_offset_invalido',
+    });
+  }
+  if (ate !== undefined && ate !== null && Number.isNaN(new Date(ate).getTime())) {
+    throw new FreightCallError('Data de retorno inválida.', {
+      status: 422, code: 'disponibilidade_ate_invalida',
+    });
+  }
+  if (pausaAutomaticaDescanso !== undefined && typeof pausaAutomaticaDescanso !== 'boolean') {
+    throw new FreightCallError('Pausa automática inválida.', {
+      status: 422, code: 'pausa_automatica_invalida',
+    });
+  }
   let motorista = await buscarMotoristaProprio(supabase, empresaId, motoristaId);
   const patch = {};
   // Só o status explícito do app novo muda a disponibilidade. O campo
@@ -2699,7 +2820,13 @@ async function atualizarDisponibilidade(supabase, {
   if (horarioFimMin !== undefined) patch.horario_chamada_fim_min = horarioFimMin;
   if (fusoOffsetMin !== undefined) patch.fuso_offset_min = fusoOffsetMin;
   if (pausaAutomaticaDescanso !== undefined) patch.pausa_automatica_descanso = pausaAutomaticaDescanso;
-  if (Object.keys(patch).length && !motorista._semMigration139) {
+  if (Object.keys(patch).length) {
+    // Patch novo sem a 139 NUNCA simula sucesso: nada foi gravado, então a
+    // resposta é erro explícito de migration pendente (503) e o app mantém
+    // a preferência local como pendente de sincronização. Patch só-legado
+    // (disponivel/capacidade/tipo, ignorados por contrato) não entra aqui e
+    // segue com sucesso honesto + schema_139_pendente no resumo.
+    if (motorista._semMigration139) throw erroSchema139Ausente();
     const upd = await supabase.from('motoristas').update(patch).eq('empresa_id', empresaId).eq('id', motoristaId);
     throwDb(upd.error, 'atualizar sua disponibilidade');
     motorista = { ...motorista, ...patch };
@@ -2731,6 +2858,7 @@ module.exports = {
   deterministicUuid,
   ehSchemaAusente,
   ehColuna132Ausente,
+  ehColuna139Ausente,
   sanitizarMensagemDb,
   normalizarEquipamento,
   equipamentoCompativel,

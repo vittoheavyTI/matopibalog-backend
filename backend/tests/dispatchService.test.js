@@ -345,3 +345,59 @@ test('declineOffer / cancelRound: repassam os parametros esperados para a RPC co
   assert.equal(supabase2._calls[0].params.p_reason, 'plano mudou');
   assert.equal(c.round.status, 'CANCELLED');
 });
+
+test('directAssign/createOfferRound: motorista descansando não é elegível e nenhuma RPC é chamada', async () => {
+  const fixture = eligibilityFixture();
+  fixture.motoristas = [{
+    id: 'd1', empresa_id: EMP, disponibilidade_status: 'descansando',
+    disponibilidade_ate: null, horario_chamada_inicio_min: null,
+    horario_chamada_fim_min: null, fuso_offset_min: -180,
+    pausa_automatica_descanso: true,
+  }];
+  fixture.fretes = [];
+  const supabase = makeSupabase({ tableData: fixture });
+  await assert.rejects(
+    () => directAssign(supabase, {
+      empresaId: EMP, campaignId: 'c1', planId: 'p1', tripId: 't1',
+      driverId: 'd1', assetId: 'a1', compositionId: null,
+      materializationOptions: {}, user: { uid: 'admin1' }, operationalScope: LEGACY, correlation: {},
+    }),
+    (err) => err instanceof CampaignError && err.code === 'candidate_no_longer_eligible',
+  );
+  await assert.rejects(
+    () => createOfferRound(supabase, {
+      empresaId: EMP, campaignId: 'c1', planId: 'p1', tripId: 't1',
+      requestedRecipients: null, expiresAt: new Date(Date.now() + 60000).toISOString(),
+      materializationOptions: {}, user: { uid: 'admin1' }, operationalScope: LEGACY, correlation: {},
+    }),
+    (err) => err instanceof CampaignError && err.code === 'no_eligible_recipients',
+  );
+  assert.equal(supabase._calls.length, 0);
+});
+
+test('acceptOffer: descansando depois da oferta é 403 driver_unavailable sem chamar a RPC', async () => {
+  const offer = { id: 'o1', empresa_id: EMP, round_id: 'r1', driver_id: 'd1', asset_id: 'a1', status: 'PENDING' };
+  const supabase = makeSupabase({
+    tableData: {
+      ...eligibilityFixture(),
+      dispatch_offers: [offer],
+      motoristas: [{
+        id: 'd1', empresa_id: EMP, disponibilidade_status: 'ferias',
+        disponibilidade_ate: '2999-01-01T00:00:00.000Z',
+        horario_chamada_inicio_min: null, horario_chamada_fim_min: null,
+        fuso_offset_min: -180, pausa_automatica_descanso: true,
+      }],
+      fretes: [],
+    },
+    rpcImpl: () => ({ data: null, error: { message: 'nao_deveria_chamar_rpc' } }),
+  });
+  await assert.rejects(
+    () => acceptOffer(supabase, {
+      empresaId: EMP, campaignId: 'c1', planId: 'p1', offerId: 'o1', driverId: 'd1',
+      user: { uid: 'd1' }, operationalScope: LEGACY, correlation: {},
+    }),
+    (err) => err instanceof CampaignError && err.status === 403
+      && err.code === 'driver_unavailable' && /férias/.test(err.message),
+  );
+  assert.equal(supabase._calls.length, 0);
+});

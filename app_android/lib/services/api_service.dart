@@ -12,6 +12,7 @@ import '../models/plano_publico.dart';
 import '../models/fatura.dart';
 import 'app_logger.dart';
 import 'document_viewer_service.dart';
+import 'disponibilidade_service.dart';
 import 'freight_call_offer.dart';
 import 'mapa_vivo.dart';
 
@@ -1792,14 +1793,147 @@ class ApiService {
   /// Ofertas de chamada de frete do PRÓPRIO motorista, já normalizadas
   /// (ver freight_call_offer.dart): a chamada pode vir aninhada em `call`
   /// ou achatada na oferta — a tela sempre recebe o mesmo formato.
-  static Future<bool> atualizarDisponibilidade(Map<String, dynamic> v) async {
+  /// PUT da disponibilidade com retorno VERIFICADO: ok só quando o servidor
+  /// confirma (200) e devolve o mesmo estado enviado. 503
+  /// freight_call_schema_139_missing = migration 139 pendente: a
+  /// preferência NÃO foi gravada e quem chama mantém o pendente local.
+  static Future<Map<String, dynamic>> atualizarDisponibilidade(
+      Map<String, dynamic> v) async {
     try {
+      final corpo = <String, dynamic>{
+        'status': v['status'],
+        'ate': v['ate'],
+        'horario_inicio_min': v['horario_inicio_min'],
+        'horario_fim_min': v['horario_fim_min'],
+        'pausa_automatica_descanso': v['pausa_automatica_descanso'] != false,
+        'fuso_offset_min': DateTime.now().timeZoneOffset.inMinutes,
+      };
       final r = await _authenticatedJsonRequest('PUT',
         Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
-        body: {...v, 'fuso_offset_min': DateTime.now().timeZoneOffset.inMinutes},
+        body: corpo,
         retryAfterAuthResponse: true);
-      return r.statusCode == 200;
-    } catch (_) { return false; }
+      AppLogger.api(
+          'ApiService', 'PUT /freight-calls/disponibilidade', r.statusCode);
+      if (r.statusCode == 200) {
+        final dados = DisponibilidadeService.doServidor(jsonDecode(r.body));
+        if (dados != null &&
+            dados['schema_139_pendente'] != true &&
+            DisponibilidadeService.iguais(corpo, dados)) {
+          return {'ok': true, 'status_code': 200, 'dados': dados};
+        }
+        return {
+          'ok': false,
+          'status_code': r.statusCode,
+          'mensagem':
+              'O servidor respondeu, mas não confirmou sua disponibilidade.',
+          'dados': dados,
+        };
+      }
+      return {
+        'ok': false,
+        'status_code': r.statusCode,
+        'mensagem': _mensagemErroDispatch(
+          r,
+          'Não foi possível sincronizar sua disponibilidade com o servidor.',
+        ),
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'status_code': null,
+        'mensagem': 'Sem conexão para sincronizar sua disponibilidade.',
+      };
+    }
+  }
+
+  /// GET da disponibilidade gravada no servidor (reconciliação). ok=false
+  /// em qualquer falha — quem chama mantém a preferência local.
+  static Future<Map<String, dynamic>> obterDisponibilidade() async {
+    try {
+      final r = await _getAutenticado(
+        Uri.parse('$_baseUrl/freight-calls/disponibilidade'),
+      );
+      AppLogger.api(
+          'ApiService', 'GET /freight-calls/disponibilidade', r.statusCode);
+      if (r.statusCode != 200) {
+        return {
+          'ok': false,
+          'status_code': r.statusCode,
+          'mensagem': _mensagemErroDispatch(
+            r,
+            'Não foi possível conferir sua disponibilidade no servidor.',
+          ),
+        };
+      }
+      final dados = DisponibilidadeService.doServidor(jsonDecode(r.body));
+      return {'ok': dados != null, 'status_code': 200, 'dados': dados};
+    } catch (_) {
+      return {
+        'ok': false,
+        'status_code': null,
+        'mensagem': 'Sem conexão para conferir sua disponibilidade.',
+      };
+    }
+  }
+
+  /// Reconcilia a preferência local com o servidor e reenvia a pendente:
+  /// GET → decisão pura (DisponibilidadeService.decidirReconciliacao) →
+  /// reenvia local pendente ou adota o remoto. Retorna o estado final
+  /// local + 'sincronizado' (false = continua só neste aparelho).
+  static Future<Map<String, dynamic>> sincronizarDisponibilidade() async {
+    final local = await DisponibilidadeService.ler();
+    final obtido = await obterDisponibilidade();
+    final remoto = obtido['ok'] == true
+        ? (obtido['dados'] as Map<String, dynamic>?)
+        : null;
+    final decisao = DisponibilidadeService.decidirReconciliacao(
+      local: local,
+      remoto: remoto,
+    );
+    switch (decisao) {
+      case 'reenviar_local':
+        final envio = await atualizarDisponibilidade(local);
+        if (envio['ok'] == true) {
+          final dados = envio['dados'] as Map<String, dynamic>;
+          await DisponibilidadeService.salvar(dados);
+          return {...dados, 'sincronizado': true, 'decisao': decisao};
+        }
+        await DisponibilidadeService.marcarPendenteSincronizacao(true);
+        return {
+          ...local,
+          'pendente_sincronizacao': true,
+          'sincronizado': false,
+          'decisao': decisao,
+          'mensagem': envio['mensagem'],
+        };
+      case 'adotar_remoto':
+        await DisponibilidadeService.salvar(remoto!);
+        return {...remoto, 'sincronizado': true, 'decisao': decisao};
+      case 'sem_mudanca':
+        await DisponibilidadeService.marcarPendenteSincronizacao(false);
+        return {
+          ...local,
+          'pendente_sincronizacao': false,
+          'sincronizado': true,
+          'decisao': decisao,
+        };
+      default: // manter_local_pendente
+        final pendente = local['pendente_sincronizacao'] == true ||
+            (remoto?['schema_139_pendente'] == true &&
+                !DisponibilidadeService.iguais(local, remoto!));
+        if (pendente) {
+          await DisponibilidadeService.marcarPendenteSincronizacao(true);
+        }
+        return {
+          ...local,
+          'pendente_sincronizacao': pendente,
+          'sincronizado': !pendente,
+          'decisao': decisao,
+          'mensagem': remoto?['schema_139_pendente'] == true
+              ? 'O servidor ainda não guarda disponibilidade (migration 139 pendente).'
+              : obtido['mensagem'],
+        };
+    }
   }
 
   static Future<List<Map<String, dynamic>>> getFreightCallOffers() async {
