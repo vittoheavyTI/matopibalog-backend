@@ -429,6 +429,21 @@ storage_retention() {
     fi
   done
   nomes="$completos"
+  # Par incompleto/orfao (arquivo sem checksum ou checksum sem arquivo) e
+  # listagem sem nenhum par completo sao inspecao pendente, nao sucesso
+  # vacuoso: contam como parcial no retorno final.
+  incompletos=0
+  for nome in $lista_estrita; do
+    printf '%s\n' "$lista_sha_estrita" | grep -Fxq "$nome.sha256" || incompletos=$((incompletos + 1))
+  done
+  for nome in $lista_sha_estrita; do
+    printf '%s\n' "$lista_estrita" | grep -Fxq "${nome%.sha256}" || incompletos=$((incompletos + 1))
+  done
+  if [ "$total" = "0" ]; then
+    duracao=$(( $(date +%s) - inicio ))
+    log "aviso etapa=storage-retencao nenhum par completo na listagem (recem-enviado nao confirmado no remoto); nada apagado incompletos=$incompletos duracao=${duracao}s"
+    return 1
+  fi
   # Verifica do mais novo p/ o mais velho ate completar as ultimas N boas.
   # Par divergente/com erro de verificacao nao conta, e preservado (nunca
   # apagado aqui) e a busca continua nos mais velhos.
@@ -450,7 +465,7 @@ storage_retention() {
   if [ "$verificadas" -lt "$STORAGE_RETENTION_KEEP" ]; then
     duracao=$(( $(date +%s) - inicio ))
     log "etapa=storage-retencao copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=0 duracao=${duracao}s"
-    if [ "$nao_verificadas" = "0" ] && [ "$total" -le "$STORAGE_RETENTION_KEEP" ]; then
+    if [ "$nao_verificadas" = "0" ] && [ "$incompletos" = "0" ] && [ "$total" -le "$STORAGE_RETENTION_KEEP" ]; then
       log "etapa=storage-retencao menos copias que o piso, todas verificadas; nada apagado"
       return 0
     fi
@@ -513,18 +528,34 @@ storage_retention() {
     done
   fi
   duracao=$(( $(date +%s) - inicio ))
-  log "etapa=storage-retencao copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=$apagadas candidatos_preservados=$candidatos_preservados falhas=$falhas duracao=${duracao}s"
-  [ "$falhas" = "0" ]
+  log "etapa=storage-retencao copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=$apagadas candidatos_preservados=$candidatos_preservados falhas=$falhas incompletos=$incompletos duracao=${duracao}s"
+  # Par nao verificado preservado (piso ou candidato) tambem e estado
+  # parcial: exige inspecao, nao e sucesso completo da retencao.
+  [ "$falhas" = "0" ] && [ "$nao_verificadas" = "0" ] && [ "$incompletos" = "0" ]
 }
+# Retencao falhou NAO invalida o backup ja enviado (banco + Storage estao
+# no Drive), mas tambem nao e sucesso completo: estado parcial proprio,
+# observavel sem webhook pelo codigo de saida 4 do processo (cron/
+# monitoramento distinguem de 0) e por alerta/log distintos. Codigo 4 =
+# backup enviado, retencao pendente de inspecao (duplicidade, par nao
+# verificado preservado, listagem/reidentificacao divergente ou falha
+# de exclusao). Nunca confundir com falha de coleta/upload (storage_fail).
 STORAGE_RETENCAO="ok"
 if storage_retention; then
   :
 else
   STORAGE_RETENCAO="FALHOU"
-  log "aviso etapa=storage-retencao falhou (backup do Storage ja enviado, ok; copias preservadas)"
+  log "ERRO etapa=storage-retencao codigo=4 estado=parcial backup_enviado=sim retencao=pendente_inspecao copias_preservadas=sim"
 fi
 
 STORAGE_DONE=1
-alert "STORAGE OK modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes), retencao ${STORAGE_RETENTION_DAYS}d/${STORAGE_RETENCAO}"
-log "storage backup concluido modo=$STORAGE_MODE arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes"
-log "backup concluido banco=$NAME storage=$STORAGE_NAME"
+if [ "$STORAGE_RETENCAO" = "ok" ]; then
+  alert "STORAGE OK modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes), retencao ${STORAGE_RETENTION_DAYS}d/ok"
+  log "storage backup concluido modo=$STORAGE_MODE arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes"
+  log "backup concluido banco=$NAME storage=$STORAGE_NAME"
+else
+  alert "STORAGE PARCIAL modo=${STORAGE_MODE} ${STORAGE_NAME} (${STORAGE_SIZE} bytes) enviado, retencao ${STORAGE_RETENTION_DAYS}d/FALHOU codigo=4 inspecao necessaria"
+  log "storage backup parcial modo=$STORAGE_MODE arquivo=$STORAGE_NAME tamanho=${STORAGE_SIZE} bytes retencao=FALHOU codigo=4"
+  log "backup parcial banco=$NAME storage=$STORAGE_NAME retencao=FALHOU codigo=4"
+  exit 4
+fi

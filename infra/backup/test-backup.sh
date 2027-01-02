@@ -77,7 +77,12 @@ cat > "$BIN/pg_restore" <<'EOF'
 out=""; while [ $# -gt 0 ]; do case "$1" in -f) out="$2"; shift 2;; *) shift;; esac; done
 printf '1; 1259 1 TABLE public empresas postgres\n' > "$out"
 EOF
-chmod +x "$BIN/age" "$BIN/rclone" "$BIN/pg_restore"
+cat > "$BIN/curl" <<'EOF2'
+#!/bin/sh
+echo "curl $*" >> "$ALERT_LOG"
+exit "${CURL_EXIT:-0}"
+EOF2
+chmod +x "$BIN/age" "$BIN/rclone" "$BIN/pg_restore" "$BIN/curl"
 
 run_backup() { # run_backup <log> ; usa env ja exportado
   PATH="$BIN:$PATH" RCLONE_LOG="$WORK/rclone.log" \
@@ -181,7 +186,7 @@ head -c 100 /dev/zero > "$FX/avatars/foto.bin"
 export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" STORAGE_BACKUP_ALLOW_FIXTURE="true"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log7")"
-check "storage fixture conclui (codigo 0)" test "$code" = "0"
+check "storage fixture listagem vazia: parcial codigo 4" test "$code" = "4"
 check "coleta fixture logada" contains "$WORK/log7" "etapa=storage-coleta tentativa=1 ok"
 check "verify logado" contains "$WORK/log7" "etapa=storage-verify tentativa=1 ok"
 check "upload storage p/ subpasta propria" contains "$WORK/rclone.log" "gdrive:Teste/backups/storage"
@@ -193,7 +198,8 @@ check "retencao preserva ultimas N logado" contains "$WORK/log7" "manter_ultimas
 check "log storage sem nome de objeto/bucket/fixture" not_contains "$WORK/log7" "doc.bin"
 check "log storage sem bucket comprovantes" not_contains "$WORK/log7" "comprovantes"
 check "log storage sem caminho da fixture" not_contains "$WORK/log7" "$FX"
-check "storage concluido logado" contains "$WORK/log7" "storage backup concluido"
+check "storage parcial logado" contains "$WORK/log7" "storage backup parcial"
+check "parcial sem encerrado-sem-concluir do trap" not_contains "$WORK/log7" "encerrado sem concluir"
 unset STORAGE_BACKUP_FIXTURE_DIR
 
 # 8) Falha da coleta: banco ja enviado e preservado, saida nao-zero honesta.
@@ -264,7 +270,7 @@ export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" \
 unset SUPABASE_URL SUPABASE_SERVICE_KEY SUPABASE_SERVICE_ROLE_KEY STORAGE_BACKUP_SCRIPT
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log12")"
-check "retencao cenario conclui" test "$code" = "0"
+check "retencao par incompleto presente: parcial codigo 4" test "$code" = "4"
 check "retencao apaga antiga alem das N" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200102T000000Z.tar.age"
 check "retencao apaga checksum da antiga" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age.sha256"
 check "retencao nunca apaga dump do banco" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-20200101T000000Z.dump.age"
@@ -311,7 +317,7 @@ export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" \
   RCLONE_CORRUPT="matopiba-storage-20261230T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log14")"
-check "corrompido: backup conclui (retencao so avisa)" test "$code" = "0"
+check "corrompido: estado parcial codigo 4 (enviado, retencao pendente)" test "$code" = "4"
 check "corrompido: par divergente nao conta, antiga verificada completa piso" contains "$WORK/log14" "verificadas=2 nao_verificadas=1"
 check "corrompido: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 check "corrompido: copia antiga intacta" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101"
@@ -322,6 +328,7 @@ check "corrompido: dump nunca apagado" not_contains "$WORK/rclone.log" "deletefi
 export RCLONE_CORRUPT="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log14b")"
+check "log14b: parcial codigo 4" test "$code" = "4"
 check "corrompido abaixo do piso: par divergente nao conta" contains "$WORK/log14b" "verificadas=1 nao_verificadas=2"
 check "corrompido abaixo do piso: fail-closed logado" contains "$WORK/log14b" "nada apagado (fail-closed)"
 check "corrompido abaixo do piso: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
@@ -348,7 +355,7 @@ export RCLONE_LSF_FILE="$WORK/lsf15.txt" \
   RCLONE_CORRUPT="matopiba-storage-${D1}.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log15")"
-check "corrompido com piso verificado conclui" test "$code" = "0"
+check "corrompido com piso verificado: parcial codigo 4" test "$code" = "4"
 check "corrompido com piso: verificadas completam N" contains "$WORK/log15" "verificadas=2 nao_verificadas=1"
 check "corrompido com piso: apaga so vencida alem das verificadas" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
 check "corrompido com piso: par corrompido preservado" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-${D1}"
@@ -360,7 +367,7 @@ export RCLONE_LSF_FILE="$WORK/lsf14.txt" \
   RCLONE_HASH_ERROR="matopiba-storage-20261229T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log16")"
-check "erro verificacao: backup conclui" test "$code" = "0"
+check "erro verificacao: parcial codigo 4" test "$code" = "4"
 check "erro verificacao: par nao conta" contains "$WORK/log16" "verificadas=1 nao_verificadas=2"
 check "erro verificacao: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_HASH_ERROR
@@ -369,12 +376,14 @@ unset RCLONE_HASH_ERROR
 export RCLONE_CAT_GARBAGE="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log17")"
+check "log17: parcial codigo 4" test "$code" = "4"
 check "checksum invalido: par nao conta" contains "$WORK/log17" "verificadas=1 nao_verificadas=2"
 check "checksum invalido: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_CAT_GARBAGE
 export RCLONE_CAT_ERROR="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log17b")"
+check "log17b: parcial codigo 4" test "$code" = "4"
 check "checksum ilegivel: par nao conta" contains "$WORK/log17b" "verificadas=1 nao_verificadas=2"
 check "checksum ilegivel: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_CAT_ERROR
@@ -391,10 +400,14 @@ matopiba-storage-20200102T000000Z.tar.age.sha256
 matopiba-storage-20200101T000000Z.tar.age
 matopiba-storage-20200101T000000Z.tar.age.sha256
 EOF
-export RCLONE_LSF_FILE="$WORK/lsf18.txt"
+export RCLONE_LSF_FILE="$WORK/lsf18.txt" ALERT_WEBHOOK_URL="https://webhook.invalid/teste" ALERT_LOG="$WORK/alert.log"
+: > "$WORK/alert.log"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log18")"
-check "duplicado: backup conclui (retencao so avisa)" test "$code" = "0"
+check "duplicado: parcial codigo 4, nao sucesso completo" test "$code" = "4"
+check "duplicado: ERRO parcial logado" contains "$WORK/log18" "ERRO etapa=storage-retencao codigo=4 estado=parcial"
+check "duplicado: backup enviado nao invalidado" contains "$WORK/log18" "backup parcial"
+check "duplicado: alerta STORAGE PARCIAL enviado" contains "$WORK/alert.log" "STORAGE PARCIAL"
 check "duplicado: retencao interrompida logada" contains "$WORK/log18" "nomes duplicados no remoto"
 check "duplicado: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 check "duplicado: nenhuma verificacao por nome ambiguo" not_contains "$WORK/rclone.log" "hashsum"
@@ -412,8 +425,33 @@ EOF
 export RCLONE_LSF_FILE="$WORK/lsf18b.txt"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log18b")"
+check "log18b: parcial codigo 4" test "$code" = "4"
 check "duplicado checksum: retencao interrompida logada" contains "$WORK/log18b" "nomes duplicados no remoto"
 check "duplicado checksum: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+
+# 18c) Retencao parcial SEM webhook: exit 4 mesmo assim (estado parcial
+# nao depende do webhook p/ existir nem vira sucesso completo).
+export RCLONE_LSF_FILE="$WORK/lsf18.txt"
+unset ALERT_WEBHOOK_URL
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log18c")"
+check "parcial sem webhook: codigo 4" test "$code" = "4"
+check "parcial sem webhook: ERRO parcial logado" contains "$WORK/log18c" "ERRO etapa=storage-retencao codigo=4 estado=parcial"
+check "parcial sem webhook: sem STORAGE OK" not_contains "$WORK/log18c" "STORAGE OK"
+check "parcial sem webhook: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+# 18d) Retencao parcial com webhook configurado mas FALHANDO (curl -f com
+# HTTP erro sai 22; conexao recusada sairia 7): exit 4 preservado, falha
+# do alerta nao mascara a retencao como sucesso.
+export ALERT_WEBHOOK_URL="https://webhook.invalid/teste" ALERT_LOG="$WORK/alert.log" CURL_EXIT=22
+: > "$WORK/alert.log"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log18d")"
+check "parcial webhook falhando: codigo 4" test "$code" = "4"
+check "parcial webhook falhando: alerta tentado" contains "$WORK/alert.log" "STORAGE PARCIAL"
+check "parcial webhook falhando: ERRO parcial logado" contains "$WORK/log18d" "ERRO etapa=storage-retencao codigo=4 estado=parcial"
+check "parcial webhook falhando: sem STORAGE OK" not_contains "$WORK/log18d" "STORAGE OK"
+check "parcial webhook falhando: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset CURL_EXIT ALERT_WEBHOOK_URL
 
 # 19) Par antigo CORROMPIDO alem das 7 verificadas: candidato e verificado
 # antes de apagar e, divergente, e preservado (zero exclusao dele); o
@@ -438,12 +476,12 @@ matopiba-storage-20200102T000000Z.tar.age.sha256
 matopiba-storage-20200101T000000Z.tar.age
 matopiba-storage-20200101T000000Z.tar.age.sha256
 EOF
-unset STORAGE_RETENTION_KEEP
+unset STORAGE_RETENTION_KEEP ALERT_WEBHOOK_URL
 export RCLONE_LSF_FILE="$WORK/lsf19.txt" \
   RCLONE_CORRUPT="matopiba-storage-20200101T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log19")"
-check "antigo corrompido apos 7: backup conclui" test "$code" = "0"
+check "antigo corrompido apos 7: parcial codigo 4" test "$code" = "4"
 check "antigo corrompido apos 7: piso de 7 verificadas" contains "$WORK/log19" "verificadas=7"
 check "antigo corrompido apos 7: candidato verificado antes de decidir" contains "$WORK/rclone.log" "hashsum sha256 --download gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
 check "antigo corrompido apos 7: preservado, zero exclusao dele" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101"
@@ -458,6 +496,7 @@ unset RCLONE_CORRUPT
 export RCLONE_CAT_ERROR="matopiba-storage-20200101T000000Z.tar.age matopiba-storage-20200102T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log20")"
+check "log20: parcial codigo 4" test "$code" = "4"
 check "antigo ilegivel apos 7: piso de 7 verificadas" contains "$WORK/log20" "verificadas=7"
 check "antigo ilegivel apos 7: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 check "antigo ilegivel apos 7: candidatos preservados logados" contains "$WORK/log20" "candidatos_preservados=2"
@@ -466,6 +505,7 @@ unset RCLONE_CAT_ERROR
 export RCLONE_HASH_ERROR="matopiba-storage-20200101T000000Z.tar.age matopiba-storage-20200102T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log20b")"
+check "log20b: parcial codigo 4" test "$code" = "4"
 check "antigo sem download apos 7: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 check "antigo sem download apos 7: candidatos preservados" contains "$WORK/log20b" "candidatos_preservados=2"
 unset RCLONE_HASH_ERROR
@@ -474,13 +514,14 @@ unset RCLONE_HASH_ERROR
 export RCLONE_LSF_ERROR="1"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log21")"
-check "listagem falhou: backup conclui" test "$code" = "0"
+check "listagem falhou: parcial codigo 4" test "$code" = "4"
 check "listagem falhou: logado sem apagar" contains "$WORK/log21" "listagem falhou; nada apagado"
 check "listagem falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_LSF_ERROR
 export RCLONE_LSF_SHA_ERROR="1"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log21b")"
+check "log21b: parcial codigo 4" test "$code" = "4"
 check "listagem checksum falhou: logado sem apagar" contains "$WORK/log21b" "listagem de checksums falhou; nada apagado"
 check "listagem checksum falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_LSF_SHA_ERROR
@@ -495,6 +536,7 @@ echo 0 > "$WORK/lsf-count"
 export RCLONE_LSF_COUNT_FILE="$WORK/lsf-count" RCLONE_LSF_FILE2="$WORK/lsf22.txt"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log22")"
+check "log22: parcial codigo 4" test "$code" = "4"
 check "reidentificacao divergiu: logado" contains "$WORK/log22" "reidentificacao divergiu"
 check "reidentificacao divergiu: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 echo 0 > "$WORK/lsf-count"
@@ -502,6 +544,7 @@ unset RCLONE_LSF_FILE2
 export RCLONE_LSF_FAIL_FROM="3"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log22b")"
+check "log22b: parcial codigo 4" test "$code" = "4"
 check "reidentificacao falhou: logado" contains "$WORK/log22b" "reidentificacao divergiu"
 check "reidentificacao falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
 unset RCLONE_LSF_FAIL_FROM RCLONE_LSF_COUNT_FILE
@@ -522,7 +565,7 @@ export RCLONE_LSF_FILE="$WORK/lsf23.txt" \
   RCLONE_DELETE_ERROR="matopiba-storage-20200102T000000Z.tar.age"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log23")"
-check "exclusao falhou: backup conclui" test "$code" = "0"
+check "exclusao falhou: parcial codigo 4" test "$code" = "4"
 check "exclusao falhou: logado par preservado" contains "$WORK/log23" "exclusao do arquivo falhou; par preservado"
 check "exclusao falhou: checksum do par nao tentado" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200102T000000Z.tar.age.sha256"
 check "exclusao falhou: outro candidato verificado apagado" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
@@ -531,6 +574,7 @@ check "exclusao falhou: contadores" contains "$WORK/log23" "apagadas=1 candidato
 export RCLONE_DELETE_ERROR="matopiba-storage-20200101T000000Z.tar.age.sha256"
 : > "$WORK/rclone.log"
 code="$(run_backup "$WORK/log23b")"
+check "log23b: parcial codigo 4" test "$code" = "4"
 check "exclusao checksum falhou: logado orfao" contains "$WORK/log23b" "exclusao do checksum falhou"
 check "exclusao checksum falhou: contadores" contains "$WORK/log23b" "apagadas=1 candidatos_preservados=0 falhas=1"
 unset RCLONE_DELETE_ERROR RCLONE_LSF_FILE STORAGE_RETENTION_KEEP \

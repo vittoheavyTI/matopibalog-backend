@@ -135,9 +135,20 @@ formato `sha256sum`; o manifesto v2 **não** é formato `sha256sum`.
   o upload recém-feito. Não há camadas semanal/mensal; a retenção do banco
   não tem verificação de conteúdo equivalente.
 - Build da imagem (`infra/backup/Dockerfile`, root `infra/backup` no Railway):
-  o gate `backend/tests/backupStorageGate.test.js` executa `docker build` +
-  checagens dentro da imagem (versões, executáveis, sintaxe,
-  `hashsum --download`, com saída como evidência no log do CI). Em CI,
+  base pinada por digest e **pacotes apk diretos** pinados na versão exata
+  (Alpine 3.25 estável: quando uma versão sair do índice o build falha
+  alto e exige bump consciente no Dockerfile + gate verde — nunca drift
+  silencioso dos diretos; o digest também congela a base até bump
+  manual). **Não é reprodutibilidade integral:** as dependências
+  transitivas dos cinco pacotes ainda resolvem do índice vivo do Alpine
+  a cada build. Estado da prova: o CI verde do head `26fbbedd`
+  (2027-01-02) provou o gate **anterior** (build sem pins, sintaxe e
+  versões na imagem); pins e suítes-na-imagem só provam no CI do
+  próximo head após push autorizado. O gate
+  `backend/tests/backupStorageGate.test.js` executa `docker build`,
+  confere as versões dentro da imagem contra os pins e roda as três suítes
+  funcionais (fixture/stubs) **dentro da imagem**, com o Node e o `/bin/sh`
+  dela — não só `node --check`. Em CI,
   Docker indisponível é **falha**, nunca skip; fora do CI, sem Docker o
   teste pula declarando que o build não foi provado naquele ambiente. No ambiente local de 2027-01-01 o
   runtime de container estava bloqueado (`setns: operation not permitted`
@@ -160,7 +171,10 @@ mensagem nos logs): o `backup.sh` agora loga cada etapa com timestamp UTC,
 duracao e codigo de saida, captura o stderr de cada comando e o imprime
 redigido (segredos conhecidos viram `***`) em caso de falha. Saida nao-zero
 sempre vem com `ERRO etapa=<etapa> codigo=<n>`; codigos uteis: `124`=timeout,
-`137`=SIGKILL/OOM, `143`=SIGTERM.
+`137`=SIGKILL/OOM, `143`=SIGTERM, `4`=parcial (banco + Storage enviados,
+retenção do Storage falhou/pendente de inspeção — duplicidade, par não
+verificado preservado, listagem divergente ou falha de exclusão; alerta
+`STORAGE PARCIAL` distinto, backup enviado não invalidado).
 
 `pg_dump` e upload tem timeout e retry com backoff (idempotentes). Ajustaveis
 por variavel, com padroes seguros: `PG_DUMP_TIMEOUT_SECONDS` (900),
@@ -171,9 +185,9 @@ Testes com stubs/fixture (sem banco/Drive/rede): `sh infra/backup/test-backup.sh
 `sh infra/backup/test-restore.sh` e `node infra/backup/test-storage-backup.mjs`
 (casos sintéticos do script v2: logs sem nome/caminho, reconciliação, pisos, restore privado/idempotente). CI: gate em
 `backend/tests/backupStorageGate.test.js` dentro do Backend CI (nenhum
-workflow cobre `infra/backup/**` e a integração GitHub atual não tem
-permissão p/ criar workflow novo — 403 confirmado em 2026-12-31; ressalva:
-o Backend CI filtra `paths: backend/**`, então PR futura só de
-`infra/backup/**` não dispara o gate — incluir o gate/teste ou rodar local). O `backup.sh` valida o formato do
+workflow próprio cobre `infra/backup/**` e a integração GitHub atual não tem
+permissão p/ criar workflow novo — 403 confirmado em 2026-12-31; o Backend CI
+inclui `infra/backup/**` nos `paths` de PR e push, então alteração só de
+backup dispara o gate; teste estático no próprio gate trava regressão disso). O `backup.sh` valida o formato do
 `AGE_RECIPIENT` (62 caracteres, logado por ser chave pública) e o TOC do dump
 (`pg_restore --list`) antes de criptografar.

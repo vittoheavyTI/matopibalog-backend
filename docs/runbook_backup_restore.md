@@ -526,10 +526,15 @@ policies/ACLs atuais e restauração de `auth.users` — ver riscos na seção 9
   `SUPABASE_SERVICE_KEY`) e a primeira coleta são gate de Jordão. Antes de
   habilitar: conferir o build Docker da imagem no CI (gate em
   `backend/tests/backupStorageGate.test.js` — em CI, Docker
-  indisponível é falha, nunca skip, e o log evidencia build +
-  verificações na imagem; localmente, em 2027-01-01, o
-  runtime de container estava bloqueado e a prova foi executar cada
-  instrução do Dockerfile no rootfs exato da base, suítes verdes nele) e
+  indisponível é falha, nunca skip). **Estado da prova:** o head
+  `26fbbedd` (CI verde em 2027-01-02) provou a versão **anterior** do
+  gate — build da imagem sem pins e verificações de sintaxe/versões
+  dentro dela. Os pins (base por digest + pacotes apk diretos em versão
+  exata; dependências transitivas ainda resolvem do índice vivo, sem
+  reprodutibilidade integral) e as suítes funcionais rodando dentro da
+  imagem **ainda não foram provados**: só o CI do próximo head, após
+  push autorizado, prova isso. Não atualizar esta afirmação antes
+  desse CI. Conferido isso, e
   rodar dry-run conferindo contagens e campos `sem_etag`/`sem_updated_at`
   (metadado ausente aborta a coleta na reconciliação, fail-closed).
 - Coleta vazia nunca é enviada nem aciona retenção, mesmo com a dupla
