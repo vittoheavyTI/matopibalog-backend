@@ -15,7 +15,25 @@ const repo = path.join(__dirname, '..', '..');
 const envLimpo = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
 
 function rodar(comando, args) {
-  return execFileSync(comando, args, { cwd: repo, env: envLimpo, encoding: 'utf8', timeout: 120000 });
+  // TMPDIR dedicado e removido no finally, mesmo se a suite falhar:
+  // as suites shell limpam via trap, mas a de Storage chama
+  // process.exit dentro do try (o finally dela nao roda) e vazava
+  // matopiba-backup-v2-teste-* no TMPDIR do hospedeiro. Contido aqui,
+  // nenhum temporario de suite resta apos o gate.
+  const tmpSuite = fs.mkdtempSync(path.join(os.tmpdir(), 'matopiba-gate-suite-'));
+  try {
+    const r = spawnSync(comando, args, {
+      cwd: repo, env: { ...envLimpo, TMPDIR: tmpSuite }, encoding: 'utf8',
+      timeout: 120000, maxBuffer: 16 * 1024 * 1024,
+    });
+    // Falha local com o mesmo diagnostico nomeado/redigido das suites
+    // na imagem (FALHOU com contexto dos dois fluxos), nao o dump cru
+    // do execFileSync. Status nao-zero reprova sempre.
+    exigirSucessoSuite(path.basename(args[0] || comando), r);
+    return r.stdout;
+  } finally {
+    fs.rmSync(tmpSuite, { recursive: true, force: true });
+  }
 }
 
 // Marcadores individuais das suites dentro da imagem: cada um so e
@@ -36,7 +54,7 @@ function conferirPins(saida, dockerfile) {
     assert.ok(m, `pin apk ausente p/ ${pkg} no Dockerfile`);
     const pin = m[1];
     const linha = new RegExp(`^instalado:${pkg}=${pin.replace(/\./g, '\\.')}$`, 'm');
-    assert.match(saida, linha, `${pkg} da imagem != pin ${pin}:\n${saida}`);
+    assert.match(saida, linha, `${pkg} da imagem != pin ${pin}:\n${redigirSegredos(saida)}`);
   }
 }
 
@@ -46,32 +64,164 @@ const MARCADORES_SUITES = ['SUITE_STORAGE_OK', 'SUITE_BACKUP_OK', 'SUITE_RESTORE
 // sem dizer qual suite/check quebrou). Cada suite roda em container
 // proprio via spawnSync e a falha nomeia suite, status/sinal e as
 // ultimas linhas de stdout E stderr, com redacao de segredo aparente.
-function trechoDiagnostico(texto, maxLinhas = 80) {
-  const linhas = String(texto || '').split('\n');
-  return linhas.slice(-maxLinhas).join('\n')
-    .replace(/(senha|password|secret|token|chave)(\s*[:=]\s*)\S+/gi, '$1$2[redigido]');
+// Redacao de segredo aparente ANTES de imprimir ou gravar diagnostico.
+// Cobre, e os testes provam com valores sinteticos: chaves
+// senha/password/passwd/secret/token/chave/auth/credentials e compostas
+// api_key/api-key/apikey/apiKey/"api key", access_token, refresh_token,
+// client_secret, private_key (com :=, aspas simples/duplas na chave e/ou
+// no valor, valor entre aspas com espacos), Authorization: Bearer/Basic/
+// token e Bearer solto, e senha em URL (scheme://usuario:senha@host).
+// Limite honesto: e heuristica de diagnostico, nao prova de ausencia de
+// segredo — formato fora dessas formas (ex.: valor sem chave, aspas
+// escapadas dentro do valor) pode passar; por isso as suites nao devem
+// imprimir segredo na origem.
+const CHAVE_SEGREDO = '(?:api[\\s_-]?key|access[\\s_-]?token|refresh[\\s_-]?token'
+  + '|client[\\s_-]?secret|private[\\s_-]?key|senha|password|passwd|secret'
+  + '|token|chave|credentials?|auth)';
+function redigirSegredos(texto) {
+  return String(texto || '')
+    .replace(/(authorization["']?\s*[:=]\s*)["']?(?:(bearer|basic|token)\s+)?[^\s"']+["']?/gi,
+      (m, prefixo, esquema) => `${prefixo}${esquema ? `${esquema} ` : ''}[redigido]`)
+    .replace(/\b(bearer\s+)["']?[A-Za-z0-9._~+/=-]+["']?/gi, '$1[redigido]')
+    .replace(new RegExp(`(["']?\\b${CHAVE_SEGREDO}["']?\\s*[:=]\\s*)(["'])(?:\\\\.|(?!\\2).)*\\2`, 'gi'),
+      '$1$2[redigido]$2')
+    .replace(new RegExp(`(["']?\\b${CHAVE_SEGREDO}["']?\\s*[:=]\\s*)[^\\s,;&\\]}"']+`, 'gi'),
+      '$1[redigido]')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^@\s/]+@/gi, '$1[redigido]@');
 }
-function diagnosticoSuite(nome, r) {
+function trechoDiagnostico(texto, maxLinhas = 80) {
+  const linhas = redigirSegredos(texto).split('\n');
+  return linhas.slice(-maxLinhas).join('\n');
+}
+// Todas as linhas FALHOU - de stdout E stderr, com contexto (3
+// antes/depois de cada ocorrencia), onde quer que estejam: o tail de
+// 80 linhas omitia a assercao quando ela ocorria cedo (CI 61536fb: so
+// "1 teste(s) falharam" no log). Origem preservada em secao propria
+// ([stdout]/[stderr]); intervalos sobrepostos fundidos POR ORIGEM
+// (a mesma linha nos dois fluxos aparece nos dois); segredos redigidos
+// antes de qualquer uso.
+function extrairFalhasOrigem(texto, contexto = 3) {
+  const linhas = redigirSegredos(texto).split('\n');
+  const intervalos = [];
+  linhas.forEach((linha, i) => {
+    if (!/^FALHOU -/.test(linha.trim())) return;
+    const ini = Math.max(0, i - contexto);
+    const fim = Math.min(linhas.length - 1, i + contexto);
+    const ultimo = intervalos[intervalos.length - 1];
+    if (ultimo && ini <= ultimo[1] + 1) ultimo[1] = Math.max(ultimo[1], fim);
+    else intervalos.push([ini, fim]);
+  });
+  return intervalos.map(([ini, fim]) => linhas.slice(ini, fim + 1).join('\n')).join('\n[...]\n');
+}
+function extrairFalhas(stdout, stderr) {
+  const partes = [];
+  for (const [origem, texto] of [['stdout', stdout], ['stderr', stderr]]) {
+    const falhas = extrairFalhasOrigem(texto);
+    if (falhas) partes.push(`[${origem}]\n${falhas}`);
+  }
+  return partes.join('\n[...]\n');
+}
+// Saida completa (redigida) em arquivo temporario de diagnostico, para
+// inspecao pos-falha. Falha ao gravar NAO mascara a falha da suite:
+// retorna o erro como nota, remove arquivo parcial se houver, e o
+// assert de status segue valendo. `opcoes.escrever`/`opcoes.diretorio`
+// existem para o teste simular falha de gravacao sem tocar no disco
+// real; em producao vale o padrao (tmpdir + writeFileSync 0600).
+function salvarDiagnostico(nome, r, opcoes = {}) {
+  const diretorio = opcoes.diretorio || os.tmpdir();
+  const escrever = opcoes.escrever || fs.writeFileSync;
+  const arquivo = path.join(diretorio,
+    `matopiba-backup-diagnostico-${nome}-${process.pid}-${Date.now()}.log`);
+  try {
+    escrever(arquivo,
+      `suite=${nome} status=${r.status} sinal=${r.signal || '-'}\n`
+      + `--- stdout completo ---\n${redigirSegredos(r.stdout)}\n`
+      + `--- stderr completo ---\n${redigirSegredos(r.stderr)}\n`,
+      { mode: 0o600 });
+    return arquivo;
+  } catch (err) {
+    try { fs.rmSync(arquivo, { force: true }); } catch { /* nota abaixo vale */ }
+    return `(diagnostico nao gravado: ${err.code || err.message})`;
+  }
+}
+function diagnosticoSuite(nome, r, arquivo) {
+  const falhas = extrairFalhas(r.stdout, r.stderr);
+  const notaArquivo = !arquivo ? ''
+    : arquivo.startsWith('(') ? `diagnostico: ${arquivo}\n`
+      : `saida completa (redigida) em: ${arquivo}\n`;
   return `suite ${nome} falhou na imagem: status=${r.status} sinal=${r.signal || '-'}`
-    + `${r.error ? ` erro=${r.error.code || r.error.message}` : ''}\n`
+    + `${r.error ? ` erro=${redigirSegredos(r.error.code || r.error.message)}` : ''}\n`
+    + notaArquivo
+    + (falhas ? `--- linhas FALHOU - com contexto, por origem ---\n${falhas}\n`
+      : '--- nenhuma linha FALHOU - na saida; vale o codigo de saida ---\n')
     + `--- stdout (ultimas linhas) ---\n${trechoDiagnostico(r.stdout)}\n`
     + `--- stderr (ultimas linhas) ---\n${trechoDiagnostico(r.stderr)}`;
+}
+// Status nao-zero e falha, com ou sem marcador FALHOU e mesmo com
+// marcador SUITE_*_OK na saida; o diagnostico nunca transforma falha
+// em sucesso, nem falha ao gravar o arquivo de diagnostico.
+function exigirSucessoSuite(nome, r, opcoesDiagnostico) {
+  if (r.status !== 0) {
+    assert.fail(diagnosticoSuite(nome, r, salvarDiagnostico(nome, r, opcoesDiagnostico)));
+  }
+}
+// Status 0 NAO dispensa o marcador da suite: sem SUITE_*_OK a suite
+// reprova (cadeia && so emite o marcador apos sucesso real dela).
+function exigirMarcadorSuite(nome, r, marcador) {
+  assert.match(r.stdout || '', new RegExp(`^${marcador}$`, 'm'),
+    `marcador ${marcador} ausente mesmo com status ${r.status}:\n${diagnosticoSuite(nome, r)}`);
+}
+// Limpeza dos temporarios de diagnostico criados PELOS TESTES (em falha
+// real do gate o arquivo fica para inspecao pos-falha, de proposito).
+// Snapshot antes/depois: remove no finally so os novos — inclusive o
+// gerado via exigirSucessoSuite dentro de assert.throws — mesmo se o
+// corpo falhar, preserva o erro original e prova que nenhum novo
+// temporario restou. Preexistentes de outro processo nao sao tocados.
+function listarDiagnosticosTmp() {
+  try {
+    return fs.readdirSync(os.tmpdir())
+      .filter((n) => n.startsWith('matopiba-backup-diagnostico-')).sort();
+  } catch { return []; }
+}
+function comLimpezaDiagnosticos(fn) {
+  const antes = listarDiagnosticosTmp();
+  let erroOriginal;
+  try {
+    fn();
+  } catch (err) {
+    erroOriginal = err;
+  } finally {
+    for (const nome of listarDiagnosticosTmp()) {
+      if (!antes.includes(nome)) fs.rmSync(path.join(os.tmpdir(), nome), { force: true });
+    }
+  }
+  const restantes = listarDiagnosticosTmp().filter((n) => !antes.includes(n));
+  assert.deepEqual(restantes, [],
+    `temporarios de diagnostico restantes apos limpeza: ${restantes.join(', ')}`);
+  if (erroOriginal) throw erroOriginal;
 }
 function exigirMarcadoresSuites(saida) {
   let pos = -1;
   for (const marcador of MARCADORES_SUITES) {
     const i = saida.search(new RegExp(`^${marcador}$`, 'm'));
     assert.ok(i > pos,
-      `marcador ${marcador} ausente/fora de ordem na saida das suites na imagem:\n${saida}`);
+      `marcador ${marcador} ausente/fora de ordem na saida das suites na imagem:\n${redigirSegredos(saida)}`);
     pos = i;
   }
 }
 
 test('backup: script v2 do Storage sintetico isolado (logs/reconciliacao/pisos/restore)', () => {
+  const tmpAntes = fs.readdirSync(os.tmpdir())
+    .filter((n) => n.startsWith('matopiba-gate-suite-') || n.startsWith('matopiba-backup-v2-teste-'));
   const out = rodar(process.execPath, ['infra/backup/test-storage-backup.mjs']);
   assert.match(out, /TOTAL \d+ pass \/ 0 fail/);
   assert.match(out, /PASS ID de log nao e hash puro/);
   assert.match(out, /PASS restore idempotente/);
+  // Nenhum temporario novo da suite restou no TMPDIR do hospedeiro.
+  const tmpDepois = fs.readdirSync(os.tmpdir())
+    .filter((n) => n.startsWith('matopiba-gate-suite-') || n.startsWith('matopiba-backup-v2-teste-'));
+  assert.deepEqual(tmpDepois.filter((n) => !tmpAntes.includes(n)), [],
+    'temporario da suite de Storage vazou para o TMPDIR');
 });
 
 test('backup: wrapper desligado/habilitado/falha preserva banco (stubs)', () => {
@@ -176,9 +326,8 @@ test('backup: build Docker da imagem quando docker disponivel', (t) => {
       '--entrypoint', 'sh', 'matopiba-backup-ci:local', '-c',
       `${comando} && echo ${marcador}`],
       { env, timeout: 300000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-    assert.equal(r.status, 0, diagnosticoSuite(nome, r));
-    assert.match(r.stdout || '', new RegExp(`^${marcador}$`, 'm'),
-      `marcador ${marcador} ausente mesmo com status 0:\n${diagnosticoSuite(nome, r)}`);
+    exigirSucessoSuite(nome, r);
+    exigirMarcadorSuite(nome, r, marcador);
     suites += `${r.stdout}\n`;
   }
   suites += 'suites-na-imagem-ok\n';
@@ -186,7 +335,7 @@ test('backup: build Docker da imagem quando docker disponivel', (t) => {
   exigirMarcadoresSuites(suites);
   assert.match(suites, /TOTAL \d+ pass \/ 0 fail/);
   assert.ok((suites.match(/todos os testes passaram/g) || []).length >= 2,
-    `resumos das suites shell ausentes na imagem:\n${suites}`);
+    `resumos das suites shell ausentes na imagem:\n${redigirSegredos(suites)}`);
   assert.match(suites, /suites-na-imagem-ok/);
 });
 
@@ -320,10 +469,147 @@ test('backup: diagnostico de suite na imagem nomeia falha e redige segredo', () 
   assert.match(d, /ERRO esperado/);
   assert.ok(!d.includes('segredo-teste'), 'segredo vazou no diagnostico');
   const longo = diagnosticoSuite('backup', {
-    status: null, signal: 'SIGKILL', stdout: 'linha\n'.repeat(200), stderr: '',
+    status: null, signal: 'SIGKILL',
+    stdout: 'linha\n'.repeat(200), stderr: 'erro\n'.repeat(200),
   });
   assert.match(longo, /sinal=SIGKILL/);
-  assert.ok(longo.split('\n').length < 100, 'diagnostico sem truncamento');
+  assert.ok(longo.split('\n').length < 180, 'diagnostico sem truncamento dos dois fluxos');
+});
+
+// Redacao reforcada: cada forma com valor sintetico proprio tem de
+// sumir do diagnostico impresso E do arquivo gravado; texto sem segredo
+// (token ausente, autor, chave primaria) nao e mutilado.
+test('backup: redacao cobre api_key, Bearer e valores entre aspas', () => {
+  comLimpezaDiagnosticos(() => {
+    const casos = [
+      'api_key=VALOR-API-1', 'API-KEY: VALOR-API-2', 'apikey=VALOR-API-3',
+      'apiKey: VALOR-API-4', '"api_key": "VALOR-API-5"', "'api-key': 'VALOR-API-6'",
+      'x-api-key: VALOR-API-7', '"api key"=VALOR-API-8',
+      'Authorization: Bearer VALOR-BEARER-1', 'authorization=bearer VALOR-BEARER-2',
+      '"Authorization": "Bearer VALOR-BEARER-3"', 'Authorization: Basic VALOR-BASIC-1',
+      'cabecalho Bearer VALOR-BEARER-4 solto',
+      'password="VALOR COM ESPACOS 1"', "senha='VALOR COM ESPACOS 2'",
+      '"password": "VALOR-JSON-1"', "'token': 'VALOR-JSON-2'", 'secret = "VALOR-ASPAS-1"',
+      'senha=VALOR-SENHA-1', 'token: VALOR-TOKEN-1', 'chave=VALOR-CHAVE-1',
+      'access_token=VALOR-ACCESS-1', 'client_secret=VALOR-CLIENT-1',
+      'postgres://usuario:VALOR-URL-1@db.exemplo:5432/base',
+    ];
+    const r = {
+      status: 1, signal: null,
+      stdout: `FALHOU - redacao\n${casos.join('\n')}\n`,
+      stderr: `${casos.join('\n')}\ntoken ausente\nautor=fulano\nchave primaria=123\n`,
+    };
+    const valores = casos.join(' ').match(/VALOR[-\w ]*?\d/g) || [];
+    assert.ok(valores.length >= casos.length, 'fixture de redacao incompleta');
+    const d = diagnosticoSuite('backup', r, salvarDiagnostico('backup', r));
+    for (const valor of valores) {
+      assert.ok(!d.includes(valor.trim()), `segredo sintetico vazou no diagnostico: ${valor}`);
+    }
+    assert.match(d, /api_key=\[redigido\]/);
+    assert.match(d, /Authorization: Bearer \[redigido\]/);
+    assert.match(d, /password="\[redigido\]"/);
+    assert.match(d, /token ausente/);
+    assert.match(d, /autor=fulano/);
+    assert.match(d, /chave primaria=123/);
+    // Arquivo gravado: mesma redacao, saida completa presente.
+    const arquivo = salvarDiagnostico('backup', r);
+    const conteudo = fs.readFileSync(arquivo, 'utf8');
+    for (const valor of valores) {
+      assert.ok(!conteudo.includes(valor.trim()), `segredo sintetico vazou no arquivo: ${valor}`);
+    }
+    assert.match(conteudo, /FALHOU - redacao/);
+    assert.match(conteudo, /--- stderr completo ---/);
+  });
+});
+
+// Regressao CI 61536fb: FALHOU cedo + >80 linhas depois sumia no tail.
+// O diagnostico tem de nomear a assercao com contexto nos DOIS fluxos,
+// preservar origem/codigo, gravar a saida completa redigida, nunca
+// virar sucesso e nao deixar temporario dos testes para tras.
+test('backup: diagnostico preserva FALHOU cedo, stderr, codigo e arquivo', () => {
+  comLimpezaDiagnosticos(() => {
+    const stdout = 'ok - antes\nFALHOU - cenario x: esperado 1 real 2\nok - depois\n'
+      + 'ok - enchimento\n'.repeat(120) + '1 teste(s) falharam\n';
+    const stderr = 'aviso antes\nFALHOU - cenario y no stderr\naviso depois\n'
+      + 'ruido\n'.repeat(120) + 'erro real\ntoken=segredo-teste\n';
+    const r = { status: 1, signal: null, stdout, stderr };
+    const d = diagnosticoSuite('backup', r);
+    assert.match(d, /\[stdout\]\nok - antes\nFALHOU - cenario x: esperado 1 real 2\nok - depois/);
+    assert.match(d, /\[stderr\]\naviso antes\nFALHOU - cenario y no stderr\naviso depois/);
+    assert.match(d, /status=1/);
+    assert.match(d, /erro real/);
+    assert.ok(!d.includes('segredo-teste'), 'segredo vazou no diagnostico');
+    // Intervalos sobrepostos fundidos por origem; distantes separados
+    // por [...]; mesma linha nos dois fluxos aparece uma vez em cada.
+    const fundido = extrairFalhas(
+      'a\nFALHOU - um\nb\nFALHOU - dois\nc\nd\ne\nf\ng\nh\ni\nj\nFALHOU - tres\nk\n',
+      'x\nFALHOU - um\ny\n');
+    assert.equal((fundido.match(/FALHOU - um/g) || []).length, 2, fundido);
+    assert.equal((fundido.match(/FALHOU - dois/g) || []).length, 1, fundido);
+    assert.match(fundido, /FALHOU - dois\nc\nd\ne\n\[\.\.\.\]\nh\ni\nj\nFALHOU - tres\nk/);
+    assert.match(fundido, /\[\.\.\.\]\n\[stderr\]\nx\nFALHOU - um\ny/);
+    // Arquivo temporario com saida completa redigida (limpo pelo helper).
+    const arquivo = salvarDiagnostico('backup', r);
+    const conteudo = fs.readFileSync(arquivo, 'utf8');
+    assert.match(conteudo, /FALHOU - cenario x/);
+    assert.match(conteudo, /FALHOU - cenario y no stderr/);
+    assert.match(conteudo, /1 teste\(s\) falharam/);
+    assert.match(conteudo, /erro real/);
+    assert.ok(!conteudo.includes('segredo-teste'), 'segredo vazou no arquivo');
+    // Diagnostico nao transforma falha em sucesso — nem com marcador
+    // SUITE_*_OK na saida, nem sem linha FALHOU.
+    assert.throws(() => exigirSucessoSuite('backup', r), /FALHOU - cenario x/);
+    const comMarcador = { status: 2, signal: null, stdout: 'SUITE_BACKUP_OK\n', stderr: '' };
+    assert.throws(() => exigirSucessoSuite('backup', comMarcador), /status=2/);
+    const semMarcador = { status: 3, signal: null, stdout: 'ok - tudo\n', stderr: 'quebrou\n' };
+    assert.match(diagnosticoSuite('restore', semMarcador), /nenhuma linha FALHOU/);
+    assert.throws(() => exigirSucessoSuite('restore', semMarcador), /status=3/);
+    // Sucesso continua sucesso, mas status 0 nao dispensa o marcador.
+    exigirSucessoSuite('restore', { status: 0, signal: null, stdout: '', stderr: '' });
+    assert.throws(
+      () => exigirMarcadorSuite('backup', { status: 0, signal: null, stdout: 'ok\n', stderr: '' },
+        'SUITE_BACKUP_OK'),
+      /marcador SUITE_BACKUP_OK ausente mesmo com status 0/);
+    exigirMarcadorSuite('backup',
+      { status: 0, signal: null, stdout: 'ok\nSUITE_BACKUP_OK\n', stderr: '' }, 'SUITE_BACKUP_OK');
+  });
+});
+
+// Falha ao gravar o diagnostico (simulada) vira nota, nao mascara o
+// status original nem vira sucesso; arquivo parcial e removido. E a
+// limpeza dos testes vale mesmo quando o corpo falha (try/finally):
+// o temporario gerado por exigirSucessoSuite dentro do assert.throws
+// nao resta, e o erro original e preservado.
+test('backup: falha ao gravar diagnostico nao mascara status e limpeza vale em falha', () => {
+  const r = {
+    status: 1, signal: null,
+    stdout: 'FALHOU - cenario z\n', stderr: 'erro real\n',
+  };
+  const escreverFalha = () => {
+    const err = new Error('sem permissao sintetica'); err.code = 'EACCES'; throw err;
+  };
+  comLimpezaDiagnosticos(() => {
+    assert.match(salvarDiagnostico('backup', r, { escrever: escreverFalha }),
+      /\(diagnostico nao gravado: EACCES\)/);
+    assert.throws(() => exigirSucessoSuite('backup', r, { escrever: escreverFalha }),
+      /status=1[\s\S]*diagnostico nao gravado: EACCES[\s\S]*FALHOU - cenario z/);
+    // Gravacao parcial que depois falha: arquivo parcial removido.
+    const escreverParcial = (arquivo, conteudo, opcoes) => {
+      fs.writeFileSync(arquivo, conteudo, opcoes);
+      const err = new Error('disco cheio sintetico'); err.code = 'ENOSPC'; throw err;
+    };
+    assert.match(salvarDiagnostico('backup', r, { escrever: escreverParcial }),
+      /\(diagnostico nao gravado: ENOSPC\)/);
+  });
+  // Corpo que falha de proposito apos gerar temporario via
+  // exigirSucessoSuite: erro original sobe e nenhum temporario resta.
+  const antes = listarDiagnosticosTmp();
+  assert.throws(() => comLimpezaDiagnosticos(() => {
+    assert.throws(() => exigirSucessoSuite('backup', r), /FALHOU - cenario z/);
+    throw new Error('falha proposital do corpo');
+  }), /falha proposital do corpo/);
+  assert.deepEqual(listarDiagnosticosTmp(), antes,
+    'temporario restou apos falha do corpo do teste');
 });
 
 // Alpine declarado: constante unica e valida no Dockerfile, com assert
@@ -357,4 +643,5 @@ test('backup: gate Docker falha em CI sem docker e pula local sem docker', () =>
   } finally {
     fs.rmSync(binVazio, { recursive: true, force: true });
   }
+  assert.ok(!fs.existsSync(binVazio), 'diretorio temporario sem-docker restou');
 });

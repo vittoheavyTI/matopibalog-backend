@@ -130,6 +130,11 @@ run_step() {
         if [ -s "$err" ]; then
           log "stderr etapa=$etapa (redigido, ultimas 50 linhas):"
           redact_file "$err" | tail -n 50 | while IFS= read -r linha; do log "  $linha"; done
+          # Timeout com stderr nao vazio (ex.: "Terminated" do sh ao matar
+          # no BusyBox) tambem precisa da explicacao, sem mascarar o stderr.
+          if [ "$code" = "124" ]; then
+            log "timeout etapa=$etapa limite=${limite}s codigo=124 (124=timeout, 137=SIGKILL/OOM, 143=SIGTERM)"
+          fi
         else
           log "stderr etapa=$etapa vazio (processo morto sem mensagem? codigo=$code; 124=timeout, 137=SIGKILL/OOM, 143=SIGTERM)"
         fi
@@ -371,9 +376,13 @@ run_step "storage-upload-checksum" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
 storage_verify_remote_pair() {
   nome="$1"
   if command -v timeout >/dev/null 2>&1; then
-    esperado_linha="$(timeout "$STORAGE_TIMEOUT" rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")" || return 1
+    esperado_linha="$(timeout "$STORAGE_TIMEOUT" rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")"; rc=$?
   else
-    esperado_linha="$(rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")" || return 1
+    esperado_linha="$(rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")"; rc=$?
+  fi
+  if [ "$rc" != "0" ]; then
+    [ "$rc" = "124" ] || [ "$rc" = "143" ] && log "timeout etapa=storage-retencao verificacao=checksum limite=${STORAGE_TIMEOUT}s codigo=$rc (124=timeout)"
+    return 1
   fi
   esperado="$(printf '%s\n' "$esperado_linha" | awk 'NR==1 {print $1}')"
   esperado_nome="$(printf '%s\n' "$esperado_linha" | awk 'NR==1 {print $2}' | sed 's/^\*//')"
@@ -381,9 +390,13 @@ storage_verify_remote_pair() {
   [ "${#esperado}" = "64" ] || return 1
   [ "$esperado_nome" = "$nome" ] || return 1
   if command -v timeout >/dev/null 2>&1; then
-    obtido_linha="$(timeout "$STORAGE_TIMEOUT" rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")" || return 1
+    obtido_linha="$(timeout "$STORAGE_TIMEOUT" rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")"; rc=$?
   else
-    obtido_linha="$(rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")" || return 1
+    obtido_linha="$(rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")"; rc=$?
+  fi
+  if [ "$rc" != "0" ]; then
+    [ "$rc" = "124" ] || [ "$rc" = "143" ] && log "timeout etapa=storage-retencao verificacao=hashsum limite=${STORAGE_TIMEOUT}s codigo=$rc (124=timeout)"
+    return 1
   fi
   obtido="$(printf '%s\n' "$obtido_linha" | awk 'NR==1 {print $1}')"
   [ "$obtido" = "$esperado" ]
