@@ -77,7 +77,34 @@ configurados (sem manifesto anterior nem piso, queda brusca não é detectável
 — limite explícito); retenção só apaga nomes estritos
 `matopiba-storage-<stamp>.tar.age(+.sha256)` na subpasta própria, mais velhos
 que `STORAGE_RETENTION_DAYS` **e** além das últimas `STORAGE_RETENTION_KEEP`
-cópias boas — nunca dumps do banco nem outros nomes. Logs (stdout/stderr)
+cópias boas **verificadas no conteúdo remoto** — nunca dumps do banco nem
+outros nomes. Existir o par no Drive não basta: antes de contar como boa,
+cada cópia (da mais nova p/ a mais velha, até completar o piso, incluindo a
+recém-enviada) tem o `.sha256` remoto lido (`rclone cat`, formato e nome
+validados) e o `.tar.age` remoto baixado e hasheado localmente
+(`rclone hashsum sha256 --download` — sem `--download` o hash viria de
+metadado do provedor, que no Drive pode não existir e não prova o conteúdo
+atual; sucesso do `rclone copy` também não prova). Divergência ou erro de
+verificação: o par não conta, é preservado p/ inspeção e, se as verificadas
+ficarem abaixo do piso, **nada é apagado** (fail-closed). Todo candidato à
+exclusão (vencido e além do piso) também é verificado antes de apagar:
+atingir o piso não torna seguro apagar par não verificado — candidato
+corrompido/ilegível é preservado, conta como falha da retenção (alerta) e
+volta a ser baixado a cada execução até inspeção manual. Como o Drive
+permite dois objetos com o mesmo nome e a identificação é por nome
+(`cat`/`hashsum`/`deletefile` seriam ambíguos), nome estrito duplicado
+(arquivo ou `.sha256`) interrompe a retenção sem verificar nem apagar
+nada; antes de excluir, a listagem é refeita e tem de ser idêntica à
+inicial (duplicidade/sumiço/aparição ou falha de listagem = nada
+apagado). Falha ao excluir o arquivo preserva o par inteiro (checksum
+nem é tentado); falha ao excluir o checksum após o arquivo é logada
+(checksum órfão), nunca silenciosa. Custo: baixar até
+`STORAGE_RETENTION_KEEP` arquivos do piso + cada candidato vencido por
+execução. Limites: arquivo e `.sha256` substituídos de forma consistente
+no Drive não são detectáveis sem âncora externa; conteúdo trocado sob o
+mesmo nome entre verificar e apagar (TOCTOU) também não — quem tem
+escrita na pasta poderia apagar o piso diretamente, esse é o limite do
+modelo. Logs (stdout/stderr)
 nunca contêm nome de bucket/caminho/objeto: só contagens e IDs técnicos
 `obj_<hex>` com sal aleatório por execução; stdout/stderr bruto das etapas
 do Storage não é impresso pelo wrapper. A confirmação exata amarrada ao
@@ -104,12 +131,24 @@ formato `sha256sum`; o manifesto v2 **não** é formato `sha256sum`.
 - Retenção do banco: `RETENTION_DAYS` padrão 30, piso 7 no script; a limpeza só
   roda após upload com sucesso, então falha prolongada preserva a última cópia
   boa. Retenção do Storage preserva sempre as últimas `STORAGE_RETENTION_KEEP`
-  cópias boas. Não há camadas semanal/mensal nem verificação pós-upload no Drive.
+  cópias boas verificadas no conteúdo remoto (acima), o que também verifica
+  o upload recém-feito. Não há camadas semanal/mensal; a retenção do banco
+  não tem verificação de conteúdo equivalente.
 - Build da imagem (`infra/backup/Dockerfile`, root `infra/backup` no Railway):
-  sem Docker/podman/buildah no ambiente de correção de 2026-12-31 e sem rede
-  p/ instalar — build **não provado** nesse ambiente; prova equivalente local
-  (sintaxe, layout de arquivos da imagem, suítes com stubs/fixture) registrada
-  na entrega da PR. Provar `docker build` antes de habilitar o Storage.
+  o gate `backend/tests/backupStorageGate.test.js` executa `docker build` +
+  checagens dentro da imagem (versões, executáveis, sintaxe,
+  `hashsum --download`, com saída como evidência no log do CI). Em CI,
+  Docker indisponível é **falha**, nunca skip; fora do CI, sem Docker o
+  teste pula declarando que o build não foi provado naquele ambiente. No ambiente local de 2027-01-01 o
+  runtime de container estava bloqueado (`setns: operation not permitted`
+  no runc; apt sem rede), então o `docker build` em si **não** foi executado
+  ali; em compensação cada instrução do Dockerfile foi executada no rootfs
+  exato de `postgres:17-alpine` (Alpine 3.25.1): `apk add` dos pacotes
+  oficiais assinados (age 1.4.0, rclone 1.76.0, curl, ca-certificates,
+  nodejs 26.15.1), COPY/chmod e as três suítes verdes dentro desse rootfs.
+  Atenção: no Alpine atual `nodejs` puxa `oils-for-unix-binsh` e `/bin/sh`
+  é OSH (não BusyBox ash) — as suítes foram provadas sob ele; e o `timeout`
+  do BusyBox sai 143 no limite (normalizado p/ 124 no wrapper).
 - Custo Railway: execucao curta diaria, dentro do uso incluido do Hobby na
   pratica; acompanhar na fatura.
 - Ao assinar Supabase pago, manter este backup externo como segunda copia.

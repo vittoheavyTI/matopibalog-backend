@@ -97,6 +97,12 @@ run_step() {
     code=$?
     LAST_STDOUT="$out"
     duracao=$(( $(date +%s) - inicio ))
+    # BusyBox timeout (imagem Alpine) sai 143 ao matar no limite, GNU sai
+    # 124: normaliza p/ 124 quando o limite estourou (143 antes do limite
+    # continua sendo sinal externo).
+    if [ "$code" = "143" ] && [ "$duracao" -ge "$limite" ]; then
+      code=124
+    fi
     case "$etapa" in
       storage-*)
         # Resumo seguro: apenas numeros de campos conhecidos e IDs tecnicos.
@@ -284,8 +290,11 @@ if [ "$STORAGE_RETENTION_DAYS" -lt 7 ]; then
   STORAGE_RETENTION_DAYS=7
 fi
 STORAGE_TIMEOUT="$(pos_int "${STORAGE_BACKUP_TIMEOUT_SECONDS:-}" 1800)"
-# Retencao preserva sempre as ultimas N copias boas (pares .tar.age +
-# .sha256 ja enviados e verificados antes do upload), mesmo vencidas.
+# Retencao preserva sempre as ultimas N copias boas mesmo vencidas. Copia
+# boa NAO e so o par existir no Drive: o conteudo remoto de cada par e
+# verificado de forma independente contra o .sha256 remoto antes de contar
+# (ver storage_verify_remote_pair); divergencia/erro nao conta e nenhuma
+# exclusao depende de par nao verificado (fail-closed).
 STORAGE_RETENTION_KEEP="$(pos_int "${STORAGE_RETENTION_KEEP:-}" 7)"
 STORAGE_DIR="$TMP/storage-coleta"
 STORAGE_NAME="matopiba-storage-${STAMP}.tar.age"
@@ -335,8 +344,50 @@ run_step "storage-upload-checksum" "$UPLOAD_TIMEOUT" "$UPLOAD_ATTEMPTS" \
 # Retencao escopada e conservadora: so arquivos com nome estrito
 # matopiba-storage-<stamp>.tar.age(+.sha256) na subpasta propria, mais
 # velhos que STORAGE_RETENTION_DAYS E alem das ultimas
-# STORAGE_RETENTION_KEEP copias boas. Dumps do banco e qualquer outro
-# nome nunca sao apagados aqui. Qualquer duvida (listagem/corte) preserva.
+# STORAGE_RETENTION_KEEP copias boas VERIFICADAS no conteudo remoto.
+# Dumps do banco e qualquer outro nome nunca sao apagados aqui. Qualquer
+# duvida (listagem/corte/verificacao) preserva: fail-closed. Todo
+# candidato a exclusao tambem e verificado antes de apagar (corrompido/
+# ilegivel alem do piso e preservado, nunca apagado sem verificacao) e
+# nome duplicado no remoto interrompe a retencao sem apagar nada, pois
+# a identificacao e por nome (cat/hashsum/deletefile ambiguos).
+#
+# Verificacao independente de um par completo, contra o checksum remoto:
+# 1) le o .sha256 remoto (rclone cat) e valida formato e nome amarrado;
+# 2) baixa o .tar.age remoto e hasheia localmente
+#    (rclone hashsum sha256 --download). O --download e o ponto: sem ele o
+#    hash viria de metadado do provedor (no Drive, sha256Checksum, ausente
+#    em arquivos antigos e dependente da versao do rclone) e nao provaria
+#    o conteudo atual; sucesso do rclone copy tambem nao prova. Com
+#    --download, os bytes remotos sao lidos e o SHA-256 e calculado aqui.
+# Divergencia, erro de leitura/download ou formato invalido => retorno
+# nao-zero: o par nao conta como copia boa e nao e apagado (preservado
+# p/ inspecao manual). Limite: se arquivo e .sha256 forem substituidos de
+# forma consistente no Drive, nao ha ancora externa p/ detectar.
+# Custo: baixa os pares mais novos ate completar STORAGE_RETENTION_KEEP
+# verificados (o recem-enviado incluso, o que tambem prova o upload) e
+# cada candidato vencido antes de apagar; candidato nao verificado
+# preservado volta a ser baixado a cada execucao ate inspecao manual.
+storage_verify_remote_pair() {
+  nome="$1"
+  if command -v timeout >/dev/null 2>&1; then
+    esperado_linha="$(timeout "$STORAGE_TIMEOUT" rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")" || return 1
+  else
+    esperado_linha="$(rclone cat "$STORAGE_REMOTE/$nome.sha256" 2>>"$TMP/storage-retencao.stderr")" || return 1
+  fi
+  esperado="$(printf '%s\n' "$esperado_linha" | awk 'NR==1 {print $1}')"
+  esperado_nome="$(printf '%s\n' "$esperado_linha" | awk 'NR==1 {print $2}' | sed 's/^\*//')"
+  case "$esperado" in ''|*[!0-9a-f]*) return 1 ;; esac
+  [ "${#esperado}" = "64" ] || return 1
+  [ "$esperado_nome" = "$nome" ] || return 1
+  if command -v timeout >/dev/null 2>&1; then
+    obtido_linha="$(timeout "$STORAGE_TIMEOUT" rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")" || return 1
+  else
+    obtido_linha="$(rclone hashsum sha256 --download "$STORAGE_REMOTE/$nome" 2>>"$TMP/storage-retencao.stderr")" || return 1
+  fi
+  obtido="$(printf '%s\n' "$obtido_linha" | awk 'NR==1 {print $1}')"
+  [ "$obtido" = "$esperado" ]
+}
 storage_retention() {
   inicio="$(date +%s)"
   log "etapa=storage-retencao tentativa=1/1 inicio manter_ultimas=$STORAGE_RETENTION_KEEP retencao=${STORAGE_RETENTION_DAYS}d"
@@ -350,33 +401,119 @@ storage_retention() {
     log "aviso etapa=storage-retencao listagem falhou; nada apagado"; return 1; }
   lista_sha="$(rclone lsf "$STORAGE_REMOTE" --include 'matopiba-storage-*.tar.age.sha256' 2>>"$TMP/storage-retencao.stderr")" || {
     log "aviso etapa=storage-retencao listagem de checksums falhou; nada apagado"; return 1; }
-  # Copia boa = par completo (.tar.age + .sha256). Par incompleto nao conta
-  # nas ultimas N nem e apagado aqui (preservado p/ inspecao manual).
-  nomes="$(printf '%s\n' "$lista" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age$' | sort -r)"
+  # Par completo (.tar.age + .sha256) e apenas candidato: copia boa exige
+  # verificacao independente do conteudo remoto (storage_verify_remote_pair).
+  # Par incompleto nao conta nas ultimas N nem e apagado aqui.
+  lista_estrita="$(printf '%s\n' "$lista" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age$' | sort)"
+  lista_sha_estrita="$(printf '%s\n' "$lista_sha" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age\.sha256$' | sort)"
+  # O Drive permite dois objetos com o mesmo nome na mesma pasta. Toda a
+  # identificacao aqui e por nome (cat/hashsum/deletefile), entao nome
+  # duplicado torna ambiguo qual objeto seria lido ou apagado: dedupe nao
+  # prova nada. Duplicidade em qualquer nome estrito (arquivo ou checksum)
+  # interrompe a retencao ANTES de verificar ou apagar qualquer coisa.
+  duplicados="$(printf '%s\n%s\n' "$lista_estrita" "$lista_sha_estrita" | grep -v '^$' | sort | uniq -d)"
+  if [ -n "$duplicados" ]; then
+    dup_total="$(printf '%s\n' "$duplicados" | grep -c .)"
+    dup_stamp="$(printf '%s\n' "$duplicados" | head -n 1 | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age.*/\1/p')"
+    duracao=$(( $(date +%s) - inicio ))
+    log "aviso etapa=storage-retencao nomes duplicados no remoto total=$dup_total primeiro_stamp=$dup_stamp; identificacao por nome ambigua, retencao interrompida sem verificar nem apagar nada duracao=${duracao}s"
+    return 1
+  fi
+  nomes="$(printf '%s\n' "$lista_estrita" | sort -r)"
   completos=""
+  total=0
   for nome in $nomes; do
-    if printf '%s\n' "$lista_sha" | grep -Fxq "$nome.sha256"; then
+    if printf '%s\n' "$lista_sha_estrita" | grep -Fxq "$nome.sha256"; then
       completos="$completos $nome"
+      total=$((total + 1))
     fi
   done
   nomes="$completos"
-  total=0; apagadas=0; falhas=0
+  # Verifica do mais novo p/ o mais velho ate completar as ultimas N boas.
+  # Par divergente/com erro de verificacao nao conta, e preservado (nunca
+  # apagado aqui) e a busca continua nos mais velhos.
+  verificadas=0; nao_verificadas=0; preservar=""
   for nome in $nomes; do
-    total=$((total + 1))
-    [ "$total" -le "$STORAGE_RETENTION_KEEP" ] && continue
-    stamp="$(printf '%s' "$nome" | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age$/\1/p')"
-    # So apaga estritamente mais velho que o corte (fronteira preservada).
-    if [ "$stamp" \< "$corte_stamp" ]; then
-      if rclone deletefile "$STORAGE_REMOTE/$nome" >>"$TMP/storage-retencao.stderr" 2>&1; then
-        apagadas=$((apagadas + 1))
-        rclone deletefile "$STORAGE_REMOTE/$nome.sha256" >>"$TMP/storage-retencao.stderr" 2>&1 || true
-      else
-        falhas=$((falhas + 1))
-      fi
+    [ "$verificadas" -ge "$STORAGE_RETENTION_KEEP" ] && break
+    preservar="$preservar $nome"
+    if storage_verify_remote_pair "$nome"; then
+      verificadas=$((verificadas + 1))
+    else
+      nao_verificadas=$((nao_verificadas + 1))
+      stamp="$(printf '%s' "$nome" | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age$/\1/p')"
+      log "aviso etapa=storage-retencao par stamp=$stamp nao verificado no conteudo remoto (divergencia ou erro); nao conta como copia boa e sera preservado"
     fi
   done
+  # Fail-closed: sem N copias boas verificadas, nenhuma exclusao. Excecao
+  # so quando ainda nao existem N pares e todos os existentes verificaram
+  # (nada alem das ultimas N p/ apagar; nao e falha).
+  if [ "$verificadas" -lt "$STORAGE_RETENTION_KEEP" ]; then
+    duracao=$(( $(date +%s) - inicio ))
+    log "etapa=storage-retencao copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=0 duracao=${duracao}s"
+    if [ "$nao_verificadas" = "0" ] && [ "$total" -le "$STORAGE_RETENTION_KEEP" ]; then
+      log "etapa=storage-retencao menos copias que o piso, todas verificadas; nada apagado"
+      return 0
+    fi
+    log "aviso etapa=storage-retencao copias boas verificadas abaixo do piso; nada apagado (fail-closed)"
+    return 1
+  fi
+  # Todo candidato a exclusao e verificado ANTES de apagar, um a um:
+  # atingir o piso de verificadas nao torna seguro apagar par nao
+  # verificado. Candidato vencido corrompido/ilegivel e preservado p/
+  # inspecao manual (nunca apagado sem verificacao) e conta como falha
+  # da retencao (alerta), sem impedir apagar os candidatos verificados.
+  apagaveis=""; candidatos_preservados=0; falhas=0
+  for nome in $nomes; do
+    case " $preservar " in *" $nome "*) continue ;; esac
+    stamp="$(printf '%s' "$nome" | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age$/\1/p')"
+    # So e candidato estritamente mais velho que o corte (fronteira
+    # preservada, sem precisar verificar p/ preservar).
+    [ "$stamp" \< "$corte_stamp" ] || continue
+    if storage_verify_remote_pair "$nome"; then
+      apagaveis="$apagaveis $nome"
+    else
+      candidatos_preservados=$((candidatos_preservados + 1))
+      nao_verificadas=$((nao_verificadas + 1))
+      falhas=$((falhas + 1))
+      log "aviso etapa=storage-retencao candidato stamp=$stamp nao verificado no conteudo remoto (divergencia ou erro); preservado, nao apagado"
+    fi
+  done
+  apagadas=0
+  if [ -n "$apagaveis" ]; then
+    # Reidentificacao imediatamente antes de apagar: a listagem estrita
+    # tem de ser identica a do inicio (mesmos nomes, sem duplicidade
+    # nova, nada sumiu nem apareceu). Qualquer diferenca ou falha de
+    # listagem interrompe sem apagar nada. Nao elimina TOCTOU de
+    # conteudo trocado sob o mesmo nome entre verificar e apagar; quem
+    # tem escrita na pasta poderia apagar o piso diretamente, entao esse
+    # e o limite do modelo (registrado no README).
+    lista2="$(rclone lsf "$STORAGE_REMOTE" --include 'matopiba-storage-*.tar.age' 2>>"$TMP/storage-retencao.stderr")" || lista2=""
+    lista2_sha="$(rclone lsf "$STORAGE_REMOTE" --include 'matopiba-storage-*.tar.age.sha256' 2>>"$TMP/storage-retencao.stderr")" || lista2_sha=""
+    lista2_estrita="$(printf '%s\n' "$lista2" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age$' | sort)"
+    lista2_sha_estrita="$(printf '%s\n' "$lista2_sha" | grep -E '^matopiba-storage-[0-9]{8}T[0-9]{6}Z\.tar\.age\.sha256$' | sort)"
+    if [ "$lista2_estrita" != "$lista_estrita" ] || [ "$lista2_sha_estrita" != "$lista_sha_estrita" ]; then
+      duracao=$(( $(date +%s) - inicio ))
+      log "aviso etapa=storage-retencao reidentificacao divergiu da listagem inicial (duplicidade, sumico ou aparicao); nada apagado copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas candidatos_preservados=$candidatos_preservados apagadas=0 duracao=${duracao}s"
+      return 1
+    fi
+    for nome in $apagaveis; do
+      stamp="$(printf '%s' "$nome" | sed -n 's/^matopiba-storage-\([0-9TZ]*\)\.tar\.age$/\1/p')"
+      if rclone deletefile "$STORAGE_REMOTE/$nome" >>"$TMP/storage-retencao.stderr" 2>&1; then
+        if rclone deletefile "$STORAGE_REMOTE/$nome.sha256" >>"$TMP/storage-retencao.stderr" 2>&1; then
+          apagadas=$((apagadas + 1))
+        else
+          falhas=$((falhas + 1))
+          log "aviso etapa=storage-retencao stamp=$stamp arquivo apagado mas exclusao do checksum falhou (checksum orfao preservado p/ inspecao)"
+        fi
+      else
+        # Checksum nao e tentado: o par fica integro p/ nova tentativa.
+        falhas=$((falhas + 1))
+        log "aviso etapa=storage-retencao stamp=$stamp exclusao do arquivo falhou; par preservado"
+      fi
+    done
+  fi
   duracao=$(( $(date +%s) - inicio ))
-  log "etapa=storage-retencao copias=$total manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=$apagadas falhas=$falhas duracao=${duracao}s"
+  log "etapa=storage-retencao copias=$total verificadas=$verificadas nao_verificadas=$nao_verificadas manter_ultimas=$STORAGE_RETENTION_KEEP apagadas=$apagadas candidatos_preservados=$candidatos_preservados falhas=$falhas duracao=${duracao}s"
   [ "$falhas" = "0" ]
 }
 STORAGE_RETENCAO="ok"

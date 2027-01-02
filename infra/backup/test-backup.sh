@@ -14,7 +14,16 @@ check() { # check <descricao> <condicao...>
 contains() { grep -q "$2" "$1"; }
 not_contains() { ! grep -q "$2" "$1"; }
 
-# Stubs: age copia entrada->saida; rclone registra chamadas e sempre ok.
+# Stubs: age copia entrada->saida; rclone registra chamadas. Para a
+# verificacao de conteudo da retencao, o hash "remoto" de um par e o
+# sha256 do proprio nome (deterministico): cat devolve esse hash no
+# .sha256 e hashsum --download devolve o mesmo, salvo nomes listados em
+# RCLONE_CORRUPT (hash divergente), RCLONE_HASH_ERROR (hashsum falha),
+# RCLONE_CAT_ERROR (cat falha) ou RCLONE_CAT_GARBAGE (.sha256 invalido).
+# RCLONE_LSF_ERROR/RCLONE_LSF_SHA_ERROR fazem a listagem falhar;
+# RCLONE_DELETE_ERROR lista basenames cuja exclusao falha;
+# RCLONE_LSF_COUNT_FILE + RCLONE_LSF_FAIL_FROM/RCLONE_LSF_FILE2 simulam
+# falha/mudanca na reidentificacao (listagens 3+).
 cat > "$BIN/age" <<'EOF'
 #!/bin/sh
 out=""; in=""
@@ -24,11 +33,43 @@ EOF
 cat > "$BIN/rclone" <<'EOF'
 #!/bin/sh
 echo "rclone $*" >> "$RCLONE_LOG"
-if [ "$1" = "lsf" ] && [ -n "${RCLONE_LSF_FILE:-}" ] && [ -f "$RCLONE_LSF_FILE" ]; then
-  while IFS= read -r linha; do
-    case "$linha" in $4) echo "$linha";; esac
-  done < "$RCLONE_LSF_FILE"
-fi
+hash_de() { printf '%s' "$1" | sha256sum | awk '{print $1}'; }
+case "$1" in
+  lsf)
+    [ -n "${RCLONE_LSF_ERROR:-}" ] && exit 1
+    case "$4" in *sha256*) [ -n "${RCLONE_LSF_SHA_ERROR:-}" ] && exit 1 ;; esac
+    arquivo="${RCLONE_LSF_FILE:-}"
+    if [ -n "${RCLONE_LSF_COUNT_FILE:-}" ]; then
+      n=$(cat "$RCLONE_LSF_COUNT_FILE" 2>/dev/null || echo 0); n=$((n+1))
+      echo "$n" > "$RCLONE_LSF_COUNT_FILE"
+      if [ -n "${RCLONE_LSF_FAIL_FROM:-}" ] && [ "$n" -ge "$RCLONE_LSF_FAIL_FROM" ]; then exit 1; fi
+      if [ -n "${RCLONE_LSF_FILE2:-}" ] && [ "$n" -ge 3 ]; then arquivo="$RCLONE_LSF_FILE2"; fi
+    fi
+    if [ -n "$arquivo" ] && [ -f "$arquivo" ]; then
+      while IFS= read -r linha; do
+        case "$linha" in $4) echo "$linha";; esac
+      done < "$arquivo"
+    fi
+    ;;
+  deletefile)
+    base="$(basename "$2")"
+    case " ${RCLONE_DELETE_ERROR:-} " in *" $base "*) exit 1 ;; esac
+    ;;
+  cat)
+    base="$(basename "$2" .sha256)"
+    case " ${RCLONE_CAT_ERROR:-} " in *" $base "*) exit 1 ;; esac
+    case " ${RCLONE_CAT_GARBAGE:-} " in *" $base "*) echo "conteudo-invalido"; exit 0 ;; esac
+    echo "$(hash_de "$base")  $base"
+    ;;
+  hashsum)
+    base="$(basename "$4")"
+    case " ${RCLONE_HASH_ERROR:-} " in *" $base "*) exit 1 ;; esac
+    case " ${RCLONE_CORRUPT:-} " in
+      *" $base "*) echo "$(hash_de "corrompido-$base")  $base" ;;
+      *) echo "$(hash_de "$base")  $base" ;;
+    esac
+    ;;
+esac
 exit 0
 EOF
 cat > "$BIN/pg_restore" <<'EOF'
@@ -232,6 +273,9 @@ check "retencao nunca apaga outro arquivo" not_contains "$WORK/rclone.log" "dele
 check "retencao preserva copia recente das N" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-${AGORA}"
 check "retencao preserva 2a copia das N" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20261230"
 check "retencao nao apaga par incompleto" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20261231"
+check "retencao verifica conteudo remoto com hashsum --download" contains "$WORK/rclone.log" "hashsum sha256 --download gdrive:Teste/backups/storage/matopiba-storage-${AGORA}.tar.age"
+check "retencao le checksum remoto com cat" contains "$WORK/rclone.log" "cat gdrive:Teste/backups/storage/matopiba-storage-${AGORA}.tar.age.sha256"
+check "retencao conta so verificadas" contains "$WORK/log12" "verificadas=2 nao_verificadas=0"
 unset RCLONE_LSF_FILE STORAGE_RETENTION_KEEP
 
 # 13) Coleta vazia autorizada: wrapper nunca envia nem aciona retencao.
@@ -248,6 +292,249 @@ check "vazio nao lista/apaga retencao storage" not_contains "$WORK/rclone.log" "
 check "vazio preserva dump do banco" contains "$WORK/rclone.log" ".dump.age"
 unset STORAGE_BACKUP_ENABLED STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE \
   MATOPIBA_BACKUP_ALLOW_EMPTY MATOPIBA_BACKUP_ALLOW_EMPTY_CONFIRM
+
+# 14) Remoto corrompido/divergente: par nao conta, antigas intactas, zero
+# exclusoes (fail-closed). Sob a regra antiga (so existir o par), a copia
+# de 2020 seria apagada como alem das ultimas 2.
+cat > "$WORK/lsf14.txt" <<'EOF'
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261229T000000Z.tar.age
+matopiba-storage-20261229T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+matopiba-20200101T000000Z.dump.age
+EOF
+export STORAGE_BACKUP_ENABLED="true" STORAGE_BACKUP_FIXTURE_DIR="$FX" \
+  STORAGE_BACKUP_ALLOW_FIXTURE="true" STORAGE_RETENTION_KEEP="2" \
+  RCLONE_LSF_FILE="$WORK/lsf14.txt" \
+  RCLONE_CORRUPT="matopiba-storage-20261230T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log14")"
+check "corrompido: backup conclui (retencao so avisa)" test "$code" = "0"
+check "corrompido: par divergente nao conta, antiga verificada completa piso" contains "$WORK/log14" "verificadas=2 nao_verificadas=1"
+check "corrompido: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+check "corrompido: copia antiga intacta" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101"
+check "corrompido: dump do banco intocado e enviado" contains "$WORK/rclone.log" ".dump.age"
+check "corrompido: dump nunca apagado" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-20200101T000000Z.dump.age"
+# 14b) Corrompido tambem na antiga: verificadas abaixo do piso =>
+# fail-closed, zero exclusoes mesmo havendo par vencido.
+export RCLONE_CORRUPT="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log14b")"
+check "corrompido abaixo do piso: par divergente nao conta" contains "$WORK/log14b" "verificadas=1 nao_verificadas=2"
+check "corrompido abaixo do piso: fail-closed logado" contains "$WORK/log14b" "nada apagado (fail-closed)"
+check "corrompido abaixo do piso: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_CORRUPT
+
+# 15) Corrompido nao conta, mas verificadas mais velhas completam o piso:
+# so a vencida alem das verificadas e apagada; corrompido e preservado.
+# Datas relativas: a 3a copia precisa estar dentro da retencao (30d)
+# em qualquer data de execucao do CI.
+D1="$(date -u -d "@$(( $(date +%s) - 86400 ))" +%Y%m%dT%H%M%SZ)"
+D2="$(date -u -d "@$(( $(date +%s) - 2 * 86400 ))" +%Y%m%dT%H%M%SZ)"
+D3="$(date -u -d "@$(( $(date +%s) - 3 * 86400 ))" +%Y%m%dT%H%M%SZ)"
+cat > "$WORK/lsf15.txt" <<EOF
+matopiba-storage-${D1}.tar.age
+matopiba-storage-${D1}.tar.age.sha256
+matopiba-storage-${D2}.tar.age
+matopiba-storage-${D2}.tar.age.sha256
+matopiba-storage-${D3}.tar.age
+matopiba-storage-${D3}.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+EOF
+export RCLONE_LSF_FILE="$WORK/lsf15.txt" \
+  RCLONE_CORRUPT="matopiba-storage-${D1}.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log15")"
+check "corrompido com piso verificado conclui" test "$code" = "0"
+check "corrompido com piso: verificadas completam N" contains "$WORK/log15" "verificadas=2 nao_verificadas=1"
+check "corrompido com piso: apaga so vencida alem das verificadas" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
+check "corrompido com piso: par corrompido preservado" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-${D1}"
+check "corrompido com piso: verificada mais velha preservada" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-${D3}"
+unset RCLONE_CORRUPT
+
+# 16) Erro de verificacao (hashsum falha): nao conta e nada e apagado.
+export RCLONE_LSF_FILE="$WORK/lsf14.txt" \
+  RCLONE_HASH_ERROR="matopiba-storage-20261229T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log16")"
+check "erro verificacao: backup conclui" test "$code" = "0"
+check "erro verificacao: par nao conta" contains "$WORK/log16" "verificadas=1 nao_verificadas=2"
+check "erro verificacao: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_HASH_ERROR
+
+# 17) .sha256 remoto invalido ou ilegivel: nao conta e nada e apagado.
+export RCLONE_CAT_GARBAGE="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log17")"
+check "checksum invalido: par nao conta" contains "$WORK/log17" "verificadas=1 nao_verificadas=2"
+check "checksum invalido: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_CAT_GARBAGE
+export RCLONE_CAT_ERROR="matopiba-storage-20261230T000000Z.tar.age matopiba-storage-20200101T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log17b")"
+check "checksum ilegivel: par nao conta" contains "$WORK/log17b" "verificadas=1 nao_verificadas=2"
+check "checksum ilegivel: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_CAT_ERROR
+
+# 18) Dois objetos remotos com o mesmo nome (Drive permite): identificacao
+# por nome ambigua interrompe a retencao sem verificar nem apagar nada,
+# mesmo havendo candidato vencido que a logica de dedupe apagaria.
+cat > "$WORK/lsf18.txt" <<'EOF'
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20200102T000000Z.tar.age
+matopiba-storage-20200102T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+EOF
+export RCLONE_LSF_FILE="$WORK/lsf18.txt"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log18")"
+check "duplicado: backup conclui (retencao so avisa)" test "$code" = "0"
+check "duplicado: retencao interrompida logada" contains "$WORK/log18" "nomes duplicados no remoto"
+check "duplicado: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+check "duplicado: nenhuma verificacao por nome ambiguo" not_contains "$WORK/rclone.log" "hashsum"
+check "duplicado: nenhum cat por nome ambiguo" not_contains "$WORK/rclone.log" "rclone cat"
+# 18b) Duplicidade so no .sha256 tambem interrompe sem apagar.
+cat > "$WORK/lsf18b.txt" <<'EOF'
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261229T000000Z.tar.age
+matopiba-storage-20261229T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+EOF
+export RCLONE_LSF_FILE="$WORK/lsf18b.txt"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log18b")"
+check "duplicado checksum: retencao interrompida logada" contains "$WORK/log18b" "nomes duplicados no remoto"
+check "duplicado checksum: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+
+# 19) Par antigo CORROMPIDO alem das 7 verificadas: candidato e verificado
+# antes de apagar e, divergente, e preservado (zero exclusao dele); o
+# candidato antigo integro verificado e apagado. Piso padrao (7).
+cat > "$WORK/lsf19.txt" <<'EOF'
+matopiba-storage-20261231T000000Z.tar.age
+matopiba-storage-20261231T000000Z.tar.age.sha256
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261229T000000Z.tar.age
+matopiba-storage-20261229T000000Z.tar.age.sha256
+matopiba-storage-20261228T000000Z.tar.age
+matopiba-storage-20261228T000000Z.tar.age.sha256
+matopiba-storage-20261227T000000Z.tar.age
+matopiba-storage-20261227T000000Z.tar.age.sha256
+matopiba-storage-20261226T000000Z.tar.age
+matopiba-storage-20261226T000000Z.tar.age.sha256
+matopiba-storage-20261225T000000Z.tar.age
+matopiba-storage-20261225T000000Z.tar.age.sha256
+matopiba-storage-20200102T000000Z.tar.age
+matopiba-storage-20200102T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+EOF
+unset STORAGE_RETENTION_KEEP
+export RCLONE_LSF_FILE="$WORK/lsf19.txt" \
+  RCLONE_CORRUPT="matopiba-storage-20200101T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log19")"
+check "antigo corrompido apos 7: backup conclui" test "$code" = "0"
+check "antigo corrompido apos 7: piso de 7 verificadas" contains "$WORK/log19" "verificadas=7"
+check "antigo corrompido apos 7: candidato verificado antes de decidir" contains "$WORK/rclone.log" "hashsum sha256 --download gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
+check "antigo corrompido apos 7: preservado, zero exclusao dele" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101"
+check "antigo corrompido apos 7: candidato integro verificado apagado" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200102T000000Z.tar.age"
+check "antigo corrompido apos 7: verificacao precede exclusao" sh -c "awk '/hashsum.*20200102/{h=NR} /deletefile.*20200102/{d=NR} END{exit !(h && d && h<d)}' '$WORK/rclone.log'"
+check "antigo corrompido apos 7: preservacao logada" contains "$WORK/log19" "candidato stamp=20200101T000000Z nao verificado"
+check "antigo corrompido apos 7: contadores" contains "$WORK/log19" "apagadas=1 candidatos_preservados=1 falhas=1"
+unset RCLONE_CORRUPT
+
+# 20) Par antigo ILEGIVEL alem das 7 verificadas (cat do .sha256 falha):
+# preservado, zero exclusoes.
+export RCLONE_CAT_ERROR="matopiba-storage-20200101T000000Z.tar.age matopiba-storage-20200102T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log20")"
+check "antigo ilegivel apos 7: piso de 7 verificadas" contains "$WORK/log20" "verificadas=7"
+check "antigo ilegivel apos 7: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+check "antigo ilegivel apos 7: candidatos preservados logados" contains "$WORK/log20" "candidatos_preservados=2"
+unset RCLONE_CAT_ERROR
+# 20b) Ilegivel no download (hashsum falha) alem das 7: idem.
+export RCLONE_HASH_ERROR="matopiba-storage-20200101T000000Z.tar.age matopiba-storage-20200102T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log20b")"
+check "antigo sem download apos 7: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+check "antigo sem download apos 7: candidatos preservados" contains "$WORK/log20b" "candidatos_preservados=2"
+unset RCLONE_HASH_ERROR
+
+# 21) Falha ao identificar objeto remoto (listagem falha): nada apagado.
+export RCLONE_LSF_ERROR="1"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log21")"
+check "listagem falhou: backup conclui" test "$code" = "0"
+check "listagem falhou: logado sem apagar" contains "$WORK/log21" "listagem falhou; nada apagado"
+check "listagem falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_LSF_ERROR
+export RCLONE_LSF_SHA_ERROR="1"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log21b")"
+check "listagem checksum falhou: logado sem apagar" contains "$WORK/log21b" "listagem de checksums falhou; nada apagado"
+check "listagem checksum falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_LSF_SHA_ERROR
+
+# 22) Reidentificacao antes de apagar diverge (duplicidade aparece ou
+# listagem falha na 2a leitura): zero exclusoes mesmo com candidatos
+# ja verificados.
+export STORAGE_RETENTION_KEEP="2" RCLONE_LSF_FILE="$WORK/lsf15.txt"
+# 2a listagem = 1a + uma linha duplicada (objeto homonimo apareceu).
+{ cat "$WORK/lsf15.txt"; head -n 1 "$WORK/lsf15.txt"; } > "$WORK/lsf22.txt"
+echo 0 > "$WORK/lsf-count"
+export RCLONE_LSF_COUNT_FILE="$WORK/lsf-count" RCLONE_LSF_FILE2="$WORK/lsf22.txt"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log22")"
+check "reidentificacao divergiu: logado" contains "$WORK/log22" "reidentificacao divergiu"
+check "reidentificacao divergiu: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+echo 0 > "$WORK/lsf-count"
+unset RCLONE_LSF_FILE2
+export RCLONE_LSF_FAIL_FROM="3"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log22b")"
+check "reidentificacao falhou: logado" contains "$WORK/log22b" "reidentificacao divergiu"
+check "reidentificacao falhou: zero exclusoes" not_contains "$WORK/rclone.log" "deletefile"
+unset RCLONE_LSF_FAIL_FROM RCLONE_LSF_COUNT_FILE
+
+# 23) Falha ao excluir objeto remoto: par fica integro (checksum nao
+# tentado), falha logada; outro candidato verificado e apagado.
+cat > "$WORK/lsf23.txt" <<'EOF'
+matopiba-storage-20261230T000000Z.tar.age
+matopiba-storage-20261230T000000Z.tar.age.sha256
+matopiba-storage-20261229T000000Z.tar.age
+matopiba-storage-20261229T000000Z.tar.age.sha256
+matopiba-storage-20200102T000000Z.tar.age
+matopiba-storage-20200102T000000Z.tar.age.sha256
+matopiba-storage-20200101T000000Z.tar.age
+matopiba-storage-20200101T000000Z.tar.age.sha256
+EOF
+export RCLONE_LSF_FILE="$WORK/lsf23.txt" \
+  RCLONE_DELETE_ERROR="matopiba-storage-20200102T000000Z.tar.age"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log23")"
+check "exclusao falhou: backup conclui" test "$code" = "0"
+check "exclusao falhou: logado par preservado" contains "$WORK/log23" "exclusao do arquivo falhou; par preservado"
+check "exclusao falhou: checksum do par nao tentado" not_contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200102T000000Z.tar.age.sha256"
+check "exclusao falhou: outro candidato verificado apagado" contains "$WORK/rclone.log" "deletefile gdrive:Teste/backups/storage/matopiba-storage-20200101T000000Z.tar.age"
+check "exclusao falhou: contadores" contains "$WORK/log23" "apagadas=1 candidatos_preservados=0 falhas=1"
+# 23b) Arquivo apagado mas checksum nao: falha logada, nunca silenciosa.
+export RCLONE_DELETE_ERROR="matopiba-storage-20200101T000000Z.tar.age.sha256"
+: > "$WORK/rclone.log"
+code="$(run_backup "$WORK/log23b")"
+check "exclusao checksum falhou: logado orfao" contains "$WORK/log23b" "exclusao do checksum falhou"
+check "exclusao checksum falhou: contadores" contains "$WORK/log23b" "apagadas=1 candidatos_preservados=0 falhas=1"
+unset RCLONE_DELETE_ERROR RCLONE_LSF_FILE STORAGE_RETENTION_KEEP \
+  STORAGE_BACKUP_ENABLED STORAGE_BACKUP_FIXTURE_DIR STORAGE_BACKUP_ALLOW_FIXTURE
 
 echo "---"
 if [ "$FAILURES" = "0" ]; then echo "todos os testes passaram"; else echo "$FAILURES teste(s) falharam"; exit 1; fi

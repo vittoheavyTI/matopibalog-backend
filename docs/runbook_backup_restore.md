@@ -508,13 +508,28 @@ policies/ACLs atuais e restauração de `auth.users` — ver riscos na seção 9
   com detecção de extras/duplicados/adulteração, reconciliação final do
   inventário) + tar + `age` com o mesmo destinatário + checksum + rclone p/
   subpasta própria, retenção escopada ao prefixo do Storage preservando as
-  últimas N cópias boas (`STORAGE_RETENTION_KEEP`, padrão 7).
+  últimas N cópias boas (`STORAGE_RETENTION_KEEP`, padrão 7) **verificadas
+  no conteúdo remoto**: `.sha256` remoto lido e validado + `.tar.age`
+  remoto baixado e hasheado localmente (`rclone hashsum sha256 --download`;
+  metadado do Drive e sucesso do upload não provam conteúdo). Par
+  divergente/com erro de verificação não conta, é preservado, e sem N
+  verificadas nada é apagado (fail-closed). Todo candidato à exclusão
+  também é verificado antes de apagar: vencido corrompido/ilegível além
+  das N verificadas é preservado p/ inspeção (nunca apagado sem
+  verificação). Nome duplicado no Drive interrompe a retenção sem
+  apagar nada (identificação por nome seria ambígua) e a listagem é
+  refeita idêntica antes de excluir; falha de listagem/exclusão é
+  logada e preserva o par.
 - **Desligado por padrão** (`STORAGE_BACKUP_ENABLED` ausente/`false`): merge/
   deploy não coleta nada. **Backup real do Storage ainda não executado**;
   habilitar (variáveis por referência no Railway: `SUPABASE_URL`,
   `SUPABASE_SERVICE_KEY`) e a primeira coleta são gate de Jordão. Antes de
-  habilitar: provar o build Docker da imagem (não provado no ambiente de
-  correção de 2026-12-31, sem Docker/podman/buildah nem rede p/ instalar) e
+  habilitar: conferir o build Docker da imagem no CI (gate em
+  `backend/tests/backupStorageGate.test.js` — em CI, Docker
+  indisponível é falha, nunca skip, e o log evidencia build +
+  verificações na imagem; localmente, em 2027-01-01, o
+  runtime de container estava bloqueado e a prova foi executar cada
+  instrução do Dockerfile no rootfs exato da base, suítes verdes nele) e
   rodar dry-run conferindo contagens e campos `sem_etag`/`sem_updated_at`
   (metadado ausente aborta a coleta na reconciliação, fail-closed).
 - Coleta vazia nunca é enviada nem aciona retenção, mesmo com a dupla
