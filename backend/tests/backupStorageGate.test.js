@@ -41,6 +41,22 @@ function conferirPins(saida, dockerfile) {
 }
 
 const MARCADORES_SUITES = ['SUITE_STORAGE_OK', 'SUITE_BACKUP_OK', 'SUITE_RESTORE_OK'];
+// Diagnostico de falha de suite na imagem (CI 96ce3de: execFileSync
+// lancava e o log so mostrava os ERROs esperados de testes negativos,
+// sem dizer qual suite/check quebrou). Cada suite roda em container
+// proprio via spawnSync e a falha nomeia suite, status/sinal e as
+// ultimas linhas de stdout E stderr, com redacao de segredo aparente.
+function trechoDiagnostico(texto, maxLinhas = 80) {
+  const linhas = String(texto || '').split('\n');
+  return linhas.slice(-maxLinhas).join('\n')
+    .replace(/(senha|password|secret|token|chave)(\s*[:=]\s*)\S+/gi, '$1$2[redigido]');
+}
+function diagnosticoSuite(nome, r) {
+  return `suite ${nome} falhou na imagem: status=${r.status} sinal=${r.signal || '-'}`
+    + `${r.error ? ` erro=${r.error.code || r.error.message}` : ''}\n`
+    + `--- stdout (ultimas linhas) ---\n${trechoDiagnostico(r.stdout)}\n`
+    + `--- stderr (ultimas linhas) ---\n${trechoDiagnostico(r.stderr)}`;
+}
 function exigirMarcadoresSuites(saida) {
   let pos = -1;
   for (const marcador of MARCADORES_SUITES) {
@@ -144,14 +160,28 @@ test('backup: build Docker da imagem quando docker disponivel', (t) => {
   // Runtime real: as suites funcionais (fixture/stubs, sem rede) rodam
   // DENTRO da imagem, com o Node e o /bin/sh dela — nao so node --check.
   // O diretorio de testes entra read-only; nada e gravado no repo.
-  const suites = execFileSync('docker', ['run', '--rm',
-    '-v', `${path.join(repo, 'infra/backup')}:/opt/backup-testes:ro`,
-    '--entrypoint', 'sh', 'matopiba-backup-ci:local', '-c',
-    'node /opt/backup-testes/test-storage-backup.mjs && echo SUITE_STORAGE_OK'
-    + ' && sh /opt/backup-testes/test-backup.sh && echo SUITE_BACKUP_OK'
-    + ' && sh /opt/backup-testes/test-restore.sh && echo SUITE_RESTORE_OK'
-    + ' && echo suites-na-imagem-ok'],
-    { env, timeout: 600000, encoding: 'utf8' });
+  // Uma suite por container, sem rede (fixture/stubs nao precisam) e
+  // com HOME/TMPDIR explicitos: ambiente deterministico e falha
+  // atribuivel a suite certa, com stdout+stderr no diagnostico.
+  const definicoes = [
+    ['storage', 'node /opt/backup-testes/test-storage-backup.mjs', 'SUITE_STORAGE_OK'],
+    ['backup', 'sh /opt/backup-testes/test-backup.sh', 'SUITE_BACKUP_OK'],
+    ['restore', 'sh /opt/backup-testes/test-restore.sh', 'SUITE_RESTORE_OK'],
+  ];
+  let suites = '';
+  for (const [nome, comando, marcador] of definicoes) {
+    const r = spawnSync('docker', ['run', '--rm', '--pull=never', '--network', 'none',
+      '-e', 'HOME=/root', '-e', 'TMPDIR=/tmp',
+      '-v', `${path.join(repo, 'infra/backup')}:/opt/backup-testes:ro`,
+      '--entrypoint', 'sh', 'matopiba-backup-ci:local', '-c',
+      `${comando} && echo ${marcador}`],
+      { env, timeout: 300000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    assert.equal(r.status, 0, diagnosticoSuite(nome, r));
+    assert.match(r.stdout || '', new RegExp(`^${marcador}$`, 'm'),
+      `marcador ${marcador} ausente mesmo com status 0:\n${diagnosticoSuite(nome, r)}`);
+    suites += `${r.stdout}\n`;
+  }
+  suites += 'suites-na-imagem-ok\n';
   t.diagnostic(`suites dentro da imagem (resumo):\n${suites.trim().split('\n').filter((l) => /TOTAL|todos os testes|SUITE_|suites-na-imagem/.test(l)).join('\n')}`);
   exigirMarcadoresSuites(suites);
   assert.match(suites, /TOTAL \d+ pass \/ 0 fail/);
@@ -256,10 +286,13 @@ test('backup: conferencia de pins reprova versao parecida/ausente', () => {
 test('backup: marcadores individuais das suites na imagem sao exigidos', () => {
   const fonte = fs.readFileSync(__filename, 'utf8');
   const cadeia = [
-    'test-storage-backup.mjs && echo SUITE_STORAGE_OK',
-    'test-backup.sh && echo SUITE_BACKUP_OK',
-    'test-restore.sh && echo SUITE_RESTORE_OK',
+    "'storage', 'node /opt/backup-testes/test-storage-backup.mjs', 'SUITE_STORAGE_OK'",
+    "'backup', 'sh /opt/backup-testes/test-backup.sh', 'SUITE_BACKUP_OK'",
+    "'restore', 'sh /opt/backup-testes/test-restore.sh', 'SUITE_RESTORE_OK'",
   ];
+  // Marcador so apos sucesso da suite (&&) e container sem rede.
+  assert.ok(fonte.includes('`${comando} && echo ${marcador}`'));
+  assert.ok(fonte.includes("'--network', 'none'"));
   let pos = -1;
   for (const trecho of cadeia) {
     const i = fonte.indexOf(trecho);
@@ -273,6 +306,24 @@ test('backup: marcadores individuais das suites na imagem sao exigidos', () => {
     assert.throws(() => exigirMarcadoresSuites(completa.replace(`${marcador}\n`, '')),
       new RegExp(marcador), `ausencia de ${marcador} tinha de reprovar`);
   }
+});
+
+// Diagnostico de falha nomeia suite/status e traz stdout+stderr
+// truncados, sem vazar segredo aparente (falha opaca do CI 96ce3de).
+test('backup: diagnostico de suite na imagem nomeia falha e redige segredo', () => {
+  const d = diagnosticoSuite('storage', {
+    status: 1, signal: null,
+    stdout: 'PASS a\nFAIL check x\n', stderr: 'ERRO esperado\nsenha=segredo-teste\n',
+  });
+  assert.match(d, /suite storage falhou na imagem: status=1/);
+  assert.match(d, /FAIL check x/);
+  assert.match(d, /ERRO esperado/);
+  assert.ok(!d.includes('segredo-teste'), 'segredo vazou no diagnostico');
+  const longo = diagnosticoSuite('backup', {
+    status: null, signal: 'SIGKILL', stdout: 'linha\n'.repeat(200), stderr: '',
+  });
+  assert.match(longo, /sinal=SIGKILL/);
+  assert.ok(longo.split('\n').length < 100, 'diagnostico sem truncamento');
 });
 
 // Alpine declarado: constante unica e valida no Dockerfile, com assert
