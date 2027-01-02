@@ -22,6 +22,24 @@ function rodar(comando, args) {
 // emitido apos a respectiva suite terminar com sucesso (cadeia &&), e
 // o gate exige os tres separadamente — um resumo TOTAL isolado nao
 // prova que as tres suites rodaram.
+// Pins apk conferidos pelo banco de instalados (/lib/apk/db/installed,
+// registros P:/V:), NAO por `apk info -v`: no runner essa saida traz
+// descricao sem versao (formato instavel entre versoes do apk) e a
+// assercao reprovava imagem correta. O gate emite linhas
+// `instalado:<pkg>=<versao>` e exige igualdade EXATA com o pin do
+// Dockerfile, incluindo revisao -rN: versao parecida (26.15.10 x
+// 26.15.1, -r1 x -r0) reprova, pacote ausente reprova.
+const PACOTES_PINADOS = ['age', 'rclone', 'curl', 'ca-certificates', 'nodejs'];
+function conferirPins(saida, dockerfile) {
+  for (const pkg of PACOTES_PINADOS) {
+    const m = dockerfile.match(new RegExp(`(?:^|\\s)${pkg}=([0-9][^\\s]*)`, 'm'));
+    assert.ok(m, `pin apk ausente p/ ${pkg} no Dockerfile`);
+    const pin = m[1];
+    const linha = new RegExp(`^instalado:${pkg}=${pin.replace(/\./g, '\\.')}$`, 'm');
+    assert.match(saida, linha, `${pkg} da imagem != pin ${pin}:\n${saida}`);
+  }
+}
+
 const MARCADORES_SUITES = ['SUITE_STORAGE_OK', 'SUITE_BACKUP_OK', 'SUITE_RESTORE_OK'];
 function exigirMarcadoresSuites(saida) {
   let pos = -1;
@@ -94,7 +112,12 @@ test('backup: build Docker da imagem quando docker disponivel', (t) => {
     + ' && sh -n /usr/local/bin/backup.sh && sh -n /usr/local/bin/restore-test.sh'
     + ' && node --check /usr/local/bin/storage-backup.mjs'
     + ' && rclone hashsum --help 2>/dev/null | grep -q -- --download'
-    + ' && apk info -v curl ca-certificates age rclone nodejs && echo imagem-ok'],
+    + ' && for p in age rclone curl ca-certificates nodejs; do awk -v p="$p" '
+    + '\'BEGIN{RS=""} {nome="";ver="";n=split($0,l,"\\n");'
+    + 'for(i=1;i<=n;i++){if(l[i]~/^P:/)nome=substr(l[i],3);'
+    + 'if(l[i]~/^V:/)ver=substr(l[i],3)}'
+    + 'if(nome==p)print "instalado:"nome"="ver}\' /lib/apk/db/installed; done'
+    + ' && echo imagem-ok'],
     { env, timeout: 120000, encoding: 'utf8' });
   t.diagnostic(`verificacoes dentro da imagem:\n${out.trim()}`);
   assert.match(out, /rclone v/);
@@ -104,18 +127,10 @@ test('backup: build Docker da imagem quando docker disponivel', (t) => {
   const dockerfile = fs.readFileSync(path.join(repo, 'infra/backup/Dockerfile'), 'utf8');
   assert.match(dockerfile, /FROM postgres:17-alpine@sha256:[0-9a-f]{64}/,
     'base sem pin de digest no Dockerfile');
-  const pin = (pkg) => {
-    const m = dockerfile.match(new RegExp(`${pkg}=([0-9][^\\s]*)`));
-    assert.ok(m, `pin apk ausente p/ ${pkg} no Dockerfile`);
-    return m[1];
-  };
-  // Fronteira exata via apk info -v (pacote-versao-rN, linha inteira):
-  // prefixo nao casa (26.15.1 nao aceita 26.15.10) e os 5 pins sao
-  // conferidos, nao so node/rclone/age.
-  for (const pkg of ['age', 'rclone', 'curl', 'ca-certificates', 'nodejs']) {
-    const linha = new RegExp(`^${pkg}-${pin(pkg).replace(/\./g, '\\.')}$`, 'm');
-    assert.match(out, linha, `${pkg} da imagem != pin ${pin(pkg)}:\n${out}`);
-  }
+  // Fronteira exata via /lib/apk/db/installed (conferirPins acima):
+  // os 5 pins conferidos, nao so node/rclone/age.
+  conferirPins(out, dockerfile);
+  t.diagnostic(`pins conferidos na imagem:\n${out.split('\n').filter((l) => l.startsWith('instalado:')).join('\n')}`);
   // Alpine declarado x real: /etc/alpine-release da imagem tem de casar
   // major.minor com a constante ALPINE_VERSION do Dockerfile (fonte
   // unica). Pin de pacote nao comprova a versao da distribuicao.
@@ -163,7 +178,13 @@ function pathsDoEvento(wf, evento) {
     if (!emEvento) continue;
     if (indent === 4) { emPaths = texto === 'paths:'; continue; }
     if (emPaths && indent >= 6 && texto.startsWith('- ')) {
-      paths.push(texto.slice(2).trim().replace(/^["']|["']$/g, ''));
+      // Item YAML: aspas simples/duplas/nenhuma e comentario final fora
+      // das aspas nao fazem parte do caminho.
+      let item = texto.slice(2).trim();
+      const citado = item.match(/^'([^']*)'|^"([^"]*)"/);
+      if (citado) item = citado[1] ?? citado[2];
+      else item = item.replace(/\s+#.*$/, '').trim();
+      paths.push(item);
     }
   }
   return paths;
@@ -180,9 +201,53 @@ test('backup: Backend CI dispara em infra/backup/** (estrutural)', () => {
   }
   // Mutacoes: comentario com o caminho nao conta; path so num evento nao
   // satisfaz o outro. Prova que o parser nao e contagem de texto.
-  const mutado = wf.replaceAll('- "infra/backup/**"', '# - "infra/backup/**"');
-  assert.ok(!pathsDoEvento(mutado, 'pull_request').includes('infra/backup/**'));
-  assert.ok(!pathsDoEvento(mutado, 'push').includes('infra/backup/**'));
+  // O workflow real usa aspas SIMPLES em infra/backup/** e duplas em
+  // backend/** (head dafefda): a mutacao tem de comentar a linha real,
+  // qualquer que seja o estilo de aspas — mutacao que nao casa com o
+  // arquivo nao prova nada (foi a falha 2 do CI).
+  const linhaInfra = /^(\s*)- (['"])infra\/backup\/\*\*\2\s*$/gm;
+  assert.equal((wf.match(linhaInfra) || []).length, 2,
+    'esperadas 2 linhas reais de infra/backup/** no workflow');
+  const mutado = wf.replace(linhaInfra, '$1# - infra/backup/** (comentado)');
+  assert.ok(!pathsDoEvento(mutado, 'pull_request').includes('infra/backup/**'),
+    `comentario contou como path em pull_request: ${JSON.stringify(pathsDoEvento(mutado, 'pull_request'))}`);
+  assert.ok(!pathsDoEvento(mutado, 'push').includes('infra/backup/**'),
+    `comentario contou como path em push: ${JSON.stringify(pathsDoEvento(mutado, 'push'))}`);
+  // Variantes de estilo: aspas duplas, simples e sem aspas sao lidas;
+  // item comentado em qualquer estilo e ignorado.
+  for (const estilo of ['"infra/backup/**"', "'infra/backup/**'", 'infra/backup/**']) {
+    const variante = wf.replace(linhaInfra, `$1- ${estilo}`);
+    assert.ok(pathsDoEvento(variante, 'pull_request').includes('infra/backup/**'), estilo);
+    assert.ok(pathsDoEvento(variante, 'push').includes('infra/backup/**'), estilo);
+    const comentada = wf.replace(linhaInfra, `$1# - ${estilo}`);
+    assert.ok(!pathsDoEvento(comentada, 'pull_request').includes('infra/backup/**'), `# ${estilo}`);
+    assert.ok(!pathsDoEvento(comentada, 'push').includes('infra/backup/**'), `# ${estilo}`);
+  }
+});
+
+// Pins: igualdade exata com revisao -rN. Fixture no formato emitido
+// pelo gate a partir de /lib/apk/db/installed. Versao parecida,
+// revisao diferente e pacote ausente reprovam; descricao estilo
+// `apk info -v` (sem versao) nao satisfaz.
+test('backup: conferencia de pins reprova versao parecida/ausente', () => {
+  const dockerfile = fs.readFileSync(path.join(repo, 'infra/backup/Dockerfile'), 'utf8');
+  const exata = PACOTES_PINADOS.map((pkg) => {
+    const pin = dockerfile.match(new RegExp(`(?:^|\\s)${pkg}=([0-9][^\\s]*)`, 'm'))[1];
+    return `instalado:${pkg}=${pin}`;
+  }).join('\n') + '\n';
+  conferirPins(exata, dockerfile);
+  assert.throws(() => conferirPins(exata.replace('nodejs=26.15.1-r0', 'nodejs=26.15.10-r0'), dockerfile),
+    /nodejs/, 'prefixo parecido tinha de reprovar');
+  assert.throws(() => conferirPins(exata.replace('age=1.4.0-r0', 'age=1.4.0-r1'), dockerfile),
+    /age/, 'revisao -r1 x pin -r0 tinha de reprovar');
+  assert.throws(() => conferirPins(exata.replace(/^instalado:rclone=.*\n/m, ''), dockerfile),
+    /rclone/, 'pacote ausente tinha de reprovar');
+  assert.throws(() => conferirPins('nodejs-26.15.1-r0 JavaScript runtime\n', dockerfile),
+    /age/, 'descricao sem formato instalado: nao satisfaz');
+  // O gate nao pode voltar ao formato instavel do apk info -v.
+  const fonte = fs.readFileSync(__filename, 'utf8');
+  assert.ok(fonte.includes('/lib/apk/db/installed'));
+  assert.ok(!fonte.includes("' && apk" + ' info'), 'gate nao pode conferir pins via apk info');
 });
 
 // Marcadores das suites na imagem: cada marcador vem depois da sua
